@@ -1,10 +1,10 @@
 package software
 
 import (
-	"sort"
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/raster"
 	"github.com/energye/lcl/wg/render"
+	"sort"
 )
 
 // coverage 使用 8 条子扫描线做垂直采样，水平方向用解析覆盖率。
@@ -17,6 +17,9 @@ import (
 // 这是 03-ENGINE.md §7 里"按 tile 做覆盖率"的务实版本：M1 先按整行做，
 // 等 M2 有真实场景数据再决定是否引入 tile 与代际标记。
 const subSamples = 8
+
+// disableSolidRun 关闭"实心段快路径"（仅测试用，验证快路径与逐像素 AA 一致）。
+var disableSolidRun bool
 
 // edge 是一条设备空间的填充边（已按 y 升序归一）。
 type edge struct {
@@ -52,6 +55,10 @@ type filler struct {
 	// 只在有 OpClipPath 的指令流里非 nil，热路径用一次判空挡住。
 	mask  []uint8
 	maskW int
+
+	// rowFullOne：相干行里唯一跨度是否满覆盖 [0,w)（整行实心快路径判定用）。
+	rowFullOne bool
+	rowNSpans  int
 }
 
 func newFiller() *filler {
@@ -109,7 +116,7 @@ func (f *filler) addEdge(a, b geom.Point) {
 //
 // 用插入排序而不是 sort.Slice：边数在千级以内，且边按折线顺序追加时
 // y0 已近似递增，插入排序在这种输入上接近 O(n)，并且**零分配**
-//（sort.Slice 会为 Swapper 分配）。
+// （sort.Slice 会为 Swapper 分配）。
 func (f *filler) buildOrder() {
 	f.order = f.order[:0]
 	for i := range f.edges {
@@ -252,6 +259,8 @@ func (f *filler) fill(dst *raster.Backing, clip geom.Rect, rule render.FillRule,
 		for i := range f.cov {
 			f.cov[i] = 0
 		}
+		f.rowFullOne = false
+		f.rowNSpans = 0
 
 		// 相干行判定：整行里没有斜边，也没有边端点落在行内，
 		// 那么 sub 条子扫描线求出的交点完全相同——算一次就够。
@@ -284,6 +293,66 @@ func (f *filler) fill(dst *raster.Backing, clip geom.Rect, rule render.FillRule,
 		}
 		// 混合整行
 		dstRow := dst.Row(y)
+		// 整行实心快路径：相干行（无斜边、无行内端点 ⇒ 全行覆盖率均匀）+ 单个
+		// 跨度满覆盖 [0,w) + 不透明实色 + 无蒙版 ⇒ 整行批量写，零逐像素分支。
+		// coherent 保证均匀，跨度满覆盖保证 cov==满值，故整行即实色，正确。
+		if !disableSolidRun && coherent && f.rowFullOne && opaque && !hasShader && f.mask == nil {
+			seg := dstRow[x0 : x0+w]
+			for k := range seg {
+				seg[k] = basePremul
+			}
+			f.stats.Pixels += w
+			f.stats.Spans++
+			continue
+		}
+		// 实心段快路径：不透明实色 + 无蒙版时，把覆盖率缓冲里"满覆盖"的连续
+		// 像素段（卡片/按钮/表格行内部、描边直边带）批量写实色，跳过逐像素
+		// 读+除法。满覆盖判定随 AA 开关不同：
+		//   - AA 开：cov==满值(255*sub) 才是满色，部分覆盖的边缘像素仍走逐像素 AA；
+		//   - AA 关：任何 cov!=0 都按满色写（与下方逐像素 a=255 语义一致）。
+		// 此前的实现只在 f.aa 时生效，关 AA 时整条路径失效、退回逐像素循环——
+		// 关 AA 反而比开 AA 慢（--bench-aa-off 实测 raster 6.99→8.81ms）。
+		if !disableSolidRun && opaque && !hasShader && f.mask == nil {
+			fullCov := uint16(255 * subSamples)
+			i := 0
+			for i < w {
+				c := f.cov[i]
+				if c == 0 {
+					i++
+					continue
+				}
+				if f.aa && c != fullCov {
+					// 部分覆盖像素：逐像素 AA（与下方逻辑一致）
+					a := uint32(c) / uint32(subSamples)
+					if a != 0 {
+						dstRow[x0+i] = blendPremul(dstRow[x0+i],
+							sr0*a/255, sg0*a/255, sb0*a/255, sa0*a/255)
+						f.stats.Pixels++
+					}
+					i++
+					continue
+				}
+				// 满色段起点：向后扩展到连续满覆盖像素。
+				j := i + 1
+				if f.aa {
+					for j < w && f.cov[j] == fullCov {
+						j++
+					}
+				} else {
+					for j < w && f.cov[j] != 0 {
+						j++
+					}
+				}
+				seg := dstRow[x0+i : x0+j]
+				for k := range seg {
+					seg[k] = basePremul
+				}
+				f.stats.Pixels += j - i
+				i = j
+			}
+			f.stats.Spans++
+			continue
+		}
 		for i := 0; i < w; i++ {
 			c := f.cov[i]
 			if c == 0 {
@@ -419,18 +488,26 @@ func (f *filler) spans(sy float32, rule render.FillRule, x0, w int) bool {
 //
 // 归一化约定：**每次子扫描线贡献 0..255**，全部子扫描线累加后再除以 sub。
 // 不要在这里预先除 sub——那会和外面的除法叠加，把整幅图压成 1/sub 的亮度
-//（被 TestFillOval 抓过一次：alpha 恒为 31）。
+// （被 TestFillOval 抓过一次：alpha 恒为 31）。
 // f.wmul 只在相干行里取 sub，用来一次写满补偿被跳过的那 sub-1 条子扫描线。
 func (f *filler) accumulate(xa, xb float32, x0, w int) {
 	if xb <= xa {
 		return
 	}
 	f.stats.Spans++
+	f.rowNSpans++
 	// 转到缓冲下标
 	xa -= float32(x0)
 	xb -= float32(x0)
 	if xb <= 0 || xa >= float32(w) {
 		return
+	}
+	// 整行实心判定：首个跨度就满覆盖 [0,w)（含 +1 余量到 w），且是唯一跨度。
+	// coherent 行整行覆盖率均匀，故"满覆盖 + 唯一跨度"⇒ 整行都是实色。
+	if f.rowNSpans == 1 && xa <= 0.01 && xb >= float32(w)-0.01 {
+		f.rowFullOne = true
+	} else if f.rowNSpans > 1 {
+		f.rowFullOne = false
 	}
 	if xa < 0 {
 		xa = 0

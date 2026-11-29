@@ -474,6 +474,13 @@ func (d *DatePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 		Radius: th.Radius.Base,
 	})
 	panel.SetPadding(geom.InLTRB(th.Space.SM, th.Space.SM, th.Space.SM, th.Space.SM))
+	// 交叉轴拉伸：标题行/星期行/日期网格都铺满面板内容宽（否则标题行只按
+	// 内容收窄、挤在左侧，日期网格右侧留白——"日期年月日靠左没居中"）。
+	panel.SetCrossAlign(scene.CrossStretch)
+
+	// 日期列宽：7 列正好铺满内容宽（280-16=264 → 264/7≈37.7），
+	// 保证网格整体居中、不因 38×7=266 溢出右移（此前靠左/溢出）。
+	const dateColW = float32(264.0 / 7.0)
 
 	// 月标题行：‹ 2026年11月 ›（切换箭头用 Icon 组件组合复用）。
 	// 标题**可点**：切年面板（antd 点月标题弹年选择层语义）。
@@ -521,7 +528,7 @@ func (d *DatePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 	// 星期行（一~日）。
 	week := scene.Flex(scene.Horizontal, 0)
 	for _, w := range []string{"一", "二", "三", "四", "五", "六", "日"} {
-		cell := scene.Flex(scene.Vertical, 0).SetCrossAlign(scene.CrossCenter).SetWidth(38)
+		cell := scene.Flex(scene.Vertical, 0).SetCrossAlign(scene.CrossCenter).SetWidth(dateColW)
 		l := text.LayoutText(w, text.DefaultFont(th.Font.SizeXS), text.Options{})
 		cell.Add(scene.Text(scene.TextSpec{Src: w, Layout: l, Color: th.Color.TextFaint}))
 		week.Add(cell)
@@ -557,7 +564,7 @@ func (d *DatePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 		isToday := today.Year() == t.Year() && today.Month() == t.Month() && today.Day() == t.Day()
 		// DisabledDate 禁用判定：灰置（TextFaint）不可选。
 		disabled := d.DisabledDate != nil && d.DisabledDate(t)
-		cell := scene.Flex(scene.Vertical, 0).SetCrossAlign(scene.CrossCenter).SetWidth(38).SetHeight(28)
+		cell := scene.Flex(scene.Vertical, 0).SetCrossAlign(scene.CrossCenter).SetWidth(dateColW).SetHeight(28)
 		bg := geom.Color{}
 		fg := th.Color.Text
 		inRange := d.Range && !d.Value.IsZero() && !t.Before(d.Value) && !d.Value2.Before(t)
@@ -685,6 +692,20 @@ func (d *DatePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 				}
 				return true
 			}})
+			// 悬停高亮（antd date cell hover = colorPrimaryBg 浅主色底）：
+			// 选中/区间/今日格保持自身底，不叠 hover；原地刷不重建。
+			if !selected && !(inRange && d.Value != d.Value2) {
+				h, _ := ctx.Input.Handler(cell)
+				h.Enter = func(*input.PointerEvent) {
+					cell.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.InfoBg), Radius: th.Radius.SM})
+					cell.MarkNeedsPaint()
+				}
+				h.Leave = func(*input.PointerEvent) {
+					cell.SetBox(scene.BoxSpec{Fill: scene.Solid(bg), Radius: th.Radius.SM})
+					cell.MarkNeedsPaint()
+				}
+				ctx.Input.Set(cell, h)
+			}
 		}
 	}
 	flushRow() // 尾行（最后不满 7 天的一周）

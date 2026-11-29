@@ -161,6 +161,12 @@ func (d *Dropdown) show(ctx *ui.BuildContext, anchor *scene.Node) {
 					d.hideTimer.Stop()
 					d.hideTimer = nil
 				}
+				// 悬停高亮（antd Menu item hover 浅底）——原地刷背景不重建。
+				row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover), Radius: th.Radius.SM})
+				row.MarkNeedsPaint()
+			}, Leave: func(*input.PointerEvent) {
+				row.SetBox(scene.BoxSpec{})
+				row.MarkNeedsPaint()
 			}}
 			_ = g
 			d.taps = append(d.taps, g)

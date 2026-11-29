@@ -45,15 +45,19 @@ type ColorPicker struct {
 	fb        feedbackHost
 	childNode *scene.Node
 	panelOpen bool
+	// panelNode 面板根（浮层子树不随根重建——Entry.Build 只在 Show 时调一次；
+	// 取色/换色相后经 refreshPanel 原地换内容刷新 SV/色相/滑块指示）。
+	panelNode *scene.Node
+	showCtx   *ui.BuildContext
 
 	h, s, v   float32 // HSV：h 0-360、s/v 0-1
 	alpha     float32 // 0-1（默认 1）
 	curTh     *theme.Data
 }
 
-// NewColorPicker 创建颜色选择器（默认 #1677FF）。
+// NewColorPicker 创建颜色选择器（默认 #1677FF，alpha 不透明）。
 func NewColorPicker() *ColorPicker {
-	return &ColorPicker{Value: "#1677FF"}
+	return &ColorPicker{Value: "#1677FF", alpha: 1}
 }
 
 // hsvToHexA HSV(0-360,0-1,0-1,alpha) → hex；alpha=1 输出 #RRGGBB，
@@ -163,51 +167,80 @@ func (c *ColorPicker) Build(ctx *ui.BuildContext) *scene.Node {
 	if c.Value == "" {
 		c.Value = "#1677FF"
 	}
+	// alpha 未设（零值结构体）时按不透明——否则默认走半透明棋盘分支，
+	// 色块显示成"带白边/发虚"的样子（实测色块左上白边、不像一个色块）。
+	if c.alpha == 0 {
+		c.alpha = 1
+	}
 	hr, hg, hb := parseHex(c.Value)
 	blockColor := geom.RGBAa(hr, hg, hb, uint8(c.alpha*255+0.5))
 
+	// 触发框：antd ColorPicker 是**输入框形态**（边框盒内：小色块 + HEX 文本）。
+	// 此前色块与文本各自裸露、色块带独立描边看起来像"左上白边、不像一个
+	// 控件"。改为统一边框盒包住 色块+文本（整盒可点开面板）。
+	hex := c.Value
+	hl := text.LayoutText(hex, text.DefaultFont(th.Font.SizeBase), text.Options{})
+	const swatch = float32(20)
+	const padX = float32(8)
+	const boxH = float32(32)
+	contentW := padX + swatch + th.Space.XS + hl.Size.W + padX
+	if contentW < w {
+		contentW = w
+	}
 	row := scene.Flex(scene.Horizontal, th.Space.XS).SetCrossAlign(scene.CrossCenter)
-	// alpha<1 时色块半透明合成：白底格上叠色（antd swatch 语义）。
+	row.SetSize2(contentW, boxH)
+	row.SetBox(scene.BoxSpec{
+		Fill:   scene.Solid(th.Color.Surface),
+		Border: scene.Stroke(th.Color.Border, 1),
+		Radius: th.Radius.SM,
+	})
+	// 只用左右内边距 + 交叉轴居中（CrossCenter 负责垂直居中）；此前上下
+	// 也给了 (boxH-swatch)/2 的 padding，与 CrossCenter 叠加把色块挤偏。
+	row.SetPadding(geom.InLTRB(padX, 0, padX, 0))
+	// 色块：圆角实色方块（alpha<1 时棋盘底上叠色）。不加自身描边——antd
+	// 输入框内色块无描边；此前 1px 边框在圆角处 AA 发白，视觉上像"左上白边"。
 	var block *scene.Node
 	if c.alpha < 1 {
 		bgc := scene.Box(scene.BoxSpec{
 			Fill: render.FillWith(render.NewLinearGradient(
-				geom.Pt(0, 0), geom.Pt(24, 24),
+				geom.Pt(0, 0), geom.Pt(swatch, swatch),
 				render.Stop{Offset: 0, Color: geom.RGBA(204, 204, 204)},
 				render.Stop{Offset: 1, Color: geom.RGBA(255, 255, 255)},
 			)),
-			Border: scene.Stroke(th.Color.Border, 1),
 			Radius: th.Radius.SM,
-		}).SetSize2(24, 24)
-		ov := scene.Box(scene.BoxSpec{Fill: scene.Solid(blockColor), Radius: th.Radius.SM}).SetSize2(24, 24)
+		}).SetSize2(swatch, swatch)
+		ov := scene.Box(scene.BoxSpec{Fill: scene.Solid(blockColor), Radius: th.Radius.SM}).SetSize2(swatch, swatch)
 		bgc.Add(ov)
 		block = bgc
 	} else {
 		block = scene.Box(scene.BoxSpec{
 			Fill:   scene.Solid(blockColor),
-			Border: scene.Stroke(th.Color.Border, 1),
 			Radius: th.Radius.SM,
-		}).SetSize2(24, 24)
+		}).SetSize2(swatch, swatch)
 	}
 	block.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-swatch", Cursor: scene.CursorPointer})
 	row.Add(block)
-	hex := c.Value
-	hl := text.LayoutText(hex, text.DefaultFont(th.Font.SizeBase), text.Options{})
 	hexText := scene.Text(scene.TextSpec{Src: hex, Layout: hl, Color: th.Color.Text})
 	hexText.SetHit(scene.HitSpec{Label: "color-hex"})
 	row.Add(hexText)
 
 	row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-picker", Cursor: scene.CursorPointer})
+	// 触发框整体（含色块）点击开关面板。色块是 HitOpaque 子节点会吞掉点击、
+	// 不让事件冒泡到 row 的手势——所以色块必须**自己**挂同一个开关手势，
+	// 否则"点色块没反应，必须点颜色值才弹面板"（实测）。
 	if ctx.Input != nil {
 		anchor := row
-		g := &ui.GestureDetector{OnTap: func(geom.Point) {
+		toggle := func() {
 			if c.panelOpen {
 				c.closePanel(ctx)
 				return
 			}
 			c.openPanel(ctx, anchor, th)
-		}}
+		}
+		g := &ui.GestureDetector{OnTap: func(geom.Point) { toggle() }}
 		ctx.Input.Set(row, g.Handler())
+		g2 := &ui.GestureDetector{OnTap: func(geom.Point) { toggle() }}
+		ctx.Input.Set(block, g2.Handler())
 	}
 	c.childNode = row
 	return row
@@ -251,8 +284,42 @@ func (c *ColorPicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *th
 	panel.SetPadding(geom.InLTRB(th.Space.SM, th.Space.SM, th.Space.SM, th.Space.SM))
 	panel.SetWidth(236)
 	panel.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-panel"})
+	c.panelNode = panel
+	c.showCtx = ctx
+	c.fillPanel(ctx, th, panel)
 
-	// SV 面板：底层 hue 纯色 + 白横渐变 + 黑纵渐变（antd 双层叠加）。
+	c.handle = ctx.Overlay.Show(overlay.Entry{
+		Band:      theme.BandPopup,
+		Anchor:    overlay.NodeAnchor(anchor),
+		Placement: overlay.PlacementBottomStart,
+		Size:      geom.Size{W: 236, H: 0}, // 高自适应
+		Dismiss:   overlay.DismissOutsideClick | overlay.DismissEsc,
+		Tag:       "colorpicker",
+		OnClose: func() {
+			c.handle = 0
+			c.panelOpen = false
+		},
+		Build: func() *scene.Node { return panel },
+	})
+}
+
+// refreshPanel 原地重建面板内容（取色/换色相后刷新 SV/色相/滑块指示）。
+// 浮层子树不随根重建——Entry.Build 只在 Show 时调一次；不重开 Entry，
+// 改内容后 Relayout 重算高度（DatePicker/TreeSelect 手法）。
+func (c *ColorPicker) refreshPanel() {
+	ctx := c.showCtx
+	if ctx == nil || ctx.Overlay == nil || c.panelNode == nil {
+		return
+	}
+	th := ctx.ThemeOr()
+	c.panelNode.RemoveAll()
+	c.fillPanel(ctx, th, c.panelNode)
+	c.panelNode.MarkNeedsLayout()
+	ctx.Overlay.Relayout()
+}
+
+// fillPanel 把 SV 面板/色相条/alpha 条/预设色板填进面板容器。
+func (c *ColorPicker) fillPanel(ctx *ui.BuildContext, th *theme.Data, panel *scene.Node) {
 	hueBg := hueColor(c.h)
 	sv := scene.Stack()
 	sv.SetSize2(220, 160)
@@ -272,6 +339,17 @@ func (c *ColorPicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *th
 		)),
 	}).SetSize2(220, 160))
 	sv.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-sv", Cursor: scene.CursorPointer})
+	// 取色指示点（antd 光标环）：随 s/v 移动，给用户"色彩条有效"的即时反馈。
+	tx := clamp01(c.s) * 220
+	ty := (1 - clamp01(c.v)) * 160
+	thumb := scene.Box(scene.BoxSpec{
+		Fill:   scene.Solid(geom.RGBA(255, 255, 255)),
+		Border: scene.Stroke(geom.RGBA(0, 0, 0), 2),
+		Radius: 6,
+	}).SetSize2(12, 12)
+	thumb.SetPositionKeepSize(true)
+	thumb.SetStackPosition(geom.Pt(tx-6, ty-6))
+	sv.Add(thumb)
 	if ctx.Input != nil {
 		ctx.Input.Set(sv, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
 			if !ev.Down() {
@@ -302,6 +380,16 @@ func (c *ColorPicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *th
 		Radius: th.Radius.SM,
 	}).SetSize2(220, 14)
 	hue.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-hue", Cursor: scene.CursorPointer})
+	// 色相滑块指示（白色圆角竖条，随 hue 移动）。
+	hx := clamp01(c.h/360) * 220
+	hth := scene.Box(scene.BoxSpec{
+		Fill:   scene.Solid(geom.RGBA(255, 255, 255)),
+		Border: scene.Stroke(geom.RGBA(0, 0, 0), 1),
+		Radius: 2,
+	}).SetSize2(4, 16)
+	hth.SetPositionKeepSize(true)
+	hth.SetStackPosition(geom.Pt(hx-2, -1))
+	hue.Add(hth)
 	if ctx.Input != nil {
 		ctx.Input.Set(hue, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
 			if !ev.Down() {
@@ -377,20 +465,6 @@ func (c *ColorPicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *th
 		}
 		panel.Add(grid)
 	}
-
-	c.handle = ctx.Overlay.Show(overlay.Entry{
-		Band:      theme.BandPopup,
-		Anchor:    overlay.NodeAnchor(anchor),
-		Placement: overlay.PlacementBottomStart,
-		Size:      geom.Size{W: 236, H: 0}, // 高自适应
-		Dismiss:   overlay.DismissOutsideClick | overlay.DismissEsc,
-		Tag:       "colorpicker",
-		OnClose: func() {
-			c.handle = 0
-			c.panelOpen = false
-		},
-		Build: func() *scene.Node { return panel },
-	})
 }
 
 // setFromRGB RGB → HSV。
@@ -441,6 +515,7 @@ func (c *ColorPicker) commit(ctx *ui.BuildContext) {
 		c.Value = hsvToHex(c.h, c.s, c.v)
 	}
 	c.MarkDirty() // 触发框色块/HEX 随根重建刷新
+	c.refreshPanel() // 面板 SV/色相/滑块指示原地刷新（浮层不随根重建）
 	if c.OnChange != nil {
 		c.OnChange(c.Value)
 	}

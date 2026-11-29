@@ -5,739 +5,739 @@
         {
           "then": [
             {
-              "kind": "colorRatio", 
+              "kind": "colorRatio",
               "frac": [
-                0.1, 
-                0.25, 
-                0.6, 
+                0.1,
+                0.25,
+                0.6,
                 0.7
-              ], 
+              ],
               "expect": {
                 "token": "Primary"
-              }, 
-              "tol": 24, 
+              },
+              "tol": 24,
               "minRatio": 0.02
             }
-          ], 
-          "name": "\u9009\u4e2d\u9879\uff08\u9996\u9875\uff09\u6587\u5b57\u4e3a Primary", 
+          ],
+          "name": "\u9009\u4e2d\u9879\uff08\u9996\u9875\uff09\u6587\u5b57\u4e3a Primary",
           "target": {
-            "text": "\u9996\u9875", 
+            "text": "\u9996\u9875",
             "label": "menu-item"
           }
-        }, 
+        },
         {
           "then": [
             {
-              "kind": "colorRatio", 
+              "kind": "colorRatio",
               "frac": [
-                0.1, 
-                0.25, 
-                0.6, 
+                0.1,
+                0.25,
+                0.6,
                 0.7
-              ], 
+              ],
               "target": {
-                "text": "\u6587\u6863", 
+                "text": "\u6587\u6863",
                 "label": "menu-item"
-              }, 
+              },
               "expect": {
                 "token": "Primary"
-              }, 
-              "tol": 24, 
+              },
+              "tol": 24,
               "minRatio": 0.02
             }
-          ], 
+          ],
           "when": [
             {
               "click": {}
-            }, 
+            },
             {
               "wait": 300
             }
-          ], 
-          "name": "\u70b9\u51fb\u6587\u6863\u5207\u6362\u9009\u4e2d\uff08\u6587\u5b57\u8f6c\u4e3b\u8272\uff09", 
+          ],
+          "name": "\u70b9\u51fb\u6587\u6863\u5207\u6362\u9009\u4e2d\uff08\u6587\u5b57\u8f6c\u4e3b\u8272\uff09",
           "target": {
-            "text": "\u6587\u6863", 
+            "text": "\u6587\u6863",
             "label": "menu-item"
           }
-        }, 
+        },
         {
           "then": [
             {
-              "count": 1, 
+              "count": 1,
               "kind": "overlay"
-            }, 
+            },
             {
-              "kind": "exists", 
+              "kind": "exists",
               "target": {
                 "label": "menu-sub"
               }
-            }, 
+            },
             {
-              "kind": "exists", 
+              "kind": "exists",
               "target": {
-                "text": "\u4e2a\u4eba\u8bbe\u7f6e", 
+                "text": "\u4e2a\u4eba\u8bbe\u7f6e",
                 "label": "menu-sub-item"
               }
-            }, 
+            },
             {
-              "kind": "exists", 
+              "kind": "exists",
               "target": {
-                "text": "\u7cfb\u7edf\u8bbe\u7f6e", 
+                "text": "\u7cfb\u7edf\u8bbe\u7f6e",
                 "label": "menu-sub-item"
               }
             }
-          ], 
+          ],
           "when": [
             {
               "hover": {
                 "target": {
-                  "text": "\u8bbe\u7f6e", 
+                  "text": "\u8bbe\u7f6e",
                   "label": "menu-item"
                 }
               }
-            }, 
+            },
             {
               "wait": 400
             }
-          ], 
-          "name": "hover \u8bbe\u7f6e\u9879\u5f39\u5b50\u9762\u677f", 
+          ],
+          "name": "hover \u8bbe\u7f6e\u9879\u5f39\u5b50\u9762\u677f",
           "target": {
-            "text": "\u8bbe\u7f6e", 
+            "text": "\u8bbe\u7f6e",
             "label": "menu-item"
           }
-        }, 
+        },
         {
           "then": [
             {
-              "count": 0, 
+              "count": 0,
               "kind": "overlay"
-            }, 
+            },
             {
-              "kind": "colorRatio", 
+              "kind": "colorRatio",
               "frac": [
-                0.1, 
-                0.93, 
-                0.8, 
+                0.1,
+                0.93,
+                0.8,
                 0.07
-              ], 
+              ],
               "target": {
-                "text": "\u8bbe\u7f6e", 
+                "text": "\u8bbe\u7f6e",
                 "label": "menu-item"
-              }, 
+              },
               "expect": {
                 "token": "Primary"
-              }, 
-              "tol": 14, 
+              },
+              "tol": 14,
               "minRatio": 0.3
             }
-          ], 
+          ],
           "when": [
             {
               "hover": {
                 "target": {
-                  "text": "\u8bbe\u7f6e", 
+                  "text": "\u8bbe\u7f6e",
                   "label": "menu-item"
                 }
               }
-            }, 
+            },
             {
               "wait": 400
-            }, 
+            },
             {
               "click": {
                 "target": {
-                  "text": "\u4e2a\u4eba\u8bbe\u7f6e", 
+                  "text": "\u4e2a\u4eba\u8bbe\u7f6e",
                   "label": "menu-sub-item"
                 }
               }
-            }, 
+            },
             {
               "wait": 400
             }
-          ], 
-          "name": "\u70b9\u5b50\u9879\u4e2a\u4eba\u8bbe\u7f6e\u540e\u9009\u4e2d\u7236\u9879\u9ad8\u4eae\u4e14\u9762\u677f\u5173", 
+          ],
+          "name": "\u70b9\u5b50\u9879\u4e2a\u4eba\u8bbe\u7f6e\u540e\u9009\u4e2d\u7236\u9879\u9ad8\u4eae\u4e14\u9762\u677f\u5173",
           "target": {
-            "text": "\u8bbe\u7f6e", 
+            "text": "\u8bbe\u7f6e",
             "label": "menu-item"
           }
-        }, 
+        },
         {
           "then": [
             {
-              "count": 0, 
+              "count": 0,
               "kind": "overlay"
             }
-          ], 
+          ],
           "when": [
             {
               "hover": {
                 "target": {
-                  "text": "\u8bbe\u7f6e", 
+                  "text": "\u8bbe\u7f6e",
                   "label": "menu-item"
                 }
               }
-            }, 
+            },
             {
               "wait": 400
-            }, 
+            },
             {
               "key": "escape"
-            }, 
+            },
             {
               "wait": 300
             }
-          ], 
-          "name": "Esc \u5173\u95ed\u5b50\u9762\u677f", 
+          ],
+          "name": "Esc \u5173\u95ed\u5b50\u9762\u677f",
           "target": {
-            "text": "\u8bbe\u7f6e", 
+            "text": "\u8bbe\u7f6e",
             "label": "menu-item"
           }
-        }, 
+        },
         {
           "then": [
             {
-              "kind": "exists", 
+              "kind": "exists",
               "target": {
-                "text": "\u6743\u9650\u7ba1\u7406", 
+                "text": "\u6743\u9650\u7ba1\u7406",
                 "label": "menu-sub-item"
               }
-            }, 
+            },
             {
-              "kind": "exists", 
+              "kind": "exists",
               "target": {
-                "text": "\u64cd\u4f5c\u65e5\u5fd7", 
+                "text": "\u64cd\u4f5c\u65e5\u5fd7",
                 "label": "menu-sub-item"
               }
             }
-          ], 
+          ],
           "when": [
             {
               "hover": {
                 "target": {
-                  "text": "\u8bbe\u7f6e", 
+                  "text": "\u8bbe\u7f6e",
                   "label": "menu-item"
                 }
               }
-            }, 
+            },
             {
               "wait": 400
-            }, 
+            },
             {
               "hover": {
                 "target": {
-                  "text": "\u7cfb\u7edf\u8bbe\u7f6e", 
+                  "text": "\u7cfb\u7edf\u8bbe\u7f6e",
                   "label": "menu-sub-item"
                 }
               }
-            }, 
+            },
             {
               "wait": 400
             }
-          ], 
-          "name": "hover \u7cfb\u7edf\u8bbe\u7f6e\u5c55\u5f00\u5b59\u9762\u677f", 
+          ],
+          "name": "hover \u7cfb\u7edf\u8bbe\u7f6e\u5c55\u5f00\u5b59\u9762\u677f",
           "target": {
-            "text": "\u8bbe\u7f6e", 
+            "text": "\u8bbe\u7f6e",
             "label": "menu-item"
           }
         }
-      ], 
+      ],
       "name": "\u6a2a\u5411\u83dc\u5355"
-    }, 
+    },
     {
       "cases": [
         {
           "then": [
             {
-              "kind": "colorRatio", 
+              "kind": "colorRatio",
               "frac": [
-                0.3, 
-                0.3, 
-                0.5, 
+                0.3,
+                0.3,
+                0.5,
                 0.5
-              ], 
+              ],
               "expect": {
                 "token": "InfoBg"
-              }, 
-              "tol": 14, 
+              },
+              "tol": 14,
               "minRatio": 0.3
             }
-          ], 
-          "name": "\u9009\u4e2d\u9879\uff08\u90ae\u4ef6\uff09\u5e95\u8272\u4e3a InfoBg", 
+          ],
+          "name": "\u9009\u4e2d\u9879\uff08\u90ae\u4ef6\uff09\u5e95\u8272\u4e3a InfoBg",
           "target": {
-            "text": "\u90ae\u4ef6", 
+            "text": "\u90ae\u4ef6",
             "label": "menu-item"
           }
-        }, 
+        },
         {
           "then": [
             {
-              "kind": "colorRatio", 
+              "kind": "colorRatio",
               "frac": [
-                0.3, 
-                0.3, 
-                0.5, 
+                0.3,
+                0.3,
+                0.5,
                 0.5
-              ], 
-              "note": "\u53cd\u5411\u9a8c\u8bc1\uff1a\u5360\u6bd4 0 \u5373\u672a\u9009\u4e2d\uff08minRatio 0 \u6052\u771f\uff0c\u9760 detail \u4eba\u5de5\u6838\u5bf9\uff09", 
+              ],
+              "note": "\u53cd\u5411\u9a8c\u8bc1\uff1a\u5360\u6bd4 0 \u5373\u672a\u9009\u4e2d\uff08minRatio 0 \u6052\u771f\uff0c\u9760 detail \u4eba\u5de5\u6838\u5bf9\uff09",
               "expect": {
                 "token": "InfoBg"
-              }, 
-              "tol": 14, 
+              },
+              "tol": 14,
               "minRatio": 0.0
             }
-          ], 
-          "name": "\u672a\u9009\u9879\uff08\u6587\u4ef6\uff09\u4e3a\u900f\u660e\u5e95\uff08\u65e0 InfoBg \u50cf\u7d20\uff09", 
+          ],
+          "name": "\u672a\u9009\u9879\uff08\u6587\u4ef6\uff09\u4e3a\u900f\u660e\u5e95\uff08\u65e0 InfoBg \u50cf\u7d20\uff09",
           "target": {
-            "text": "\u6587\u4ef6", 
+            "text": "\u6587\u4ef6",
             "label": "menu-item"
           }
-        }, 
+        },
         {
           "then": [
             {
-              "kind": "colorRatio", 
+              "kind": "colorRatio",
               "frac": [
-                0.3, 
-                0.3, 
-                0.5, 
+                0.3,
+                0.3,
+                0.5,
                 0.5
-              ], 
+              ],
               "target": {
-                "text": "\u7528\u6237", 
+                "text": "\u7528\u6237",
                 "label": "menu-item"
-              }, 
+              },
               "expect": {
                 "token": "InfoBg"
-              }, 
-              "tol": 14, 
+              },
+              "tol": 14,
               "minRatio": 0.3
             }
-          ], 
+          ],
           "when": [
             {
               "click": {}
-            }, 
+            },
             {
               "wait": 300
             }
-          ], 
-          "name": "\u70b9\u51fb\u7528\u6237\u5207\u6362\u9009\u4e2d\uff08InfoBg \u8fc1\u79fb\uff09", 
+          ],
+          "name": "\u70b9\u51fb\u7528\u6237\u5207\u6362\u9009\u4e2d\uff08InfoBg \u8fc1\u79fb\uff09",
           "target": {
-            "text": "\u7528\u6237", 
+            "text": "\u7528\u6237",
             "label": "menu-item"
           }
         }
-      ], 
+      ],
       "name": "\u7eb5\u5411\u83dc\u5355"
-    }, 
+    },
     {
       "cases": [
         {
           "then": [
             {
-              "text": "\u9879\u76ee\u5206\u7ec4", 
+              "text": "\u9879\u76ee\u5206\u7ec4",
               "kind": "text"
             }
-          ], 
-          "name": "\u5206\u7ec4\u6807\u9898\u5b58\u5728\uff08\u7f6e\u7070\u5c0f\u5b57\uff09", 
+          ],
+          "name": "\u5206\u7ec4\u6807\u9898\u5b58\u5728\uff08\u7f6e\u7070\u5c0f\u5b57\uff09",
           "target": {
-            "text": "\u9879\u76ee\u5206\u7ec4", 
+            "text": "\u9879\u76ee\u5206\u7ec4",
             "label": "menu"
           }
-        }, 
+        },
         {
           "then": [
             {
               "kind": "exists"
             }
-          ], 
-          "name": "\u5c55\u5f00\u6001\u5b50\u9879\u53ef\u89c1\uff08OpenKeys \u9884\u7f6e nav\uff09", 
+          ],
+          "name": "\u5c55\u5f00\u6001\u5b50\u9879\u53ef\u89c1\uff08OpenKeys \u9884\u7f6e nav\uff09",
           "target": {
-            "text": "\u5e03\u5c40\u8bbe\u7f6e", 
+            "text": "\u5e03\u5c40\u8bbe\u7f6e",
             "label": "menu-item"
           }
-        }, 
+        },
         {
           "then": [
             {
-              "kind": "exists", 
+              "kind": "exists",
               "target": {
-                "text": "\u6210\u5458\u4e00", 
+                "text": "\u6210\u5458\u4e00",
                 "label": "menu-item"
               }
             }
-          ], 
-          "name": "\u5206\u7ec4\u5b50\u9879\u6052\u663e\u793a\uff08\u5206\u7ec4\u65e0\u6298\u53e0\u8bed\u4e49\uff09", 
+          ],
+          "name": "\u5206\u7ec4\u5b50\u9879\u6052\u663e\u793a\uff08\u5206\u7ec4\u65e0\u6298\u53e0\u8bed\u4e49\uff09",
           "target": {
-            "text": "\u9879\u76ee\u5206\u7ec4", 
+            "text": "\u9879\u76ee\u5206\u7ec4",
             "label": "menu"
           }
-        }, 
+        },
         {
           "then": [
             {
-              "kind": "absent", 
+              "kind": "absent",
               "target": {
-                "text": "\u5e03\u5c40\u8bbe\u7f6e", 
+                "text": "\u5e03\u5c40\u8bbe\u7f6e",
                 "label": "menu-item"
               }
             }
-          ], 
+          ],
           "when": [
             {
               "click": {}
-            }, 
+            },
             {
               "wait": 300
             }
-          ], 
-          "name": "\u70b9\u51fb\u300c\u5bfc\u822a\u914d\u7f6e\u300d\u6536\u8d77\uff08\u5b50\u9879\u6d88\u5931\uff09", 
+          ],
+          "name": "\u70b9\u51fb\u300c\u5bfc\u822a\u914d\u7f6e\u300d\u6536\u8d77\uff08\u5b50\u9879\u6d88\u5931\uff09",
           "target": {
-            "text": "\u5bfc\u822a\u914d\u7f6e", 
+            "text": "\u5bfc\u822a\u914d\u7f6e",
             "label": "menu-item"
           }
-        }, 
+        },
         {
           "then": [
             {
-              "kind": "exists", 
+              "kind": "exists",
               "target": {
-                "text": "\u5e03\u5c40\u8bbe\u7f6e", 
+                "text": "\u5e03\u5c40\u8bbe\u7f6e",
                 "label": "menu-item"
               }
             }
-          ], 
+          ],
           "when": [
             {
               "click": {}
-            }, 
+            },
             {
               "wait": 300
             }
-          ], 
-          "name": "\u518d\u70b9\u51fb\u5c55\u5f00\uff08\u5b50\u9879\u56de\u5f52\uff09", 
+          ],
+          "name": "\u518d\u70b9\u51fb\u5c55\u5f00\uff08\u5b50\u9879\u56de\u5f52\uff09",
           "target": {
-            "text": "\u5bfc\u822a\u914d\u7f6e", 
+            "text": "\u5bfc\u822a\u914d\u7f6e",
             "label": "menu-item"
           }
-        }, 
+        },
         {
           "then": [
             {
-              "kind": "colorRatio", 
+              "kind": "colorRatio",
               "frac": [
-                0.3, 
-                0.3, 
-                0.5, 
+                0.3,
+                0.3,
+                0.5,
                 0.5
-              ], 
+              ],
               "expect": {
                 "token": "InfoBg"
-              }, 
-              "tol": 14, 
+              },
+              "tol": 14,
               "minRatio": 0.3
             }
-          ], 
-          "name": "\u9009\u4e2d\u5b50\u9879\u6d45\u4e3b\u8272\u5e95\uff08nav-a \u9884\u7f6e\u9009\u4e2d\uff09", 
+          ],
+          "name": "\u9009\u4e2d\u5b50\u9879\u6d45\u4e3b\u8272\u5e95\uff08nav-a \u9884\u7f6e\u9009\u4e2d\uff09",
           "target": {
-            "text": "\u5e03\u5c40\u8bbe\u7f6e", 
+            "text": "\u5e03\u5c40\u8bbe\u7f6e",
             "label": "menu-item"
           }
         }
-      ], 
+      ],
       "name": "\u5b50\u83dc\u5355\u4e0e\u5206\u7ec4"
-    }, 
+    },
     {
       "cases": [
         {
           "then": [
             {
-              "kind": "colorRatio", 
+              "kind": "colorRatio",
               "frac": [
-                0.3, 
-                0.3, 
-                0.5, 
+                0.3,
+                0.3,
+                0.5,
                 0.5
-              ], 
+              ],
               "target": {
-                "text": "\u6587\u4ef6", 
+                "text": "\u6587\u4ef6",
                 "label": "menu-item"
-              }, 
-              "minRatio": 0.3, 
-              "tol": 14, 
+              },
+              "minRatio": 0.3,
+              "tol": 14,
               "expect": {
                 "token": "InfoBg"
               }
-            }, 
+            },
             {
-              "kind": "colorRatio", 
+              "kind": "colorRatio",
               "frac": [
-                0.3, 
-                0.3, 
-                0.5, 
+                0.3,
+                0.3,
+                0.5,
                 0.5
-              ], 
+              ],
               "target": {
-                "text": "\u90ae\u4ef6", 
+                "text": "\u90ae\u4ef6",
                 "label": "menu-item"
-              }, 
-              "maxRatio": 0.05, 
+              },
+              "maxRatio": 0.05,
               "expect": {
                 "token": "InfoBg"
-              }, 
+              },
               "tol": 14
             }
-          ], 
+          ],
           "when": [
             {
               "click": {
                 "target": {
-                  "text": "\u90ae\u4ef6", 
+                  "text": "\u90ae\u4ef6",
                   "label": "menu-item"
                 }
               }
-            }, 
+            },
             {
               "wait": 300
-            }, 
+            },
             {
               "key": "down"
-            }, 
+            },
             {
               "wait": 300
             }
-          ], 
-          "name": "\u2193 \u79fb\u52a8\u952e\u76d8\u7126\u70b9\uff08\u90ae\u4ef6\u5e95\u8272\u8fc1\u79fb\u5230\u6587\u4ef6\uff09", 
+          ],
+          "name": "\u2193 \u79fb\u52a8\u952e\u76d8\u7126\u70b9\uff08\u90ae\u4ef6\u5e95\u8272\u8fc1\u79fb\u5230\u6587\u4ef6\uff09",
           "target": {
-            "index": 1, 
+            "index": 1,
             "label": "menu"
           }
-        }, 
+        },
         {
           "then": [
             {
-              "kind": "colorRatio", 
+              "kind": "colorRatio",
               "frac": [
-                0.02, 
-                0.3, 
-                0.06, 
-                0.7
-              ], 
+                0.0,
+                0.25,
+                0.02,
+                0.5
+              ],
               "target": {
-                "text": "\u7528\u6237", 
+                "text": "\u7528\u6237",
                 "label": "menu-item"
-              }, 
-              "minRatio": 0.25, 
-              "tol": 14, 
+              },
+              "minRatio": 0.25,
+              "tol": 14,
               "expect": {
                 "token": "Primary"
               }
-            }, 
+            },
             {
-              "kind": "colorRatio", 
+              "kind": "colorRatio",
               "frac": [
-                0.3, 
-                0.3, 
-                0.5, 
+                0.3,
+                0.3,
+                0.5,
                 0.5
-              ], 
+              ],
               "target": {
-                "text": "\u7528\u6237", 
+                "text": "\u7528\u6237",
                 "label": "menu-item"
-              }, 
-              "minRatio": 0.3, 
-              "tol": 14, 
+              },
+              "minRatio": 0.3,
+              "tol": 14,
               "expect": {
                 "token": "InfoBg"
               }
             }
-          ], 
+          ],
           "when": [
             {
               "click": {
                 "target": {
-                  "text": "\u90ae\u4ef6", 
+                  "text": "\u90ae\u4ef6",
                   "label": "menu-item"
                 }
               }
-            }, 
+            },
             {
               "wait": 300
-            }, 
+            },
             {
               "key": "down"
-            }, 
+            },
             {
               "wait": 200
-            }, 
+            },
             {
               "key": "down"
-            }, 
+            },
             {
               "wait": 200
-            }, 
+            },
             {
               "key": "enter"
-            }, 
+            },
             {
               "wait": 300
             }
-          ], 
-          "name": "\u2193 \u79fb\u5230\u7528\u6237\u518d Enter \u9009\u4e2d\uff08\u6307\u793a\u6761\u4e0e\u9009\u4e2d\u6001\u8fc1\u79fb\uff09", 
+          ],
+          "name": "\u2193 \u79fb\u5230\u7528\u6237\u518d Enter \u9009\u4e2d\uff08\u6307\u793a\u6761\u4e0e\u9009\u4e2d\u6001\u8fc1\u79fb\uff09",
           "target": {
-            "index": 1, 
+            "index": 1,
             "label": "menu"
           }
-        }, 
+        },
         {
           "then": [
             {
-              "kind": "colorRatio", 
+              "kind": "colorRatio",
               "frac": [
-                0.3, 
-                0.3, 
-                0.5, 
+                0.3,
+                0.3,
+                0.5,
                 0.5
-              ], 
+              ],
               "target": {
-                "text": "\u5e03\u5c40\u8bbe\u7f6e", 
+                "text": "\u5e03\u5c40\u8bbe\u7f6e",
                 "label": "menu-item"
-              }, 
-              "minRatio": 0.3, 
-              "tol": 14, 
+              },
+              "minRatio": 0.3,
+              "tol": 14,
               "expect": {
                 "token": "InfoBg"
               }
             }
-          ], 
+          ],
           "when": [
             {
               "click": {
                 "target": {
-                  "text": "\u5bfc\u822a\u914d\u7f6e", 
+                  "text": "\u5bfc\u822a\u914d\u7f6e",
                   "label": "menu-item"
                 }
               }
-            }, 
+            },
             {
               "wait": 300
-            }, 
+            },
             {
               "click": {
                 "target": {
-                  "text": "\u5bfc\u822a\u914d\u7f6e", 
+                  "text": "\u5bfc\u822a\u914d\u7f6e",
                   "label": "menu-item"
                 }
               }
-            }, 
+            },
             {
               "wait": 300
-            }, 
+            },
             {
               "key": "right"
-            }, 
+            },
             {
               "wait": 300
             }
-          ], 
-          "name": "\u5b50\u83dc\u5355\u5361 \u2192 \u5df2\u5c55\u5f00\u7236\u9879\u8fdb\u9996\u5b50\u9879\uff08\u7126\u70b9\u8ddf\u968f\uff09", 
+          ],
+          "name": "\u5b50\u83dc\u5355\u5361 \u2192 \u5df2\u5c55\u5f00\u7236\u9879\u8fdb\u9996\u5b50\u9879\uff08\u7126\u70b9\u8ddf\u968f\uff09",
           "target": {
-            "index": 2, 
+            "index": 2,
             "label": "menu"
           }
-        }, 
+        },
         {
           "then": [
             {
-              "kind": "colorRatio", 
+              "kind": "colorRatio",
               "frac": [
-                0.08, 
-                0.25, 
-                0.5, 
+                0.08,
+                0.25,
+                0.5,
                 0.75
-              ], 
+              ],
               "target": {
-                "text": "\u5e03\u5c40\u8bbe\u7f6e", 
+                "text": "\u5e03\u5c40\u8bbe\u7f6e",
                 "label": "menu-item"
-              }, 
-              "minRatio": 0.05, 
-              "tol": 14, 
+              },
+              "minRatio": 0.05,
+              "tol": 14,
               "expect": {
                 "token": "Primary"
               }
-            }, 
+            },
             {
-              "kind": "colorRatio", 
+              "kind": "colorRatio",
               "frac": [
-                0.3, 
-                0.3, 
-                0.5, 
+                0.3,
+                0.3,
+                0.5,
                 0.5
-              ], 
+              ],
               "target": {
-                "text": "\u5e03\u5c40\u8bbe\u7f6e", 
+                "text": "\u5e03\u5c40\u8bbe\u7f6e",
                 "label": "menu-item"
-              }, 
-              "minRatio": 0.3, 
-              "tol": 14, 
+              },
+              "minRatio": 0.3,
+              "tol": 14,
               "expect": {
                 "token": "InfoBg"
               }
             }
-          ], 
+          ],
           "when": [
             {
               "click": {
                 "target": {
-                  "text": "\u5bfc\u822a\u914d\u7f6e", 
+                  "text": "\u5bfc\u822a\u914d\u7f6e",
                   "label": "menu-item"
                 }
               }
-            }, 
+            },
             {
               "wait": 300
-            }, 
+            },
             {
               "click": {
                 "target": {
-                  "text": "\u5bfc\u822a\u914d\u7f6e", 
+                  "text": "\u5bfc\u822a\u914d\u7f6e",
                   "label": "menu-item"
                 }
               }
-            }, 
+            },
             {
               "wait": 300
-            }, 
+            },
             {
               "key": "right"
-            }, 
+            },
             {
               "wait": 200
-            }, 
+            },
             {
               "key": "enter"
-            }, 
+            },
             {
               "wait": 300
             }
-          ], 
-          "name": "Enter \u9009\u4e2d\u7126\u70b9\u5b50\u9879\uff08\u9009\u4e2d\u6001\u8fc1\u79fb\uff09", 
+          ],
+          "name": "Enter \u9009\u4e2d\u7126\u70b9\u5b50\u9879\uff08\u9009\u4e2d\u6001\u8fc1\u79fb\uff09",
           "target": {
-            "index": 2, 
+            "index": 2,
             "label": "menu"
           }
         }
-      ], 
+      ],
       "name": "\u952e\u76d8\u5bfc\u822a"
     }
-  ], 
-  "id": "menu", 
+  ],
+  "id": "menu",
   "structure": {
-    "apiRows": 7, 
+    "apiRows": 7,
     "sections": [
-      "\u6a2a\u5411\u83dc\u5355", 
-      "\u7eb5\u5411\u83dc\u5355", 
-      "\u5b50\u83dc\u5355\u4e0e\u5206\u7ec4", 
+      "\u6a2a\u5411\u83dc\u5355",
+      "\u7eb5\u5411\u83dc\u5355",
+      "\u5b50\u83dc\u5355\u4e0e\u5206\u7ec4",
       "\u952e\u76d8\u5bfc\u822a"
     ]
   }

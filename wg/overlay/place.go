@@ -139,6 +139,56 @@ func Place(p Placement, anchor geom.Rect, size geom.Size, offset geom.Point) geo
 	return geom.RectXYWH(ax, ay, size.W, size.H)
 }
 
+// placeViewport 把无锚点浮层贴到视口某条边（Message/Notification/Drawer/
+// Modal 等"相对视口"定位）。与 Place 的区别：Place 以锚点矩形为基准算"锚点
+// 上/下/左/右"，无锚点时锚点为零矩形会算出负坐标；这里直接以视口矩形为基准
+// 贴边，并保留默认边距（Toast 顶部留白、右侧通知留白）。
+//
+// Placement 语义映射到视口边：
+//   - BottomStart/Bottom/BottomEnd → 贴视口底缘（左/中/右）
+//   - TopStart/Top/TopEnd         → 贴视口顶缘（左/中/右）
+//   - LeftStart                    → 贴视口左缘、通栏高
+//   - RightStart                   → 贴视口右缘、通栏高
+//   - Center                       → 视口正中
+//   - Point                        → 左上角（+offset）
+func placeViewport(p Placement, vp geom.Rect, size geom.Size, offset geom.Point) Placed {
+	const margin = 16
+	w, h := size.W, size.H
+	left := vp.Min.X
+	top := vp.Min.Y
+	var r geom.Rect
+	switch p {
+	case PlacementTopStart:
+		r = geom.RectXYWH(left+margin+offset.X, top+margin+offset.Y, w, h)
+	case PlacementTop:
+		r = geom.RectXYWH(left+(vp.W()-w)/2+offset.X, top+margin+offset.Y, w, h)
+	case PlacementTopEnd:
+		r = geom.RectXYWH(vp.Max.X-w-margin+offset.X, top+margin+offset.Y, w, h)
+	case PlacementBottomStart:
+		r = geom.RectXYWH(left+margin+offset.X, vp.Max.Y-h-margin-offset.Y, w, h)
+	case PlacementBottom:
+		r = geom.RectXYWH(left+(vp.W()-w)/2+offset.X, vp.Max.Y-h-margin-offset.Y, w, h)
+	case PlacementBottomEnd:
+		r = geom.RectXYWH(vp.Max.X-w-margin+offset.X, vp.Max.Y-h-margin-offset.Y, w, h)
+	case PlacementLeftStart:
+		r = geom.RectXYWH(left+offset.X, top+offset.Y, w, h)
+	case PlacementRightStart:
+		r = geom.RectXYWH(vp.Max.X-w+offset.X, top+offset.Y, w, h)
+	case PlacementCenter:
+		r = geom.RectXYWH(left+(vp.W()-w)/2+offset.X, top+(vp.H()-h)/2+offset.Y, w, h)
+	case PlacementPoint:
+		r = geom.RectXYWH(left+offset.X, top+offset.Y, w, h)
+	default:
+		r = geom.RectXYWH(left+margin+offset.X, top+margin+offset.Y, w, h)
+	}
+	out := Placed{Placement: p, Rect: r}
+	if shifted := shift(r, vp); shifted != r {
+		out.Rect = shifted
+		out.Shifted = true
+	}
+	return out
+}
+
 // Resolve 计算浮层最终矩形：首选 → 翻转 → 挤压。
 //
 // viewport 是可用区域（根空间，通常是窗口客户区）。零矩形表示不限边界。

@@ -359,7 +359,10 @@ func (t *Tree) Build(ctx *ui.BuildContext) *scene.Node {
 			lt.SetMargin(geom.InLTRB(0, (t.RowH-ll.Size.H)/2, 0, 0))
 			row.Add(lt)
 
-			if ctx.Input != nil && (hasKids || loadable || t.OnSelect != nil) {
+			// 所有树行都可交互（antd Tree 节点恒可点：点击选中/展开）。
+			// 此前条件含 `t.OnSelect != nil`，导致未注册回调时**叶子节点
+			// 无命中**——看起来"子节点点不了"（实测 app 商品树）。
+			if ctx.Input != nil {
 				row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "tree-node", Cursor: scene.CursorPointer})
 				key, kids := n.Key, hasKids
 				loadableKey, loadableRow := n.Key, loadable
@@ -386,19 +389,39 @@ func (t *Tree) Build(ctx *ui.BuildContext) *scene.Node {
 						t.OnSelect(key)
 					}
 				}
+				rowIsSelected := n.Key == t.Selected || t.SelectedSet[n.Key]
+				baseBg := geom.Color{}
+				if rowIsSelected {
+					baseBg = th.Color.Selection
+				}
+				// 悬停高亮（antd Tree node hover = colorBgContainer 浅灰底）：
+				// 选中行保持 Selection 底不叠 hover；原地刷不重建。
+				addHover := func(h input.Handler) input.Handler {
+					if !rowIsSelected {
+						h.Enter = func(*input.PointerEvent) {
+							row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover)})
+							row.MarkNeedsPaint()
+						}
+						h.Leave = func(*input.PointerEvent) {
+							row.SetBox(scene.BoxSpec{Fill: scene.Solid(baseBg)})
+							row.MarkNeedsPaint()
+						}
+					}
+					return h
+				}
 				if t.TapDownExec {
 					// 浮层内嵌：tap 配对不可靠，down 即执行。
-					ctx.Input.Set(row, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
+					ctx.Input.Set(row, addHover(input.Handler{Pointer: func(ev *input.PointerEvent) bool {
 						if !ev.Down() {
 							return false
 						}
 						onTap(geom.Point{})
 						return true
-					}})
+					}}))
 				} else {
 					g := &ui.GestureDetector{OnTap: onTap}
 					t.taps = append(t.taps, g)
-					ctx.Input.Set(row, g.Handler())
+					ctx.Input.Set(row, addHover(g.Handler()))
 				}
 			}
 			col.Add(row)

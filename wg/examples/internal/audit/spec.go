@@ -492,6 +492,16 @@ func (r *specRunner) runCase(cs SpecCase) {
 		}
 	}
 	// 基线（colorDelta / 往返对照）。
+	// 抓基线前等一帧落地：case 起始可能紧接上一 case 的 hover/click 重建
+	//（冷启动首个 case 字体缓存未热），固定 sleep 不足时基线读到半旧帧，
+	// 后续 hover 对比的 delta 被稀释到 0.000（button Primary hover 偶发实证）。
+	// 用**单轮**等待（静止窗无脏时不空等双轮 deadline——datepicker 23 case
+	// 每 case 双轮 600ms 累计 ~14s 曾把审计顶出 2 分钟门禁线）。
+	f0 := r.c.PresentStats().Frames
+	deadline := time.Now().Add(120 * time.Millisecond)
+	for r.c.PresentStats().Frames <= f0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
 	r.start = grab(r.c)
 	r.startOff = r.scrollOffset()
 
@@ -530,6 +540,19 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 			return false
 		}
 		n, ok := r.locate(*t)
+		// 浮层项（Mentions 选项/Select 选项/菜单子项等）可能在上一动作
+		// （typeText 触发 @ / hover 展开父面板）之后才出现或落定：高负载
+		// 全量串行时浮层 Show→布局可能晚数拍，单次 locate 抢跑会误判
+		// "目标不存在/不可见"。轮询等待（最多 2s），不削弱断言，只给
+		// 异步出现的浮层项留时间（与 hover 分支同款）。
+		if !ok {
+			deadline := time.Now().Add(2 * time.Second)
+			for !ok && time.Now().Before(deadline) {
+				settleFrames(r.c, 300*time.Millisecond)
+				time.Sleep(80 * time.Millisecond)
+				n, ok = r.locate(*t)
+			}
+		}
 		if !ok || !r.inViewport(n) {
 			// 长页多卡：操作序列中途的目标可能滚出视口（case 锚只保证
 			// 首目标可见）。先滚入再定位，滚不进才算失败。
@@ -569,6 +592,18 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 			return false
 		}
 		n, ok := r.locate(*t)
+		// 浮层项（如 menu 子菜单孙项）可能在上一动作（hover 展开父面板）
+		// 之后才出现/落定：高负载全量串行时面板 Show→布局可能晚数拍。
+		// 轮询等待目标出现（最多 2s），再走可见性兜底——不削弱断言，
+		// 只是给异步出现的浮层项留时间。
+		if !ok {
+			deadline := time.Now().Add(2 * time.Second)
+			for !ok && time.Now().Before(deadline) {
+				settleFrames(r.c, 300*time.Millisecond)
+				time.Sleep(80 * time.Millisecond)
+				n, ok = r.locate(*t)
+			}
+		}
 		if !ok || !r.inViewport(n) {
 			if !r.ensureVisible(*t) {
 				r.add(caseName, "操作", false, "hover 目标不可见："+targetDesc(t))
@@ -1851,20 +1886,42 @@ func (r *specRunner) tplButtonPress(caseName string, t SpecTarget) {
 	rect := n.BoundsInRoot()
 	p := clickPoint(rect, nil)
 	hoverAt(r.c, p.X, p.Y)
+	// hover 只需落一帧（单轮短等，避免双轮空等拖慢审计总时长）。
+	f0 := r.c.PresentStats().Frames
+	deadline := time.Now().Add(150 * time.Millisecond)
+	for r.c.PresentStats().Frames <= f0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
 	time.Sleep(240 * time.Millisecond)
 	before := grab(r.c)
 	injectDown(r.c, p.X, p.Y)
+	// 按下态重建→呈现需要落帧：高负载下固定 150ms 可能抓到 hover 旧帧
+	//（active 色占比 0.007 未达 +0.02 实证）。先等帧推进，再抓；仍不足
+	// 则轮询多等几帧（最多 1.5s），不削弱断言。
+	f1 := r.c.PresentStats().Frames
+	d2 := time.Now().Add(150 * time.Millisecond)
+	for r.c.PresentStats().Frames <= f1 && time.Now().Before(d2) {
+		time.Sleep(20 * time.Millisecond)
+	}
 	time.Sleep(150 * time.Millisecond)
+	active, ok := tokenColor("PrimaryActive")
+	if !ok {
+		injectUp(r.c, p.X, p.Y)
+		injectLeave(r.c)
+		r.add(caseName, "template:button-press", false, "主题 token 缺失")
+		return
+	}
 	mid := grab(r.c)
+	pollDeadline := time.Now().Add(1500 * time.Millisecond)
+	for colorRatioOf(mid, rect, active, 40) < 0.02 && time.Now().Before(pollDeadline) {
+		settleFrames(r.c, 200*time.Millisecond)
+		time.Sleep(100 * time.Millisecond)
+		mid = grab(r.c)
+	}
 	injectUp(r.c, p.X, p.Y)
 	injectLeave(r.c)
 	time.Sleep(200 * time.Millisecond)
 
-	active, ok := tokenColor("PrimaryActive")
-	if !ok {
-		r.add(caseName, "template:button-press", false, "主题 token 缺失")
-		return
-	}
 	rBefore := colorRatioOf(before, rect, active, 40)
 	rMid := colorRatioOf(mid, rect, active, 40)
 	pass := rMid-rBefore >= 0.02

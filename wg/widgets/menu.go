@@ -33,10 +33,13 @@ import (
 type MenuMode uint8
 
 const (
-	// MenuHorizontal 横向（顶部导航）：选中底部主色指示条。
-	MenuHorizontal MenuMode = iota
 	// MenuVertical 纵向（侧边导航）：选中左侧 3px 主色指示条 + 浅主色底。
-	MenuVertical
+	// **零值即纵向**——对齐 antd Menu.mode 默认值 "vertical"（未设 mode 时
+	// 得到纵向菜单；横向需显式 MenuHorizontal）。此前零值是横向，与 antd
+	// 相反，导致"不设 mode 就得到横排菜单"的标准用法陷阱。
+	MenuVertical MenuMode = iota
+	// MenuHorizontal 横向（顶部导航）：选中底部主色指示条。
+	MenuHorizontal
 )
 
 // MenuItem 是菜单项。
@@ -387,12 +390,19 @@ func (mi *menuItem) Build(ctx *ui.BuildContext) *scene.Node {
 	if m.Mode == MenuVertical {
 		row := scene.Flex(scene.Horizontal, th.Space.SM).SetCrossAlign(scene.CrossCenter)
 		row.SetHeight(40)
+		// 行铺满菜单宽（antd 纵向菜单项整行高亮——选中/hover 底色与菜单等宽，
+		// 不是只包住文字；此前行按内容收窄，高亮块只有文字宽）。
+		if m.Width > 0 {
+			row.SetWidth(m.Width)
+		}
 		// 焦点项（antd roving focus 视觉）：浅主色底——与选中同色系，
 		// 但左指示条不动（指示条只跟 Selected）；非焦点项才画 hover 底。
 		focused := m.FocusedKey == mi.key
 		bg := geom.Color{}
 		if active || focused {
 			bg = th.Color.InfoBg // antd 选中/焦点浅主色底
+		} else if mi.pressed {
+			bg = th.Color.SurfaceActive // 按下反馈（antd item active 底更深）
 		} else if mi.hover {
 			bg = th.Color.FillHover
 		}
@@ -453,8 +463,9 @@ func (mi *menuItem) Build(ctx *ui.BuildContext) *scene.Node {
 			node.MarkNeedsPaint()
 		})
 		// 点击跟随焦点（roving tabindex——antd 键盘鼠标焦点统一）+ 自请
-		// 焦点（键盘注入先 click 聚焦——Input 同款链路）。
-		h := mi.tapHandler(ctx, false, func() {
+		// 焦点（键盘注入先 click 聚焦——Input 同款链路）。用 tapHandlerPressed
+		// 追踪按下态（antd 点击瞬间底色加深反馈）。
+		h := mi.tapHandlerPressed(ctx, false, func() {
 			m.FocusedKey = mi.key
 			if isParent {
 				// 父项点击=切换展开（antd inline SubMenu）。

@@ -25,7 +25,7 @@ func main() {
 		ID: "message", Title: "Message 全局提示", Group: doc.GroupFeedback,
 		What: []string{
 			"全局消息：顶部居中白底圆角浮层，语义色图标+文本（BandToast 层带）",
-			"自动消失（DismissTimeout，默认 3s）；重复显示先关前一条（单例语义）",
+			"自动消失（DismissTimeout，默认 3s）；多条纵向堆叠、各自超时逐个消失（antd 堆叠语义）",
 			"loading 类型图标旋转（Spin 组合复用）",
 		},
 		Demos: []doc.Demo{

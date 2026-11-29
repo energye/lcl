@@ -114,6 +114,16 @@ func (w *Input) Editor() *input.TextEditor {
 	return w.editor
 }
 
+// Composing 报告当前是否处于 IME 组合态（组合串未提交）。
+// 供嵌入组件（Transfer 搜索过滤等）在组合期跳过昂贵重建——组合期每键
+// 都触发全树重建是 IME 输入卡顿的根因。
+func (w *Input) Composing() bool {
+	if w.editor == nil {
+		return false
+	}
+	return !w.editor.Value().Composing.IsEmpty()
+}
+
 // FocusNode 返回持久焦点节点（焦点管理/诊断用）。
 func (w *Input) FocusNode() *input.FocusNode {
 	if w.focus == nil {
@@ -540,6 +550,12 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 			}
 			if ctx.Focus != nil && w.focus != nil {
 				ctx.Focus.Focus(w.focus)
+			}
+			// 首次点击即绑定文本编辑器（IME）：不能只靠 FocusIn 回调——
+			// 真实窗里聚焦触发的重建与 FocusIn 时序存在错位，首次点击可能
+			// 只聚焦未绑定编辑器，表现为"点一次不能输入、要再点一次"。
+			if ctx.SetTextEditor != nil {
+				ctx.SetTextEditor(e)
 			}
 			// 点击定位光标：仅当 root==输入框本体（无 addon/字数行）时
 			// ev.Pos 才相对输入框；多行暂不支持按行定位。

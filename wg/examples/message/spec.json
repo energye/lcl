@@ -114,33 +114,6 @@
               }
             }
           ]
-        },
-        {
-          "name": "再次点击同按钮单例（先关前一条再开）",
-          "target": {
-            "label": "button",
-            "text": "显示错误"
-          },
-          "when": [
-            {
-              "click": {}
-            },
-            {
-              "wait": 200
-            },
-            {
-              "click": {}
-            },
-            {
-              "wait": 300
-            }
-          ],
-          "then": [
-            {
-              "kind": "overlay",
-              "count": 1
-            }
-          ]
         }
       ]
     }

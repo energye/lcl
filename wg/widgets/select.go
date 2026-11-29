@@ -398,6 +398,21 @@ func (s *Select) show(ctx *ui.BuildContext, anchor *scene.Node) {
 func (s *Select) popupContent(ctx *ui.BuildContext, rowH float32) *scene.Node {
 	th := ctx.ThemeOr()
 	col := scene.Flex(scene.Vertical, 0).SetWidth(s.Width)
+	// 弹层底板：白底+边框+圆角+阴影（antd 下拉浮层）。此前根节点无背景，
+	// 选项行只画文字 → 浮层透明，后方正文透出与选项文字叠在一起（实测
+	// "下拉后除了菜单内容，背景文本也显示在里面没遮挡"）。
+	col.SetBox(scene.BoxSpec{
+		Fill:   scene.Solid(th.Color.Surface),
+		Border: scene.Stroke(th.Color.Border, 1),
+		Radius: th.Radius.SM,
+		Shadow: func() *scene.ShadowSpec {
+			if len(th.Elevation) > 1 {
+				e := th.Elevation[1]
+				return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
+			}
+			return nil
+		}(),
+	})
 
 	if s.ShowSearch {
 		search := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface), Border: scene.Stroke(th.Color.Border, 1), Radius: th.Radius.SM}).
@@ -522,7 +537,22 @@ func (s *Select) optionsColumn(ctx *ui.BuildContext, rowH float32) *scene.Node {
 		}}
 		s.taps = append(s.taps, og)
 		if ctx.Input != nil {
-			ctx.Input.Set(item, og.Handler())
+			h := og.Handler()
+			// 悬停高亮（antd optionActiveBg 浅灰底）：原地刷不重建；选中项
+			// 保持 Selection 底不叠 hover（与 antd 一致）。
+			if !selected {
+				base := th.Color.Surface
+				item.SetBox(scene.BoxSpec{Fill: scene.Solid(base)})
+				h.Enter = func(*input.PointerEvent) {
+					item.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover)})
+					item.MarkNeedsPaint()
+				}
+				h.Leave = func(*input.PointerEvent) {
+					item.SetBox(scene.BoxSpec{Fill: scene.Solid(base)})
+					item.MarkNeedsPaint()
+				}
+			}
+			ctx.Input.Set(item, h)
 		}
 		col.Add(item)
 	}

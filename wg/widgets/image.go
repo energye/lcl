@@ -196,21 +196,37 @@ func (im *Image) openPreview(ctx *ui.BuildContext, anchor *scene.Node, th *theme
 	tx := (pw - toolW) / 2
 	ty := ph - 40
 	for _, t := range tools {
+		// 工具按钮：圆角热区盒（hover 时浅白底反馈，antd 图片预览工具栏形态）。
+		// 此前只是裸图标，无 hover/按下视觉（实测"预览按钮没有鼠标互动效果"）。
+		btn := scene.Box(scene.BoxSpec{Radius: 4}).SetSize2(toolSize, toolSize)
 		ic := (&Icon{Name: t.icon, Size: 16, Color: geom.RGBA(255, 255, 255)}).Build(ctx)
 		ic.SetPositionKeepSize(true)
-		ic.SetStackPosition(geom.Pt(tx, ty))
-		ic.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: t.label, Cursor: scene.CursorPointer})
+		ic.SetStackPosition(geom.Pt((toolSize-16)/2, (toolSize-16)/2))
+		btn.Add(ic)
+		btn.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: t.label, Cursor: scene.CursorPointer})
+		btn.SetStackPosition(geom.Pt(tx, ty))
+		btn.SetPositionKeepSize(true)
 		if ctx.Input != nil {
 			act := t.act
-			ctx.Input.Set(ic, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-				if !ev.Down() {
-					return false
-				}
-				act()
-				return true
-			}})
+			ctx.Input.Set(btn, input.Handler{
+				Pointer: func(ev *input.PointerEvent) bool {
+					if !ev.Down() {
+						return false
+					}
+					act()
+					return true
+				},
+				Enter: func(*input.PointerEvent) {
+					btn.SetBox(scene.BoxSpec{Fill: scene.Solid(geom.RGBAa(255, 255, 255, 40)), Radius: 4})
+					btn.MarkNeedsPaint()
+				},
+				Leave: func(*input.PointerEvent) {
+					btn.SetBox(scene.BoxSpec{Radius: 4})
+					btn.MarkNeedsPaint()
+				},
+			})
 		}
-		box.Add(ic)
+		box.Add(btn)
 		tx += toolSize + gap
 	}
 

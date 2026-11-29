@@ -1,0 +1,69 @@
+{
+  "sections": [
+    {
+      "cases": [
+        {
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "app"
+              }
+            },
+            {
+              "text": "App 组合暴露反馈宿主",
+              "kind": "text",
+              "target": {
+                "label": "app"
+              }
+            }
+          ],
+          "name": "应用内容存在",
+          "target": {
+            "label": "app"
+          }
+        },
+        {
+          "then": [
+            {
+              "count": 1,
+              "kind": "overlay"
+            },
+            {
+              "text": "保存成功：所有更改已同步",
+              "kind": "text",
+              "target": {
+                "label": "message"
+              }
+            }
+          ],
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "text": "触发全局消息",
+                  "label": "button"
+                }
+              }
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "name": "点按钮弹全局消息（BandToast）",
+          "target": {
+            "label": "app"
+          }
+        }
+      ],
+      "name": "消息注入"
+    }
+  ],
+  "id": "app-container",
+  "structure": {
+    "apiRows": 4,
+    "sections": [
+      "消息注入"
+    ]
+  }
+}

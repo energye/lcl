@@ -1,66 +1,157 @@
 {
   "id": "app",
   "structure": {
-    "apiRows": 4,
-    "sections": [
-      "消息注入"
-    ]
+    "sections": ["数据总览"],
+    "minElements": 6
   },
   "sections": [
     {
-      "name": "消息注入",
+      "name": "菜单导航",
       "cases": [
         {
-          "name": "应用内容存在",
-          "target": {
-            "label": "app"
-          },
+          "name": "进入订单管理页",
+          "target": { "label": "menu-item", "text": "订单管理" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
           "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "app"
-              }
-            },
-            {
-              "kind": "text",
-              "text": "App 组合暴露反馈宿主",
-              "target": {
-                "label": "app"
-              }
-            }
+            { "kind": "text", "text": "全部订单", "target": { "label": "scroll" } },
+            { "kind": "text", "text": "批量发货", "target": { "label": "scroll" } }
           ]
         },
         {
-          "name": "点按钮弹全局消息（BandToast）",
-          "target": {
-            "label": "app"
-          },
+          "name": "进入商品库页",
+          "target": { "label": "menu-item", "text": "商品库" },
           "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "button",
-                  "text": "触发全局消息"
-                }
-              }
-            },
-            {
-              "wait": 300
-            }
+            { "click": {} },
+            { "wait": 300 }
           ],
           "then": [
-            {
-              "kind": "overlay",
-              "count": 1
-            },
-            {
-              "kind": "text",
-              "text": "保存成功：所有更改已同步",
-              "target": {
-                "label": "message"
-              }
-            }
+            { "kind": "text", "text": "商品详情", "target": { "label": "scroll" } },
+            { "kind": "text", "text": "价格与库存", "target": { "label": "scroll" } }
+          ]
+        },
+        {
+          "name": "进入报表分析页",
+          "target": { "label": "menu-item", "text": "报表分析" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "text", "text": "生成报表", "target": { "label": "scroll" } },
+            { "kind": "text", "text": "各渠道销售占比", "target": { "label": "scroll" } }
+          ]
+        },
+        {
+          "name": "进入系统设置页",
+          "target": { "label": "menu-item", "text": "系统设置" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "text", "text": "店铺名称", "target": { "label": "scroll" } },
+            { "kind": "text", "text": "安全库存线", "target": { "label": "scroll" } }
+          ]
+        },
+        {
+          "name": "进入权限成员页",
+          "target": { "label": "menu-item", "text": "权限成员" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "text", "text": "批量导入", "target": { "label": "scroll" } },
+            { "kind": "text", "text": "角色说明", "target": { "label": "scroll" } }
+          ]
+        },
+        {
+          "name": "返回数据总览页",
+          "target": { "label": "menu-item", "text": "数据总览" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "text", "text": "今日订单", "target": { "label": "scroll" } },
+            { "kind": "text", "text": "最近动态", "target": { "label": "scroll" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "组件呈现",
+      "cases": [
+        {
+          "name": "统计卡与标签存在",
+          "target": { "label": "tag", "text": "↑ 12.5%" },
+          "then": [
+            { "kind": "exists", "target": { "label": "statistic" }, "count": 4 },
+            { "kind": "exists", "count": 1 }
+          ]
+        },
+        {
+          "name": "页头刷新按钮弹全局消息",
+          "target": { "label": "button", "text": "刷新" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 },
+            { "kind": "text", "text": "已刷新", "target": { "label": "message" } }
+          ]
+        },
+        {
+          "name": "页头导出按钮弹全局消息",
+          "target": { "label": "button", "text": "导出" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 },
+            { "kind": "text", "text": "已导出", "target": { "label": "message" } }
+          ]
+        },
+        {
+          "name": "翻页高亮迁移到第 2 页",
+          "target": { "label": "page", "text": "2" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "colorDelta", "target": { "label": "page", "text": "2" }, "minRatio": 0.2 }
+          ]
+        },
+        {
+          "name": "订单页仅看今日复选框可切换",
+          "target": { "label": "menu-item", "text": "订单管理" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 },
+            { "click": { "target": { "label": "checkbox" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "colorDelta", "target": { "label": "checkbox" }, "minRatio": 0.15 }
+          ]
+        },
+        {
+          "name": "商品库分类树子项可点选",
+          "target": { "label": "menu-item", "text": "商品库" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 },
+            { "click": { "target": { "label": "tree-node", "text": "数码" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "colorDelta", "target": { "label": "tree-node", "text": "数码" }, "minRatio": 0.1 }
           ]
         }
       ]

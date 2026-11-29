@@ -86,7 +86,10 @@ func (m *Mentions) Build(ctx *ui.BuildContext) *scene.Node {
 			m.OnChange(s)
 		}
 		// 触发判定：文本末尾为 '@' → 弹选项浮层。
-		if len(s) > 0 && s[len(s)-1] == '@' && !m.panelOpen {
+		// 自愈：panelOpen 与 handle 可能不一致（Show 异常返回 0 时 panelOpen
+		// 被置 true 却无浮层登记）——只看 panelOpen 会让"再打 @ 不弹"，
+		// rows 陈旧又让 ↓↓Enter 落空。handle==0 也视为未开，重开。
+		if len(s) > 0 && s[len(s)-1] == '@' && (!m.panelOpen || m.handle == 0) {
 			m.activeIdx = -1
 			m.openPanel(ctx, inputNode)
 		}
@@ -183,12 +186,17 @@ func (m *Mentions) Close() {
 
 // openPanel 弹选项浮层（锚=Input 节点）。
 func (m *Mentions) openPanel(ctx *ui.BuildContext, anchor *scene.Node) {
-	if m.handle != 0 || ctx == nil || ctx.Overlay == nil {
+	if ctx == nil || ctx.Overlay == nil {
 		return
+	}
+	// 已有登记浮层：先收起，按"重开"处理（切换分支语义——避免 panelOpen
+	// 与 handle 不一致时旧面板残留挡住新面板）。无登记则直接建。
+	if m.handle != 0 {
+		ctx.Overlay.Close(m.handle)
+		m.handle = 0
 	}
 	th := ctx.ThemeOr()
 	m.curTh = th
-	m.panelOpen = true
 	m.activeIdx = -1
 	m.rows = m.rows[:0]
 	w := m.Width
@@ -225,7 +233,7 @@ func (m *Mentions) openPanel(ctx *ui.BuildContext, anchor *scene.Node) {
 		panel.Add(row)
 		m.rows = append(m.rows, mentionsRow{node: row, txt: txt, src: opt, layout: l})
 	}
-	m.handle = ctx.Overlay.Show(overlay.Entry{
+	h := ctx.Overlay.Show(overlay.Entry{
 		Band:      theme.BandPopup,
 		Anchor:    overlay.NodeAnchor(anchor),
 		Placement: overlay.PlacementBottomStart,
@@ -238,6 +246,10 @@ func (m *Mentions) openPanel(ctx *ui.BuildContext, anchor *scene.Node) {
 		},
 		Build: func() *scene.Node { return panel },
 	})
+	// panelOpen 只在真正登记成功后置位：Show 返回 0（逻辑错误/无宿主）
+	// 时保持关闭态，下一次 @ 仍能重试。
+	m.handle = h
+	m.panelOpen = h != 0
 }
 
 // pick 选中选项：去掉触发 '@'、插入 "@label "，经 Input 重建同步文本。

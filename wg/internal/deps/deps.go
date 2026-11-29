@@ -109,7 +109,8 @@ var rules = map[string]ruleSet{
 	// 录制图形（Spin/图表），与 ui 层同级放行；不得碰 GDI 句柄。
 	"widgets": {allow: set("geom", "input", "overlay", "render", "scene", "text", "theme", "ui")},
 	// widgets/chart 与 widgets 同级：图表也是组件，只多一层数据映射。
-	"widgets/chart": {allow: set("geom", "render", "scene", "text", "theme", "ui")},
+	// input 用于图表指针悬停交互（BarChart/PieChart 的 hover 高亮/取值提示）。
+	"widgets/chart": {allow: set("geom", "input", "render", "scene", "text", "theme", "ui")},
 	// compat 是旧 API 门面，转发到新组件。
 	"compat": {allow: set("geom", "scene", "ui", "widgets")},
 	// migration 是示例组合层：把三个旧示例重建为组件场景，允许依赖组件与渲染基础。

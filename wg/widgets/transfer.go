@@ -49,6 +49,9 @@ type Transfer struct {
 	TargetKeys []string // 右栏的 Key 集
 	OnChange   func(targetKeys []string, dir TransferDirection, moveKeys []string)
 	Width      float32 // 单栏宽（默认 220）
+	// Height 栏内列表视口高（antd Transfer 列表固定高、内容溢出内部滚动）。
+	// <=0 时按默认 200；两栏等高（内容多少不影响栏高）。
+	Height float32
 
 	// ShowSearch 搜索框（antd showSearch）：两侧面板顶部输入框过滤列表。
 	ShowSearch bool
@@ -61,6 +64,8 @@ type Transfer struct {
 	OnSearch func(direction string, value string)
 	// ShowSelectAll header 全选勾选框（antd showSelectAll，默认 true）。
 	ShowSelectAll bool
+	// Disabled 整组件禁用（antd disabled）：两侧不可勾选/移动，视觉灰置。
+	Disabled bool
 
 	checked map[string]bool
 	// checks 池化复选框实例（跨 Build 持有——hover 态不丢，Tree.Checkable 先例）。
@@ -71,6 +76,9 @@ type Transfer struct {
 	searchL, searchR string
 	searches         map[string]*Input
 	selAlls          map[string]*Checkbox
+	// 两侧列表滚动视口池化（跨 Build 持有——否则每次重建（点选/搜索）
+	// 新建 Scroll、Offset 归零，滚动条自动跳回顶部）。
+	scrolls map[string]*Scroll
 }
 
 // NewTransfer 创建穿梭框。
@@ -78,7 +86,7 @@ func NewTransfer(items []TransferItem) *Transfer {
 	return &Transfer{DataSource: items, Width: 220, ShowSelectAll: true,
 		checked: map[string]bool{}, checks: map[string]*Checkbox{},
 		opBtns: map[string]*Button{}, searches: map[string]*Input{},
-		selAlls: map[string]*Checkbox{}}
+		selAlls: map[string]*Checkbox{}, scrolls: map[string]*Scroll{}}
 }
 
 // isTarget key 是否在右栏。
@@ -178,6 +186,12 @@ func (t *Transfer) setSearch(side, value string) {
 	}
 	if t.OnSearch != nil {
 		t.OnSearch(t.sideDir(side), value)
+	}
+	// IME 组合期（拼音未提交）不重建：组合串每键都触发 OnChanged，若每次都
+	// 重建整个 Transfer（两侧列表+表头+全部项）输入会非常卡。组合期只记值，
+	// 提交（组合结束）那一次再过滤重建。
+	if si := t.searches[side]; si != nil && si.Composing() {
+		return
 	}
 	// 延迟重建列表（击键分发内直接重建扰动输入焦点——DatePicker
 	// refreshPanel 同款教训）。
@@ -367,15 +381,44 @@ func (t *Transfer) buildSide(ctx *ui.BuildContext, th *theme.Data, side, title, 
 		body.Add(si.Build(ctx))
 	}
 
-	// 项列表（搜索过滤后）。
+	// 项列表（搜索过滤后）：固定视口高、内容溢出内部滚动（两栏等高）。
+	list := scene.Flex(scene.Vertical, 0)
+	list.SetWidth(w)
 	for _, it := range vis {
 		it := it
-		body.Add(t.buildItem(ctx, th, it, itemLabel, w))
+		list.Add(t.buildItem(ctx, th, it, itemLabel, w))
 	}
+	h := t.Height
+	if h <= 0 {
+		h = 200
+	}
+	listH := h
+	if t.ShowSearch {
+		listH -= 40 // 搜索行占位，列表视口相应减高，整体等高
+		if listH < 80 {
+			listH = 80
+		}
+	}
+	// 池化 Scroll：跨 Build 持有，保留滚动偏移（点选/搜索重建后不归位）。
+	scroll, ok := t.scrolls[side]
+	if !ok {
+		scroll = &Scroll{Axis: scene.Vertical}
+		t.scrolls[side] = scroll
+	}
+	scroll.Width = w
+	scroll.Height = listH
+	scroll.Child = nodeFnT(func(*ui.BuildContext) *scene.Node { return list })
+	scrollNode := scroll.Build(ctx)
+	body.Add(scrollNode)
 	body.SetHit(scene.HitSpec{Label: "transfer-list-" + side})
 	col.Add(body)
 	return col
 }
+
+// nodeFnT 把已构建节点包成 ui.Widget（Transfer 列表滚动内容复用）。
+type nodeFnT func(*ui.BuildContext) *scene.Node
+
+func (f nodeFnT) Build(ctx *ui.BuildContext) *scene.Node { return f(ctx) }
 
 // buildItem 构建列表项：Checkbox 勾选 + 标题（点行整体切换）。
 func (t *Transfer) buildItem(ctx *ui.BuildContext, th *theme.Data, it TransferItem,
@@ -386,33 +429,46 @@ func (t *Transfer) buildItem(ctx *ui.BuildContext, th *theme.Data, it TransferIt
 	row.SetPadding(geom.InLTRB(10, 0, 10, 0))
 
 	checked := t.checked[it.Key]
+	// 选中项背景高亮（antd Transfer 勾选项浅色底）——给"选中后视觉反馈"。
+	if checked {
+		row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.Selection), Radius: th.Radius.SM})
+	}
 	cb, ok := t.checks[it.Key]
 	if !ok {
 		cb = NewCheckbox("", false)
 		t.checks[it.Key] = cb
 	}
 	cb.Checked = checked
+	cb.Disabled = t.Disabled
 	cb.OnChange = func(on bool) {
+		if t.Disabled {
+			return
+		}
 		t.checked[it.Key] = on
 		t.MarkDirty()
 	}
-	cbWrap := scene.Flex(scene.Horizontal, 0)
+	// checkbox 垂直居中：包一层 CrossCenter 的行（16px 勾选框在 32px 行内居中，
+	// 修正"勾选框偏上未与文本同行"）。
+	cbWrap := scene.Flex(scene.Horizontal, 0).SetCrossAlign(scene.CrossCenter).SetHeight(32)
 	cbWrap.Add(cb.Build(ctx))
 	row.Add(cbWrap)
 
+	txtColor := th.Color.Text
+	if t.Disabled {
+		txtColor = th.Color.BorderStrong
+	}
 	il := text.LayoutText(it.Title, text.DefaultFont(th.Font.SizeBase), text.Options{})
-	nameTxt := scene.Text(scene.TextSpec{Src: it.Title, Layout: il, Color: th.Color.Text})
-	nameTxt.SetMargin(geom.InLTRB(0, (32-il.Size.H)/2, 0, 0))
+	nameTxt := scene.Text(scene.TextSpec{Src: it.Title, Layout: il, Color: txtColor})
 	nameWrap := scene.Box(scene.BoxSpec{})
 	nameWrap.Add(nameTxt)
 	nameWrap.SetFlex(1, scene.FlexTight)
 	nameWrap.SetHit(scene.HitSpec{Label: "transfer-name"})
 	row.Add(nameWrap)
 
-	row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: itemLabel, Cursor: scene.CursorPointer})
+	row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: itemLabel, Cursor: scene.CursorPointer, Disabled: t.Disabled})
 	if ctx.Input != nil {
 		ctx.Input.Set(row, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-			if !ev.Down() {
+			if !ev.Down() || t.Disabled {
 				return false
 			}
 			// 点行切换勾选（down 即执行——与浮层项语义一致）。

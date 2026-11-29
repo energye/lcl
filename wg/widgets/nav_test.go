@@ -56,19 +56,16 @@ func TestTabsIndicatorAnim(t *testing.T) {
 	if g1.x != w0+gap {
 		t.Fatalf("第 1 页签 x 应为 %v，got %v", w0+gap, g1.x)
 	}
-	// 启动动画：状态机置位、时长归零（rig ctx 无 Scheduler 请求被跳过
-	// 但 anim.Forward dur>0 会等待 Step——直接归零验证 ReduceMotion 路径）。
+	// 启动动画：ReduceMotion 时时长归零→直接落终态（animating=false）。
 	r.ctx.Media.ReduceMotion = true
 	tabs.prevActive = 0
 	tabs.Active = 1
 	tabs.startIndicatorAnim(r.ctx)
-	if !tabs.animating || tabs.prevActive != 0 {
-		t.Fatalf("动画未启动: animating=%v prev=%d", tabs.animating, tabs.prevActive)
+	if tabs.prevActive != 0 || tabs.lastActive != 1 {
+		t.Fatalf("动画起点记录错误: prev=%d last=%d", tabs.prevActive, tabs.lastActive)
 	}
-	// ReduceMotion→Motion 归零：Forward 立即落终值（Controller 零时长
-	// 语义），不需要等待 Step。
-	if tabs.anim.Value() != 1 || tabs.anim.Status() != ui.AnimCompleted {
-		t.Fatalf("归零时长应直落终值 1（completed），got v=%v st=%v", tabs.anim.Value(), tabs.anim.Status())
+	if tabs.animating || tabs.animDur != 0 {
+		t.Fatalf("ReduceMotion 应时长归零直落: animating=%v dur=%v", tabs.animating, tabs.animDur)
 	}
 }
 

@@ -52,6 +52,27 @@ func (b *Scrollbar) SetValue(v float32) {
 	b.syncThumb()
 }
 
+// syncThumb 用 SetStackPosition（布局）挪滑块——面板构造期（Scroll.Build
+// 设 bar.Value 后由 placeScroll 定位）依赖这条布局路径。滚轮/拖动的高频
+// 路径走 emit/syncThumbPaint（paint-only），不阻断滚动 blit。
+
+// SetValuePaint 高频滚动路径专用（滚轮/程序化滚动）：只 paint-only 挪滑块，
+// 不 MarkNeedsLayout——否则布局脏冒泡到滚动视口祖先，阻断滚动 blit，退化成
+// 整视口重画。面板构造仍用 SetValue（布局路径，滑块随 placeScroll 定位）。
+func (b *Scrollbar) SetValuePaint(v float32) {
+	if v < 0 {
+		v = 0
+	}
+	if v > b.Max {
+		v = b.Max
+	}
+	if v == b.Value {
+		return
+	}
+	b.Value = v
+	b.syncThumbPaint()
+}
+
 func (b *Scrollbar) thumbGeometry() (pos, length float32) {
 	length = b.trackLen
 	content := b.Viewport + b.Max

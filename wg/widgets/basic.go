@@ -427,7 +427,8 @@ func (s *Scroll) Build(ctx *ui.BuildContext) *scene.Node {
 			s.view.SetScrollOffset(next)
 		}
 		if s.bar != nil {
-			s.bar.SetValue(next)
+			// 高频滚动用 paint-only 挪滑块：SetValue（布局）会阻断滚动 blit。
+			s.bar.SetValuePaint(next)
 		}
 		if ctx.RequestFrame != nil {
 			ctx.RequestFrame()

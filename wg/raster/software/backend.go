@@ -142,7 +142,7 @@ func (b *Backend) Draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Re
 			if paint == nil {
 				continue
 			}
-			st := b.fillRect(dst, cmd.Rect, paint, cur)
+			st := b.fillRect(dst, cmd.Rect, cmd.Matrix, paint, cur)
 			total.Add(st)
 
 		case render.OpFillPath:
@@ -239,7 +239,7 @@ func (b *Backend) strokePath(dst *raster.Backing, path *render.Path, m geom.Matr
 // 一屏 1440×880 的清屏如果走逐像素路径要 6.4ms，批量铺只要 0.6ms，
 // 而清屏正是每帧面积最大的一条指令（见 05-API-ROADMAP.md §12）。
 // 边带（左/右各 ≤1 列、上/下各 ≤1 行）仍然逐像素算，保证亚像素精度不变。
-func (b *Backend) fillRect(dst *raster.Backing, r geom.Rect, paint *render.Paint, clip geom.Rect) raster.Stats {
+func (b *Backend) fillRect(dst *raster.Backing, r geom.Rect, m geom.Matrix, paint *render.Paint, clip geom.Rect) raster.Stats {
 	r = r.Intersect(clip)
 	if r.IsEmpty() {
 		return raster.Stats{}
@@ -267,11 +267,22 @@ func (b *Backend) fillRect(dst *raster.Backing, r geom.Rect, paint *render.Paint
 	// 有路径蒙版时不能走"批量铺内接块"的快速路径：逐像素覆盖率要乘蒙版。
 	if b.mask != nil {
 		p := render.NewPath().AddRect(r)
-		return b.fillPath(dst, p, geom.Identity, paint, clip)
+		return b.fillPath(dst, p, m, paint, clip)
 	}
 
 	var st raster.Stats
 	shader := paint.Shader
+	// 渐变端点用**局部坐标**定义，而这里 r 已是设备坐标（recorder 用矩阵
+	// 映射过）。采样前必须把设备像素位置经逆矩阵映射回局部坐标，否则浮层
+	// 偏移到非原点处时渐变 t 全部钳到端点（实测取色面板偏移后全黑）。
+	var inv geom.Matrix
+	if shader != nil {
+		var ok bool
+		inv, ok = m.Invert()
+		if !ok {
+			inv = geom.Identity
+		}
+	}
 	base := paint.Color.PremulBGRA()
 	opaque := paint.IsOpaque()
 	sr0 := (base >> 16) & 0xFF
@@ -293,11 +304,11 @@ func (b *Backend) fillRect(dst *raster.Backing, r geom.Rect, paint *render.Paint
 		n := ix1 - ix0
 		switch {
 		case shader != nil:
-			// 渐变横向变化，只能逐像素采样
+			// 渐变横向变化，只能逐像素采样（设备像素→局部坐标再采样）。
 			for y := iy0; y < iy1; y++ {
 				row := dst.Row(y)
 				for x := ix0; x < ix1; x++ {
-					lp := geom.Pt(float32(x)+0.5, float32(y)+0.5)
+					lp := inv.MapPoint(geom.Pt(float32(x)+0.5, float32(y)+0.5))
 					col := shader.Sample(shader.GradientT(lp))
 					cr, cg, cb, ca := premulScaled(col, 255)
 					row[x] = blendPremul(row[x], cr, cg, cb, ca)
@@ -337,12 +348,12 @@ func (b *Backend) fillRect(dst *raster.Backing, r geom.Rect, paint *render.Paint
 		if y >= iy0 && y < iy1 {
 			continue
 		}
-		coverRow(dst, r, y, x0, x1, base, opaque, shader, &st)
+		coverRow(dst, r, y, x0, x1, base, opaque, shader, inv, &st)
 	}
 	// 内部行的左右边带：通常各只有 1 列
 	for y := iy0; y < iy1; y++ {
-		coverRow(dst, r, y, x0, ix0, base, opaque, shader, &st)
-		coverRow(dst, r, y, ix1, x1, base, opaque, shader, &st)
+		coverRow(dst, r, y, x0, ix0, base, opaque, shader, inv, &st)
+		coverRow(dst, r, y, ix1, x1, base, opaque, shader, inv, &st)
 	}
 	return st
 }
@@ -350,7 +361,7 @@ func (b *Backend) fillRect(dst *raster.Backing, r geom.Rect, paint *render.Paint
 // coverRow 把矩形 r 在第 y 行的 [xa,xb) 列按解析覆盖率混合进 dst。
 //
 // 只在边带上调用：内部像素已由 fillRect 批量铺过，这里再写会重复混合。
-func coverRow(dst *raster.Backing, r geom.Rect, y, xa, xb int, base uint32, opaque bool, shader *render.Shader, st *raster.Stats) {
+func coverRow(dst *raster.Backing, r geom.Rect, y, xa, xb int, base uint32, opaque bool, shader *render.Shader, inv geom.Matrix, st *raster.Stats) {
 	if xa >= xb {
 		return
 	}
@@ -373,7 +384,7 @@ func coverRow(dst *raster.Backing, r geom.Rect, y, xa, xb int, base uint32, opaq
 			continue
 		}
 		if shader != nil {
-			lp := geom.Pt(float32(x)+0.5, float32(y)+0.5)
+			lp := inv.MapPoint(geom.Pt(float32(x)+0.5, float32(y)+0.5))
 			col := shader.Sample(shader.GradientT(lp))
 			cr, cg, cb, ca := premulScaled(col, a)
 			row[x] = blendPremul(row[x], cr, cg, cb, ca)

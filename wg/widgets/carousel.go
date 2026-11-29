@@ -18,9 +18,11 @@ import (
 	"github.com/energye/lcl/wg/ui"
 )
 
+// carouselAnimBase 是淡入动画的墙钟起点（Controller.Step 用绝对时间）。
+var carouselAnimBase = time.Now()
+
 // Carousel 走马灯。
-type Carousel struct {
-	controlBase
+type Carousel struct {	controlBase
 	// Slides 每页内容（Widget 列表）。
 	Slides []ui.Widget
 	// Autoplay 自动轮播间隔（0=关闭；>0 毫秒）。审计确定性下默认 0，
@@ -78,10 +80,13 @@ func (c *Carousel) Build(ctx *ui.BuildContext) *scene.Node {
 			Fill:   scene.Solid(th.Color.SurfaceSunken),
 			Border: scene.Stroke(th.Color.Border, 1),
 		}).SetSize2(w, h)
+		// 页内容居中（antd 轮播页内容居中）：用 Box 的对齐而非手动算
+		// (w-inner.Size())/2——Build 期 inner 还没布局，Size() 返回 0，
+		// 手动定位会把它推到右下并溢出页面框（实测轮播内容错位到框外）。
+		// 不设 PositionKeepSize：定位子节点会忽略对齐；普通子节点由 Box 按
+		// scene.Center 居中，且各自尺寸由自身 fixedSize/内容决定。
+		page.SetAlign(scene.Center)
 		if inner := sl.Build(ctx); inner != nil {
-			inner.SetMargin(geom.InLTRB(0, (h-inner.Size().H)/2, 0, 0))
-			inner.SetPositionKeepSize(true)
-			inner.SetStackPosition(geom.Pt((w-inner.Size().W)/2, (h-inner.Size().H)/2))
 			page.Add(inner)
 		}
 		page.SetVisible(i == c.cur)
@@ -216,7 +221,7 @@ func (c *Carousel) startFade(ctx *ui.BuildContext) {
 	c.fadeAnim.SetDuration(ctx.Motion(300 * time.Millisecond))
 	c.fadeAnim.SetValue(0)
 	c.fading = true
-	c.fadeAnim.Forward(time.Since(animBase))
+	c.fadeAnim.Forward(time.Since(carouselAnimBase))
 	if ctx.Scheduler != nil {
 		ctx.Scheduler.RequestFrame()
 	}
@@ -227,7 +232,7 @@ func (c *Carousel) driveFade() {
 	if c.fadeAnim == nil {
 		return
 	}
-	if c.fadeAnim.Step(time.Since(animBase)) {
+	if c.fadeAnim.Step(time.Since(carouselAnimBase)) {
 		time.AfterFunc(16*time.Millisecond, func() {
 			if c.fading {
 				c.MarkDirty()

@@ -392,6 +392,18 @@ func (s *TreeSelect) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *the
 	// Tree 根节点原样内嵌（不覆盖其自身 HitSpec——包一层带面板锚）。
 	inner := s.tree.Build(ctx)
 	panel := scene.Flex(scene.Vertical, 0)
+	panel.SetBox(scene.BoxSpec{
+		Fill:   scene.Solid(th.Color.Surface),
+		Border: scene.Stroke(th.Color.Border, 1),
+		Radius: th.Radius.SM,
+		Shadow: func() *scene.ShadowSpec {
+			if len(th.Elevation) > 1 {
+				e := th.Elevation[1]
+				return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
+			}
+			return nil
+		}(),
+	})
 	panel.Add(inner)
 	panel.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "tree-select-panel"})
 	s.panelNode = panel

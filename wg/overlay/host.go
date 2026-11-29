@@ -297,6 +297,19 @@ func (h *Host) Close(id Handle) bool {
 	return true
 }
 
+// SetOffset 更新某浮层的相对偏移并重新定位（Message 堆叠按序下移用）。
+// 返回是否找到该句柄。
+func (h *Host) SetOffset(id Handle, offset geom.Point) bool {
+	e, ok := h.entries[id]
+	if !ok {
+		return false
+	}
+	e.Offset = offset
+	h.relayout()
+	h.changed()
+	return true
+}
+
 // CloseAll 关闭某层带的全部浮层（band 为零值表示全部）。
 func (h *Host) CloseAll(band theme.Band) int {
 	n := 0
@@ -368,12 +381,6 @@ func (h *Host) relayout() {
 	h.root.SetSize2(vp.W(), vp.H())
 	for _, e := range h.Entries() {
 		anchor := e.Anchor.Resolve()
-		// AnchorNone 的居中语义以**视口中心**为锚（antd Modal 居中相对
-		// 视口）：AnchorNone 解析为零矩形，Place(Center) 会算出负坐标、
-		// 再被 Resolve 挤压拉回左上角（实测 modal 贴左上角而非居中）。
-		if e.Anchor.Kind == AnchorNone && e.Placement == PlacementCenter && !vp.IsEmpty() {
-			anchor = geom.RectXYWH(vp.W()/2, vp.H()/2, 0, 0)
-		}
 		// 高度 0 = 高度自适应：按内容根的自然高度定位（antd 对话框形态——
 		// 高度随内容；固定 220 会截断多内容）。宽度仍用 Entry.Size。
 		// content 若还没走过布局（Show 当帧），先按视口宽松约束测一次。
@@ -386,7 +393,25 @@ func (h *Host) relayout() {
 				size.H = e.content.Size().H
 			}
 		}
+		// 宽度 0 = 宽度自适应（Message 按文本宽）：无锚点贴边定位需要真实
+		// 宽才能算居中/贴右，否则按 0 宽算出的居中位置偏左半宽。
+		if size.W <= 0 && e.content != nil {
+			if e.content.Size().W <= 0 {
+				e.content.Layout(scene.LooseConstraints(geom.Sz(vp.W(), vp.H())))
+			}
+			if e.content.Size().W > 0 {
+				size.W = e.content.Size().W
+			}
+		}
 		p := Resolve(e.Placement, anchor, size, e.Offset, vp)
+		// AnchorNone 是"视口相对"定位：Placement 指贴视口哪条边（Message 的
+		// Top=顶部居中、Notification 的 TopEnd=右上、Drawer 的 RightStart=右侧
+		// 通栏、Modal 的 Center=正中）。此前方位靠"零矩形锚点"算，负坐标再被
+		// Resolve 挤压到左上角（实测消息/通知/抽屉贴左上角）。改为直接按视口
+		// 矩形定位（带默认边距），仍走 flip/shift 兜底。
+		if e.Anchor.Kind == AnchorNone && !vp.IsEmpty() {
+			p = placeViewport(e.Placement, vp, size, e.Offset)
+		}
 		if p.Flipped {
 			h.stats.Flips++
 		}
@@ -453,8 +478,29 @@ func (h *Host) Tick(now time.Time) int {
 	return n
 }
 
-// anchorGone 判定锚点是否已不可用。
+// NextTimeout 返回最近一条待超时浮层的剩余时长（无挂起超时返回 -1）。
 //
+// 帧泵是"按需装填"的（C14）：静止窗不持续出帧，而 DismissTimeout 只在
+// Tick 里判定——没有这一句，空闲窗里的 Message 到点也不会消失。容器据此
+// 在到期时刻申请一帧（与插入符闪烁同款"到期帧"机制）。
+func (h *Host) NextTimeout(now time.Time) time.Duration {
+	best := time.Duration(-1)
+	for _, e := range h.Entries() {
+		if !e.Dismiss.Has(DismissTimeout) || e.Duration <= 0 || e.paused {
+			continue
+		}
+		remain := e.Duration - now.Sub(e.shownAt)
+		if remain < 0 {
+			remain = 0
+		}
+		if best < 0 || remain < best {
+			best = remain
+		}
+	}
+	return best
+}
+
+// anchorGone 判定锚点是否已不可用。
 // 只对 AnchorNode 有意义（固定矩形/点不会自己消失）。判据是"整条祖先链可见"：
 // 行被移出列表时组件会 SetVisible(false)，这条链就断了。
 // 已知边界：节点被原地摘下但未置不可见时察觉不到——那种情况下浮层会留在

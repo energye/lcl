@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/energye/lcl/wg/geom"
+	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/render"
 	"github.com/energye/lcl/wg/scene"
 	"github.com/energye/lcl/wg/text"
@@ -81,6 +82,45 @@ func defaultSize(w, h float32) (float32, float32) {
 		h = 180
 	}
 	return w, h
+}
+
+// lighten 把颜色朝白色插值（amt 0..1），用于悬停高亮。
+func lighten(c geom.Color, amt float32) geom.Color {
+	mix := func(v uint8) uint8 {
+		nv := float32(v) + (255-float32(v))*amt
+		if nv > 255 {
+			nv = 255
+		}
+		return uint8(nv + 0.5)
+	}
+	return geom.RGBAa(mix(c.R), mix(c.G), mix(c.B), c.A)
+}
+
+// attachChartHover 给图表节点挂指针悬停：把光标本地坐标映射到元素下标，
+// 变化时写回共享指针并重绘（原地 paint，不重建）。hitAt 返回 -1 表示无命中。
+func attachChartHover(ctx *ui.BuildContext, n *scene.Node, hitAt func(local geom.Point) int, hover *int32) {
+	if ctx == nil || ctx.Input == nil || n == nil {
+		return
+	}
+	n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "chart-canvas", Cursor: scene.CursorPointer})
+	update := func(ev *input.PointerEvent) bool {
+		idx := int32(hitAt(ev.Pos))
+		if idx != *hover {
+			*hover = idx
+			n.MarkNeedsPaint()
+		}
+		return false // 不消费：图表无其它交互，交给上层
+	}
+	ctx.Input.Set(n, input.Handler{
+		Pointer: update,
+		Enter:   func(ev *input.PointerEvent) { update(ev) },
+		Leave: func(*input.PointerEvent) {
+			if *hover != -1 {
+				*hover = -1
+				n.MarkNeedsPaint()
+			}
+		},
+	})
 }
 
 // niceRange 把 [min,max] 扩到"整齐"范围（含 0 轴，端点留白）。
@@ -269,8 +309,12 @@ func (c BarChart) Build(ctx *ui.BuildContext) *scene.Node {
 	w, h := defaultSize(c.Width, c.Height)
 	groups := c.Groups
 	labels := append([]string(nil), c.Labels...)
+	// 悬停列下标（-1 无）：堆上分配、被绘制闭包与指针处理器共享，存活于
+	// 节点生命周期——value 接收者无法把状态写回结构体，用共享指针承载。
+	hover := new(int32)
+	*hover = -1
 
-	return node(w, h, func(cv render.Canvas, sz geom.Size) {
+	n := node(w, h, func(cv render.Canvas, sz geom.Size) {
 		const axisW, axisH float32 = 36, 22
 		left, right, top, bottom := axisW, sz.W-8, float32(8), sz.H-axisH
 		if right <= left || bottom <= top || len(groups) == 0 {
@@ -297,20 +341,59 @@ func (c BarChart) Build(ctx *ui.BuildContext) *scene.Node {
 			}
 		}
 		barW := slot * 0.7 / float32(maxSeries)
+		hv := int(*hover)
 		for gi, g := range groups {
 			cx := left + slot*(float32(gi)+0.5)
+			hiGroup := gi == hv
 			for si, v := range g {
 				x := cx - slot*0.35 + float32(si)*barW
 				y := yOf(v, lo, hi, top, bottom)
-				cv.FillRect(geom.RectXYWH(x, y, barW-1, bottom-y), render.Fill(colorAt(p, si)))
+				col := colorAt(p, si)
+				if hiGroup {
+					col = lighten(col, 0.22) // 悬停组高亮
+				}
+				cv.FillRect(geom.RectXYWH(x, y, barW-1, bottom-y), render.Fill(col))
+			}
+			// 悬停组：顶部标注该组数值（antd 图表的取值提示）。
+			if hiGroup && len(g) > 0 {
+				lbl := formatTick(g[len(g)-1])
+				if l := text.LayoutText(lbl, text.DefaultFont(th.Font.SizeXS), text.Options{}); l != nil {
+					tx := cx - l.Size.W/2
+					ty := yOf(g[len(g)-1], lo, hi, top, bottom) - l.Size.H - 4
+					if ty < top {
+						ty = top
+					}
+					bg := geom.RectXYWH(tx-4, ty-2, l.Size.W+8, l.Size.H+4)
+					cv.FillRRect(bg, 3, render.Fill(th.Color.Text))
+					cv.DrawText(l, geom.Pt(tx, ty), th.Color.OnPrimary)
+				}
 			}
 			if gi < len(labels) {
+				lc := p.Text
+				if hiGroup {
+					lc = th.Color.Primary
+				}
 				if l := text.LayoutText(labels[gi], text.DefaultFont(th.Font.SizeXS), text.Options{}); l != nil {
-					cv.DrawText(l, geom.Pt(cx-l.Size.W/2, bottom+3), p.Text)
+					cv.DrawText(l, geom.Pt(cx-l.Size.W/2, bottom+3), lc)
 				}
 			}
 		}
 	})
+	attachChartHover(ctx, n, func(local geom.Point) int {
+		sz := n.Size()
+		const axisW float32 = 36
+		left, right := axisW, sz.W-8
+		if right <= left || len(groups) == 0 {
+			return -1
+		}
+		slot := (right - left) / float32(len(groups))
+		gi := int((local.X - left) / slot)
+		if gi < 0 || gi >= len(groups) {
+			return -1
+		}
+		return gi
+	}, hover)
+	return n
 }
 
 // ── PieChart / DonutChart ──────────────────────────────────────────
@@ -333,8 +416,11 @@ func (c PieChart) Build(ctx *ui.BuildContext) *scene.Node {
 	values := append([]float64(nil), c.Values...)
 	labels := append([]string(nil), c.Labels...)
 	donut := c.Donut
+	// 悬停扇区下标（-1 无）：共享指针承载（value 接收者无状态）。
+	hover := new(int32)
+	*hover = -1
 
-	return node(w, h, func(cv render.Canvas, sz geom.Size) {
+	n := node(w, h, func(cv render.Canvas, sz geom.Size) {
 		cv.FillRect(geom.RectXYWH(0, 0, sz.W, sz.H), render.Fill(p.Fill))
 		if len(values) == 0 {
 			return
@@ -359,6 +445,8 @@ func (c PieChart) Build(ctx *ui.BuildContext) *scene.Node {
 			return
 		}
 		rr := geom.RectXYWH(8+(availW-side)/2, (sz.H-side)/2, side, side)
+		cx, cy := (rr.Min.X+rr.Max.X)/2, (rr.Min.Y+rr.Max.Y)/2
+		hv := int(*hover)
 		angle := -float32(math.Pi) / 2
 		for i, v := range values {
 			if v <= 0 {
@@ -366,20 +454,38 @@ func (c PieChart) Build(ctx *ui.BuildContext) *scene.Node {
 			}
 			sweep := float32(v/sum) * float32(math.Pi*2)
 			col := colorAt(p, i)
+			sliceRR := rr
+			if i == hv {
+				// 悬停扇区：整体外扩 6px（凸出效果，antd 图表 hover 形态）。
+				col = lighten(col, 0.12)
+				sliceRR = rr.Expand(6)
+			}
 			path := render.NewPath()
-			cx, cy := (rr.Min.X+rr.Max.X)/2, (rr.Min.Y+rr.Max.Y)/2
+			scx, scy := (sliceRR.Min.X+sliceRR.Max.X)/2, (sliceRR.Min.Y+sliceRR.Max.Y)/2
 			if donut {
-				path.AddArc(rr, angle, sweep)
-				inner := geom.RectXYWH(cx-side*0.28/2, cy-side*0.28/2, side*0.28, side*0.28)
+				path.AddArc(sliceRR, angle, sweep)
+				innerSide := side * 0.28
+				inner := geom.RectXYWH(scx-innerSide/2, scy-innerSide/2, innerSide, innerSide)
 				path.AddArc(inner, angle+sweep, -sweep)
 				path.Close()
 			} else {
-				path.MoveTo(cx, cy)
-				path.AddArc(rr, angle, sweep)
-				path.LineTo(cx, cy)
+				path.MoveTo(scx, scy)
+				path.AddArc(sliceRR, angle, sweep)
+				path.LineTo(scx, scy)
 				path.Close()
 			}
 			cv.FillPath(path, render.Fill(col))
+			// 悬停扇区：中心标注数值（取值提示）。
+			if i == hv {
+				lbl := formatTick(v)
+				if l := text.LayoutText(lbl, text.DefaultFont(th.Font.SizeXS), text.Options{}); l != nil {
+					tx := cx - l.Size.W/2
+					ty := cy - l.Size.H/2
+					bg := geom.RectXYWH(tx-4, ty-2, l.Size.W+8, l.Size.H+4)
+					cv.FillRRect(bg, 3, render.Fill(th.Color.Text))
+					cv.DrawText(l, geom.Pt(tx, ty), th.Color.OnPrimary)
+				}
+			}
 			angle += sweep
 		}
 		// 图例
@@ -396,11 +502,68 @@ func (c PieChart) Build(ctx *ui.BuildContext) *scene.Node {
 				break
 			}
 			cv.FillRect(geom.RectXYWH(lx, y+3, 8, 8), render.Fill(colorAt(p, i)))
+			lc := p.Text
+			if i == hv {
+				lc = th.Color.Primary
+			}
 			if l := text.LayoutText(lab, text.DefaultFont(th.Font.SizeXS), text.Options{}); l != nil {
-				cv.DrawText(l, geom.Pt(lx+12, y), p.Text)
+				cv.DrawText(l, geom.Pt(lx+12, y), lc)
 			}
 		}
 	})
+	attachChartHover(ctx, n, func(local geom.Point) int {
+		sz := n.Size()
+		legendW := float32(0)
+		if len(labels) > 0 {
+			legendW = 96
+		}
+		availW := sz.W - 16 - legendW
+		side := minf(availW, sz.H-16)
+		if side <= 0 {
+			return -1
+		}
+		rr := geom.RectXYWH(8+(availW-side)/2, (sz.H-side)/2, side, side)
+		cx, cy := (rr.Min.X+rr.Max.X)/2, (rr.Min.Y+rr.Max.Y)/2
+		dx, dy := local.X-cx, local.Y-cy
+		dist := float32(math.Sqrt(float64(dx*dx + dy*dy)))
+		if dist > side/2 {
+			return -1 // 圆外
+		}
+		if donut && dist < side*0.28/2 {
+			return -1 // 环内孔
+		}
+		sum := 0.0
+		for _, v := range values {
+			if v > 0 {
+				sum += v
+			}
+		}
+		if sum <= 0 {
+			return -1
+		}
+		// 角度归一化到 [-π/2, 3π/2) 后按扇区累积定位。
+		ang := float32(math.Atan2(float64(dy), float64(dx)))
+		rel := ang + float32(math.Pi)/2
+		for rel < 0 {
+			rel += float32(math.Pi * 2)
+		}
+		for rel >= float32(math.Pi*2) {
+			rel -= float32(math.Pi * 2)
+		}
+		acc := float32(0)
+		for i, v := range values {
+			if v <= 0 {
+				continue
+			}
+			sw := float32(v/sum) * float32(math.Pi*2)
+			if rel >= acc && rel < acc+sw {
+				return i
+			}
+			acc += sw
+		}
+		return -1
+	}, hover)
+	return n
 }
 
 // ── Gauge：环形进度仪表 ───────────────────────────────────────────

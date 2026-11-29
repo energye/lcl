@@ -1135,15 +1135,21 @@ func (n *Node) SetScrollOffset(v float32) *Node {
 	if n.kind != KindScroll {
 		return n
 	}
+	known := n.contentSize.W > 0 || n.contentSize.H > 0
 	next := v
-	if n.contentSize.W > 0 || n.contentSize.H > 0 {
+	if known {
 		next = clampf(v, 0, n.maxScroll())
 	}
 	if next == n.scrollOffset {
 		return n
 	}
 	n.scrollOffset = next
-	n.placeScroll()
+	// 内容尺寸未知（首次 Build、尚未布局）：不能调 placeScroll——它按
+	// maxScroll()（此时=0）把偏移钳成 0，导致重建后设的偏移丢失（滚动
+	// 归位）。先只记值+标脏，真实布局的 placeScroll 会按实际内容再钳。
+	if known {
+		n.placeScroll()
+	}
 	n.MarkNeedsPaint()
 	return n
 }
@@ -1184,7 +1190,10 @@ func (n *Node) PureScrollDelta() (scroller *Node, delta int, ok bool) {
 		if otherDirty {
 			return
 		}
-		if x.needsLayout {
+		// 滚动条子树内的布局脏（滑块 SetStackPosition 挪位）不影响内容平移：
+		// 滑块本就是重画条带的一部分，不算"其它脏源"（否则滚轮滚动因滑块
+		// 布局脏被拒 blit → 整视口重画，app 滚动 26ms 的根源）。
+		if x.needsLayout && !x.underScrollBar() {
 			otherDirty = true
 			return
 		}

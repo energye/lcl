@@ -134,8 +134,12 @@ type Container struct {
 	animExplicit atomic.Bool
 	// animClaims 是组件级动画声明集合（见 SetAnimatingClaim）。
 	// 独立锁：方法会在 Build 内被调用，而 Build 路径已持 c.mu。
+	// claimGen 是声明代：每次根重建自增；重建期组件用 SetAnimatingClaim
+	// 重新声明会被盖上当前代，重建后清掉没续上的旧代声明——组件被移除/
+	// 转静态后其 claim 自动释放，避免 60Hz 空转（Tabs/Spin 教训）。
 	animMu     sync.Mutex
-	animClaims map[any]bool
+	animClaims map[any]uint64
+	claimGen   uint64
 	// viewportDep 记录"上次 Build 是否读取了视口"（ViewportSize）。
 	// resize 只对依赖视口的页面重建；固定布局页面只重排布局，免全树
 	// Build（成熟框架语义：只为声明依赖的组件重建）。
@@ -156,6 +160,7 @@ type Container struct {
 	imeAnchorOwner any
 	imeCaret       geom.Rect
 	imeCaretOK     bool
+	imeCaretLast   geom.Rect // 上次同步给平台的矩形（去重 IMM 往返）
 
 	// 插入符闪烁：caretNode 非 nil 时按系统节奏切换可见性。
 	caretNode  *scene.Node
@@ -422,10 +427,14 @@ func (c *Container) rebuildDirtyWidget() bool {
 	// 每次 Build 重新计算视口依赖（组件可能条件性读取）。
 	c.viewportDep = false
 	ctx := c.buildContext()
+	// 重建前推进声明代：重建期仍动画的组件会重新声明（盖新代），
+	// 被移除/转静态的不会——重建后清掉旧代 claim（避免 60Hz 空转）。
+	c.beginClaimGen()
 	node := c.widget.Build(ctx)
 	if r, ok := c.widget.(interface{ Rebuild() }); ok {
 		r.Rebuild()
 	}
+	c.pruneClaims()
 	c.widgetNode = node
 	c.swapContent(node)
 	return true
@@ -831,11 +840,19 @@ func (c *Container) updateIMECaretLocked() {
 }
 
 // syncIMECaret 把最新光标矩形交给平台输入法（仅主线程调用）。
+//
+// 仅当光标矩形变化时才调用平台（每次 SetIMECaret 是 ImmGetContext +
+// ImmSetCompositionWindow + ImmSetCandidateWindow 三次 IMM 往返）。IME
+// 组合期每键一帧，若每帧都无条件定位候选窗，会在部分输入法上明显卡顿。
 func (c *Container) syncIMECaret() {
 	c.mu.Lock()
 	ok, r, b := c.imeCaretOK, c.imeCaret, c.binder
+	changed := ok && r != c.imeCaretLast
+	if changed {
+		c.imeCaretLast = r
+	}
 	c.mu.Unlock()
-	if ok && b != nil {
+	if ok && b != nil && changed {
 		b.SetIMECaret(r)
 	}
 }
@@ -1783,8 +1800,28 @@ func (c *Container) frameOnceAndContinue() bool {
 	if ferr == nil {
 		// 光标闪烁是低频率自驱动帧：按相位续装闹钟（静止窗也只每 530ms 一帧）。
 		c.scheduleCaretBlink()
+		// 浮层超时（Message/Notification）也要在空闲窗到点唤醒：按最近一条
+		// 待超时浮层的剩余时长申请一帧，否则静止窗里消息永不自动消失。
+		c.scheduleOverlayTimeout()
 	}
 	return ferr == nil && st.Presented
+}
+
+// scheduleOverlayTimeout 按最近一条待超时浮层的到期时刻申请一帧。
+func (c *Container) scheduleOverlayTimeout() {
+	c.mu.Lock()
+	ov := c.ov
+	c.mu.Unlock()
+	if ov == nil || ov.Count() == 0 {
+		return
+	}
+	remain := ov.NextTimeout(time.Now())
+	if remain < 0 {
+		return
+	}
+	if s := c.schedAtomic.Load(); s != nil {
+		s.RequestFrameIn(remain)
+	}
 }
 
 // renderOnMain 把一帧投递到窗口主线程执行并等待完成（帧时钟 goroutine）。
@@ -1976,10 +2013,10 @@ func (c *Container) SetAnimating(on bool) {
 func (c *Container) SetAnimatingClaim(id any, on bool) {
 	c.animMu.Lock()
 	if c.animClaims == nil {
-		c.animClaims = map[any]bool{}
+		c.animClaims = map[any]uint64{}
 	}
 	if on {
-		c.animClaims[id] = true
+		c.animClaims[id] = c.claimGen
 	} else {
 		delete(c.animClaims, id)
 	}
@@ -1989,6 +2026,28 @@ func (c *Container) SetAnimatingClaim(id any, on bool) {
 	if on && n > 0 {
 		c.armAnimFrame()
 	}
+}
+
+// beginClaimGen 在根重建前调用：代自增，重建期重新声明的组件会盖上新一代。
+func (c *Container) beginClaimGen() {
+	c.animMu.Lock()
+	c.claimGen++
+	c.animMu.Unlock()
+}
+
+// pruneClaims 在根重建后调用：清掉没在本次重建续声明的旧代 claim
+// （组件被移除/转静态后自动释放，避免 60Hz 空转）。
+func (c *Container) pruneClaims() {
+	c.animMu.Lock()
+	gen := c.claimGen
+	for id, g := range c.animClaims {
+		if g != gen {
+			delete(c.animClaims, id)
+		}
+	}
+	n := len(c.animClaims)
+	c.animMu.Unlock()
+	c.animating.Store(c.animExplicit.Load() || n > 0)
 }
 
 // armAnimFrame 装下一拍（线程安全；供动画声明直接驱动帧泵）。

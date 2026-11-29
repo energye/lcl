@@ -111,6 +111,31 @@ func TestDrawerFooter(t *testing.T) {
 	}
 }
 
+// TestMessageStack 多条消息纵向堆叠、关闭后其余上移（antd 堆叠语义）。
+func TestMessageStack(t *testing.T) {
+	ctx, host := feedbackCtx()
+	m1 := NewMessage(MessageInfo, "第一条")
+	m2 := NewMessage(MessageSuccess, "第二条")
+	m1.Show(ctx)
+	m2.Show(ctx)
+	if host.Count() != 2 {
+		t.Fatalf("两条消息应并存，count=%d", host.Count())
+	}
+	// 堆叠：两条 Offset.Y 不同（首条 0，次条下移）。
+	e := host.Entries()
+	if e[0].Offset.Y == e[1].Offset.Y {
+		t.Fatalf("两条消息应纵向错开，Offset.Y=%v/%v", e[0].Offset.Y, e[1].Offset.Y)
+	}
+	// 关第一条 → 第二条回到顶部（Offset.Y=0）。
+	m1.Close()
+	if host.Count() != 1 {
+		t.Fatalf("关一条后应剩 1 条，count=%d", host.Count())
+	}
+	if y := host.Entries()[0].Offset.Y; y != 0 {
+		t.Fatalf("剩余消息应回到顶部，Offset.Y=%v", y)
+	}
+}
+
 func TestNotificationTimeout(t *testing.T) {
 	ctx, host := feedbackCtx()
 	n := NewNotification("保存成功", "数据已写入")

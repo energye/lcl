@@ -6,6 +6,7 @@ import (
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/overlay"
+	"github.com/energye/lcl/wg/render"
 	"github.com/energye/lcl/wg/scene"
 	"github.com/energye/lcl/wg/text"
 	"github.com/energye/lcl/wg/theme"
@@ -58,19 +59,15 @@ type Tabs struct {
 	prevActive int
 	lastActive int
 
-	// anim 指示条切换动画（antd motionDurationMid 0.2s——line 型指示条
-	// 在页签间平滑滑动；ReduceMotion 归零直落）。bar 层单一指示条元素
-	// （antd 真实形态）从旧 Active 几何插值到新 Active 几何。
-	anim      *ui.Controller
-	animFrom  animGeom // 动画起点几何
-	animTo    animGeom // 动画终点几何（driveIndicator 原地迁移用）
+	// 指示条切换动画（antd motionDurationMid 0.2s——line 型指示条在页签间
+	// 平滑滑动）。动画期用 CustomPaint 覆盖层按**墙钟**插值绘制（Spin 同款）：
+	// SetAnimating 驱动 60Hz 重录、零重建、零每帧定时器、与帧泵天然同步。
 	animating bool
-	// indicator 跨 Build 持有的指示条节点（动画期间原地迁移不重建——
-	// SetAnimating 是 60Hz 重录 paint 通道不重建，整树重建型动画不可用；
-	// 内容淡入同源通道不做如实标注：antd 内容区 fade+move wg 暂无）。
+	animStart time.Time     // 动画墙钟起点
+	animDur   time.Duration // 动画时长（ReduceMotion 为 0）
+	// indicator 静止态定位 Box（spec 断言其终态几何）。
 	indicator *scene.Node
-	indW      float32 // 指示条当前宽（OnUpdate 迁移用）
-	indY      float32 // 指示条 y（bar 高-2，driveIndicator 迁移用）
+	indY      float32 // 指示条 y（bar 高-2）
 }
 
 // animGeom 是指示条几何（相对 bar）。
@@ -139,85 +136,101 @@ func (t *Tabs) Build(ctx *ui.BuildContext) *scene.Node {
 	// 当前 Active 位置。
 	if t.Type == TabsLine {
 		geomTo := t.barGeometry(t.Active, gap, m)
-		x, w := geomTo.x, geomTo.w
-		if t.animating {
-			// 起点=切换前页签几何（startIndicatorAnim 记录 prevActive）。
-			// 首帧画在插值起点（随后 driveIndicator 原地迁移推进）。
-			t.animFrom = t.barGeometry(t.prevActive, gap, m)
-			t.animTo = geomTo
-			x, w = t.animFrom.x, t.animFrom.w
-			if v := t.anim.Value(); v > 0 {
-				x = ui.Lerp(t.animFrom.x, geomTo.x, v)
-				w = ui.Lerp(t.animFrom.w, geomTo.w, v)
-			}
-		}
-		ind := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Primary)}).SetSize2(w, 2)
-		ind.SetPositionKeepSize(true)
-		// SetStackPositionPaint 同步写 offset（Select 轮教训：异步折算
-		// SetStackPosition 在审计采样帧读到旧值/零——指示条位置必须当
-		// 帧即正确）。
-		ind.SetStackPositionPaint(geom.Pt(x, m.Height-2))
-		ind.SetHit(scene.HitSpec{Label: "tabs-indicator"})
-		t.indicator = ind
-		t.indW = w
+		barW := t.barTotalWidth(gap, m)
 		t.indY = m.Height - 2
-		bar = scene.Stack(bar, ind)
-		bar.SetHit(scene.HitSpec{Label: "tabs-bar"})
+		// 动画进行中：用**全条宽 CustomPaint 覆盖层**按墙钟插值绘制滑动指示条
+		// （Spin 同款：SetAnimating 驱动 60Hz 重录、闭包读墙钟算相位，零重建、
+		// 零额外定时器、与帧泵天然同步——消除此前 AfterFunc 自排程与帧泵错拍
+		// 造成的卡顿）。静止时用定位 Box 落终态（spec 断言其几何）。
+		if t.animating {
+			from := t.barGeometry(t.prevActive, gap, m)
+			to := geomTo
+			start := t.animStart
+			dur := t.animDur
+			color := th.Color.Primary
+			anim := scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
+				v := float32(1)
+				if dur > 0 {
+					v = float32(time.Since(start)) / float32(dur)
+					if v < 0 {
+						v = 0
+					}
+					if v > 1 {
+						v = 1
+					}
+					v = theme.EaseOut(v)
+				}
+				x := ui.Lerp(from.x, to.x, v)
+				w := ui.Lerp(from.w, to.w, v)
+				cv.FillRect(geom.RectXYWH(x, sz.H-2, w, 2), render.Fill(color))
+			}).SetSize2(barW, m.Height)
+			anim.SetPositionKeepSize(true)
+			anim.SetStackPositionPaint(geom.Pt(0, 0))
+			anim.SetHit(scene.HitSpec{Label: "tabs-indicator-anim"})
+			bar = scene.Stack(bar, anim)
+			bar.SetHit(scene.HitSpec{Label: "tabs-bar"})
+			// 单个"落终态"定时器（仅 1 次，不是每帧）：动画结束关动画标志、
+			// 释放 60Hz 动画声明、重建把 Box 指示条放到终态。
+			// 必须在回调里显式 SetAnimating(false)：否则声明残留会让帧泵
+			// 永久 60Hz 空转（点击 tabs 后 CPU 占用 14% 的根因）。
+			time.AfterFunc(dur+8*time.Millisecond, func() {
+				t.animating = false
+				if ctx != nil && ctx.SetAnimating != nil {
+					ctx.SetAnimating(t, false)
+				}
+				t.MarkDirty()
+			})
+		} else {
+			ind := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Primary)}).SetSize2(geomTo.w, 2)
+			ind.SetPositionKeepSize(true)
+			ind.SetStackPositionPaint(geom.Pt(geomTo.x, m.Height-2))
+			ind.SetHit(scene.HitSpec{Label: "tabs-indicator"})
+			t.indicator = ind
+			bar = scene.Stack(bar, ind)
+			bar.SetHit(scene.HitSpec{Label: "tabs-bar"})
+		}
 	}
 	col := scene.Flex(scene.Vertical, th.Space.MD, bar)
 	if c := buildChild(ctx, t.Items[t.Active].Content); c != nil {
 		col.Add(c)
 	}
 	t.node = col
-	// 动画推进：帧泵递归驱动（RequestFrameIn 16ms——Controller 只算插值
-	// 不自带定时器；SetAnimating 是 60Hz 重录 paint 不重建，对整树重建型
-	// 不可用——indicator 首帧后由 driveIndicator 原地迁移，不重建）。
-	if t.animating && ctx.Scheduler != nil {
-		t.driveIndicator(ctx)
+	// 按当前动画状态**同步**声明（true 时驱动 60Hz 重录、false 时释放）。
+	// 必须无条件调用：只在 animating=true 时声明、结束时不释放，会让帧泵
+	// 永久 60Hz 空转（点击 tabs 后 CPU 14% 的根因）。
+	if ctx.SetAnimating != nil {
+		ctx.SetAnimating(t, t.animating)
 	}
 	return col
 }
 
-// driveIndicator 推进指示条动画一帧：Animating → MarkDirty 重建走插值
-// +AfterFunc(16ms) 自排程续帧（Countdown 递归同款——帧泵 RequestFrameIn
-// 只重录 paint 不重建，递归链在无 Build 的帧上断裂，探针实证停中点）；
-// 完成 → 复位并落终帧。
-func (t *Tabs) driveIndicator(ctx *ui.BuildContext) {
-	if t.anim == nil {
-		return
+// barTotalWidth 计算整条页签栏宽（含页签间距），用于动画覆盖层尺寸。
+func (t *Tabs) barTotalWidth(gap float32, m ui.Metrics) float32 {
+	w := float32(0)
+	for i := range t.Items {
+		w += t.headerWidth(i, m)
+		if i > 0 {
+			w += gap
+		}
 	}
-	if t.anim.Step(time.Since(animBase)) {
-		time.AfterFunc(16*time.Millisecond, func() {
-			if t.animating {
-				t.MarkDirty()
-			}
-		})
-		return
-	}
-	t.animating = false
-	if ctx != nil {
-		ctx.SetAnimating(t, false)
-	}
-	t.MarkDirty() // 落终帧（消除插值误差）
+	return w
 }
 
-// animBase 是指示条动画的墙钟起点（Step 用绝对时间）。
-var animBase = time.Now()
-
 // startIndicatorAnim 启动指示条切换动画（Active 已改后调用）。
+// 记录墙钟起点与时长：Build 里用 CustomPaint 覆盖层按墙钟插值绘制，
+// SetAnimating 驱动 60Hz 重录（零重建、零每帧定时器、与帧泵同步）。
 func (t *Tabs) startIndicatorAnim(ctx *ui.BuildContext) {
 	if ctx == nil {
 		return
 	}
-	if t.anim == nil {
-		t.anim = ui.NewController(0, theme.EaseOut)
-	}
-	t.anim.SetDuration(ctx.Motion(200 * time.Millisecond)) // ReduceMotion 归零直落
 	t.prevActive = t.lastActive
 	t.lastActive = t.Active
 	t.animating = true
-	t.anim.SetValue(0)
-	t.anim.Forward(time.Since(animBase))
+	t.animStart = time.Now()
+	t.animDur = ctx.Motion(200 * time.Millisecond) // ReduceMotion 归零直落
+	if t.animDur <= 0 {
+		t.animating = false // 减少动效：直接落终态
+	}
 	if ctx.Scheduler != nil {
 		ctx.Scheduler.RequestFrame()
 	}

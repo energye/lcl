@@ -89,6 +89,10 @@ type Cascader struct {
 	childNode *scene.Node
 	panelOpen bool
 	anchor    *scene.Node
+	// panelNode/showCtx 浮层面板根与构建 ctx（搜索态原地换内容刷新，
+	// 不 close+reopen——避免真窗击键与重开竞态导致面板闪退/不刷新）。
+	panelNode *scene.Node
+	showCtx   *ui.BuildContext
 	// expandPath 面板打开期间的展开路径（每级下标；长度=已展开列数-1）。
 	expandPath []int
 	// 搜索文本与池化输入框（跨 Build 持有，编辑态/焦点不丢）。
@@ -156,9 +160,15 @@ func (c *Cascader) Build(ctx *ui.BuildContext) *scene.Node {
 				c.OnSearch(v)
 			}
 			c.expandPath = nil
-			// 延迟重开面板（击键分发内直接重开扰动输入焦点——
-			// DatePicker refreshPanel 同款教训）。
-			time.AfterFunc(0, func() { c.reopenPanel(ctx, th) })
+			// 面板已开：原地换内容刷新（不重开）；未开：打开。
+			// 延迟到击键分发后（击键内直接改浮层扰动输入焦点）。
+			time.AfterFunc(0, func() {
+				if c.handle != 0 {
+					c.refreshPanel()
+				} else {
+					c.openPanel(ctx, c.anchor, th)
+				}
+			})
 		}
 		n := c.searchInput.Build(ctx)
 		ic := (&Icon{Name: "down", Size: 12, Color: th.Color.TextFaint}).Build(ctx)
@@ -365,8 +375,10 @@ func (c *Cascader) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *theme
 		return
 	}
 	c.panelOpen = true
+	c.showCtx = ctx
 	depth := c.openDepth()
 	panel := c.buildPanel(ctx, th, depth)
+	c.panelNode = panel
 	w := float32(depth+1)*cascaderColW + float32(depth)*cascaderGapX
 	if c.ShowSearch && c.search != "" {
 		w = cascaderColW // 搜索态扁平列表单列
@@ -384,6 +396,20 @@ func (c *Cascader) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *theme
 		},
 		Build: func() *scene.Node { return panel },
 	})
+}
+
+// refreshPanel 原地换面板内容（搜索态过滤/展开变化）。浮层子树不随根重建，
+// 不 close+reopen（避免击键与重开竞态）；换内容后 Relayout 重算高度。
+func (c *Cascader) refreshPanel() {
+	ctx := c.showCtx
+	if ctx == nil || ctx.Overlay == nil || c.panelNode == nil || c.handle == 0 {
+		return
+	}
+	th := ctx.ThemeOr()
+	c.panelNode.RemoveAll()
+	c.panelNode.Add(c.buildPanel(ctx, th, c.openDepth()))
+	c.panelNode.MarkNeedsLayout()
+	ctx.Overlay.Relayout()
 }
 
 // closePanel 关闭面板。

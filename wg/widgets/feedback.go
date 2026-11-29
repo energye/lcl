@@ -1,6 +1,7 @@
 package widgets
 
 import (
+	"sync"
 	"time"
 
 	"github.com/energye/lcl/wg/geom"
@@ -656,24 +657,75 @@ func NewMessage(typ MessageType, text string) *Message {
 	return &Message{Type: typ, Text: text}
 }
 
-// Show 显示消息（顶部居中）。重复调用会先关掉前一条（antd 单例语义）。
+// msgItem 是一条在屏消息（堆叠定位用）。
+type msgItem struct {
+	handle overlay.Handle
+	height float32
+	gap    float32
+}
+
+// 消息堆叠：同一宿主（窗口）内的多条消息纵向排队、各自超时逐个消失
+// （antd message 多条堆叠语义）。此前是单例——重复 Show 关前一条，且
+// 不同实例各自顶部居中重叠成一团（实测两按钮多次点击叠在一起）。
+var (
+	msgMu     sync.Mutex
+	msgByHost = map[*overlay.Host][]*msgItem{}
+)
+
+// msgReposition 按入栈顺序纵向重排某宿主的全部消息（首条贴顶，后续逐条
+// 下移 height+gap）。返回仍有效的条目（宿主已关闭的条目自动剔除）。
+func msgReposition(host *overlay.Host) {
+	items := msgByHost[host]
+	kept := items[:0]
+	y := float32(0)
+	for _, it := range items {
+		if host.SetOffset(it.handle, geom.Pt(0, y)) {
+			kept = append(kept, it)
+			y += it.height + it.gap
+		}
+	}
+	if len(kept) == 0 {
+		delete(msgByHost, host)
+	} else {
+		msgByHost[host] = kept
+	}
+}
+
+// msgRemove 从堆叠中移除某条并重排其余（OnClose 时调用）。
+func msgRemove(host *overlay.Host, handle overlay.Handle) {
+	items := msgByHost[host]
+	kept := items[:0]
+	for _, it := range items {
+		if it.handle != handle {
+			kept = append(kept, it)
+		}
+	}
+	msgByHost[host] = kept
+	msgReposition(host)
+}
+
+// Show 显示消息（顶部居中，多条纵向堆叠、各自超时消失）。
 func (m *Message) Show(ctx *ui.BuildContext) {
 	if ctx == nil || ctx.Overlay == nil {
 		return
 	}
-	if m.handle != 0 {
-		m.fb.host.Close(m.handle)
-		m.handle = 0
-	}
 	m.fb = captureHost(ctx)
+	host := m.fb.host
 	th := m.fb.th
 	fg, icon, spin := messagePalette(th, m.Type)
 	content, dur := m.Text, m.Duration
 	if dur <= 0 {
 		dur = 3 * time.Second
 	}
-	typ := m.Type
-	m.handle = ctx.Overlay.Show(overlay.Entry{
+	// 行高估算（图标 16 与文本取大 + 上下 padding），用于堆叠间距。
+	tl := text.LayoutText(content, text.DefaultFont(th.Font.SizeBase), text.Options{})
+	contentH := tl.Size.H
+	if contentH < 16 {
+		contentH = 16
+	}
+	rowH := contentH + 2*th.Space.SM
+	var handle overlay.Handle
+	handle = ctx.Overlay.Show(overlay.Entry{
 		Band:      theme.BandToast,
 		Anchor:    overlay.Anchor{Kind: overlay.AnchorNone},
 		Placement: overlay.PlacementTop,
@@ -682,7 +734,12 @@ func (m *Message) Show(ctx *ui.BuildContext) {
 		Dismiss:  overlay.DismissTimeout,
 		Duration: dur,
 		Tag:      "message",
-		OnClose:  func() { m.handle = 0 },
+		OnClose: func() {
+			msgMu.Lock()
+			msgRemove(host, handle)
+			msgMu.Unlock()
+			m.handle = 0
+		},
 		Build: func() *scene.Node {
 			row := scene.Flex(scene.Horizontal, th.Space.SM).SetCrossAlign(scene.CrossCenter)
 			row.SetBox(scene.BoxSpec{
@@ -699,13 +756,16 @@ func (m *Message) Show(ctx *ui.BuildContext) {
 			row.SetPadding(geom.InLTRB(th.Space.MD, th.Space.SM, th.Space.MD, th.Space.SM))
 			ic := (&Icon{Name: icon, Size: 16, Color: fg, Spin: spin}).Build(ctx)
 			row.Add(ic)
-			tl := text.LayoutText(content, text.DefaultFont(th.Font.SizeBase), text.Options{})
 			row.Add(scene.Text(scene.TextSpec{Src: content, Layout: tl, Color: th.Color.Text}))
 			row.SetHit(scene.HitSpec{Label: "message"})
 			return row
 		},
 	})
-	_ = typ
+	m.handle = handle
+	msgMu.Lock()
+	msgByHost[host] = append(msgByHost[host], &msgItem{handle: handle, height: rowH, gap: th.Space.MD})
+	msgReposition(host)
+	msgMu.Unlock()
 }
 
 // Close 立即关闭消息。

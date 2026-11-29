@@ -48,6 +48,11 @@ type Tour struct {
 	fb        feedbackHost
 	childNode *scene.Node
 	panelOpen bool
+	// trigger 触发按钮持久实例（教训⑨：Build 内新建按钮按压态随重建丢失）。
+	trigger *Button
+	// lastCtx 最近一次 Build 的上下文（持久按钮点击时取最新 ctx，避免闭包
+	// 捕获首帧陈旧 ctx）。
+	lastCtx *ui.BuildContext
 }
 
 // NewTour 创建引导。
@@ -58,13 +63,21 @@ func NewTour(steps []TourStep) *Tour {
 // Build 实现 ui.Widget：开启引导的触发按钮。
 func (t *Tour) Build(ctx *ui.BuildContext) *scene.Node {
 	ctx.BindState(t)
-	btn := &Button{Text: "开始引导", Type: TypePrimary, OnClick: func() {
-		t.current = 0
-		t.Open = true
-		t.showCard(ctx)
-	}}
+	t.lastCtx = ctx
+	if t.trigger == nil {
+		t.trigger = &Button{Text: "开始引导", Type: TypePrimary}
+		t.trigger.OnClick = func() {
+			t.current = 0
+			t.Open = true
+			c := t.lastCtx
+			if c == nil {
+				c = ctx
+			}
+			t.showCard(c)
+		}
+	}
 	btnWrap := scene.Flex(scene.Horizontal, 0)
-	btnWrap.Add(btn.Build(ctx))
+	btnWrap.Add(t.trigger.Build(ctx))
 	btnWrap.SetHit(scene.HitSpec{Label: "tour-open"})
 	t.childNode = btnWrap
 	return btnWrap

@@ -62,6 +62,14 @@ func (w *InputNumber) stepBy(dir float32) {
 		return
 	}
 	w.Value = next
+	// 步进是"确定值"操作（非用户正在键入）：立即把新值写进编辑模型并
+	// 格式化显示。否则 Build 里 editing（聚焦中）分支会跳过文本同步，
+	// 点 +/- 后数字不刷新，必须重新聚焦才显示（实测问题）。
+	if w.editor != nil {
+		disp := w.displayText()
+		w.editor.SetValue(input.EditingValue{Text: disp,
+			Selection: input.RangeAt(input.RuneLen(disp))})
+	}
 	w.MarkDirty()
 	if w.OnChange != nil {
 		w.OnChange(next)
