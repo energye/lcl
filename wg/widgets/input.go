@@ -507,12 +507,24 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 
 	h := input.Handler{
-		Enter: func(*input.PointerEvent) { w.hover = true; w.MarkDirty() },
-		Leave: func(*input.PointerEvent) {
-			if w.hover {
-				w.hover = false
-				w.MarkDirty()
+		Enter: func(*input.PointerEvent) {
+			// 幂等：无条件置 hover 并刷视觉。不靠 w.hover 守卫——门禁串行/
+			// 失焦等场景 Leave 可能丢失，hover 卡 true 后守卫会让 Enter
+			// 不执行、边框不转色（--audit 偶发"hover 不生效"实证）。
+			w.hover = true
+			if w.onHoverVisual != nil {
+				w.onHoverVisual(w.node, true)
+				return
 			}
+			w.MarkDirty()
+		},
+		Leave: func(*input.PointerEvent) {
+			w.hover = false
+			if w.onHoverVisual != nil {
+				w.onHoverVisual(w.node, false)
+				return
+			}
+			w.MarkDirty()
 		},
 		Key: func(ev *input.KeyEvent) bool {
 			if w.Disabled {
@@ -584,7 +596,7 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	if w.Count {
 		cnt := fmt.Sprintf("%d", runeLen(e.Value().Text))
-		cf := text.DefaultFont(th.Font.SizeXS)
+		cf := ui.FontOf(th, th.Font.SizeXS)
 		cl := text.LayoutText(cnt, cf, text.Options{LineHeight: th.Font.LineHeight})
 		// MaxWidth 钉住自然宽度：否则文本节点会按父级可用宽度撑满，
 		// 字数行随页面版心变宽（原地刷新时脏区跟着放大）。
@@ -604,6 +616,27 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	// 最深节点，挂在 addon 的 row / count 的 col 上时点击输入框命中 n，
 	// row/col 的处理器不会被调用（--audit 实测：点击不聚焦、键盘无输入）。
 	// addon/字数行点击不聚焦，与 antd 一致。
+	// hover 原地化：Enter/Leave 不整树重建，直接重算边框/底色刷到本体 n。
+	// input 是最高频重建源（每帧鼠标移动都可能重建），且重建的异步落帧
+	// 与 hover 断言存在时序竞争（--audit 偶发"hover 边框不转色"）。
+	// 原地刷消除重建，hover 即时可见、无时序问题，也省重建开销。
+	// 焦点态同样参与边框色，闭包捕获本次构建的 focused/bw/radius。
+	radius := st2radius(w.Size, th)
+	w.setHoverVisual(func(node *scene.Node, hover bool) {
+		if node == nil {
+			return
+		}
+		b, g, bwidth := w.statusBorder(th, hover && !w.Disabled, focused)
+		spec := scene.BoxSpec{Fill: scene.Solid(g), Radius: radius}
+		if bwidth > 0 {
+			spec.Border = scene.Stroke(b, bwidth)
+		}
+		if focused && w.Variant == InputOutlined && w.Status == StatusOK {
+			spec.Shadow = &scene.ShadowSpec{Dx: 0, Dy: 0, Blur: 3, Color: geom.RGBAa(22, 119, 255, 26)}
+		}
+		node.SetBox(spec)
+		node.MarkNeedsPaint()
+	})
 	w.attach(ctx, n, h, !w.Disabled)
 	return root
 }

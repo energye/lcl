@@ -121,12 +121,12 @@ func TestStepsIcons(t *testing.T) {
 	if s.iconOf(1) != "setting" || s.iconOf(4) != "" {
 		t.Fatalf("iconOf 取值错误: %q %q", s.iconOf(1), s.iconOf(4))
 	}
-	// 未设图标：容器回到 20×20 默认圆点。
+	// 未设图标：容器回到 32×32 默认圆点（与图标容器同尺寸，antd 统一）。
 	d := (&Steps{Labels: []string{"a", "b"}, Current: 0}).Build(testCtx())
 	d.Layout(scene.Unbounded())
 	sz := d.Children()[0].Children()[0].Size()
-	if sz.W != 20 || sz.H != 20 {
-		t.Fatalf("默认圆点应 20×20，got %.0fx%.0f", sz.W, sz.H)
+	if sz.W != 32 || sz.H != 32 {
+		t.Fatalf("默认圆点应 32×32，got %.0fx%.0f", sz.W, sz.H)
 	}
 }
 

@@ -117,7 +117,7 @@ func (d *Dropdown) show(ctx *ui.BuildContext, anchor *scene.Node) {
 	col.SetPadding(geom.InLTRB(4, 4, 4, 4))
 	maxW := float32(0)
 	for _, it := range items {
-		font := text.DefaultFont(th.Font.SizeBase)
+		font := ui.FontOf(th, th.Font.SizeBase)
 		layout := text.LayoutText(it.Label, font, text.Options{})
 		w := layout.Size.W + 56 // 图标+内边距
 		if w > maxW {
@@ -133,7 +133,7 @@ func (d *Dropdown) show(ctx *ui.BuildContext, anchor *scene.Node) {
 			ic := (&Icon{Name: it.Icon, Size: 14, Color: th.Color.Text}).Build(ctx)
 			row.Add(ic)
 		}
-		font := text.DefaultFont(th.Font.SizeBase)
+		font := ui.FontOf(th, th.Font.SizeBase)
 		layout := text.LayoutText(it.Label, font, text.Options{})
 		row.Add(scene.Text(scene.TextSpec{Src: it.Label, Layout: layout, Color: th.Color.Text}))
 		row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "dropdown-item", Cursor: scene.CursorPointer})

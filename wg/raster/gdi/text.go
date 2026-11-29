@@ -106,5 +106,45 @@ func TextPass(d *DIB, dl *render.DisplayList, clip geom.Rect) int {
 	return drawn
 }
 
+// drawLine 在 DIB 上画**一行**文字（缓存 miss 时用）。
+//
+// x/y 是设备像素的基线起点（与 TextPass 内部算法一致：y 是基线，不是
+// 顶边）。rc 是裁剪矩形。字体/颜色各自设置（单行 miss 路径不做跨行
+// 状态复用——miss 本就少见，清晰优先于这点开销）。
+func drawLine(d *DIB, lay *text.Layout, lineIdx int, x, y int32, color geom.Color, rc rect) bool {
+	if d == nil || lay == nil || lineIdx < 0 || lineIdx >= len(lay.Lines) {
+		return false
+	}
+	line := lay.Lines[lineIdx]
+	if line.Text == "" {
+		return false
+	}
+	procSetBkMode.Call(d.HDC, transparent)
+	procSetTextAlign.Call(d.HDC, taLeft|taBaseline)
+	hf := text.FontHandle(lay.Font)
+	if hf == 0 {
+		return false
+	}
+	prev, _, _ := procSelectObject.Call(d.HDC, hf)
+	if prev != 0 {
+		defer procSelectObject.Call(d.HDC, prev)
+	}
+	// COLORREF 是 0x00BBGGRR
+	cr := uint32(color.B)<<16 | uint32(color.G)<<8 | uint32(color.R)
+	procSetTextColor.Call(d.HDC, uintptr(cr))
+	u := syscall.StringToUTF16(line.Text)
+	n := len(u) - 1
+	if n <= 0 {
+		return false
+	}
+	ok, _, _ := procExtTextOutW.Call(
+		d.HDC, uintptr(x), uintptr(y), etoClipped,
+		uintptr(unsafe.Pointer(&rc)),
+		uintptr(unsafe.Pointer(&u[0])),
+		uintptr(n), 0,
+	)
+	return ok != 0
+}
+
 // MeasureText 用 GDI 度量文本（供布局在无 LCL 环境下使用）。
 func MeasureText(s string, f text.Font) geom.Size { return text.Measure(s, f) }

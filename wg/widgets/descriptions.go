@@ -142,10 +142,26 @@ func (d *Descriptions) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 
 	// 横排：逐行 Flex（支持 span 加权——Grid 等宽格不支持跨列，改为
-	// 每行一个 Flex Horizontal，label 固定宽、content 按 span 权重
+	// 每行一个 Flex Horizontal，label 内容自适应宽、content 按 span 权重
 	// 分摊剩余）。
 	cellW := (w - th.Space.XS*float32(nCols-1)) / float32(nCols)
-	labelW := cellW * 0.42
+	// label 列宽按**最宽标签实测**（而非写死比例）：中文短标签只占几十像素，
+	// 写死 cellW*0.42 会把 content 格挤窄——换到更宽的字体（雅黑比 Segoe
+	// 宽 12%）后邮箱等长文本被迫换行。内容自适应后 content 格拿到应有空间。
+	// 上限 50% 防超长标签吃光 content，下限 64 保证短标签不挤。
+	labelW := float32(64)
+	for _, it := range d.Items {
+		lt := it.Label
+		if !d.Bordered {
+			lt += ":"
+		}
+		if lw := text.Measure(lt, ui.FontOf(th, th.Font.SizeBase)).W + 20; lw > labelW {
+			labelW = lw
+		}
+	}
+	if maxW := cellW * 0.5; labelW > maxW {
+		labelW = maxW
+	}
 	rowItems := 0
 	var row *scene.Node
 	flushRow := func() {

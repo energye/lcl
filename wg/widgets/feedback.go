@@ -134,7 +134,7 @@ func (m *Modal) Show(ctx *ui.BuildContext) {
 			if preset {
 				if m.Loading {
 					if title != "" {
-						tl := text.LayoutText(title, text.DefaultFont(th.Font.SizeLG), text.Options{})
+						tl := text.LayoutText(title, ui.FontOf(th, th.Font.SizeLG), text.Options{})
 						tt := scene.Text(scene.TextSpec{Src: title, Layout: tl, Color: th.Color.Text})
 						tt.SetHit(scene.HitSpec{Label: "modal-title"})
 						col.Add(tt)
@@ -150,7 +150,7 @@ func (m *Modal) Show(ctx *ui.BuildContext) {
 				// 标题 + 分隔线（antd 对话框标题区有 hairline 分隔；loading
 				// 时标题不受影响，仍渲染——antd title 与 body 独立）。
 				if title != "" {
-					tl := text.LayoutText(title, text.DefaultFont(th.Font.SizeLG), text.Options{})
+					tl := text.LayoutText(title, ui.FontOf(th, th.Font.SizeLG), text.Options{})
 					tt := scene.Text(scene.TextSpec{Src: title, Layout: tl, Color: th.Color.Text})
 					tt.SetHit(scene.HitSpec{Label: "modal-title"}) // 被动锚：标题断言用
 					col.Add(tt)
@@ -261,7 +261,7 @@ func presetBody(ctx *ui.BuildContext, th *theme.Data, kind ModalKind, title stri
 	row.Add(disc)
 	colR := scene.Flex(scene.Vertical, th.Space.SM)
 	if title != "" {
-		tl := text.LayoutText(title, text.DefaultFont(th.Font.SizeLG), text.Options{})
+		tl := text.LayoutText(title, ui.FontOf(th, th.Font.SizeLG), text.Options{})
 		colR.Add(scene.Text(scene.TextSpec{Src: title, Layout: tl, Color: th.Color.Text}))
 	}
 	if content != nil {
@@ -471,7 +471,7 @@ func (d *Drawer) Show(ctx *ui.BuildContext) {
 			col.SetHit(scene.HitSpec{Label: "drawer-panel"})
 			col.SetPadding(geom.InLTRB(th.Space.LG, th.Space.LG, th.Space.LG, th.Space.LG))
 			if title != "" {
-				tl := text.LayoutText(title, text.DefaultFont(th.Font.SizeLG), text.Options{})
+				tl := text.LayoutText(title, ui.FontOf(th, th.Font.SizeLG), text.Options{})
 				dt := scene.Text(scene.TextSpec{Src: title, Layout: tl, Color: th.Color.Text})
 				dt.SetHit(scene.HitSpec{Label: "drawer-title"}) // 被动锚：标题文本断言用
 				col.Add(dt)
@@ -575,18 +575,18 @@ func (n *Notification) Show(ctx *ui.BuildContext) {
 					ic := &Icon{Name: icon, Size: 18, Color: fg, Spin: spin}
 					row.Add(ic.Build(ctx))
 					if title != "" {
-						tl := text.LayoutText(title, text.DefaultFont(th.Font.SizeBase), text.Options{})
+						tl := text.LayoutText(title, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 						row.Add(scene.Text(scene.TextSpec{Src: title, Layout: tl, Color: th.Color.Text}))
 					}
 					col.Add(row)
 					title = "" // 标题已并入图标行
 				}
 			} else if title != "" {
-				tl := text.LayoutText(title, text.DefaultFont(th.Font.SizeBase), text.Options{})
+				tl := text.LayoutText(title, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 				col.Add(scene.Text(scene.TextSpec{Src: title, Layout: tl, Color: th.Color.Text}))
 			}
 			if body != "" {
-				bl := text.LayoutText(body, text.DefaultFont(th.Font.SizeBase), text.Options{})
+				bl := text.LayoutText(body, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 				col.Add(scene.Text(scene.TextSpec{Src: body, Layout: bl, Color: th.Color.TextMuted}))
 			}
 			return col
@@ -718,7 +718,7 @@ func (m *Message) Show(ctx *ui.BuildContext) {
 		dur = 3 * time.Second
 	}
 	// 行高估算（图标 16 与文本取大 + 上下 padding），用于堆叠间距。
-	tl := text.LayoutText(content, text.DefaultFont(th.Font.SizeBase), text.Options{})
+	tl := text.LayoutText(content, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	contentH := tl.Size.H
 	if contentH < 16 {
 		contentH = 16
@@ -922,7 +922,7 @@ func (p *Popconfirm) show(ctx *ui.BuildContext, anchor *scene.Node) {
 			})
 			col.SetPadding(geom.InLTRB(12, 10, 12, 10))
 			if title != "" {
-				tl := text.LayoutText(title, text.DefaultFont(th.Font.SizeBase), text.Options{})
+				tl := text.LayoutText(title, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 				col.Add(scene.Text(scene.TextSpec{Src: title, Layout: tl, Color: th.Color.Text}))
 			}
 			if content != nil {

@@ -124,7 +124,7 @@ func (t *TimePicker) Build(ctx *ui.BuildContext) *scene.Node {
 	if t.Value.IsZero() {
 		display, txtColor = t.Placeholder, th.Color.TextPlaceholder
 	}
-	font := text.DefaultFont(th.Font.SizeBase)
+	font := ui.FontOf(th, th.Font.SizeBase)
 	layout := text.LayoutText(display, font, text.Options{})
 
 	n := scene.Box(scene.BoxSpec{
@@ -499,7 +499,7 @@ func (t *TimePicker) buildColumn(ctx *ui.BuildContext, th *theme.Data, colIdx in
 			}
 		}
 		cellDisabled := disabled != nil && disabled[disVal]
-		l := text.LayoutText(src, text.DefaultFont(th.Font.SizeBase), text.Options{})
+		l := text.LayoutText(src, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		info := &timeCellInfo{src: src, value: v, layout: l}
 		txtColor := th.Color.Text
 		if cellDisabled {

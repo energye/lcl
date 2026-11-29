@@ -74,7 +74,7 @@ func (a *Anchor) buildItem(ctx *ui.BuildContext, th *theme.Data, it AnchorItem) 
 	if active {
 		color = th.Color.Primary
 	}
-	l := text.LayoutText(it.Title, text.DefaultFont(th.Font.SizeBase), text.Options{})
+	l := text.LayoutText(it.Title, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	tv := scene.Text(scene.TextSpec{Src: it.Title, Layout: l, Color: color})
 	tv.SetMargin(geom.InLTRB(12, 4, 4, 4))
 	tv.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "anchor-item", Cursor: scene.CursorPointer})

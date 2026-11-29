@@ -117,14 +117,14 @@ func (l *FormList) Build(ctx *ui.BuildContext) *scene.Node {
 			}
 			// 标签（可空）。
 			if k < len(l.RowLabels) && l.RowLabels[k] != "" {
-				lb := text.LayoutText(l.RowLabels[k], text.DefaultFont(th.Font.SizeBase), text.Options{})
+				lb := text.LayoutText(l.RowLabels[k], ui.FontOf(th, th.Font.SizeBase), text.Options{})
 				rowNode.Add(scene.Text(scene.TextSpec{Src: l.RowLabels[k], Layout: lb, Color: th.Color.TextMuted}))
 			}
 			rowNode.Add(in.Build(ctx))
 		}
 		// 行删除按钮（文本按钮）。
 		del := scene.Text(scene.TextSpec{
-			Src: l.DeleteText, Layout: text.LayoutText(l.DeleteText, text.DefaultFont(th.Font.SizeBase), text.Options{}),
+			Src: l.DeleteText, Layout: text.LayoutText(l.DeleteText, ui.FontOf(th, th.Font.SizeBase), text.Options{}),
 			Color: th.Color.Danger,
 		})
 		del.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "form-list-remove", Cursor: scene.CursorPointer})
@@ -140,7 +140,7 @@ func (l *FormList) Build(ctx *ui.BuildContext) *scene.Node {
 
 	// 添加按钮。
 	add := scene.Text(scene.TextSpec{
-		Src: l.AddText, Layout: text.LayoutText(l.AddText, text.DefaultFont(th.Font.SizeBase), text.Options{}),
+		Src: l.AddText, Layout: text.LayoutText(l.AddText, ui.FontOf(th, th.Font.SizeBase), text.Options{}),
 		Color: th.Color.Primary,
 	})
 	add.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "form-list-add", Cursor: scene.CursorPointer})

@@ -181,7 +181,7 @@ func (g *ImageGroup) buildPreview(ctx *ui.BuildContext, th *theme.Data, pw, ph f
 	box.Add(next)
 
 	// 底部计数 current/total。
-	cnt := text.LayoutText(g.countText(), text.DefaultFont(th.Font.SizeBase), text.Options{})
+	cnt := text.LayoutText(g.countText(), ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	ct := scene.Text(scene.TextSpec{Src: g.countText(), Layout: cnt, Color: geom.RGBA(255, 255, 255)})
 	ct.SetPositionKeepSize(true)
 	ct.SetStackPosition(geom.Pt((pw-cnt.Size.W)/2, ph-26))

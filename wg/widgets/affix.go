@@ -109,7 +109,7 @@ func (a *Affix) Build(ctx *ui.BuildContext) *scene.Node {
 	inner.SetMargin(geom.InLTRB(10, (h-inner.Size().H)/2, 10, 0))
 	box.Add(inner)
 	if affixed {
-		l := text.LayoutText("已固定", text.DefaultFont(th.Font.SizeXS), text.Options{})
+		l := text.LayoutText("已固定", ui.FontOf(th, th.Font.SizeXS), text.Options{})
 		badge := scene.Text(scene.TextSpec{Src: "已固定", Layout: l, Color: th.Color.Primary})
 		badge.SetMargin(geom.InLTRB(0, (h-l.Size.H)/2, 10, 0))
 		badge.SetPositionKeepSize(true)

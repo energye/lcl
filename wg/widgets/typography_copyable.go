@@ -42,7 +42,7 @@ func (c *CopyableText) Build(ctx *ui.BuildContext) *scene.Node {
 	ctx.BindState(c)
 	th := ctx.ThemeOr()
 	color := Text{Type: c.Type}.color(th)
-	font := text.DefaultFont(th.Font.SizeBase)
+	font := ui.FontOf(th, th.Font.SizeBase)
 	layout := text.LayoutText(c.Body, font, text.Options{LineHeight: 1.57})
 	txt := scene.Text(scene.TextSpec{Src: c.Body, Layout: layout, Color: color})
 	txt.SetHit(scene.HitSpec{Label: "typography"})

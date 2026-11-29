@@ -2,6 +2,7 @@ package ui
 
 import (
 	"github.com/energye/lcl/wg/geom"
+	"github.com/energye/lcl/wg/text"
 	"github.com/energye/lcl/wg/theme"
 )
 
@@ -273,6 +274,20 @@ type Metrics struct {
 // 的 paddingInline（small 7 / middle 15 / large 15）。
 // 字号：antd 的 contentFontSizeSM 默认等于 fontSize（14），small 档并不
 // 缩小正文字号——只有高度/内边距收窄。此前误用 SizeSM(12) 已修正。
+// FontOf 按主题构造指定字号的字体。
+//
+// theme.Font.Family 非空时用它（主题可覆盖字体族）；为空时跟随系统 UI
+// 字体（text.DefaultFont 自动解析，Windows 中文即 "Microsoft YaHei UI"）。
+// 组件一律用它取字体，而不是直接 text.DefaultFont(size)——这样换主题的
+// Family 才能真正生效（此前 theme.Family 是死字段，无人读取）。
+func FontOf(t *theme.Data, size float32) text.Font {
+	f := text.DefaultFont(size)
+	if t != nil && t.Font.Family != "" {
+		f = f.WithFamily(t.Font.Family)
+	}
+	return f
+}
+
 func MetricsFor(t *theme.Data, s Size) Metrics {
 	if t == nil {
 		t = theme.Default()

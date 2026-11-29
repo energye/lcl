@@ -199,27 +199,27 @@ func (c *Countdown) Build(ctx *ui.BuildContext) *scene.Node {
 	col.SetHit(scene.HitSpec{Label: "countdown"})
 
 	if c.Title != "" {
-		tl := text.LayoutText(c.Title, text.DefaultFont(th.Font.SizeBase), text.Options{})
+		tl := text.LayoutText(c.Title, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		title := scene.Text(scene.TextSpec{Src: c.Title, Layout: tl, Color: th.Color.TextMuted})
 		title.SetHit(scene.HitSpec{Label: "countdown-title"})
 		col.Add(title)
 	}
 	row := scene.Flex(scene.Horizontal, th.Space.XS)
 	if c.Prefix != "" {
-		pl := text.LayoutText(c.Prefix, text.DefaultFont(th.Font.SizeLG), text.Options{})
+		pl := text.LayoutText(c.Prefix, ui.FontOf(th, th.Font.SizeLG), text.Options{})
 		pv := scene.Text(scene.TextSpec{Src: c.Prefix, Layout: pl, Color: th.Color.TextMuted})
 		pv.SetHit(scene.HitSpec{Label: "countdown-prefix"})
 		row.Add(pv)
 	}
 	txt := formatDuration(c.remaining(), c.Format)
-	vf := text.DefaultFont(th.Font.SizeTitle).WithWeight(text.SemiBold)
+	vf := ui.FontOf(th, th.Font.SizeTitle).WithWeight(text.SemiBold)
 	vl := text.LayoutText(txt, vf, text.Options{})
 	value := scene.Text(scene.TextSpec{Src: txt, Layout: vl, Color: th.Color.Text})
 	value.SetMargin(geom.InLTRB(0, (28-vl.Size.H)/2, 0, 0))
 	value.SetHit(scene.HitSpec{Label: "countdown-value"})
 	row.Add(value)
 	if c.Suffix != "" {
-		sl := text.LayoutText(c.Suffix, text.DefaultFont(th.Font.SizeLG), text.Options{})
+		sl := text.LayoutText(c.Suffix, ui.FontOf(th, th.Font.SizeLG), text.Options{})
 		sv := scene.Text(scene.TextSpec{Src: c.Suffix, Layout: sl, Color: th.Color.TextMuted})
 		sv.SetHit(scene.HitSpec{Label: "countdown-suffix"})
 		sv.SetMargin(geom.InLTRB(0, (28-sl.Size.H)/2, 0, 0))

@@ -36,7 +36,7 @@ const (
 
 // Font 是字体描述（值类型，可比较，便于做缓存键）。
 type Font struct {
-	// Family 是字体族名，空字符串表示系统默认 UI 字体。
+	// Family 是字体族名，空字符串表示"未指定"（平台层用系统 UI 字体兜底）。
 	Family string
 	// Size 是字号（DIP，即 pt 换算后的像素高度）。
 	Size float32
@@ -48,12 +48,36 @@ type Font struct {
 	Underline bool
 }
 
-// DefaultFont 返回系统默认无衬线字体（Segoe UI / Microsoft YaHei 兜底）。
+// systemUIFamily 缓存系统 UI 字体族（首次查询后固定）。
+//
+// 为什么在这里缓存：DefaultFont 是全库最高频调用（158 处，每帧每组件），
+// 每次查系统字体是几十次 FFI；缓存后只查一次。
+var systemUIFamily struct {
+	once sync.Once
+	name string
+}
+
+// SystemUIFont 返回系统默认 UI 字体族名（如 Windows 中文的 "Microsoft YaHei UI"）。
+//
+// 空字符串表示"未解析到"（非 Windows 或查询失败），此时平台层用内置兜底
+// （Windows 走 "Segoe UI" + DEFAULT_CHARSET 自动回退）。
+func SystemUIFont() string {
+	systemUIFamily.once.Do(func() {
+		systemUIFamily.name = querySystemUIFont()
+	})
+	return systemUIFamily.name
+}
+
+// DefaultFont 返回系统默认无衬线字体。
+//
+// Family 取自系统 UI 字体（Windows 中文系统即 "Microsoft YaHei UI"）——
+// 这样中英文都走同一字体族的真字形，不会出现"Segoe UI 无中文字形、
+// GDI 回退后对 600 字重做算法加粗（fake bold）导致笔画发糊"的问题。
 func DefaultFont(size float32) Font {
 	if size <= 0 {
 		size = 14
 	}
-	return Font{Family: "", Size: size, Weight: Normal}
+	return Font{Family: SystemUIFont(), Size: size, Weight: Normal}
 }
 
 // WithSize 返回换字号的副本。

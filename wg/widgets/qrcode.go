@@ -138,7 +138,7 @@ func (q *QRCode) Build(ctx *ui.BuildContext) *scene.Node {
 	col := scene.Flex(scene.Vertical, th.Space.XS)
 	col.SetWidth(size)
 	col.Add(root)
-	vl := text.LayoutText(q.Value, text.DefaultFont(th.Font.SizeXS), text.Options{})
+	vl := text.LayoutText(q.Value, ui.FontOf(th, th.Font.SizeXS), text.Options{})
 	vt := scene.Text(scene.TextSpec{Src: q.Value, Layout: vl, Color: th.Color.TextFaint})
 	vt.SetHit(scene.HitSpec{Label: "qrcode-value"})
 	col.Add(vt)

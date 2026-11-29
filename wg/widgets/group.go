@@ -147,7 +147,7 @@ func (g *RadioGroup) buildButtons(ctx *ui.BuildContext) *scene.Node {
 			// 相邻框左边框去重（相连成组）。
 			_ = i
 		}
-		font := text.DefaultFont(th.Font.SizeBase)
+		font := ui.FontOf(th, th.Font.SizeBase)
 		layout := text.LayoutText(opt, font, text.Options{})
 		w := layout.Size.W + th.Space.MD*2
 		h := ui.MetricsFor(th, ui.SizeMedium).Height

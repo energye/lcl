@@ -185,7 +185,7 @@ func (c *Cascader) Build(ctx *ui.BuildContext) *scene.Node {
 	if len(c.Value) == 0 {
 		display, txtColor = c.Placeholder, th.Color.TextPlaceholder
 	}
-	font := text.DefaultFont(th.Font.SizeBase)
+	font := ui.FontOf(th, th.Font.SizeBase)
 	layout := text.LayoutText(display, font, text.Options{})
 
 	// 多选触发框：tag 形态（Select/TreeSelect 同款视觉——灰底圆角+×
@@ -265,7 +265,7 @@ func (c *Cascader) buildMultiTrigger(ctx *ui.BuildContext, th *theme.Data, w flo
 	}
 	for _, path := range shown {
 		label := c.leafLabel(path)
-		lv := text.LayoutText(label, text.DefaultFont(th.Font.SizeXS), text.Options{})
+		lv := text.LayoutText(label, ui.FontOf(th, th.Font.SizeXS), text.Options{})
 		tagW := lv.Size.W + tagPad*2 + 12
 		if x+tagW > innerPad+avail && x > innerPad {
 			x = innerPad
@@ -303,7 +303,7 @@ func (c *Cascader) buildMultiTrigger(ctx *ui.BuildContext, th *theme.Data, w flo
 	}
 	if overflow > 0 {
 		chipText := fmt.Sprintf("+%d", overflow)
-		cl := text.LayoutText(chipText, text.DefaultFont(th.Font.SizeXS), text.Options{})
+		cl := text.LayoutText(chipText, ui.FontOf(th, th.Font.SizeXS), text.Options{})
 		chipW := cl.Size.W + tagPad*2
 		chip := scene.Box(scene.BoxSpec{
 			Fill:   scene.Solid(th.Color.SurfaceSunken),
@@ -499,7 +499,7 @@ func (c *Cascader) buildColumn(ctx *ui.BuildContext, th *theme.Data, d int) *sce
 		i, opt := i, opt
 		// 高亮：路径上/已选链的项文字主色（antd 级联文字色高亮）。
 		onPath := d < len(c.expandPath) && c.expandPath[d] == i
-		font := text.DefaultFont(th.Font.SizeBase)
+		font := ui.FontOf(th, th.Font.SizeBase)
 		l := text.LayoutText(opt.Label, font, text.Options{})
 		color := th.Color.Text
 		if onPath {
@@ -621,7 +621,7 @@ func (c *Cascader) buildSearchPanel(ctx *ui.BuildContext, th *theme.Data) *scene
 	for _, path := range c.searchMatches() {
 		path := path
 		label := cascaderPathLabel(path)
-		font := text.DefaultFont(th.Font.SizeBase)
+		font := ui.FontOf(th, th.Font.SizeBase)
 		l := text.LayoutText(label, font, text.Options{})
 		item := scene.Box(scene.BoxSpec{})
 		item.SetSize2(cascaderColW, cascaderItemH)

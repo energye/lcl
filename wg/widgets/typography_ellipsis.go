@@ -59,7 +59,7 @@ func (e *EllipsisText) Toggle() {
 func (e *EllipsisText) Build(ctx *ui.BuildContext) *scene.Node {
 	ctx.BindState(e)
 	th := ctx.ThemeOr()
-	font := text.DefaultFont(th.Font.SizeBase)
+	font := ui.FontOf(th, th.Font.SizeBase)
 	maxW := e.MaxWidth
 	if maxW <= 0 {
 		maxW = 400
@@ -92,7 +92,7 @@ func (e *EllipsisText) Build(ctx *ui.BuildContext) *scene.Node {
 
 	// 展开/收起按钮（文本按钮，主色）。
 	label := e.symbolLabel()
-	l := text.LayoutText(label, text.DefaultFont(th.Font.SizeSM), text.Options{})
+	l := text.LayoutText(label, ui.FontOf(th, th.Font.SizeSM), text.Options{})
 	btn := scene.Text(scene.TextSpec{Src: label, Layout: l, Color: th.Color.Primary})
 	btn.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "typography-expand", Cursor: scene.CursorPointer})
 	if ctx.Input != nil {

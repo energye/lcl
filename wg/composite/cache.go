@@ -109,12 +109,18 @@ func (c *RasterCache) SetBudget(bytes int64) {
 	c.trim(0)
 }
 
-// BeginFrame 推进帧号（淘汰策略与 maxAge 依赖它）。
+// BeginFrame 推进帧号，并按 maxAge 回收久未使用的记录。
+//
+// 为什么在这里 trim 而不是单开一个 Tick：BeginFrame 每帧只调一次（合成器
+// beginFrame），帧号推进与"多少帧没用过"的判定天然同步。此前只 frame++、
+// Trim 无调用点，"120 帧未用回收"是死代码，缓存只靠字节预算被动淘汰。
+// 现在真正执行：久未命中的层在静止期自然退场，内存不再只增不减。
 func (c *RasterCache) BeginFrame() {
 	if c == nil {
 		return
 	}
 	c.frame++
+	c.trim(c.maxAge)
 }
 
 // Lookup 查缓存；命中时把它移到 LRU 表头并返回记录。
@@ -203,11 +209,15 @@ func (c *RasterCache) trim(maxAge int64) {
 		return
 	}
 	if maxAge > 0 {
+		// 从表尾（最久未用）往前扫；遇到"未过期"即停——LRU 序保证更靠前
+		// 的都更新，无需继续。早停让每帧 trim 的成本与"本帧要回收多少"成正比，
+		// 静止期通常 0 次淘汰、只比一次。
 		for el := c.lru.Back(); el != nil; {
-			prev := el.Prev()
-			if c.frame-el.Value.(*cacheEntry).used > maxAge {
-				c.removeElement(el)
+			if c.frame-el.Value.(*cacheEntry).used <= maxAge {
+				break
 			}
+			prev := el.Prev()
+			c.removeElement(el)
 			el = prev
 		}
 	}

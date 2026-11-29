@@ -59,3 +59,6 @@ func clearPlatformCaches() {}
 
 // FontHandle 在非 Windows 平台无意义，返回 0。
 func FontHandle(f Font) uintptr { return 0 }
+
+// querySystemUIFont 在非 Windows 平台返回空（无系统字体查询，平台层用内置兜底）。
+func querySystemUIFont() string { return "" }

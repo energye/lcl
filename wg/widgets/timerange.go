@@ -62,7 +62,7 @@ func (r *TimeRangePicker) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	h := ui.MetricsFor(th, ui.SizeMedium).Height
 	row := scene.Flex(scene.Horizontal, th.Space.XS).SetCrossAlign(scene.CrossCenter)
-	sep := text.LayoutText("~", text.DefaultFont(th.Font.SizeBase), text.Options{})
+	sep := text.LayoutText("~", ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	row.Add(scene.Text(scene.TextSpec{Src: "~", Layout: sep, Color: th.Color.TextFaint}))
 
 	mkTrigger := func(tp *TimePicker, hitLabel string) *scene.Node {
@@ -75,7 +75,7 @@ func (r *TimeRangePicker) Build(ctx *ui.BuildContext) *scene.Node {
 			}
 			txtColor = th.Color.TextPlaceholder
 		}
-		font := text.DefaultFont(th.Font.SizeBase)
+		font := ui.FontOf(th, th.Font.SizeBase)
 		layout := text.LayoutText(display, font, text.Options{})
 		n := scene.Box(scene.BoxSpec{
 			Fill:   scene.Solid(th.Color.Surface),

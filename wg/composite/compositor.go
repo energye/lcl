@@ -19,6 +19,12 @@ type TextPainter interface {
 	PaintText(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect) int
 }
 
+// TextCacheReporter 是可选接口：文字通道实现它时，合成器把缓存命中/占用
+// 透传进 Stats（诊断与门禁用）。不实现也不影响绘制——保持接口向后兼容。
+type TextCacheReporter interface {
+	TextCacheStats() (hits, misses int, bytes int64)
+}
+
 // Options 是合成器选项。
 type Options struct {
 	// Backend 是形状光栅后端（必填）。
@@ -46,6 +52,12 @@ type Stats struct {
 	TextLines int
 	// TextSkipped 表示有文字但没装文字通道（headless 场景）。
 	TextSkipped bool
+	// TextCacheHits/TextCacheMisses 是文字行缓存的累计命中/未命中（需文字
+	// 通道实现 TextCacheReporter）。
+	TextCacheHits   int
+	TextCacheMisses int
+	// TextCacheBytes 是文字行缓存当前占用字节。
+	TextCacheBytes int64
 	// DamageArea 是本帧提交的面积（像素²）。
 	DamageArea float32
 	// DamageRects 是本帧提交的矩形数。
@@ -336,7 +348,6 @@ func (c *Compositor) DrawTree(t *Tree) (Stats, error) {
 	}
 	st.ClearDuration = time.Since(tClear)
 
-
 	c.endFrame(&st, began, true)
 	return st, nil
 }
@@ -354,6 +365,11 @@ func (c *Compositor) beginFrame(st *Stats) {
 func (c *Compositor) endFrame(st *Stats, began time.Time, presented bool) {
 	st.TextLines = c.st.textLines
 	st.TextSkipped = c.st.textSkipped
+	// 文字行缓存统计（累计）：仅当文字通道实现了 TextCacheReporter。
+	if r, ok := c.text.(TextCacheReporter); ok && r != nil {
+		h, m, b := r.TextCacheStats()
+		st.TextCacheHits, st.TextCacheMisses, st.TextCacheBytes = h, m, b
+	}
 	st.LayerRasters = c.st.layerRaster
 	st.LayerCacheHits = c.st.layerHits
 	st.LayerSkipped = c.st.layerSkip

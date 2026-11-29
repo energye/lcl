@@ -99,7 +99,7 @@ func (d *DatePicker) Build(ctx *ui.BuildContext) *scene.Node {
 	if d.Value.IsZero() {
 		display = d.Placeholder
 	}
-	font := text.DefaultFont(th.Font.SizeBase)
+	font := ui.FontOf(th, th.Font.SizeBase)
 	layout := text.LayoutText(display, font, text.Options{})
 
 	n := scene.Box(scene.BoxSpec{
@@ -144,7 +144,7 @@ func (d *DatePicker) buildRangeTrigger(ctx *ui.BuildContext, th *theme.Data) *sc
 	}
 	h := ui.MetricsFor(th, ui.SizeMedium).Height
 	row := scene.Flex(scene.Horizontal, th.Space.XS).SetCrossAlign(scene.CrossCenter)
-	sep := text.LayoutText("~", text.DefaultFont(th.Font.SizeBase), text.Options{})
+	sep := text.LayoutText("~", ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	row.Add(scene.Text(scene.TextSpec{Src: "~", Layout: sep, Color: th.Color.TextFaint}))
 	for i, seg := range []struct {
 		val time.Time
@@ -168,7 +168,7 @@ func (d *DatePicker) buildRangeTrigger(ctx *ui.BuildContext, th *theme.Data) *sc
 			}
 			txtColor = th.Color.TextPlaceholder
 		}
-		font := text.DefaultFont(th.Font.SizeBase)
+		font := ui.FontOf(th, th.Font.SizeBase)
 		layout := text.LayoutText(display, font, text.Options{})
 		n := scene.Box(scene.BoxSpec{
 			Fill:   scene.Solid(th.Color.Surface),
@@ -297,7 +297,7 @@ func (d *DatePicker) buildTimePanel(ctx *ui.BuildContext, th *theme.Data, panelW
 				fg = th.Color.Primary
 			}
 			txt := fmt.Sprintf("%02d", v)
-			l := text.LayoutText(txt, text.DefaultFont(th.Font.SizeBase), text.Options{})
+			l := text.LayoutText(txt, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 			row.Add(scene.Text(scene.TextSpec{Src: txt, Layout: l, Color: fg}))
 			row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: cellLabel, Cursor: scene.CursorPointer})
 			if ctx.Input != nil {
@@ -487,7 +487,7 @@ func (d *DatePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 	head := scene.Flex(scene.Horizontal, th.Space.SM).SetCrossAlign(scene.CrossCenter)
 	head.SetHit(scene.HitSpec{Label: "date-panel-head"})
 	title := fmt.Sprintf("%d年%d月", d.viewYear, d.viewMonth)
-	tl := text.LayoutText(title, text.DefaultFont(th.Font.SizeBase), text.Options{})
+	tl := text.LayoutText(title, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	ht := scene.Text(scene.TextSpec{Src: title, Layout: tl, Color: th.Color.Text})
 	ht.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "date-panel-title", Cursor: scene.CursorPointer})
 	if ctx.Input != nil {
@@ -529,7 +529,7 @@ func (d *DatePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 	week := scene.Flex(scene.Horizontal, 0)
 	for _, w := range []string{"一", "二", "三", "四", "五", "六", "日"} {
 		cell := scene.Flex(scene.Vertical, 0).SetCrossAlign(scene.CrossCenter).SetWidth(dateColW)
-		l := text.LayoutText(w, text.DefaultFont(th.Font.SizeXS), text.Options{})
+		l := text.LayoutText(w, ui.FontOf(th, th.Font.SizeXS), text.Options{})
 		cell.Add(scene.Text(scene.TextSpec{Src: w, Layout: l, Color: th.Color.TextFaint}))
 		week.Add(cell)
 	}
@@ -578,7 +578,7 @@ func (d *DatePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 			fg = th.Color.Primary
 		}
 		cell.SetBox(scene.BoxSpec{Fill: scene.Solid(bg), Radius: th.Radius.SM})
-		l := text.LayoutText(fmt.Sprintf("%d", day), text.DefaultFont(th.Font.SizeBase), text.Options{})
+		l := text.LayoutText(fmt.Sprintf("%d", day), ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		txt := scene.Text(scene.TextSpec{Src: fmt.Sprintf("%d", day), Layout: l, Color: fg})
 		txt.SetMargin(geom.InLTRB(0, (28-l.Size.H)/2, 0, 0))
 		cell.Add(txt)
@@ -745,13 +745,13 @@ func (d *DatePicker) buildYearPanel(ctx *ui.BuildContext, th *theme.Data) *scene
 	head := scene.Flex(scene.Horizontal, th.Space.SM).SetCrossAlign(scene.CrossCenter)
 	head.SetHit(scene.HitSpec{Label: "date-panel-head"})
 	title := fmt.Sprintf("%d年", d.viewYear)
-	tl := text.LayoutText(title, text.DefaultFont(th.Font.SizeBase), text.Options{})
+	tl := text.LayoutText(title, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	ht := scene.Text(scene.TextSpec{Src: title, Layout: tl, Color: th.Color.Text})
 	ht.SetHit(scene.HitSpec{Label: "date-year-title"})
 	head.Add(ht)
 	sp := scene.Box(scene.BoxSpec{}).SetFlex(1, scene.FlexTight)
 	head.Add(sp)
-	back := text.LayoutText("返回", text.DefaultFont(th.Font.SizeSM), text.Options{})
+	back := text.LayoutText("返回", ui.FontOf(th, th.Font.SizeSM), text.Options{})
 	bt := scene.Text(scene.TextSpec{Src: "返回", Layout: back, Color: th.Color.Primary})
 	bt.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "date-year-back", Cursor: scene.CursorPointer})
 	if ctx.Input != nil {
@@ -777,7 +777,7 @@ func (d *DatePicker) buildYearPanel(ctx *ui.BuildContext, th *theme.Data) *scene
 		if isCur {
 			txtColor = th.Color.Primary
 		}
-		l := text.LayoutText(fmt.Sprintf("%d月", m), text.DefaultFont(th.Font.SizeBase), text.Options{})
+		l := text.LayoutText(fmt.Sprintf("%d月", m), ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		tv := scene.Text(scene.TextSpec{Src: fmt.Sprintf("%d月", m), Layout: l, Color: txtColor})
 		tv.SetMargin(geom.InLTRB(14, (56-l.Size.H)/2, 0, 0))
 		cell.Add(tv)

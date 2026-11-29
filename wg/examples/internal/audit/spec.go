@@ -492,13 +492,14 @@ func (r *specRunner) runCase(cs SpecCase) {
 		}
 	}
 	// 基线（colorDelta / 往返对照）。
-	// 抓基线前等一帧落地：case 起始可能紧接上一 case 的 hover/click 重建
-	//（冷启动首个 case 字体缓存未热），固定 sleep 不足时基线读到半旧帧，
-	// 后续 hover 对比的 delta 被稀释到 0.000（button Primary hover 偶发实证）。
-	// 用**单轮**等待（静止窗无脏时不空等双轮 deadline——datepicker 23 case
-	// 每 case 双轮 600ms 累计 ~14s 曾把审计顶出 2 分钟门禁线）。
+	// 抓基线前先移出指针并等落帧：上一 case 的 injectLeave 之后若鼠标
+	// 仍被判定在控件上（或 leave 重建未落帧），基线会抓到"已 hover"的
+	// 帧，本 case 再 hover 同一控件时 Enter 不重复触发、像素不变，
+	// colorDelta 读到 0.000（button Default hover 偶发实证）。先 Leave
+	// 清空 hover 链、等一帧落定，基线必为"无 hover"态。
+	injectLeave(r.c)
 	f0 := r.c.PresentStats().Frames
-	deadline := time.Now().Add(120 * time.Millisecond)
+	deadline := time.Now().Add(200 * time.Millisecond)
 	for r.c.PresentStats().Frames <= f0 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -614,6 +615,14 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 				r.add(caseName, "操作", false, "hover 目标不存在："+targetDesc(t))
 				return false
 			}
+		}
+		// hover 前先等落帧再重新定位：基线/上一动作的 injectLeave 触发
+		// 重建，重建后布局可能尚未跑完，此时 BoundsInRoot 读到旧 offset，
+		// 按旧坐标 hover 会打偏（落到邻居/空白，hover 不生效——input
+		// error hover 边框不转色偶发实证）。等一帧落定后重取最新 bounds。
+		settleFrames(r.c, 200*time.Millisecond)
+		if n2, ok2 := r.locate(*t); ok2 {
+			n = n2
 		}
 		p := clickPoint(n.BoundsInRoot(), a.Hover.Frac)
 		hoverAt(r.c, p.X, p.Y)
@@ -773,6 +782,16 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 		img := grab(r.c)
 		rect := r.sampleRect(target, as.Frac)
 		ratio := regionChangedThresh(r.start, img, rect, thresh)
+		// 高负载串行回归下，hover/交互触发的重建可能晚于固定 sleep 落帧，
+		// 抓到的仍是基线帧（delta=0.000 偶发实证）。不足时轮询多等几帧
+		//（最多 1.5s），不削弱断言——只是给异步重建落帧留时间。
+		deadline := time.Now().Add(1500 * time.Millisecond)
+		for ratio < minRatio && time.Now().Before(deadline) {
+			settleFrames(r.c, 200*time.Millisecond)
+			time.Sleep(80 * time.Millisecond)
+			img = grab(r.c)
+			ratio = regionChangedThresh(r.start, img, rect, thresh)
+		}
 		r.add(caseName, "colorDelta", ratio >= minRatio,
 			fmt.Sprintf("%s 变化 %.3f ≥ %.3f（阈值 %d）", targetDesc(target), ratio, minRatio, thresh))
 	case "focus":
@@ -790,6 +809,17 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 		r.add(caseName, "focus", pass, fmt.Sprintf("焦点 %s == %s", label, want))
 	case "overlay":
 		got := r.overlayCount(as.Band)
+		// 期望有浮层时轮询等待（高负载下浮层 Show 可能晚于固定 sleep；
+		// datepicker 时间联动偶发"浮层 0 期望 1"实证）。只对"期望存在"
+		// 方向轮询——期望关闭时不应等待（那会掩盖真的关不掉）。
+		if as.Count > 0 && got < as.Count {
+			deadline := time.Now().Add(1500 * time.Millisecond)
+			for got < as.Count && time.Now().Before(deadline) {
+				settleFrames(r.c, 200*time.Millisecond)
+				time.Sleep(60 * time.Millisecond)
+				got = r.overlayCount(as.Band)
+			}
+		}
 		pass := got >= as.Count
 		if as.Count == 0 {
 			pass = got == 0
@@ -839,11 +869,21 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 		// frac 带采样对 1px 边框不可靠：边框行随设备像素对齐落在带内不同
 		// 行，整数截断还会把 crisp 行裁掉。扫描线找"与内部参考色差异最大
 		// 的行"=边框行（光晕/阴影行差异小），取该行横向前 10%..90% 均色。
-		pass := found && abs3Diff(got, [3]float64{float64(expect.R), float64(expect.G), float64(expect.B)}) <= tol
+		want := [3]float64{float64(expect.R), float64(expect.G), float64(expect.B)}
+		// 高负载下 hover 边框转色可能晚落帧（读到 hover 前的旧色偶发实证）。
+		// 不符时轮询多等几帧（最多 1.5s），不削弱断言。
+		deadline := time.Now().Add(1500 * time.Millisecond)
+		for (!found || abs3Diff(got, want) > tol) && time.Now().Before(deadline) {
+			settleFrames(r.c, 200*time.Millisecond)
+			time.Sleep(80 * time.Millisecond)
+			img = grab(r.c)
+			got, found = borderColorOf(img, rect)
+		}
+		pass := found && abs3Diff(got, want) <= tol
 		r.add(caseName, "borderColor", pass,
 			fmt.Sprintf("%s@rect(%.1f,%.1f %.1fx%.1f) 边框行色 ≈ %s（实测 %s Δ%.0f ≤ %.0f）", targetDesc(target),
 				rect.Min.X, rect.Min.Y, rect.W(), rect.H(), note, fmtHex(got),
-				abs3Diff(got, [3]float64{float64(expect.R), float64(expect.G), float64(expect.B)}), tol))
+				abs3Diff(got, want), tol))
 	case "centeredIn":
 		a, ok := r.locate(*target)
 		if !ok {
@@ -1885,6 +1925,16 @@ func (r *specRunner) tplButtonPress(caseName string, t SpecTarget) {
 	}
 	rect := n.BoundsInRoot()
 	p := clickPoint(rect, nil)
+	// 先移出并等落帧：上一 case 若残留 pressed/hover（injectUp 丢失等），
+	// 此处 hover 抓到的 before 会是 active/hover 态（实测 before=0.867
+	// 已接近按下色），导致 delta 不足。清空后基线必为普通态。
+	injectLeave(r.c)
+	settleFrames(r.c, 200*time.Millisecond)
+	if n2, ok2 := r.locate(t); ok2 {
+		n = n2
+		rect = n.BoundsInRoot()
+		p = clickPoint(rect, nil)
+	}
 	hoverAt(r.c, p.X, p.Y)
 	// hover 只需落一帧（单轮短等，避免双轮空等拖慢审计总时长）。
 	f0 := r.c.PresentStats().Frames

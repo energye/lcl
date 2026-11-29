@@ -141,9 +141,9 @@ type ColorTokens struct {
 	DangerActive geom.Color // antd colorErrorActive #D9363E
 	DangerBg     geom.Color // antd colorErrorBg #FFF1F0（default-danger 悬停底）
 	// Alert 语义底色（antd colorXxxBg）：Alert/Notification 浅底形态用。
-	InfoBg    geom.Color // antd colorPrimaryBg #E6F4FF
-	SuccessBg geom.Color // antd colorSuccessBg #F6FFED
-	WarningBg geom.Color // antd colorWarningBg #FFFBE6
+	InfoBg       geom.Color // antd colorPrimaryBg #E6F4FF
+	SuccessBg    geom.Color // antd colorSuccessBg #F6FFED
+	WarningBg    geom.Color // antd colorWarningBg #FFFBE6
 	OnDanger     geom.Color
 	Warning      geom.Color
 	WarningHover geom.Color // antd colorWarningHover #FFC53D
@@ -324,7 +324,7 @@ func Light() *Data {
 		Radius: RadiusTokens{SM: 4, Base: 6, LG: 8, Pill: 999}, // antd borderRadiusSM/Base/LG
 		Space:  SpaceTokens{XS: 2, SM: 4, MD: 8, LG: 12, XL: 16, XXL: 24},
 		Font: FontTokens{
-			Family: "Segoe UI", LineHeight: 1.5,
+			Family: "", LineHeight: 1.5,
 			SizeXS: 11, SizeSM: 12, SizeBase: 14, SizeLG: 16, SizeXL: 20, SizeTitle: 24,
 			WeightReg: 400, WeightMed: 500, WeightBold: 700,
 		},
@@ -392,7 +392,7 @@ func Dark() *Data {
 		Radius: RadiusTokens{SM: 4, Base: 6, LG: 8, Pill: 999},
 		Space:  SpaceTokens{XS: 2, SM: 4, MD: 8, LG: 12, XL: 16, XXL: 24},
 		Font: FontTokens{
-			Family: "Segoe UI", LineHeight: 1.5,
+			Family: "", LineHeight: 1.5,
 			SizeXS: 11, SizeSM: 12, SizeBase: 14, SizeLG: 16, SizeXL: 20, SizeTitle: 24,
 			WeightReg: 400, WeightMed: 500, WeightBold: 700,
 		},

@@ -357,7 +357,7 @@ func (mi *menuItem) buildGroupTitle(ctx *ui.BuildContext, depth int) *scene.Node
 	th := ctx.ThemeOr()
 	row := scene.Flex(scene.Horizontal, th.Space.SM).SetCrossAlign(scene.CrossCenter)
 	row.SetHeight(32)
-	font := text.DefaultFont(th.Font.SizeXS)
+	font := ui.FontOf(th, th.Font.SizeXS)
 	layout := text.LayoutText(mi.label, font, text.Options{})
 	t := scene.Text(scene.TextSpec{Src: mi.label, Layout: layout, Color: th.Color.TextFaint})
 	t.SetMargin(geom.InLTRB(float32(depth)*14+12, (32-layout.Size.H)/2, 0, 0))
@@ -384,7 +384,7 @@ func (mi *menuItem) Build(ctx *ui.BuildContext) *scene.Node {
 			}
 		}
 	}
-	font := text.DefaultFont(th.Font.SizeBase)
+	font := ui.FontOf(th, th.Font.SizeBase)
 	layout := text.LayoutText(mi.label, font, text.Options{})
 
 	if m.Mode == MenuVertical {
@@ -438,7 +438,7 @@ func (mi *menuItem) Build(ctx *ui.BuildContext) *scene.Node {
 			}
 		}
 		if isParent {
-			al := text.LayoutText(arrow, text.DefaultFont(th.Font.SizeXS), text.Options{})
+			al := text.LayoutText(arrow, ui.FontOf(th, th.Font.SizeXS), text.Options{})
 			row.Add(scene.Text(scene.TextSpec{Src: arrow, Layout: al, Color: th.Color.TextMuted}))
 		}
 		lc := th.Color.Text
@@ -625,7 +625,7 @@ func (mi *menuItem) showSubKids(ctx *ui.BuildContext, anchor *scene.Node, th *th
 		if active {
 			lc = th.Color.Primary
 		}
-		l := text.LayoutText(kid.label, text.DefaultFont(th.Font.SizeBase), text.Options{})
+		l := text.LayoutText(kid.label, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		txt := scene.Text(scene.TextSpec{Src: kid.label, Layout: l, Color: lc})
 		txt.SetMargin(geom.InLTRB(12, (34-l.Size.H)/2, 0, 0))
 		row.Add(txt)

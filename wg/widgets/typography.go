@@ -19,8 +19,14 @@ import (
 // mark 黄底 #FEFCE6 近似 antd #FFE58F 淡化；code 等宽灰底。
 // 未实现（如实标注）：copyable（无剪贴板通道）、editable、ellipsis 展开。
 
-// typoWeight 是 antd 标题字重（600）。
-const typoWeight = 600
+// typoWeight 是标题字重。
+//
+// antd 用 600（SemiBold），但那是配合 Inter/Roboto 等带 600 字形的字体。
+// 系统 UI 字体（Windows 中文的微软雅黑 UI）只有 400/700 两档真字形——
+// 用 600 会让 GDI 对中文做算法加粗（fake bold）：笔画均匀膨胀、边缘发毛、
+// 大字号尤其生硬。改用 700（雅黑真 Bold），中英文都走真字形，视觉重量
+// 与 antd 600 等价且清晰。
+const typoWeight = 700
 
 // Title 是标题（antd Typography.Title，level 1..5）。
 type Title struct {
@@ -61,7 +67,7 @@ func (p Paragraph) Build(ctx *ui.BuildContext) *scene.Node {
 	if c == (geom.Color{}) {
 		c = th.Color.Text
 	}
-	font := text.DefaultFont(th.Font.SizeBase)
+	font := ui.FontOf(th, th.Font.SizeBase)
 	n := scene.Text(scene.TextSpec{
 		Src: p.Text, Layout: text.LayoutText(p.Text, font, text.Options{
 			MaxWidth: p.MaxWidth, LineHeight: 1.57,
@@ -103,7 +109,7 @@ type Text struct {
 func (t Text) Build(ctx *ui.BuildContext) *scene.Node {
 	th := ctx.ThemeOr()
 	color := t.color(th)
-	font := text.DefaultFont(th.Font.SizeBase)
+	font := ui.FontOf(th, th.Font.SizeBase)
 	if t.Strong {
 		font = font.WithWeight(text.Bold)
 	}

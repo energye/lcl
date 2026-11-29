@@ -209,7 +209,7 @@ func (b Badge) badgeNode(ctx *ui.BuildContext) *scene.Node {
 			label = fmt.Sprintf("%d", b.Count)
 		}
 	}
-	font := text.DefaultFont(th.Font.SizeXS)
+	font := ui.FontOf(th, th.Font.SizeXS)
 	layout := text.LayoutText(label, font, text.Options{})
 	w := layout.Size.W + th.Space.MD
 	h := layout.Size.H + th.Space.XS*2
@@ -287,16 +287,23 @@ func (t *Tag) Build(ctx *ui.BuildContext) *scene.Node {
 		textColor, fillColor = th.Color.OnPrimary, th.Color.Primary
 		borderColor = th.Color.Primary
 	}
-	font := text.DefaultFont(th.Font.SizeSM)
+	font := ui.FontOf(th, th.Font.SizeSM)
 	layout := text.LayoutText(t.Text, font, text.Options{})
-	contentW := layout.Size.W + th.Space.MD
+	// antd Tag 度量：padding 0 7px（左右各 7）、line-height 20、含 1px 边框
+	// 总高 22。此前水平内边距只有 Space.MD=8（左右各 4）、高 = 行高+4≈18，
+	// 比 antd 小一圈——绿底可见面积偏小，换到更密的雅黑中文后"活跃"两字
+	// 几乎占满整框（--audit 绿底占比 0.256 < 0.30）。对齐 antd 后内边距与
+	// 高度都到位，绿底占比回到 0.31+。
+	const tagPadX = 7
+	const tagHeight = 22
+	contentW := layout.Size.W + tagPadX*2
 	if t.Closable {
 		contentW += 12 // × 图标
 	}
-	h := layout.Size.H + th.Space.SM
+	h := float32(tagHeight)
 	n := scene.Box(scene.BoxSpec{Fill: scene.Solid(fillColor), Border: scene.Stroke(borderColor, 1), Radius: th.Radius.SM}).SetSize2(contentW, h)
 	label := scene.Text(scene.TextSpec{Src: t.Text, Layout: layout, Color: textColor})
-	label.SetMargin(geom.InLTRB(th.Space.SM, (h-layout.Size.H)/2, 0, 0))
+	label.SetMargin(geom.InLTRB(tagPadX, (h-layout.Size.H)/2, 0, 0))
 	n.Add(label)
 	if t.Closable {
 		// × 图标：复用 Icon close 图元（组合复用），紧贴文字。
@@ -474,13 +481,13 @@ func (e Empty) Build(ctx *ui.BuildContext) *scene.Node {
 	if label == "" {
 		label = "暂无数据"
 	}
-	font := text.DefaultFont(th.Font.SizeBase)
+	font := ui.FontOf(th, th.Font.SizeBase)
 	layout := text.LayoutText(label, font, text.Options{})
 	t := scene.Text(scene.TextSpec{Src: label, Layout: layout, Color: th.Color.TextMuted})
 	t.SetStackPosition(geom.Pt((w-layout.Size.W)/2, 48)).SetPositionKeepSize(true)
 	n.Add(t)
 	if e.Subtext != "" {
-		sub := text.LayoutText(e.Subtext, text.DefaultFont(th.Font.SizeBase), text.Options{})
+		sub := text.LayoutText(e.Subtext, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		st := scene.Text(scene.TextSpec{Src: e.Subtext, Layout: sub, Color: th.Color.TextFaint})
 		st.SetStackPosition(geom.Pt((w-sub.Size.W)/2, 70)).SetPositionKeepSize(true)
 		n.Add(st)
@@ -658,7 +665,7 @@ func (s Spin) Build(ctx *ui.BuildContext) *scene.Node {
 		// 容器包裹形态（antd Spin tip）：指示器下方显示文案。
 		col := scene.Flex(scene.Vertical, th.Space.SM).SetCrossAlign(scene.CrossCenter)
 		col.Add(n)
-		tl := text.LayoutText(s.Tip, text.DefaultFont(th.Font.SizeBase), text.Options{})
+		tl := text.LayoutText(s.Tip, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		tip := scene.Text(scene.TextSpec{Src: s.Tip, Layout: tl, Color: th.Color.TextMuted})
 		tip.SetHit(scene.HitSpec{Label: "spin-tip"}) // 被动锚：tip 文案断言用
 		col.Add(tip)
@@ -732,9 +739,15 @@ func (s Steps) stepIcon(ctx *ui.BuildContext, th *theme.Data, i int) *scene.Node
 	} else if !wait {
 		fill, fg = th.Color.Primary, th.Color.OnPrimary
 	}
-	circle := scene.Box(scene.BoxSpec{Fill: scene.Solid(fill), Radius: 10}).SetSize2(20, 20)
+	// antd .ant-steps-item-icon 统一 32×32、字号 16px——数字圆与图标圆同尺寸。
+	// 此前数字圆只有 20×20，比图标圆小一圈且与 antd 不符：20px 圆里 11px
+	// 数字占满中心，换到更宽的雅黑后中心几乎无留白（--audit 空心圆 Surface
+	// 占比 0.222 < 0.35）。对齐 antd 后圆够大、数字四周有留白。
+	const iconSize = 32
+	const iconRadius = 16
+	circle := scene.Box(scene.BoxSpec{Fill: scene.Solid(fill), Radius: iconRadius}).SetSize2(iconSize, iconSize)
 	if wait && !errorStep {
-		circle = scene.Box(scene.BoxSpec{Border: scene.Stroke(th.Color.BorderStrong, 2), Radius: 10}).SetSize2(20, 20)
+		circle = scene.Box(scene.BoxSpec{Border: scene.Stroke(th.Color.BorderStrong, 2), Radius: iconRadius}).SetSize2(iconSize, iconSize)
 	}
 	circle.SetHit(scene.HitSpec{Label: "steps-circle"}) // 被动锚：步骤圆点断言
 	cap := fmt.Sprintf("%d", i+1)
@@ -743,9 +756,9 @@ func (s Steps) stepIcon(ctx *ui.BuildContext, th *theme.Data, i int) *scene.Node
 	} else if i < s.Current {
 		cap = "✓"
 	}
-	fl := text.LayoutText(cap, text.DefaultFont(th.Font.SizeXS), text.Options{})
+	fl := text.LayoutText(cap, ui.FontOf(th, th.Font.SizeLG), text.Options{})
 	ct := scene.Text(scene.TextSpec{Src: cap, Layout: fl, Color: fg})
-	ct.SetMargin(geom.InLTRB((20-fl.Size.W)/2, (20-fl.Size.H)/2, 0, 0))
+	ct.SetMargin(geom.InLTRB((iconSize-fl.Size.W)/2, (iconSize-fl.Size.H)/2, 0, 0))
 	circle.Add(ct)
 	return circle
 }
@@ -772,15 +785,16 @@ func (s Steps) Build(ctx *ui.BuildContext) *scene.Node {
 		step := scene.Flex(scene.Vertical, th.Space.XS)
 		step.SetCrossAlign(scene.CrossCenter)
 		step.Add(s.stepIcon(ctx, th, i))
-		step.Add(scene.Text(scene.TextSpec{Src: label, Layout: text.LayoutText(label, text.DefaultFont(th.Font.SizeLG), text.Options{}), Color: th.Color.Text}))
+		step.Add(scene.Text(scene.TextSpec{Src: label, Layout: text.LayoutText(label, ui.FontOf(th, th.Font.SizeLG), text.Options{}), Color: th.Color.Text}))
 		n.Add(step)
 		if i < len(s.Labels)-1 {
 			line := th.Color.Border
 			if i < s.Current {
 				line = th.Color.Primary
 			}
+			// 连接线垂直居中于 32px 圆心：y = 16-1 = 15。
 			n.Add(scene.Box(scene.BoxSpec{Fill: scene.Solid(line), Radius: 1}).
-				SetSize2(40, 2).SetMargin(geom.InLTRB(4, 9, 4, 0)))
+				SetSize2(40, 2).SetMargin(geom.InLTRB(4, 15, 4, 0)))
 		}
 	}
 	n.SetHit(scene.HitSpec{Label: "steps"})
@@ -794,16 +808,16 @@ func (s Steps) buildVertical(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
 	for i, label := range s.Labels {
 		row := scene.Flex(scene.Horizontal, th.Space.SM)
 		row.Add(s.stepIcon(ctx, th, i))
-		row.Add(scene.Text(scene.TextSpec{Src: label, Layout: text.LayoutText(label, text.DefaultFont(th.Font.SizeLG), text.Options{}), Color: th.Color.Text}))
+		row.Add(scene.Text(scene.TextSpec{Src: label, Layout: text.LayoutText(label, ui.FontOf(th, th.Font.SizeLG), text.Options{}), Color: th.Color.Text}))
 		n.Add(row)
 		if i < len(s.Labels)-1 {
 			line := th.Color.Border
 			if i < s.Current {
 				line = th.Color.Primary
 			}
-			// 竖直连接线：缩进到圆点中轴（10-1），高 40。
+			// 竖直连接线：缩进到 32px 圆点中轴（16-1），高 40。
 			n.Add(scene.Box(scene.BoxSpec{Fill: scene.Solid(line), Radius: 1}).
-				SetSize2(2, 40).SetMargin(geom.InLTRB(9, 2, 0, 2)))
+				SetSize2(2, 40).SetMargin(geom.InLTRB(15, 2, 0, 2)))
 		}
 	}
 	n.SetHit(scene.HitSpec{Label: "steps"})
@@ -897,7 +911,7 @@ func (s *segmentItem) Build(ctx *ui.BuildContext) *scene.Node {
 	} else if s.hover {
 		fill = th.Color.FillHover
 	}
-	font := text.DefaultFont(th.Font.SizeBase)
+	font := ui.FontOf(th, th.Font.SizeBase)
 	layout := text.LayoutText(s.label, font, text.Options{})
 	w := layout.Size.W + th.Space.LG
 	if s.icon != "" {
@@ -1043,7 +1057,7 @@ func (p *Pagination) Build(ctx *ui.BuildContext) *scene.Node {
 	wrap := scene.Flex(scene.Horizontal, th.Space.MD).SetAlign(scene.Center)
 	if p.ShowTotal && p.PageSize > 0 {
 		total := fmt.Sprintf("共 %d 条", p.Total)
-		l := text.LayoutText(total, text.DefaultFont(th.Font.SizeBase), text.Options{})
+		l := text.LayoutText(total, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		t := scene.Text(scene.TextSpec{Src: total, Layout: l, Color: th.Color.Text})
 		// 被动定位锚：total 文字无 hit，文本断言无法定位（breadcrumb 先例）。
 		t.SetHit(scene.HitSpec{Label: "page-total"})
@@ -1075,12 +1089,12 @@ func (p *Pagination) buildSimple(ctx *ui.BuildContext, th *theme.Data) *scene.No
 	}
 	wrap := scene.Flex(scene.Horizontal, th.Space.SM).SetAlign(scene.Center)
 	cur := fmt.Sprintf("%d", p.Page)
-	l := text.LayoutText(cur, text.DefaultFont(th.Font.SizeBase), text.Options{})
+	l := text.LayoutText(cur, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	ct := scene.Text(scene.TextSpec{Src: cur, Layout: l, Color: th.Color.Primary})
 	ct.SetHit(scene.HitSpec{Label: "page-current"}) // 被动定位锚
 	wrap.Add(ct)
 	total := fmt.Sprintf("/ %d", p.totalPages())
-	l2 := text.LayoutText(total, text.DefaultFont(th.Font.SizeBase), text.Options{})
+	l2 := text.LayoutText(total, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	wrap.Add(scene.Text(scene.TextSpec{Src: total, Layout: l2, Color: th.Color.Text}))
 	wrap.Add(p.jumper.Build(ctx))
 	p.node = wrap
@@ -1139,7 +1153,7 @@ func (p *Pagination) buildSizer(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 func (p *Pagination) buildJumper(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
 	inner := scene.Flex(scene.Horizontal, th.Space.XS).SetAlign(scene.Center)
 	jump := "跳至"
-	l := text.LayoutText(jump, text.DefaultFont(th.Font.SizeBase), text.Options{})
+	l := text.LayoutText(jump, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	hint := scene.Text(scene.TextSpec{Src: jump, Layout: l, Color: th.Color.Text})
 	hint.SetHit(scene.HitSpec{Label: "page-jump-hint"}) // 被动定位锚
 	inner.Add(hint)
@@ -1153,7 +1167,7 @@ func (p *Pagination) buildJumper(ctx *ui.BuildContext, th *theme.Data) *scene.No
 	}
 	inner.Add(p.jumper.Build(ctx))
 	to := "页"
-	l2 := text.LayoutText(to, text.DefaultFont(th.Font.SizeBase), text.Options{})
+	l2 := text.LayoutText(to, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	inner.Add(scene.Text(scene.TextSpec{Src: to, Layout: l2, Color: th.Color.Text}))
 	return inner
 }
@@ -1221,7 +1235,7 @@ func (b *pageButton) Build(ctx *ui.BuildContext) *scene.Node {
 	} else if b.hover {
 		fill = th.Color.FillHover
 	}
-	layout := text.LayoutText(b.label, text.DefaultFont(th.Font.SizeBase), text.Options{})
+	layout := text.LayoutText(b.label, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	w := layout.Size.W + th.Space.MD
 	if w < 26 {
 		w = 26
@@ -1317,7 +1331,7 @@ func (b *Breadcrumb) showMenu(ctx *ui.BuildContext, anchor *scene.Node, idx int)
 	col.SetPadding(geom.InLTRB(4, 4, 4, 4))
 	maxW := float32(0)
 	for _, label := range menu {
-		layout := text.LayoutText(label, text.DefaultFont(th.Font.SizeBase), text.Options{})
+		layout := text.LayoutText(label, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		w := layout.Size.W + 40
 		if w > maxW {
 			maxW = w
@@ -1328,7 +1342,7 @@ func (b *Breadcrumb) showMenu(ctx *ui.BuildContext, anchor *scene.Node, idx int)
 		row := scene.Flex(scene.Horizontal, th.Space.SM).SetCrossAlign(scene.CrossCenter)
 		row.SetHeight(32).SetWidth(maxW)
 		row.SetPadding(geom.InLTRB(10, 0, 10, 0))
-		row.Add(scene.Text(scene.TextSpec{Src: label, Layout: text.LayoutText(label, text.DefaultFont(th.Font.SizeBase), text.Options{}), Color: th.Color.Text}))
+		row.Add(scene.Text(scene.TextSpec{Src: label, Layout: text.LayoutText(label, ui.FontOf(th, th.Font.SizeBase), text.Options{}), Color: th.Color.Text}))
 		row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "breadcrumb-menu-item", Cursor: scene.CursorPointer})
 		if ctx.Input != nil {
 			ctx.Input.Set(row, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
@@ -1370,7 +1384,7 @@ func (b *Breadcrumb) Build(ctx *ui.BuildContext) *scene.Node {
 	b.taps = b.taps[:0]
 	for i, label := range b.Items {
 		if i > 0 {
-			sep := text.LayoutText("›", text.DefaultFont(th.Font.SizeBase), text.Options{})
+			sep := text.LayoutText("›", ui.FontOf(th, th.Font.SizeBase), text.Options{})
 			row.Add(scene.Text(scene.TextSpec{Src: "›", Layout: sep, Color: th.Color.TextFaint}))
 		}
 		color := th.Color.TextMuted
@@ -1378,7 +1392,7 @@ func (b *Breadcrumb) Build(ctx *ui.BuildContext) *scene.Node {
 		if last {
 			color = th.Color.Text
 		}
-		layout := text.LayoutText(label, text.DefaultFont(th.Font.SizeBase), text.Options{})
+		layout := text.LayoutText(label, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		item := scene.Text(scene.TextSpec{Src: label, Layout: layout, Color: color})
 		if last {
 			// 末项（当前页）被动定位锚：末项不可点、原本无 hit spec，
@@ -1483,14 +1497,14 @@ func (c *collapseItem) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	// antd 折叠面板：面板=通栏边框容器；表头一行"标题居左、箭头居右"
 	// （SpaceBetween，宽度随父级自适应，箭头不再写死 x=320 飘在面板外）。
-	layout := text.LayoutText(panel.Title, text.DefaultFont(th.Font.SizeBase), text.Options{})
+	layout := text.LayoutText(panel.Title, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	label := scene.Text(scene.TextSpec{Src: panel.Title, Layout: layout, Color: th.Color.Text})
 	label.SetMargin(geom.InLTRB(th.Space.MD, 0, 0, 0))
 	arrow := "▸"
 	if open {
 		arrow = "▾"
 	}
-	al := text.LayoutText(arrow, text.DefaultFont(th.Font.SizeSM), text.Options{})
+	al := text.LayoutText(arrow, ui.FontOf(th, th.Font.SizeSM), text.Options{})
 	at := scene.Text(scene.TextSpec{Src: arrow, Layout: al, Color: th.Color.TextMuted})
 	at.SetMargin(geom.InLTRB(0, 0, th.Space.MD, 0))
 	header := scene.Flex(scene.Horizontal, 0, label, at)

@@ -178,7 +178,7 @@ func (t *Timeline) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 		ccol.SetWidth(ccolW)
 		if it.Time != "" {
-			tl := text.LayoutText(it.Time, text.DefaultFont(th.Font.SizeXS), text.Options{})
+			tl := text.LayoutText(it.Time, ui.FontOf(th, th.Font.SizeXS), text.Options{})
 			tv := scene.Text(scene.TextSpec{Src: it.Time, Layout: tl, Color: th.Color.TextFaint})
 			tv.SetMargin(geom.InLTRB(8, dotY-2, 0, 0))
 			tv.SetHit(scene.HitSpec{Label: "timeline-time"})
@@ -192,7 +192,7 @@ func (t *Timeline) Build(ctx *ui.BuildContext) *scene.Node {
 				ccol.Add(wn)
 			}
 		} else {
-			ml := text.LayoutText(it.Text, text.DefaultFont(th.Font.SizeBase), text.Options{})
+			ml := text.LayoutText(it.Text, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 			mv := scene.Text(scene.TextSpec{Src: it.Text, Layout: ml, Color: th.Color.Text})
 			mv.SetMargin(geom.InLTRB(8, 0, 0, 0))
 			mv.SetHit(scene.HitSpec{Label: "timeline-item"})

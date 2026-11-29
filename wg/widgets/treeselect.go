@@ -225,7 +225,7 @@ func (s *TreeSelect) buildSingleTrigger(ctx *ui.BuildContext, th *theme.Data, w 
 	if s.Value != "" {
 		display, txtColor = s.findLabel(s.Value), th.Color.Text
 	}
-	font := text.DefaultFont(th.Font.SizeBase)
+	font := ui.FontOf(th, th.Font.SizeBase)
 	layout := text.LayoutText(display, font, text.Options{})
 
 	n := scene.Box(scene.BoxSpec{
@@ -263,7 +263,7 @@ func (s *TreeSelect) buildMultiTrigger(ctx *ui.BuildContext, th *theme.Data, w f
 	shown, overflow := s.tagShown()
 	for _, key := range shown {
 		label := s.findLabel(key)
-		lv := text.LayoutText(label, text.DefaultFont(th.Font.SizeXS), text.Options{})
+		lv := text.LayoutText(label, ui.FontOf(th, th.Font.SizeXS), text.Options{})
 		tagW := lv.Size.W + tagPad*2 + 12 // 文本 + 左右内边距 + ×
 		if x+tagW > innerPad+avail && x > innerPad {
 			x = innerPad
@@ -299,7 +299,7 @@ func (s *TreeSelect) buildMultiTrigger(ctx *ui.BuildContext, th *theme.Data, w f
 	}
 	if overflow > 0 {
 		chipText := fmt.Sprintf("+%d", overflow)
-		cl := text.LayoutText(chipText, text.DefaultFont(th.Font.SizeXS), text.Options{})
+		cl := text.LayoutText(chipText, ui.FontOf(th, th.Font.SizeXS), text.Options{})
 		chipW := cl.Size.W + tagPad*2
 		chip := scene.Box(scene.BoxSpec{
 			Fill:   scene.Solid(th.Color.SurfaceSunken),

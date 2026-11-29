@@ -203,7 +203,7 @@ func (c LineChart) Build(ctx *ui.BuildContext) *scene.Node {
 			y := top + float32(i)*(bottom-top)/rows
 			cv.DrawLine(left, y, right, y, render.Stroke(p.Grid, 1))
 			v := valueAt(lo, hi, 1-float32(i)/rows)
-			if l := text.LayoutText(formatTick(v), text.DefaultFont(th.Font.SizeXS), text.Options{}); l != nil {
+			if l := text.LayoutText(formatTick(v), ui.FontOf(th, th.Font.SizeXS), text.Options{}); l != nil {
 				cv.DrawText(l, geom.Pt(2, y-l.Size.H/2), p.Text)
 			}
 		}
@@ -214,7 +214,7 @@ func (c LineChart) Build(ctx *ui.BuildContext) *scene.Node {
 				break
 			}
 			x := xOf(i, len(series[0]), left, right)
-			if l := text.LayoutText(lab, text.DefaultFont(th.Font.SizeXS), text.Options{}); l != nil {
+			if l := text.LayoutText(lab, ui.FontOf(th, th.Font.SizeXS), text.Options{}); l != nil {
 				cv.DrawText(l, geom.Pt(x-l.Size.W/2, bottom+3), p.Text)
 			}
 		}
@@ -252,7 +252,7 @@ func (c LineChart) Build(ctx *ui.BuildContext) *scene.Node {
 			}
 		}
 		if axisLabel != "" {
-			if l := text.LayoutText(axisLabel, text.DefaultFont(th.Font.SizeXS), text.Options{}); l != nil {
+			if l := text.LayoutText(axisLabel, ui.FontOf(th, th.Font.SizeXS), text.Options{}); l != nil {
 				cv.DrawText(l, geom.Pt(left, 1), p.Text)
 			}
 		}
@@ -327,7 +327,7 @@ func (c BarChart) Build(ctx *ui.BuildContext) *scene.Node {
 			y := top + float32(i)*(bottom-top)/rows
 			cv.DrawLine(left, y, right, y, render.Stroke(p.Grid, 1))
 			if l := text.LayoutText(formatTick(valueAt(lo, hi, 1-float32(i)/rows)),
-				text.DefaultFont(th.Font.SizeXS), text.Options{}); l != nil {
+				ui.FontOf(th, th.Font.SizeXS), text.Options{}); l != nil {
 				cv.DrawText(l, geom.Pt(2, y-l.Size.H/2), p.Text)
 			}
 		}
@@ -357,7 +357,7 @@ func (c BarChart) Build(ctx *ui.BuildContext) *scene.Node {
 			// 悬停组：顶部标注该组数值（antd 图表的取值提示）。
 			if hiGroup && len(g) > 0 {
 				lbl := formatTick(g[len(g)-1])
-				if l := text.LayoutText(lbl, text.DefaultFont(th.Font.SizeXS), text.Options{}); l != nil {
+				if l := text.LayoutText(lbl, ui.FontOf(th, th.Font.SizeXS), text.Options{}); l != nil {
 					tx := cx - l.Size.W/2
 					ty := yOf(g[len(g)-1], lo, hi, top, bottom) - l.Size.H - 4
 					if ty < top {
@@ -373,7 +373,7 @@ func (c BarChart) Build(ctx *ui.BuildContext) *scene.Node {
 				if hiGroup {
 					lc = th.Color.Primary
 				}
-				if l := text.LayoutText(labels[gi], text.DefaultFont(th.Font.SizeXS), text.Options{}); l != nil {
+				if l := text.LayoutText(labels[gi], ui.FontOf(th, th.Font.SizeXS), text.Options{}); l != nil {
 					cv.DrawText(l, geom.Pt(cx-l.Size.W/2, bottom+3), lc)
 				}
 			}
@@ -478,7 +478,7 @@ func (c PieChart) Build(ctx *ui.BuildContext) *scene.Node {
 			// 悬停扇区：中心标注数值（取值提示）。
 			if i == hv {
 				lbl := formatTick(v)
-				if l := text.LayoutText(lbl, text.DefaultFont(th.Font.SizeXS), text.Options{}); l != nil {
+				if l := text.LayoutText(lbl, ui.FontOf(th, th.Font.SizeXS), text.Options{}); l != nil {
 					tx := cx - l.Size.W/2
 					ty := cy - l.Size.H/2
 					bg := geom.RectXYWH(tx-4, ty-2, l.Size.W+8, l.Size.H+4)
@@ -506,7 +506,7 @@ func (c PieChart) Build(ctx *ui.BuildContext) *scene.Node {
 			if i == hv {
 				lc = th.Color.Primary
 			}
-			if l := text.LayoutText(lab, text.DefaultFont(th.Font.SizeXS), text.Options{}); l != nil {
+			if l := text.LayoutText(lab, ui.FontOf(th, th.Font.SizeXS), text.Options{}); l != nil {
 				cv.DrawText(l, geom.Pt(lx+12, y), lc)
 			}
 		}
@@ -610,7 +610,7 @@ func (g Gauge) Build(ctx *ui.BuildContext) *scene.Node {
 		if lab == "" {
 			lab = formatPercent(v)
 		}
-		if l := text.LayoutText(lab, text.DefaultFont(th.Font.SizeBase), text.Options{}); l != nil {
+		if l := text.LayoutText(lab, ui.FontOf(th, th.Font.SizeBase), text.Options{}); l != nil {
 			cv.DrawText(l, geom.Pt((sz.W-l.Size.W)/2, (sz.H-l.Size.H)/2), th.Color.Text)
 		}
 	})

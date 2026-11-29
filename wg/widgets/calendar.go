@@ -107,7 +107,7 @@ func (c *Calendar) Build(ctx *ui.BuildContext) *scene.Node {
 	head.SetWidth(w)
 	head.SetPadding(geom.InLTRB(th.Space.MD, th.Space.SM, th.Space.MD, th.Space.SM))
 	title := fmt.Sprintf("%d年%d月", c.viewYear, c.viewMonth)
-	tl := text.LayoutText(title, text.DefaultFont(th.Font.SizeLG), text.Options{})
+	tl := text.LayoutText(title, ui.FontOf(th, th.Font.SizeLG), text.Options{})
 	ht := scene.Text(scene.TextSpec{Src: title, Layout: tl, Color: th.Color.Text})
 	ht.SetHit(scene.HitSpec{Label: "calendar-title"})
 	head.Add(ht)
@@ -148,7 +148,7 @@ func (c *Calendar) Build(ctx *ui.BuildContext) *scene.Node {
 	week.SetPadding(geom.InLTRB(6, 0, 6, 0))
 	for _, wd := range []string{"一", "二", "三", "四", "五", "六", "日"} {
 		cell := scene.Box(scene.BoxSpec{}).SetFlex(1, scene.FlexTight).SetHeight(30)
-		l := text.LayoutText(wd, text.DefaultFont(th.Font.SizeBase), text.Options{})
+		l := text.LayoutText(wd, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		tv := scene.Text(scene.TextSpec{Src: wd, Layout: l, Color: th.Color.TextMuted})
 		tv.SetMargin(geom.InLTRB(8, (30-l.Size.H)/2, 0, 0))
 		cell.Add(tv)
@@ -210,7 +210,7 @@ func (c *Calendar) Build(ctx *ui.BuildContext) *scene.Node {
 		if outOfRange {
 			txtColor = th.Color.TextFaint
 		}
-		l := text.LayoutText(fmt.Sprintf("%d", day), text.DefaultFont(th.Font.SizeBase), text.Options{})
+		l := text.LayoutText(fmt.Sprintf("%d", day), ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		num := scene.Text(scene.TextSpec{Src: fmt.Sprintf("%d", day), Layout: l, Color: txtColor})
 		num.SetMargin(geom.InLTRB(8, 6, 0, 0))
 		cell.Add(num)
@@ -322,7 +322,7 @@ func (c *Calendar) buildYearPanel(ctx *ui.BuildContext, th *theme.Data, w float3
 	head.SetWidth(w)
 	head.SetPadding(geom.InLTRB(th.Space.MD, th.Space.SM, th.Space.MD, th.Space.SM))
 	title := fmt.Sprintf("%d年", c.viewYear)
-	tl := text.LayoutText(title, text.DefaultFont(th.Font.SizeLG), text.Options{})
+	tl := text.LayoutText(title, ui.FontOf(th, th.Font.SizeLG), text.Options{})
 	ht := scene.Text(scene.TextSpec{Src: title, Layout: tl, Color: th.Color.Text})
 	ht.SetHit(scene.HitSpec{Label: "calendar-year-title"})
 	head.Add(ht)
@@ -359,7 +359,7 @@ func (c *Calendar) buildYearPanel(ctx *ui.BuildContext, th *theme.Data, w float3
 		} else if isCur {
 			txtColor = th.Color.Primary
 		}
-		l := text.LayoutText(fmt.Sprintf("%d月", m), text.DefaultFont(th.Font.SizeBase), text.Options{})
+		l := text.LayoutText(fmt.Sprintf("%d月", m), ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		tv := scene.Text(scene.TextSpec{Src: fmt.Sprintf("%d月", m), Layout: l, Color: txtColor})
 		tv.SetMargin(geom.InLTRB(12, (64-l.Size.H)/2, 0, 0))
 		cell.Add(tv)

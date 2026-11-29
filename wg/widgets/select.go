@@ -214,7 +214,7 @@ func (s *Select) Build(ctx *ui.BuildContext) *scene.Node {
 			shown, overflow = s.Values[:s.MaxTagCount], len(s.Values)-s.MaxTagCount
 		}
 		for _, v := range shown {
-			lv := text.LayoutText(v, text.DefaultFont(th.Font.SizeXS), text.Options{})
+			lv := text.LayoutText(v, ui.FontOf(th, th.Font.SizeXS), text.Options{})
 			tagW := lv.Size.W + tagPad*2 + 12            // 文本 + 左右内边距 + ×
 			if x+tagW > innerPad+avail && x > innerPad { // 换行（首个超宽 tag 强放首行）
 				x = innerPad
@@ -258,7 +258,7 @@ func (s *Select) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 		if overflow > 0 {
 			chipText := fmt.Sprintf("+%d", overflow)
-			cl := text.LayoutText(chipText, text.DefaultFont(th.Font.SizeXS), text.Options{})
+			cl := text.LayoutText(chipText, ui.FontOf(th, th.Font.SizeXS), text.Options{})
 			chipW := cl.Size.W + tagPad*2
 			chip := scene.Box(scene.BoxSpec{
 				Fill:   scene.Solid(th.Color.SurfaceSunken),
@@ -276,7 +276,7 @@ func (s *Select) Build(ctx *ui.BuildContext) *scene.Node {
 			h = 34
 		}
 		n.SetSize2(s.Width, h)
-		al := text.LayoutText(arrow, text.DefaultFont(th.Font.SizeSM), text.Options{})
+		al := text.LayoutText(arrow, ui.FontOf(th, th.Font.SizeSM), text.Options{})
 		at := scene.Text(scene.TextSpec{Src: arrow, Layout: al, Color: th.Color.BorderStrong})
 		at.SetPositionKeepSize(true).SetStackPosition(geom.Pt(s.Width-20, 8))
 		n.Add(at)
@@ -301,13 +301,13 @@ func (s *Select) Build(ctx *ui.BuildContext) *scene.Node {
 		// 不是 TextFaint（偏深）。
 		fg = th.Color.TextPlaceholder
 	}
-	l := text.LayoutText(caption, text.DefaultFont(th.Font.SizeBase), text.Options{})
+	l := text.LayoutText(caption, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	tv := scene.Text(scene.TextSpec{Src: caption, Layout: l, Color: fg})
 	tv.SetMargin(geom.InLTRB(10, (h-l.Size.H)/2, 0, 0))
 	n.Add(tv)
 	// 箭头用浅灰（antd colorTextQuaternary 档，#BFBFBF）——TextMuted 偏深。
 	arrowFg := th.Color.BorderStrong
-	al := text.LayoutText(arrow, text.DefaultFont(th.Font.SizeSM), text.Options{})
+	al := text.LayoutText(arrow, ui.FontOf(th, th.Font.SizeSM), text.Options{})
 	at := scene.Text(scene.TextSpec{Src: arrow, Layout: al, Color: arrowFg})
 	at.SetPositionKeepSize(true).SetStackPosition(geom.Pt(s.Width-20, (h-al.Size.H)/2))
 	n.Add(at)
@@ -425,7 +425,7 @@ func (s *Select) popupContent(ctx *ui.BuildContext, rowH float32) *scene.Node {
 		if s.filter != "" {
 			ph = s.filter
 		}
-		l := text.LayoutText(ph, text.DefaultFont(th.Font.SizeBase), text.Options{})
+		l := text.LayoutText(ph, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		tv := scene.Text(scene.TextSpec{Src: ph, Layout: l, Color: th.Color.Text})
 		tv.SetMargin(geom.InLTRB(26, (28-l.Size.H)/2, 0, 0))
 		search.Add(tv)
@@ -463,7 +463,7 @@ func (s *Select) optionsColumn(ctx *ui.BuildContext, rowH float32) *scene.Node {
 			if g := s.Items[i].Group; g != "" && g != prev {
 				prev = g
 				gh := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface)}).SetWidth(s.Width).SetHeight(26)
-				gl := text.LayoutText(g, text.DefaultFont(th.Font.SizeXS), text.Options{})
+				gl := text.LayoutText(g, ui.FontOf(th, th.Font.SizeXS), text.Options{})
 				gt := scene.Text(scene.TextSpec{Src: g, Layout: gl, Color: th.Color.TextFaint})
 				gt.SetMargin(geom.InLTRB(10, (26-gl.Size.H)/2, 0, 0))
 				gh.Add(gt)
@@ -501,7 +501,7 @@ func (s *Select) optionsColumn(ctx *ui.BuildContext, rowH float32) *scene.Node {
 			item.Add(cb)
 			indent += 16
 		}
-		l := text.LayoutText(label, text.DefaultFont(th.Font.SizeBase), text.Options{})
+		l := text.LayoutText(label, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		t := scene.Text(scene.TextSpec{Src: label, Layout: l, Color: fg})
 		t.SetMargin(geom.InLTRB(indent, (rowH-l.Size.H)/2, 0, 0))
 		item.Add(t)

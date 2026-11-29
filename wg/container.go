@@ -1427,6 +1427,9 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	st.RasterOps = cs.Raster.Ops
 	st.Degraded = cs.Raster.Degraded
 	st.TextLines = cs.TextLines
+	st.TextCacheHits = cs.TextCacheHits
+	st.TextCacheMisses = cs.TextCacheMisses
+	st.TextCacheBytes = cs.TextCacheBytes
 	st.ClearDuration = cs.ClearDuration
 	st.RasterDuration = cs.RasterDuration
 	st.TextDuration = cs.TextDuration

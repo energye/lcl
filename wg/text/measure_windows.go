@@ -312,3 +312,69 @@ func copyUTF16(dst []uint16, s string) {
 	copy(dst[:n], u[:n])
 	dst[len(dst)-1] = 0
 }
+
+// ── 系统 UI 字体解析 ────────────────────────────────────────────────
+
+var (
+	user32                   = syscall.NewLazyDLL("user32.dll")
+	procSystemParametersInfo = user32.NewProc("SystemParametersInfoW")
+)
+
+// spiGetNonClientMetrics 是 SPI_GETNONCLIENTMETRICS。
+const spiGetNonClientMetrics = 0x0029
+
+// querySystemUIFont 查询系统 UI 字体族（lfMessageFont）。
+//
+// 用 SystemParametersInfo(SPI_GETNONCLIENTMETRICS) 取非客户区度量里的
+// 消息字体——这正是 Windows 资源管理器/对话框使用的 UI 字体（中文系统
+// 为 "Microsoft YaHei UI"，英文系统为 "Segoe UI"）。
+//
+// 为什么"扫描"而不是按固定偏移取：NONCLIENTMETRICSW 的布局随 Windows
+// 版本变化（Vista 前无 iPaddedBorderWidth、无 caption/smCaption/menu
+// 字体；实测 Win10 19045 返回的 StatusFont 落在偏移 24 而非标准的 44）。
+// 硬编码偏移会读到错位的字节。这里扫描 4 对齐偏移、找第一个"Height 为
+// 负、Weight 在 [100,900]、FaceName 非空可打印"的 LOGFONTW——结构合法
+// 即命中，跨版本鲁棒。
+func querySystemUIFont() string {
+	// 按 Vista+ 的最大尺寸分配（504 字节）；cbSize 传 504，旧系统会自动
+	// 截断只填它能填的部分。
+	const bufSize = 504
+	buf := make([]byte, bufSize)
+	*(*uint32)(unsafe.Pointer(&buf[0])) = bufSize
+	r, _, _ := procSystemParametersInfo.Call(
+		spiGetNonClientMetrics, bufSize, uintptr(unsafe.Pointer(&buf[0])), 0)
+	if r == 0 {
+		return ""
+	}
+	const lfSize = 92 // sizeof(LOGFONTW)
+	for off := 4; off+lfSize <= bufSize; off += 4 {
+		lf := (*logFontW)(unsafe.Pointer(&buf[off]))
+		if lf.Height >= 0 || lf.Height < -200 {
+			continue
+		}
+		if lf.Weight < 100 || lf.Weight > 900 {
+			continue
+		}
+		name := utf16FaceName(lf.FaceName[:])
+		if len(name) < 3 {
+			continue
+		}
+		return name
+	}
+	return ""
+}
+
+// utf16FaceName 把 UTF-16 定长数组转成字符串（到 0 结尾为止）。
+func utf16FaceName(s []uint16) string {
+	var rs []rune
+	for _, c := range s {
+		if c == 0 {
+			break
+		}
+		if c < 32 {
+			return ""
+		}
+		rs = append(rs, rune(c))
+	}
+	return string(rs)
+}

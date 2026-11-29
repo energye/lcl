@@ -282,7 +282,7 @@ func (t *Tree) Build(ctx *ui.BuildContext) *scene.Node {
 				prefix += "  "
 			}
 			prefix += arrow
-			pl := text.LayoutText(prefix, text.DefaultFont(th.Font.SizeSM), text.Options{})
+			pl := text.LayoutText(prefix, ui.FontOf(th, th.Font.SizeSM), text.Options{})
 			pt := scene.Text(scene.TextSpec{Src: prefix, Layout: pl, Color: th.Color.TextMuted})
 			pt.SetMargin(geom.InLTRB(float32(depth)*t.Indent+2, (t.RowH-pl.Size.H)/2, 0, 0))
 			row.Add(pt)
@@ -349,7 +349,7 @@ func (t *Tree) Build(ctx *ui.BuildContext) *scene.Node {
 				row.Add(cbn)
 			}
 
-			ll := text.LayoutText(n.Label, text.DefaultFont(th.Font.SizeBase), text.Options{})
+			ll := text.LayoutText(n.Label, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 			fg := th.Color.Text
 			if n.Key == t.Selected || t.SelectedSet[n.Key] {
 				fg = th.Color.Primary
@@ -486,7 +486,7 @@ func (f FormItem) Build(ctx *ui.BuildContext) *scene.Node {
 	// antd Form：必填星号红色（#ff4d4f）置于标签前；标签为正文色而非弱化灰。
 	labelRow := scene.Flex(scene.Horizontal, 0)
 	if f.Required {
-		font := text.DefaultFont(th.Font.SizeBase)
+		font := ui.FontOf(th, th.Font.SizeBase)
 		star := scene.Text(scene.TextSpec{
 			Src: "*", Layout: text.LayoutText("*", font, text.Options{}),
 			Color: th.Color.Danger,
@@ -494,7 +494,7 @@ func (f FormItem) Build(ctx *ui.BuildContext) *scene.Node {
 		star.SetMargin(geom.InLTRB(0, 6, 3, 0))
 		labelRow.Add(star)
 	}
-	ll := text.LayoutText(f.Label, text.DefaultFont(th.Font.SizeBase), text.Options{})
+	ll := text.LayoutText(f.Label, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	lt := scene.Text(scene.TextSpec{Src: f.Label, Layout: ll, Color: th.Color.Text})
 	lt.SetWidth(labelW).SetMargin(geom.InLTRB(0, 6, 0, 0))
 	labelRow.Add(lt)
@@ -504,7 +504,7 @@ func (f FormItem) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	col := scene.Flex(scene.Vertical, 2, row)
 	if f.Error != "" {
-		el := text.LayoutText(f.Error, text.DefaultFont(th.Font.SizeXS), text.Options{})
+		el := text.LayoutText(f.Error, ui.FontOf(th, th.Font.SizeXS), text.Options{})
 		et := scene.Text(scene.TextSpec{Src: f.Error, Layout: el, Color: th.Color.Danger})
 		et.SetMargin(geom.InLTRB(labelW+th.Space.SM, 0, 0, 0))
 		// 被动定位锚：错误文字色断言用（scene.Text 直建，无 Label 锚）。
@@ -519,13 +519,13 @@ func (f FormItem) buildVertical(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 	col := scene.Flex(scene.Vertical, 4)
 	labelRow := scene.Flex(scene.Horizontal, 0)
 	if f.Required {
-		font := text.DefaultFont(th.Font.SizeBase)
+		font := ui.FontOf(th, th.Font.SizeBase)
 		star := scene.Text(scene.TextSpec{Src: "*", Layout: text.LayoutText("*", font, text.Options{}), Color: th.Color.Danger})
 		star.SetMargin(geom.InLTRB(0, 0, 3, 0))
 		labelRow.Add(star)
 	}
 	if f.Label != "" {
-		ll := text.LayoutText(f.Label, text.DefaultFont(th.Font.SizeBase), text.Options{})
+		ll := text.LayoutText(f.Label, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		lt := scene.Text(scene.TextSpec{Src: f.Label, Layout: ll, Color: th.Color.Text})
 		labelRow.Add(lt)
 	}
@@ -536,7 +536,7 @@ func (f FormItem) buildVertical(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 		col.Add(buildChild(ctx, f.Child))
 	}
 	if f.Error != "" {
-		el := text.LayoutText(f.Error, text.DefaultFont(th.Font.SizeXS), text.Options{})
+		el := text.LayoutText(f.Error, ui.FontOf(th, th.Font.SizeXS), text.Options{})
 		et := scene.Text(scene.TextSpec{Src: f.Error, Layout: el, Color: th.Color.Danger})
 		et.SetHit(scene.HitSpec{Label: "form-error"})
 		col.Add(et)

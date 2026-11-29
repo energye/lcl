@@ -42,6 +42,11 @@ type Stats struct {
 	Degraded int
 	// TextLines 是文字通道绘制的行数。
 	TextLines int
+	// TextCacheHits/TextCacheMisses 是文字行缓存的累计命中/未命中。
+	TextCacheHits   int
+	TextCacheMisses int
+	// TextCacheBytes 是文字行缓存当前占用字节。
+	TextCacheBytes int64
 
 	// 分段耗时（§6A 热点定位用）：Clear 脏区清屏、Raster 形状光栅、
 	// Text 文字通道回放。树路径下文字在各层内回放，归入 Raster。

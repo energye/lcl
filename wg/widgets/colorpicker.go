@@ -179,7 +179,7 @@ func (c *ColorPicker) Build(ctx *ui.BuildContext) *scene.Node {
 	// 此前色块与文本各自裸露、色块带独立描边看起来像"左上白边、不像一个
 	// 控件"。改为统一边框盒包住 色块+文本（整盒可点开面板）。
 	hex := c.Value
-	hl := text.LayoutText(hex, text.DefaultFont(th.Font.SizeBase), text.Options{})
+	hl := text.LayoutText(hex, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	const swatch = float32(20)
 	const padX = float32(8)
 	const boxH = float32(32)

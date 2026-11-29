@@ -76,7 +76,7 @@ func (d *Divider) Build(ctx *ui.BuildContext) *scene.Node {
 		thick = 1
 	}
 	if d.Text != "" && !d.Vertical {
-		layout := text.LayoutText(d.Text, text.DefaultFont(th.Font.SizeBase), text.Options{})
+		layout := text.LayoutText(d.Text, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		row := scene.Flex(scene.Horizontal, th.Space.MD).SetCrossAlign(scene.CrossCenter)
 		left := scene.Box(scene.BoxSpec{Fill: scene.Solid(color)}).SetHeight(thick).SetFlex(1, scene.FlexTight)
 		right := scene.Box(scene.BoxSpec{Fill: scene.Solid(color)}).SetHeight(thick).SetFlex(1, scene.FlexTight)

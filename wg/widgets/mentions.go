@@ -215,7 +215,7 @@ func (m *Mentions) openPanel(ctx *ui.BuildContext, anchor *scene.Node) {
 		row := scene.Box(scene.BoxSpec{})
 		row.SetWidth(w)
 		row.SetHeight(30)
-		l := text.LayoutText(opt, text.DefaultFont(th.Font.SizeBase), text.Options{})
+		l := text.LayoutText(opt, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		txt := scene.Text(scene.TextSpec{Src: opt, Layout: l, Color: th.Color.Text})
 		txt.SetMargin(geom.InLTRB(12, (30-l.Size.H)/2, 0, 0))
 		row.Add(txt)
