@@ -37,3 +37,38 @@ func TestCursorDisabledOverridesToNotAllowed(t *testing.T) {
 		t.Fatalf("显式 Pointer + Disabled 光标 = %v，期望 CursorNotAllowed", d.Cursor())
 	}
 }
+
+// TestRefreshCursorAfterSceneChange 锁定"光标是指针位置的纯函数"：
+// 场景变化（节点删除/替换）后即使指针没有移动，也必须按新命中刷新
+// 光标（Win32 WM_SETCURSOR 语义）；捕获期间沿用捕获目标的光标。
+func TestRefreshCursorAfterSceneChange(t *testing.T) {
+	root := scene.Stack().SetSize2(100, 100)
+	child := box(40, 40, "child")
+	child.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "child", Cursor: scene.CursorPointer})
+	root.Add(child)
+	root.Layout(scene.Unbounded())
+	d := NewDispatcher(root)
+
+	d.Pointer(ev(PointerHover, 10, 10))
+	if d.Cursor() != scene.CursorPointer {
+		t.Fatalf("悬停 child 光标 = %v，期望 Pointer", d.Cursor())
+	}
+	// 节点被移除（如浮层关闭/行删除），指针不动 → 光标回落默认。
+	root.Remove(child)
+	root.Layout(scene.Unbounded())
+	d.RefreshCursorAt(geom.Pt(10, 10))
+	if d.Cursor() != scene.CursorDefault {
+		t.Fatalf("节点移除后光标 = %v，期望 Default", d.Cursor())
+	}
+	// 捕获期间（拖动）：即使命中变化，光标钉在按下目标上。
+	child2 := box(40, 40, "child2")
+	child2.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "child2", Cursor: scene.CursorText})
+	child2.SetPositionKeepSize(true).SetStackPosition(geom.Pt(50, 50))
+	root.Add(child2)
+	root.Layout(scene.Unbounded())
+	d.Pointer(ev(PointerDown, 60, 60)) // 捕获 child2（I-beam）
+	d.Pointer(ev(PointerMove, 10, 10)) // 拖到空白
+	if d.Cursor() != scene.CursorText {
+		t.Fatalf("捕获期间光标 = %v，期望 CursorText", d.Cursor())
+	}
+}

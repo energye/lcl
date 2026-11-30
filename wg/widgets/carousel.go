@@ -90,6 +90,9 @@ func (c *Carousel) Build(ctx *ui.BuildContext) *scene.Node {
 			page.Add(inner)
 		}
 		page.SetVisible(i == c.cur)
+		// 页是滑动/命中面：交互但保持系统箭头（antd 轮播拖拽无手形），
+		// 显式声明 CursorArrow 阻断祖先光标继承并通过交互自检。
+		page.SetHit(scene.HitSpec{Label: "carousel-page", Cursor: scene.CursorArrow})
 		if c.Fade && i == c.cur && c.fading && c.fadeAnim != nil {
 			page.SetOpacity(c.fadeAnim.Value())
 			c.fadeNode = page

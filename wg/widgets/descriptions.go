@@ -109,7 +109,7 @@ func (d *Descriptions) Build(ctx *ui.BuildContext) *scene.Node {
 			sp := scene.Box(scene.BoxSpec{}).SetFlex(1, scene.FlexTight)
 			headRow.Add(sp)
 			if en := d.Extra.Build(ctx); en != nil {
-				en.SetHit(scene.HitSpec{Label: "desc-extra"})
+				en.SetHitLabel("desc-extra") // 保留子组件的光标/命中语义
 				headRow.Add(en)
 			}
 		}
@@ -199,7 +199,7 @@ func (d *Descriptions) Build(ctx *ui.BuildContext) *scene.Node {
 			pair.SetWidth(contentW)
 			vc.SetWidth(contentW - 60)
 			if en := it.Extra.Build(ctx); en != nil {
-				en.SetHit(scene.HitSpec{Label: "desc-extra"})
+				en.SetHitLabel("desc-extra") // 保留子组件的光标/命中语义
 				pair.Add(vcc(vc), pairExtra(en))
 			} else {
 				pair.Add(vcc(vc))
@@ -259,7 +259,7 @@ func (d *Descriptions) valueCell(ctx *ui.BuildContext, th *theme.Data, it Descri
 	if it.Widget != nil {
 		if wn := it.Widget.Build(ctx); wn != nil {
 			wn.SetMargin(geom.InLTRB(10, (h-wn.Size().H)/2, 0, 0))
-			wn.SetHit(scene.HitSpec{Label: "desc-value"})
+			wn.SetHitLabel("desc-value") // 保留子组件的光标/命中语义
 			box.Add(wn)
 		}
 		return box

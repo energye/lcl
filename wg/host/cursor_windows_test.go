@@ -26,6 +26,7 @@ func TestCursorOfUsesLCLConstants(t *testing.T) {
 		{scene.CursorResizeEW, types.CrSizeWE},
 		{scene.CursorResizeNS, types.CrSizeNS},
 		{scene.CursorNotAllowed, types.CrNo},
+		{scene.CursorArrow, types.CrArrow},
 	}
 	for _, c := range cases {
 		if got := cursorOf(c.in); got != c.want {

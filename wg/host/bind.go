@@ -365,9 +365,16 @@ func cursorOf(c scene.Cursor) types.TCursor {
 		return types.CrSizeNS
 	case scene.CursorNotAllowed:
 		return types.CrNo
+	case scene.CursorArrow:
+		return types.CrArrow
 	}
 	return types.CrDefault
 }
+
+// PointerPos 返回最近一次指针位置（根空间 DIP）与有效性。
+// 容器在每帧结束后据此重算光标：浮层弹出/节点删除/resize 等场景变化
+// 不需要鼠标移动也应该刷新光标（Win32 WM_SETCURSOR 语义）。
+func (b *Binder) PointerPos() (geom.Point, bool) { return b.norm.LastPos() }
 
 // screenToClient 把屏幕坐标换成客户区坐标（滚轮消息用）。
 func (b *Binder) screenToClient(x, y int32) (int32, int32) {

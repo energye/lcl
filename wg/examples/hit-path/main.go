@@ -25,6 +25,7 @@ func main() {
 			{Title: "矩形命中区域", Note: "真窗里移动/点击矩形，观察 Enter/Leave/Pointer 回调", Build: func(ctx *ui.BuildContext) ui.Widget {
 				th := ctx.ThemeOr()
 				area := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.SurfaceActive)}).SetSize2(420, 140)
+				area.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "hit-path-area", Cursor: scene.CursorPointer})
 				area.Add((&widgets.Label{Text: "命中区域（捕获 → 目标 → 冒泡）"}).Build(ctx))
 				if ctx.Input != nil {
 					ctx.Input.Set(area, input.Handler{

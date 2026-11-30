@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "cursor-convergence",
+  "treeHash": "a437e5f20a05110bca4b1a8bf0658c82f2964a38",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "cursor-semantics",
+      "status": "PASS",
+      "durationMs": 4876,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\cursor-convergence\\logs\\a437e5f20a05110bca4b1a8bf0658c82f2964a38\\probe_cursor-semantics.log"
+    }
+  ]
+}

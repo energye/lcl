@@ -168,7 +168,9 @@ func (b *Scrollbar) Build(ctx *ui.BuildContext) *scene.Node {
 	} else {
 		track.SetSize2(b.Length, thick)
 	}
-	track.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "scrollbar"})
+	// 原生滚动条语义：可拖动但光标保持系统箭头（Win32 行为）；
+	// CursorArrow 为显式声明，阻断祖先光标并可被交互自检识别。
+	track.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "scrollbar", Cursor: scene.CursorArrow})
 
 	thumb := scene.Box(scene.BoxSpec{
 		Fill:   scene.Solid(th.Color.TextFaint),
@@ -185,7 +187,7 @@ func (b *Scrollbar) Build(ctx *ui.BuildContext) *scene.Node {
 	} else {
 		thumb.SetStackPosition(geom.Pt(pos, 0))
 	}
-	thumb.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "scrollbar-thumb"})
+	thumb.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "scrollbar-thumb", Cursor: scene.CursorArrow})
 	track.Add(thumb)
 	b.thumb = thumb
 

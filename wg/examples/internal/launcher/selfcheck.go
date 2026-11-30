@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/energye/lcl/wg"
 	"github.com/energye/lcl/wg/examples/doc"
@@ -58,6 +59,11 @@ func selfcheck(meta doc.Meta, o options) int {
 	}
 	if st.Degraded > 0 {
 		return fail(fmt.Sprintf("文档页有 %d 条指令被降级（能力未实现或后端不支持）", st.Degraded))
+	}
+	// 交互节点必须声明光标语义（可点却显示箭头属于缺陷）：全部功能窗
+	// 的 selfcheck 都跑这条，未来新组件漏声明会在门禁阶段直接失败。
+	if v := c.ValidateInteractivity(); len(v) > 0 {
+		return fail("交互节点缺少光标语义: " + strings.Join(v, ", "))
 	}
 
 	// 像素证据：合成缓冲按 4px 采样，非白像素必须足量（防止整页空白）。

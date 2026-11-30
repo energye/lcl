@@ -245,6 +245,10 @@ const (
 	CursorResizeNS
 	// CursorNotAllowed 禁止。
 	CursorNotAllowed
+	// CursorArrow 显式箭头：声明"交互但保持系统箭头"（原生滚动条、
+	// 轮播拖拽区、点选无落点的命中区等）。与 CursorDefault 的区别是
+	// 它**阻断向祖先继承**，并让交互自检知道这是有意声明而非漏项。
+	CursorArrow
 )
 
 // HitSpec 是节点的命中描述。
@@ -1105,6 +1109,16 @@ func (n *Node) SetCrossAlign(a CrossAlign) *Node { n.crossAlign = a; n.MarkNeeds
 
 // SetHit 设置命中描述。
 func (n *Node) SetHit(h HitSpec) *Node { n.hit = h; return n }
+
+// SetHitLabel 只替换命中标签，保留其余命中语义（Behavior/Cursor/Disabled）。
+//
+// 组合包装节点（Descriptions 的 Extra/Value、Typography 编辑态等）给
+// 子组件改定位锚时必须用它：整份 SetHit 覆盖会抹掉子组件的交互契约，
+// 可点击、文本光标与禁用态会一起丢失。
+func (n *Node) SetHitLabel(label string) *Node {
+	n.hit.Label = label
+	return n
+}
 
 // Hit 返回命中描述（值拷贝）。
 func (n *Node) HitSpec() HitSpec { return n.hit }

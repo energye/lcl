@@ -27,6 +27,10 @@ func (p *cursorSemanticsPage) Build(ctx *ui.BuildContext) *scene.Node {
 	col.Add(widgets.NewCheckbox("勾选", false).Build(ctx))
 	col.Add(widgets.NewSlider(0, 100, 30).Build(ctx))
 	col.Add((&widgets.Tag{Text: "可选", Checkable: true}).Build(ctx))
+	col.Add(widgets.NewCarousel([]ui.Widget{
+		&widgets.Label{Text: "轮播一"},
+		&widgets.Label{Text: "轮播二"},
+	}).Build(ctx))
 	col.Add(widgets.NewTabs(
 		widgets.Tab{Key: "a", Label: "页签一", Content: &widgets.Label{Text: "内容"}},
 		widgets.Tab{Key: "b", Label: "页签二"},
@@ -48,6 +52,19 @@ func (p *cursorSemanticsPage) Build(ctx *ui.BuildContext) *scene.Node {
 	col.Add(v.Build(ctx))
 	root.Add(col)
 	return root
+}
+
+// cursorViolationPage 故意留一个"有 Pointer 处理器但无光标语义"的节点，
+// 验证交互自检确实能抓住漏项（防止门禁形同虚设）。
+type cursorViolationPage struct{ ui.Base }
+
+func (p *cursorViolationPage) Build(ctx *ui.BuildContext) *scene.Node {
+	n := scene.Box(scene.BoxSpec{}).SetSize2(80, 40)
+	n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "no-cursor"})
+	if ctx.Input != nil {
+		ctx.Input.Set(n, input.Handler{Pointer: func(*input.PointerEvent) bool { return true }})
+	}
+	return n
 }
 
 func walkLabel(root *scene.Node, label string, disabled *bool) []*scene.Node {
@@ -108,6 +125,41 @@ func TestProbeCursorSemantics(t *testing.T) {
 	expect("Tag(checkable)", walkLabel(sceneRoot, "tag", nil)[0], scene.CursorPointer)
 	expect("Tab", walkLabel(sceneRoot, "tab", nil)[0], scene.CursorPointer)
 	expect("Pagination", walkLabel(sceneRoot, "page", nil)[0], scene.CursorPointer)
+	// 轮播页：交互但保持系统箭头（显式 CursorArrow 语义）。
+	// 页是滑动容器（Defer 链节），光标声明以它与子内容的语义为准，因此这里校验声明而非悬停命中。
+	if n := walkLabel(sceneRoot, "carousel-page", nil); len(n) == 0 || n[0].HitSpec().Cursor != scene.CursorArrow {
+		t.Fatalf("轮播页未声明 CursorArrow（nodes=%d）", len(n))
+	}
+
+	// 交互自检：本页所有带 Pointer 处理器的节点都必须声明光标语义。
+	if v := c.ValidateInteractivity(); len(v) > 0 {
+		t.Fatalf("交互节点缺少光标语义: %v", v)
+	}
+
+	// 免移动刷新：光标是指针位置的纯函数——按任意位置重算即可，
+	// 不依赖鼠标移动（浮层弹出/关闭、行删除等场景变化靠它）。
+	d := c.Dispatcher()
+	d.RefreshCursorAt(geom.Pt(1, 1))
+	if d.Cursor() != scene.CursorDefault {
+		t.Fatalf("空白点重算光标 = %v，期望 Default", d.Cursor())
+	}
+	bb := btnsEnabled[0].BoundsInRoot()
+	d.RefreshCursorAt(geom.Pt((bb.Min.X+bb.Max.X)/2, (bb.Min.Y+bb.Max.Y)/2))
+	if d.Cursor() != scene.CursorPointer {
+		t.Fatalf("按钮中心重算光标 = %v，期望 Pointer", d.Cursor())
+	}
+
+	// 负向自检：漏声明的页面必须被 ValidateInteractivity 报告。
+	c2 := wg.NewHeadless(wg.DefaultOptions())
+	defer c2.Close()
+	c2.Resize(200, 120)
+	c2.MountWidget(&cursorViolationPage{})
+	if _, err := c2.FrameOnce(); err != nil {
+		t.Fatal(err)
+	}
+	if v := c2.ValidateInteractivity(); len(v) == 0 {
+		t.Fatal("交互自检未发现漏声明光标的节点")
+	}
 
 	draggers := walkLabel(sceneRoot, "split-dragger", nil)
 	if len(draggers) < 2 {

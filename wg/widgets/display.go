@@ -244,8 +244,6 @@ type Tag struct {
 	Preset  string
 	OnClose func()
 	OnCheck func(bool)
-
-	taps []*ui.GestureDetector // 跨 Build 持有（实例池，防 hover/状态丢失）
 }
 
 // presetColor 把预设色名解析为语义色（零值=未匹配）。
@@ -298,57 +296,61 @@ func (t *Tag) Build(ctx *ui.BuildContext) *scene.Node {
 	const tagHeight = 22
 	contentW := layout.Size.W + tagPadX*2
 	if t.Closable {
-		contentW += 12 // × 图标
+		contentW += 16 // × 命中热区（右缘 16px）
 	}
 	h := float32(tagHeight)
 	n := scene.Box(scene.BoxSpec{Fill: scene.Solid(fillColor), Border: scene.Stroke(borderColor, 1), Radius: th.Radius.SM}).SetSize2(contentW, h)
 	label := scene.Text(scene.TextSpec{Src: t.Text, Layout: layout, Color: textColor})
 	label.SetMargin(geom.InLTRB(tagPadX, (h-layout.Size.H)/2, 0, 0))
 	n.Add(label)
+	var closeIcon *scene.Node
 	if t.Closable {
-		// × 图标：复用 Icon close 图元（组合复用），紧贴文字。
+		// × 是右缘 16px 宽的**独立命中热区**（antd 的 × 点击区；与
+		// input-clear / select-tag-x 同款子节点模式）。旧方案"根节点单手势
+		// 按坐标分流"会让框体也挂指针处理器、却无法表达 body/× 两种光标；
+		// 独立热区同时给出正确的点击范围与 CursorPointer。
+		closeIcon = scene.Box(scene.BoxSpec{}).SetSize2(16, h)
+		closeIcon.SetPositionKeepSize(true)
+		closeIcon.SetStackPosition(geom.Pt(contentW-16, 0))
+		closeIcon.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "tag-close", Cursor: scene.CursorPointer})
 		ix := (&Icon{Name: "close", Size: 12, Color: th.Color.TextFaint}).Build(ctx)
-		ix.SetMargin(geom.InLTRB(th.Space.SM, (h-12)/2, th.Space.SM, 0))
-		n.Add(ix)
-		ix.SetHit(scene.HitSpec{Label: "tag-close", Cursor: scene.CursorPointer})
+		ix.SetPositionKeepSize(true)
+		ix.SetStackPosition(geom.Pt(2, (h-12)/2))
+		closeIcon.Add(ix)
+		n.Add(closeIcon)
 	}
-	// 命中与手势：**根节点统一 HitOpaque，单手势按点击坐标分流**——
-	// closable 的 × 是框内热区（右侧 16px），其余区域归 checkable 切换
-	// （antd 交互：整框可点，× 独立热区）。此前 × 手势绑在子 Icon 节点 +
-	// 根 DeferToChild 的方案实测命中不到（--audit 点击 × 无效），改热区
-	// 分流后根节点直接吃事件，无子节点命中穿透问题。
-	// 光标：checkable 整框可点 → Pointer；仅 closable 时框体不可点，
-	// × 的热区由子 Icon（CursorPointer）覆盖（antd：body 默认、× pointer）。
-	tagCursor := scene.CursorDefault
+	// 命中：整框 HitOpaque；checkable 的根节点接管点击切换，closable 的 ×
+	// 是独立子节点（关闭不冒泡到根）。光标：checkable → Pointer；
+	// 仅 closable 的框体 → 显式箭头（交互容器，但 body 本身不可点）。
+	rootCursor := scene.CursorArrow
 	if t.Checkable {
-		tagCursor = scene.CursorPointer
+		rootCursor = scene.CursorPointer
 	}
-	n.SetHit(scene.HitSpec{Label: "tag", Behavior: scene.HitOpaque, Cursor: tagCursor})
-	// 走标准 attach 接线：InvalidateRoot 帧请求 + ctlKey 钉实例身份
-	// （缺 ctlKey 时重建被 hover 差分误判为悬停迁移，事件路由不稳定）。
-	hnd := t.tapHandler(ctx, false, func() {})
-	if ctx.Input != nil && (t.Closable || t.Checkable) {
-		t.taps = t.taps[:0]
-		w := contentW // 根框宽（× 热区从右缘向左 16px）
-		gc := &ui.GestureDetector{OnTap: func(p geom.Point) {
-			if t.Closable && p.X > w-16 {
-				if t.OnClose != nil {
-					t.OnClose()
-				}
-				return
+	n.SetHit(scene.HitSpec{Label: "tag", Behavior: scene.HitOpaque, Cursor: rootCursor})
+	if closeIcon != nil && ctx.Input != nil {
+		onClose := t.OnClose
+		ctx.Input.Set(closeIcon, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
+			if !ev.Down() {
+				return false
 			}
-			if t.Checkable {
-				t.Checked = !t.Checked
-				t.MarkDirty()
-				if t.OnCheck != nil {
-					t.OnCheck(t.Checked)
-				}
+			if onClose != nil {
+				onClose()
 			}
-		}}
-		t.taps = append(t.taps, gc)
-		hnd = gc.Handler()
+			return true
+		}})
 	}
-	t.attach(ctx, n, hnd, false)
+	if t.Checkable {
+		// 走标准 attach 接线：InvalidateRoot 帧请求 + ctlKey 钉实例身份
+		// （缺 ctlKey 时重建被 hover 差分误判为悬停迁移，事件路由不稳定）。
+		hnd := t.tapHandler(ctx, false, func() {
+			t.Checked = !t.Checked
+			t.MarkDirty()
+			if t.OnCheck != nil {
+				t.OnCheck(t.Checked)
+			}
+		})
+		t.attach(ctx, n, hnd, false)
+	}
 	return n
 }
 

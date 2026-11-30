@@ -166,5 +166,11 @@
     "component": "Interaction",
     "state": "CLOSED",
     "updatedAt": "2026-11-30T20:18:13.2237964+08:00"
+  },
+  {
+    "taskId": "cursor-convergence",
+    "component": "Core",
+    "state": "CLOSED",
+    "updatedAt": "2026-11-30T22:11:38.7910449+08:00"
   }
 ]

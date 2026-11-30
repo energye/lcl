@@ -149,6 +149,10 @@ func (n *Normalizer) Buttons() input.Buttons { return n.buttons }
 // Inside 表示指针是否在客户区内。
 func (n *Normalizer) Inside() bool { return n.inside }
 
+// LastPos 返回最近一次指针位置（根空间 DIP）与是否有效（在客户区内）。
+// 场景/布局变化后用它重算光标（无需鼠标移动的 WM_SETCURSOR 语义）。
+func (n *Normalizer) LastPos() (geom.Point, bool) { return n.pos, n.hasPos && n.inside }
+
 // ClickCount 返回最近一次按下的连击次数。
 func (n *Normalizer) ClickCount() int { return n.clickCount }
 

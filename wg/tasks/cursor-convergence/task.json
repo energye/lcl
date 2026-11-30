@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "id": "cursor-convergence",
+  "title": "光标语义收敛：CursorArrow 显式语义 + 免移动刷新（WM_SETCURSOR 语义）+ 交互自检门禁 + 组合锚修复",
+  "component": "Core",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "CursorArrow 显式箭头语义（滚动条/轮播拖拽面），阻断祖先继承并与未声明区分",
+    "光标刷新：Container 每帧按最近指针位置重算（Binder.PointerPos + Dispatcher.RefreshCursorAt，含捕获），场景变化无需鼠标移动",
+    "交互自检：全部功能窗 selfcheck 校验 Pointer 处理器节点必须声明光标语义；漏项直接失败",
+    "Tag × 改真实 16px 热区；Descriptions/Typography 只换锚不覆盖命中；gesture/hit-path 演示面显式光标；真窗控件光标属性矩阵验证（hover→hand、模态→arrow、关闭→hand）"
+  ],
+  "specs": [
+    "wg/examples/button/spec.json",
+    "wg/examples/tag/spec.json"
+  ],
+  "probes": [
+    "cursor-semantics"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/cursor-convergence/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-517e0028ea8323ee0682fff2b9e97c5b368a750b.json",
+    "verifiedTree": "a437e5f20a05110bca4b1a8bf0658c82f2964a38"
+  },
+  "createdAt": "2026-11-30T21:15:40.4214611+08:00",
+  "updatedAt": "2026-11-30T22:11:38.7839709+08:00",
+  "closedAt": "2026-11-30T22:11:38.7839709+08:00"
+}

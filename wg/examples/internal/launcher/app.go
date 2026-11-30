@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/energye/lcl/lcl"
@@ -131,6 +132,9 @@ func selfcheckApp(meta AppMeta, o options) int {
 	}
 	if st.Degraded > 0 {
 		return fail(fmt.Sprintf("有 %d 条指令被降级", st.Degraded))
+	}
+	if v := c.ValidateInteractivity(); len(v) > 0 {
+		return fail("交互节点缺少光标语义: " + strings.Join(v, ", "))
 	}
 	b := c.Backing()
 	if b == nil {

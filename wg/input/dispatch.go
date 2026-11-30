@@ -305,6 +305,42 @@ func (d *Dispatcher) stageCursorLocked(path Path) (scene.Cursor, bool) {
 	return c, true
 }
 
+// HasPointerHandler 报告节点是否注册了指针处理器（交互节点自检用）。
+func (d *Dispatcher) HasPointerHandler(n *scene.Node) bool {
+	if n == nil {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	h, ok := d.handlers[n.ID()]
+	return ok && h.Pointer != nil
+}
+
+// RefreshCursorAt 按指针当前位置的命中重新计算光标（场景/布局变化后调用）。
+//
+// 成熟 GUI 语义：光标是指针位置的**纯函数**——浮层弹出、节点删除、
+// resize、窗口激活等没有鼠标移动的变化也必须刷新，否则会停留在旧目标
+// 的光标上（Win32 的做法是 WM_SETCURSOR 按当前指针位置重算）。
+// 捕获期间沿用捕获路径：拖动/选区的光标钉在按下目标上。
+func (d *Dispatcher) RefreshCursorAt(p geom.Point) {
+	d.mu.Lock()
+	if d.root == nil {
+		cur, changed := d.stageCursorLocked(Path{})
+		d.mu.Unlock()
+		d.fireCursor(cur, changed)
+		return
+	}
+	var path Path
+	if c, ok := d.caps[MousePointer]; ok {
+		path = Path{nodes: c.path}
+	} else {
+		path = HitTest(d.root, p)
+	}
+	cur, changed := d.stageCursorLocked(path)
+	d.mu.Unlock()
+	d.fireCursor(cur, changed)
+}
+
 // snapshotLocked 取路径上各节点的处理器快照（调用方持锁）。
 // 回调在锁外触发，分发期间用快照而不是每次查表。
 func (d *Dispatcher) snapshotLocked(nodes []*scene.Node) []Handler {

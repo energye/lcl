@@ -46,6 +46,7 @@ func main() {
 			{Title: "三种手势", Note: "真窗里单击 / 长按 / 拖动同一块区域", Build: func(ctx *ui.BuildContext) ui.Widget {
 				th := ctx.ThemeOr()
 				area := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.SurfaceActive)}).SetSize2(420, 160)
+				area.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "gesture-area", Cursor: scene.CursorPointer})
 				area.Add((&widgets.Label{Text: "单击 / 长按 / 拖动"}).Build(ctx))
 				if ctx.Input != nil {
 					ctx.Input.Set(area, detector.Handler())

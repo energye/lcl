@@ -579,9 +579,14 @@
     {
       "covers": [
         "wg/host/bind.go",
+        "wg/host/raw.go",
         "wg/input/hit.go",
         "wg/input/dispatch.go",
+        "wg/scene/node.go",
         "wg/widgets/display.go",
+        "wg/widgets/carousel.go",
+        "wg/widgets/scrollbar.go",
+        "wg/widgets/descriptions.go",
         "wg/widgets/select.go",
         "wg/widgets/treeselect.go",
         "wg/widgets/cascader.go",

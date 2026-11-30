@@ -1215,6 +1215,56 @@ func (c *Container) Snapshot() *raster.Backing {
 	return out
 }
 
+// refreshCursorLocked 按最近指针位置重算光标（调用方持锁）。
+//
+// 光标是"指针位置 + 当前场景"的纯函数：浮层弹出/关闭、列表行删除、
+// resize 等变化不伴随鼠标移动，必须主动刷新（Win32 WM_SETCURSOR 语义）。
+// 真窗才有 Binder；headless 跳过。
+func (c *Container) refreshCursorLocked() {
+	if c.binder == nil || c.disp == nil {
+		return
+	}
+	if p, ok := c.binder.PointerPos(); ok {
+		c.disp.RefreshCursorAt(p)
+	}
+}
+
+// ValidateInteractivity 检查"带指针处理器"的交互节点是否声明了光标语义。
+//
+// 光标是交互契约的一部分（antd/Web 语义）：可点击却显示箭头属于缺陷。
+// 本检查由各功能窗的 --selfcheck 调用，机械门禁覆盖全部 108 窗——未来
+// 新组件漏声明会在 go test ./wg/... 阶段直接失败，而不是靠人工查漏。
+//
+// 规则：节点注册了 Pointer 处理器（点击/拖动）且未 Disabled 时，
+// HitSpec.Cursor 不得是 Default——必须显式声明语义光标；确实需要箭头
+// 的交互面（原生滚动条、轮播拖拽区）声明 CursorArrow，这同时阻断
+// 向祖先继承。返回人类可读的违规列表（空 = 通过）。
+func (c *Container) ValidateInteractivity() []string {
+	c.mu.Lock()
+	root, d := c.scene, c.disp
+	c.mu.Unlock()
+	if root == nil || d == nil {
+		return nil
+	}
+	var out []string
+	root.Walk(func(n *scene.Node) bool {
+		h := n.HitSpec()
+		if h.Cursor != scene.CursorDefault || h.Disabled {
+			return true
+		}
+		if !d.HasPointerHandler(n) {
+			return true
+		}
+		label := h.Label
+		if label == "" {
+			label = "<unlabeled>"
+		}
+		out = append(out, fmt.Sprintf("%s (kind=%v)", label, n.Kind()))
+		return true
+	})
+	return out
+}
+
 // ReleasePresent 在主线程释放呈现层的 LCL 资源（位图/像素视图）。
 //
 // 必须在 Application.Run 返回前调用：Run 之后 LCL 运行时开始销毁，
@@ -1468,6 +1518,11 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 			c.presenter.Frame(c.comp.Backing(), st.Damage)
 		}
 	}
+
+	// 光标刷新：场景/布局变化（浮层弹出、行删除、resize、窗口激活后
+	// 的首帧）时指针可能没有移动，光标仍须反映当前命中目标——这是
+	// Win32 WM_SETCURSOR 的语义。headless 无 Binder，自然跳过。
+	c.refreshCursorLocked()
 
 	st.FrameDuration = time.Since(began)
 	c.index++
