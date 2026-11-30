@@ -1,0 +1,123 @@
+# wg 示例索引
+
+`wg/examples` 下每个目录都是一扇**可独立运行的功能窗**，共 108 扇：覆盖 antd 组件复刻与引擎能力演示。组件窗带说明 / 演示 / API 三段式文档页，交互元素带定位锚，`spec.json` 是 `--audit` 的声明式验收用例。
+
+常用命令：
+
+```bash
+go run ./wg/examples/<id>          # 真窗运行
+go run ./wg/examples/<id> --audit  # 真窗审计（报告在 .shots/audit/<id>/）
+```
+
+`doc/`（文档页框架）、`internal/`（审计与启动器）、`gates/`（全窗枚举门禁）是基础设施，不是功能窗。
+
+| 示例 | 组件 / 能力 | 用途 |
+|---|---|---|
+| [affix](./affix) | Affix 固钉 | 页面滚动时把元素固定在窗口顶部或底部 |
+| [alert](./alert) | Alert 提醒 | 四种类型的横幅提示，可带描述与关闭 |
+| [anchor](./anchor) | Anchor 锚点 | 锚点导航并随页面滚动监听高亮 |
+| [animation](./animation) | 动画与隐式插值 | Controller、Tween 与隐式过渡的缓动演示 |
+| [app](./app) | 应用工作台（最大化） | 真实后台界面，压测全屏复杂布局的滚动与交互手感 |
+| [app-container](./app-container) | App 应用容器 | 应用级容器骨架与外部消息注入 |
+| [auto-complete](./auto-complete) | AutoComplete 自动完成 | 输入关键字时弹出联想建议面板 |
+| [avatar](./avatar) | Avatar 头像 | 三种尺寸、图片、图标与头像组 |
+| [badge](./badge) | Badge 徽标 | 计数/文本/圆点角标与 status 语义点 |
+| [breadcrumb](./breadcrumb) | Breadcrumb 面包屑 | 层级路径导航与下拉菜单 |
+| [button](./button) | Button 按钮 | 类型、图标、形状、尺寸、加载、禁用、ghost 与 block |
+| [calendar](./calendar) | Calendar 日历 | 全屏日历、年面板与可选范围限制 |
+| [canvas-primitives](./canvas-primitives) | 画布图元 | 矩形、圆角、椭圆、线、弧与路径七种图元 |
+| [canvas-transform](./canvas-transform) | 变换与裁剪 | Save/Translate/Rotate/Scale 与局部裁剪 |
+| [card](./card) | Card 卡片 | 标题/正文/底部、封面与 actions 操作区 |
+| [carousel](./carousel) | Carousel 走马灯 | 多页轮播、箭头与淡入切换 |
+| [cascader](./cascader) | Cascader 级联选择 | 多级列联动的路径选择面板 |
+| [chart-bar](./chart-bar) | BarChart 柱状图 | 分组柱状对比 |
+| [chart-gauge](./chart-gauge) | Gauge 仪表盘 | 百分比仪表盘 |
+| [chart-line](./chart-line) | LineChart 折线图 | 面积填充与数据点折线 |
+| [chart-pie](./chart-pie) | PieChart 饼图 / 环图 | 环形图展示分段占比 |
+| [chart-scatter](./chart-scatter) | Scatter 散点图 | 按 X/Y 定位、Size 控制点大小 |
+| [chart-wave](./chart-wave) | Waveform 波形图 | 多正弦叠加的采样波形 |
+| [checkbox](./checkbox) | Checkbox 复选框 | 基本、半选、禁用与复选框组 |
+| [clip-path](./clip-path) | 路径裁剪 | 矩形、圆角与三角裁剪区域 |
+| [collapse](./collapse) | Collapse 折叠面板 | 三节手风琴与多开模式 |
+| [colorpicker](./colorpicker) | ColorPicker 颜色选择 | 色板选择与透明度通道 |
+| [compat](./compat) | 组件组合 API | 一行组合多种控件的兼容接口 |
+| [container](./container) | 容器与生命周期 | Media 查询、清屏色与独立 main 骨架 |
+| [damage](./damage) | Damage 脏区 | 相邻脏矩形清除与并集/遮挡 |
+| [datepicker](./datepicker) | DatePicker 日期选择 | 日期、范围、禁用日期与时间联动 |
+| [descriptions](./descriptions) | Descriptions 描述列表 | 带边框、竖排、跨列与操作区 |
+| [divider](./divider) | Divider 分隔线 | 水平分隔与带文字分隔 |
+| [drawer](./drawer) | Drawer 抽屉 | 滑出面板、预设尺寸与自定义 footer |
+| [dropdown](./dropdown) | Dropdown 下拉菜单 | 悬停展开菜单浮层 |
+| [effect-blur-glow](./effect-blur-glow) | 组模糊与发光 | 离屏滤镜的模糊与发光效果 |
+| [empty](./empty) | Empty 空状态 | 列表/内容为空的占位 |
+| [flex](./flex) | Flex 弹性布局 | Row/Column、主轴交叉轴与约束协商 |
+| [floatbutton](./floatbutton) | FloatButton 悬浮按钮 | 圆形悬浮按钮与按钮组 |
+| [focus](./focus) | 焦点域与 Tab | 焦点域划分与 Tab 键遍历 |
+| [form](./form) | Form 表单 | 校验、布局、动态增删与集成页 |
+| [frame-scheduler](./frame-scheduler) | 帧调度 | 请求下一帧与帧耗时分布 |
+| [geom-matrix](./geom-matrix) | 几何与矩阵 API | 矩阵映射与矩形相交计算 |
+| [gesture](./gesture) | 手势竞技场 | 点击、拖动与滚轮手势的竞争分派 |
+| [grid-wrap](./grid-wrap) | Grid 网格 / Wrap 流式 | 栅格布局与流式换行 |
+| [hit-path](./hit-path) | 命中路径 | 自定义命中区域与命中判定 |
+| [host-dpi](./host-dpi) | DPI 与坐标换算 | DIP 与设备像素对齐 |
+| [icon](./icon) | Icon 图标 | 内置图标集、语义色与旋转 |
+| [image](./image) | Image 图片 | 预览、多图切换与加载失败占位 |
+| [ime](./ime) | IME 组合与选区 | 输入法组合串替换选区 |
+| [input](./input) | Input 输入框 | variant、status、前后缀、计数与多行自适应 |
+| [input-number](./input-number) | InputNumber 数字输入框 | 步进、精度与键盘调整 |
+| [keyboard](./keyboard) | 键盘事件 | 按键事件的 Kind/Code/Mods 回显 |
+| [label](./label) | Label 文本 | 五档字号阶梯 |
+| [layer-alpha](./layer-alpha) | 图层与半透明混合 | 组透明度叠层的合成 |
+| [layout](./layout) | Layout 布局容器 | 经典侧栏 + 顶栏 + 内容区布局 |
+| [list](./list) | List 键控列表 | 分页列表、空态与键控复用 |
+| [mentions](./mentions) | Mentions 提及 | 输入 @ 弹出候选并插入提及 |
+| [menu](./menu) | Menu 导航菜单 | 横向/纵向菜单、子菜单、分组与键盘导航 |
+| [message](./message) | Message 全局提示 | 四种类型的轻量提示 |
+| [migration](./migration) | 迁移诊断矩阵 | 12 个能力域的迁移对照 |
+| [modal](./modal) | Modal 模态框 | 模态、预设系列、自定义 footer 与加载态 |
+| [multi-window](./multi-window) | 多窗口 | 一进程多窗，每窗独立帧泵、事件与呈现 |
+| [notification](./notification) | Notification 通知 | 角落通知卡片与语义图标 |
+| [overlay](./overlay) | 浮层与关闭策略 | Tooltip 与 Select 浮层的关闭规则 |
+| [padding-spacer](./padding-spacer) | Padding / Spacer / SizedBox | 内边距、弹性留白与固定尺寸 |
+| [pagination](./pagination) | Pagination 分页 | 省略号、简易模式、pageSize 与快速跳页 |
+| [popconfirm](./popconfirm) | Popconfirm 确认气泡 | 危险操作前的二次确认浮层 |
+| [popover](./popover) | Popover 气泡卡片 | 点击弹出卡片内容 |
+| [progress](./progress) | Progress 进度条 | 线形、圆环与仪表盘进度 |
+| [qrcode](./qrcode) | QRCode 二维码 | 标准编码与纠错级别对比 |
+| [radio](./radio) | Radio 单选 | 单选组与按钮组形态 |
+| [raster-backing](./raster-backing) | 像素缓冲与统计 | 手写像素、混合与光栅统计 |
+| [rate](./rate) | Rate 评分 | 星级评分与只读模式 |
+| [render-displaylist](./render-displaylist) | 显示列表录制回放 | 录制 → 冻结 → 回放的指令流 |
+| [render-gradient](./render-gradient) | 渐变与采样 | 线性/径向渐变与采样条 |
+| [render-image](./render-image) | 位图与采样质量 | 三档采样质量对照 |
+| [render-paint](./render-paint) | 画笔样式 API | 端帽、拐角与虚线样式 |
+| [render-path](./render-path) | 路径构造 API | 曲线与图形的路径构造 |
+| [result](./result) | Result 结果页 | 成功、错误、警告与信息页 |
+| [scene-nodes](./scene-nodes) | 场景节点构造器 | 七种特殊节点的构造与布局 |
+| [scroll](./scroll) | Scroll 滚动 | 纵向、横向与双轴滚动的视口 |
+| [segmented](./segmented) | Segmented 分段选择 | 周期切换与 block 撑满形态 |
+| [select](./select) | Select 下拉选择 | label/value 分离、分组搜索与多选折叠 |
+| [shadow-blur](./shadow-blur) | 阴影与层级 | 模糊阴影、卡片层叠与 elevation token |
+| [skeleton](./skeleton) | Skeleton 骨架屏 | 占位行、呼吸态与组合形态 |
+| [slider](./slider) | Slider 滑块 | marks、range 双滑块、step 与禁用 |
+| [spin](./spin) | Spin 加载指示 | 旋转相位、自动旋转与 tip 文案 |
+| [splitter](./splitter) | Splitter 分栏 | 拖动分栏与编程驱动 |
+| [stack](./stack) | Stack 层叠 | 子节点层叠定位 |
+| [statistic](./statistic) | Statistic 统计数值 | 金额、用户数与倒计时/正计时 |
+| [steps](./steps) | Steps 步骤条 | 水平/垂直、error 状态与自定义图标 |
+| [switch](./switch) | Switch 开关 | 尺寸、文案与 loading 态 |
+| [table](./table) | Table 表格 | 固定列、分页、展开行、行列合并与筛选 |
+| [tabs](./tabs) | Tabs 标签页 | line/card 形态与 closable 关闭 |
+| [tag](./tag) | Tag 标签 | preset 预设色、closable 与 checkable |
+| [text-layout](./text-layout) | 文本排版与测量 | 断行/省略/对齐与字重度量 |
+| [theme](./theme) | 主题 Token | 语义色板、明暗主题与缓动曲线 |
+| [timeline](./timeline) | Timeline 时间轴 | 交替轴、右轴与自定义 dot |
+| [timepicker](./timepicker) | TimePicker 时间选择 | 12 小时制、区间、步进与禁用时段 |
+| [tooltip](./tooltip) | Tooltip 提示 | 悬停提示与多行文本 |
+| [tour](./tour) | Tour 引导 | 锚定元素的分步引导 |
+| [transfer](./transfer) | Transfer 穿梭框 | 左右穿梭、搜索与全选 |
+| [tree](./tree) | Tree 树 | 复选、级联勾选与异步加载 |
+| [treeselect](./treeselect) | TreeSelect 树选择 | 单选、多选与标签折叠 |
+| [typography](./typography) | Typography 排版 | 标题层级、Text 语义、复制/编辑/省略 |
+| [upload](./upload) | Upload 上传 | 上传中状态与拖拽上传区 |
+| [watermark](./watermark) | Watermark 水印 | 单行/多行文本平铺水印 |
