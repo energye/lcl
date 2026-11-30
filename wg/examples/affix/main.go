@@ -17,6 +17,25 @@ var (
 	affixBot  = widgets.NewAffix(&widgets.Label{Text: "吸底固钉 · 距底部不足进入固定态"})
 	affixLog  = ""
 	botLog    = ""
+
+	// 驱动按钮也必须包级持有：hover/pressed 是控件实例状态，Build 闭包内
+	// 新建会在每次重建后归零（悬停高亮/按压反馈全部丢失——教训⑨）。
+	affixScrollBtn = &widgets.Button{Text: "模拟滚动", Type: widgets.TypePrimary, Size: ui.SizeSmall, OnClick: func() {
+		scrollSim = 150
+		affix.MarkDirty()
+	}}
+	affixResetBtn = &widgets.Button{Text: "模拟回滚", Size: ui.SizeSmall, OnClick: func() {
+		scrollSim = 0
+		affix.MarkDirty()
+	}}
+	affixBottomBtn = &widgets.Button{Text: "滚到底部", Type: widgets.TypePrimary, Size: ui.SizeSmall, OnClick: func() {
+		bottomSim = 80
+		affixBot.MarkDirty()
+	}}
+	affixTopBtn = &widgets.Button{Text: "滚回顶部", Size: ui.SizeSmall, OnClick: func() {
+		bottomSim = 1000
+		affixBot.MarkDirty()
+	}}
 )
 
 func init() {
@@ -53,16 +72,8 @@ func main() {
 		Demos: []doc.Demo{
 			{Title: "滚动固定", Note: "点「模拟滚动」驱动 offset=150>100 → 固定态；点「模拟回滚」还原", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 8).SetCrossAlign(scene.CrossCenter)
-				b1 := &widgets.Button{Text: "模拟滚动", Type: widgets.TypePrimary, Size: ui.SizeSmall, OnClick: func() {
-					scrollSim = 150
-					affix.MarkDirty()
-				}}
-				b2 := &widgets.Button{Text: "模拟回滚", Size: ui.SizeSmall, OnClick: func() {
-					scrollSim = 0
-					affix.MarkDirty()
-				}}
-				row.Add(b1.Build(ctx))
-				row.Add(b2.Build(ctx))
+				row.Add(affixScrollBtn.Build(ctx))
+				row.Add(affixResetBtn.Build(ctx))
 				affixWrap := scene.Flex(scene.Vertical, 8)
 				affixWrap.Add(row)
 				affixWrap.Add(affix.Build(ctx))
@@ -70,16 +81,8 @@ func main() {
 			}},
 			{Title: "吸底", Note: "OffsetBottom=120：点「滚到底部」驱动距底=80<120 → 吸底态；点「滚回顶部」还原", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 8).SetCrossAlign(scene.CrossCenter)
-				b1 := &widgets.Button{Text: "滚到底部", Type: widgets.TypePrimary, Size: ui.SizeSmall, OnClick: func() {
-					bottomSim = 80
-					affixBot.MarkDirty()
-				}}
-				b2 := &widgets.Button{Text: "滚回顶部", Size: ui.SizeSmall, OnClick: func() {
-					bottomSim = 1000
-					affixBot.MarkDirty()
-				}}
-				row.Add(b1.Build(ctx))
-				row.Add(b2.Build(ctx))
+				row.Add(affixBottomBtn.Build(ctx))
+				row.Add(affixTopBtn.Build(ctx))
 				wrap := scene.Flex(scene.Vertical, 8)
 				wrap.Add(row)
 				wrap.Add(affixBot.Build(ctx))

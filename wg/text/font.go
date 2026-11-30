@@ -17,6 +17,10 @@ import (
 )
 
 // Weight 是字重（对应 Windows LOGFONT.lfWeight 的常用档位）。
+//
+// 注意：字体族没有对应字重时 GDI 会做算法加粗（fake bold），笔画均匀膨胀、
+// 小字号连黏。中文系统 UI 字体 Microsoft YaHei UI 只有 400/700——需要强调
+// 用 Bold(700)，避免 Medium/SemiBold 落到合成加粗。
 type Weight uint16
 
 const (

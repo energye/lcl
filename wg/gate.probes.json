@@ -534,6 +534,47 @@
       ],
       "id": "text-glyph-clip",
       "timeout": 120000000000
+    },
+    {
+      "covers": [
+        "wg/raster/gdi/painter_windows.go",
+        "wg/raster/gdi/text.go",
+        "wg/raster/gdi/textcache_windows.go",
+        "wg/widgets/statistic.go",
+        "wg/widgets/countdown.go",
+        "wg/text/font.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeTextWhiteCache$",
+        "-count=1"
+      ],
+      "id": "text-white-cache",
+      "timeout": 120000000000
+    },
+    {
+      "covers": [
+        "wg/container.go",
+        "wg/input/dispatch.go",
+        "wg/examples/affix/main.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeCursorWiring$",
+        "-count=1"
+      ],
+      "id": "cursor-wiring",
+      "timeout": 120000000000
     }
   ]
 }

@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "taskId": "text-white-cache",
+  "probeId": "text-white-cache",
+  "covers": [
+    "wg/raster/gdi/painter_windows.go",
+    "wg/raster/gdi/text.go",
+    "wg/raster/gdi/textcache_windows.go",
+    "wg/widgets/statistic.go",
+    "wg/widgets/countdown.go",
+    "wg/text/font.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeTextWhiteCache$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

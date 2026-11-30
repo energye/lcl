@@ -371,9 +371,10 @@ func (d *Dispatcher) Pointer(ev *PointerEvent) bool {
 		if path.Empty() {
 			delete(d.caps, ev.Pointer)
 			_, leaves := d.stageHoverLocked(nil)
-			d.stageCursorLocked(Path{})
+			cur, curChanged := d.stageCursorLocked(Path{})
 			d.mu.Unlock()
 			d.applyHover(nil, leaves, ev)
+			d.fireCursor(cur, curChanged)
 			return false
 		}
 		d.caps[ev.Pointer] = capture{target: path.Target(), path: path.Nodes()}
@@ -437,9 +438,10 @@ func (d *Dispatcher) Pointer(ev *PointerEvent) bool {
 		// "在当前坐标再命中一次"——那会让离开前最后一个节点一直保持高亮。
 		d.mu.Lock()
 		_, leaves := d.stageHoverLocked(nil)
-		d.stageCursorLocked(Path{})
+		cur, curChanged := d.stageCursorLocked(Path{})
 		d.mu.Unlock()
 		d.applyHover(nil, leaves, ev)
+		d.fireCursor(cur, curChanged)
 		return false
 	}
 	return false
@@ -501,10 +503,11 @@ func (d *Dispatcher) Cancel(id PointerID, ev *PointerEvent) bool {
 	d.mu.Lock()
 	delete(d.caps, id)
 	_, leaves := d.stageHoverLocked(nil)
-	d.stageCursorLocked(Path{})
+	cur, curChanged := d.stageCursorLocked(Path{})
 	d.stats.Cancels++
 	d.mu.Unlock()
 	d.applyHover(nil, leaves, ev)
+	d.fireCursor(cur, curChanged)
 	return handled
 }
 

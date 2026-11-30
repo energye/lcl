@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "text-white-cache",
+  "title": "白色文字触发行缓存半途回退导致二次叠画（文字生硬连黏）；Statistic/Countdown 去掉 fake bold",
+  "component": "Text",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "行缓存墨迹扫描按文字明暗选可见趟：纯白字改扫黑底趟，不再误判空行",
+    "缓存回放改两阶段：全部行就绪后才混合，半途失败不得留下已画像素（禁止 GDI 二次叠画）",
+    "Statistic/Countdown 数值 600→700 真 Bold，消除 YaHei UI 合成加粗",
+    "回归：白字进入行缓存；深色+纯白混合帧缓存热回放与直写近似一致；真窗审计 failed=0 specFailed=0；§6A 探针覆盖"
+  ],
+  "specs": [
+    "wg/examples/text-layout/spec.json"
+  ],
+  "probes": [
+    "text-white-cache"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/text-white-cache/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-7b52418e75ed9acdf2d3f2b55cf363124a0a311d.json",
+    "verifiedTree": "e16cc922c664d54eac89dafa3c6b6c26e9938a29"
+  },
+  "createdAt": "2026-11-30T12:09:16.9683788+08:00",
+  "updatedAt": "2026-11-30T13:06:22.6366334+08:00",
+  "closedAt": "2026-11-30T13:06:22.6366334+08:00"
+}

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "taskId": "affix-cursor-hover",
+  "probeId": "cursor-wiring",
+  "covers": [
+    "wg/container.go",
+    "wg/input/dispatch.go",
+    "wg/examples/affix/main.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeCursorWiring$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

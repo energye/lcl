@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "affix-cursor-hover",
+  "treeHash": "bae39e079713fbc4ca6b031dcb080f52d486d8e7",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "cursor-wiring",
+      "status": "PASS",
+      "durationMs": 4301,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\affix-cursor-hover\\logs\\bae39e079713fbc4ca6b031dcb080f52d486d8e7\\probe_cursor-wiring.log"
+    }
+  ]
+}

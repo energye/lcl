@@ -31,18 +31,25 @@ func renderTextInto(p *Painter, dst *raster.Backing, s string, size float32, col
 func TestTextCachePixelConsistent(t *testing.T) {
 	const W, H = 220, 36
 	cases := []struct {
-		name  string
-		s     string
-		size  float32
-		color geom.Color
+		name    string
+		s       string
+		size    float32
+		color   geom.Color
+		bg      geom.Color
+		maxDiff int // 允许的单通道最大差
+		maxN    int // 允许的差异通道数
 	}{
-		{"英文深灰", "Hamburgefonstiv 14px", 14, geom.RGBA(51, 65, 85)},
-		{"中文主色", "商品库存管理", 14, geom.RGBA(22, 119, 255)},
-		{"混排黑色", "订单 #2024 共 128 条", 13, geom.RGBA(0, 0, 0)},
+		{"英文深灰", "Hamburgefonstiv 14px", 14, geom.RGBA(51, 65, 85), geom.RGBA(255, 255, 255), 48, 4},
+		{"中文主色", "商品库存管理", 14, geom.RGBA(22, 119, 255), geom.RGBA(255, 255, 255), 48, 4},
+		{"混排黑色", "订单 #2024 共 128 条", 13, geom.RGBA(0, 0, 0), geom.RGBA(255, 255, 255), 48, 4},
+		// 纯白文字：白底趟扫描不可见，修复前会被误判空行、整帧退回 GDI。
+		// 深底上的覆盖率线性插值量化误差最大 6（视觉不可辨），差异像素
+		// 只落在 AA 边缘，故阈值按实测放宽到 8/1200。
+		{"白字深底", "白字 Agpy 0123", 14, geom.RGBA(255, 255, 255), geom.RGBA(31, 31, 31), 8, 1200},
 	}
-	bg := geom.RGBA(255, 255, 255)
 
 	for _, c := range cases {
+		bg := c.bg
 		t.Run(c.name, func(t *testing.T) {
 			// 参考：关闭缓存（原 GDI 直写路径）
 			refPainter := NewPainter()
@@ -96,8 +103,8 @@ func TestTextCachePixelConsistent(t *testing.T) {
 					}
 				}
 			}
-			if maxDiff > 48 || nDiff > 4 {
-				t.Fatalf("缓存路径 vs 原路径最大差 %d、差异通道 %d（期望 ≤48 且 ≤4）", maxDiff, nDiff)
+			if maxDiff > c.maxDiff || nDiff > c.maxN {
+				t.Fatalf("缓存路径 vs 原路径最大差 %d、差异通道 %d（期望 ≤%d 且 ≤%d）", maxDiff, nDiff, c.maxDiff, c.maxN)
 			}
 		})
 	}
@@ -190,5 +197,76 @@ func TestTextCacheMultiLine(t *testing.T) {
 	}
 	if maxDiff > 48 || nDiff > 16 {
 		t.Fatalf("多行：最大差 %d、差异通道 %d（行数=%d）", maxDiff, nDiff, len(lay.Lines))
+	}
+}
+
+// TestRenderLineEntryWhiteVisible 锁定纯白文字的墨迹扫描：纯白字在白底趟
+// 是隐形的，必须改用黑底趟扫描，否则整行被误判为空、缓存半途失败退回
+// GDI 重画，已混合的行被二次叠画变粗连黏。
+func TestRenderLineEntryWhiteVisible(t *testing.T) {
+	p := NewPainter()
+	defer p.Close()
+	lay := text.LayoutText("白字 Agpy", text.DefaultFont(14), text.Options{})
+	e := p.renderLineEntry(lay, 0, geom.RGBA(255, 255, 255))
+	if e == nil {
+		t.Fatal("纯白文字的 lineEntry 为空（被误判为无墨迹）")
+	}
+	if e.w <= 0 || e.h <= 0 {
+		t.Fatalf("lineEntry 尺寸无效: %dx%d", e.w, e.h)
+	}
+}
+
+// TestTextCacheWhiteNoDoublePaint 锁定"深色行 + 纯白行同帧"的回归：缓存
+// 路径不得半途失败把已混合的行再交给 GDI 二次叠画（文字变粗连黏）。
+func TestTextCacheWhiteNoDoublePaint(t *testing.T) {
+	const W, H = 240, 80
+	bg := geom.RGBA(255, 255, 255)
+	build := func() *render.DisplayList {
+		dl := render.NewDisplayList(8)
+		rec := render.NewRecorderAt(dl, geom.Identity, geom.RectXYWH(0, 0, W, H), true)
+		l1 := text.LayoutText("深灰行 Agpy", text.DefaultFont(14), text.Options{})
+		rec.DrawText(l1, geom.Pt(4, 4), geom.RGBA(30, 30, 30))
+		l2 := text.LayoutText("白字行 Agpy", text.DefaultFont(14), text.Options{})
+		rec.DrawText(l2, geom.Pt(4, 44), geom.RGBA(255, 255, 255))
+		return rec.Finish()
+	}
+	paint := func(p *Painter) *raster.Backing {
+		dst := raster.NewBacking(W, H)
+		dst.Fill(bg)
+		p.PaintText(dst, build(), geom.RectXYWH(0, 0, W, H))
+		return dst
+	}
+	refP := NewPainter()
+	refP.cache = nil
+	ref := paint(refP)
+	refP.Close()
+
+	p := NewPainter()
+	defer p.Close()
+	_ = paint(p) // 冷：填充缓存
+	hot := paint(p) // 热：全部命中
+	hits, _, _ := p.cache.stats()
+	if hits == 0 {
+		t.Fatal("热帧应命中缓存")
+	}
+	var maxDiff, nDiff int
+	for i := range hot.Pix() {
+		for ch := 0; ch < 3; ch++ {
+			a := int((hot.Pix()[i] >> (8 * ch)) & 0xFF)
+			b := int((ref.Pix()[i] >> (8 * ch)) & 0xFF)
+			d := a - b
+			if d < 0 {
+				d = -d
+			}
+			if d != 0 {
+				nDiff++
+			}
+			if d > maxDiff {
+				maxDiff = d
+			}
+		}
+	}
+	if maxDiff > 48 || nDiff > 8 {
+		t.Fatalf("深色+纯白混合行：缓存 vs 直写最大差 %d、差异通道 %d（期望 ≤48 且 ≤8；修复前深色行被二次叠画）", maxDiff, nDiff)
 	}
 }

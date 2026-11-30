@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "affix-cursor-hover",
+  "title": "affix 示例按钮丢 hover/pressed（用法违规）+ 手形光标未落地（基座接线缺失）",
+  "component": "Affix",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "affix 四个驱动按钮改包级持有：hover/pressed 跨重建保留（教训⑨）",
+    "Container 把 Dispatcher 光标接到 Binder.SetCursor；Leave/Cancel/空命中 Down 分支不丢光标变化",
+    "回归：容器光标钩子 + gateprobe 光标链路（hover→Pointer，leave/cancel→Default）；affix 审计 failed=0",
+    "真窗审计 failed=0 specFailed=0；探针 cursor-wiring 覆盖 container/dispatch/affix 改动"
+  ],
+  "specs": [
+    "wg/examples/affix/spec.json"
+  ],
+  "probes": [
+    "cursor-wiring"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/affix-cursor-hover/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-38a8766b9facafa90bf02188f713c5acb51c9c48.json",
+    "verifiedTree": "bae39e079713fbc4ca6b031dcb080f52d486d8e7"
+  },
+  "createdAt": "2026-11-30T15:50:31.8479327+08:00",
+  "updatedAt": "2026-11-30T17:42:23.9526092+08:00",
+  "closedAt": "2026-11-30T17:42:23.9526092+08:00"
+}

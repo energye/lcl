@@ -30,6 +30,8 @@ type Painter struct {
 	cache *textCache
 	// lineDIB 是单行 miss 时用的临时小 DIB（两趟渲染黑/白底）。
 	lineDIB *DIB
+	// pending 是两阶段回放的暂存行（复用切片避免每帧分配）。
+	pending []cachedLine
 }
 
 // NewPainter 创建文字通道。
@@ -233,6 +235,16 @@ func mini3(a, b, c int) int {
 	return a
 }
 
+func max3(a, b, c int) int {
+	if b > a {
+		a = b
+	}
+	if c > a {
+		a = c
+	}
+	return a
+}
+
 // toBGR24Rect 把矩形区域从预乘 BGRA 转成 24bpp BGR（与白底合成）。
 func toBGR24Rect(src *raster.Backing, d *DIB, r geom.Rect) {
 	x0, y0, x1, y1 := clampRect(r, src.W(), src.H(), d.W, d.H)
@@ -330,6 +342,13 @@ func min32(a, b uint32) uint32 {
 
 // ── P1：逐行覆盖率缓存路径 ──────────────────────────────────────────
 
+// cachedLine 是待回放的一行（两阶段绘制用：先确保全部行可用，再统一混合）。
+type cachedLine struct {
+	e         *lineEntry
+	left, top int
+	clip      geom.Rect
+}
+
 // paintCached 尝试用逐行缓存回放全部文字。
 //
 // 返回 (绘制行数, handled)。handled=false 表示无法走缓存路径（退回原
@@ -338,11 +357,15 @@ func min32(a, b uint32) uint32 {
 // 每条 DrawText 的每一行独立缓存：键=(字体,行文本,颜色,DPI)。命中则用
 // Pb/Pw 两趟像素对目标背景回放；未命中则用临时 DIB 渲染黑/白两趟、扫描
 // 真实墨迹范围裁剪后存入缓存，再回放。
+//
+// 两阶段：先查/渲染全部行（不碰目标像素），全部就绪后才统一混合。若中途
+// 失败退回 TextPass 时目标还没有被本函数画过——否则已混合的行会被 GDI
+// 二次叠画，字形变粗连黏（纯白文字曾触发：白底趟扫描误判空行）。
 func (p *Painter) paintCached(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect) (int, bool) {
 	if p.cache == nil {
 		return 0, false
 	}
-	drawn := 0
+	p.pending = p.pending[:0]
 	for _, cmd := range dl.Commands() {
 		if cmd.Op != render.OpDrawText {
 			continue
@@ -374,7 +397,7 @@ func (p *Painter) paintCached(dst *raster.Backing, dl *render.DisplayList, clip 
 			if e == nil {
 				e = p.renderLineEntry(lay, i, item.Color)
 				if e == nil {
-					return 0, false // 退回原路径
+					return 0, false // 退回原路径（此时尚未画任何像素）
 				}
 				p.cache.store(key, e)
 			}
@@ -382,11 +405,15 @@ func (p *Painter) paintCached(dst *raster.Backing, dl *render.DisplayList, clip 
 			// 裁剪用**命令矩形 ∩ 帧裁剪**（area），与 TextPass 的 ETO_CLIPPED
 			// 口径一致：录制期祖先裁剪（滚动视口等）已并进 cmd.Rect，只用
 			// 帧裁剪回放会让降部/墨迹越过滚动边界。
-			p.blendLine(dst, e, int(x)+e.xoff, int(y)+e.yoff, area)
-			drawn++
+			p.pending = append(p.pending, cachedLine{
+				e: e, left: int(x) + e.xoff, top: int(y) + e.yoff, clip: area,
+			})
 		}
 	}
-	return drawn, true
+	for _, ln := range p.pending {
+		p.blendLine(dst, ln.e, ln.left, ln.top, ln.clip)
+	}
+	return len(p.pending), true
 }
 
 // renderLineEntry 用临时 DIB 渲染一行的黑底/白底两趟像素（缓存 miss）。
@@ -448,13 +475,21 @@ func (p *Painter) renderLineEntry(lay *text.Layout, lineIdx int, color geom.Colo
 	whiteFull := make([]byte, lw*lh*3)
 	copyRows(d, whiteFull, lw, lh)
 
-	// 扫描**白底趟**墨迹范围：P_w < 255 即被文字覆盖（对任意文字色都成立）。
-	// 不能扫黑底趟——黑字画黑底是隐形的，整趟全零会误判"无墨迹"。
+	// 扫描**文字可见**的那趟墨迹范围：深色字在白底趟可见，纯白/极浅色
+	// 字（primary 按钮、Tag、Tooltip 白字）在白底趟是隐形的——按白底趟
+	// 扫描会把整行误判为空行，paintCached 半途失败退回 GDI 重画，已混合
+	// 的行被二次叠画变粗连黏。按"哪趟的通道偏离背景更大"选扫描趟。
+	useWhitePass := max3(255-int(color.R), 255-int(color.G), 255-int(color.B)) >=
+		max3(int(color.R), int(color.G), int(color.B))
+	scanPass, scanBg := whiteFull, byte(0xFF)
+	if !useWhitePass {
+		scanPass, scanBg = blackFull, 0
+	}
 	minX, minY, maxX, maxY := lw, lh, -1, -1
 	for yy := 0; yy < lh; yy++ {
-		row := whiteFull[yy*lw*3 : (yy+1)*lw*3]
+		row := scanPass[yy*lw*3 : (yy+1)*lw*3]
 		for xx := 0; xx < lw; xx++ {
-			if row[xx*3] != 255 || row[xx*3+1] != 255 || row[xx*3+2] != 255 {
+			if row[xx*3] != scanBg || row[xx*3+1] != scanBg || row[xx*3+2] != scanBg {
 				if xx < minX {
 					minX = xx
 				}

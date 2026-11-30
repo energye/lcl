@@ -212,7 +212,8 @@ func (c *Countdown) Build(ctx *ui.BuildContext) *scene.Node {
 		row.Add(pv)
 	}
 	txt := formatDuration(c.remaining(), c.Format)
-	vf := ui.FontOf(th, th.Font.SizeTitle).WithWeight(text.SemiBold)
+	// 同 Statistic：用真 Bold 700（YaHei UI 无 600 字形，GDI 合成加粗会连黏）。
+	vf := ui.FontOf(th, th.Font.SizeTitle).WithWeight(text.Bold)
 	vl := text.LayoutText(txt, vf, text.Options{})
 	value := scene.Text(scene.TextSpec{Src: txt, Layout: vl, Color: th.Color.Text})
 	value.SetMargin(geom.InLTRB(0, (28-vl.Size.H)/2, 0, 0))

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "text-white-cache",
+  "treeHash": "e16cc922c664d54eac89dafa3c6b6c26e9938a29",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "text-white-cache",
+      "status": "PASS",
+      "durationMs": 4177,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\text-white-cache\\logs\\e16cc922c664d54eac89dafa3c6b6c26e9938a29\\probe_text-white-cache.log"
+    }
+  ]
+}

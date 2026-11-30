@@ -83,7 +83,9 @@ func (s *Statistic) Build(ctx *ui.BuildContext) *scene.Node {
 		col.Add(title)
 	}
 
-	// 数值行：前后缀继承 contentFontSize（antd 前后缀与数值同为 fontSizeHeading3=24），数值 SemiBold 600。
+	// 数值行：前后缀继承 contentFontSize（antd 前后缀与数值同为 fontSizeHeading3=24），数值加粗强调。
+	// 用真 Bold 700 而不是 SemiBold 600：中文系统 UI 字体（Microsoft YaHei UI）
+	// 没有 600 字形，GDI 会对 600 做算法加粗（fake bold），小字号下笔画连黏。
 	row := scene.Flex(scene.Horizontal, th.Space.XS)
 	if s.Prefix != "" {
 		pl := text.LayoutText(s.Prefix, ui.FontOf(th, th.Font.SizeTitle), text.Options{})
@@ -91,7 +93,7 @@ func (s *Statistic) Build(ctx *ui.BuildContext) *scene.Node {
 		pv.SetHit(scene.HitSpec{Label: "statistic-prefix"})
 		row.Add(pv)
 	}
-	vf := ui.FontOf(th, th.Font.SizeTitle).WithWeight(text.SemiBold)
+	vf := ui.FontOf(th, th.Font.SizeTitle).WithWeight(text.Bold)
 	vl := text.LayoutText(s.formatValue(), vf, text.Options{})
 	value := scene.Text(scene.TextSpec{Src: s.formatValue(), Layout: vl, Color: th.Color.Text})
 	value.SetMargin(geom.InLTRB(0, (28-vl.Size.H)/2, 0, 0))

@@ -115,6 +115,9 @@ type Container struct {
 
 	// lastCursor 是最近一次命中的光标（平台层据此换鼠标指针）。
 	lastCursor scene.Cursor
+	// cursorApply 把分发器算出的光标落到平台窗口（真窗注入
+	// Binder.SetCursor；headless 为 nil）。原子值避免输入热路径抢锁。
+	cursorApply atomic.Pointer[func(scene.Cursor)]
 
 	index     int
 	last      time.Duration
@@ -551,8 +554,13 @@ func (c *Container) ensureScene() bool {
 	// Key/IME 仍投给旧节点（表现为"输入框有焦点框但打不出字"）。
 	c.focus.Attach(c.disp)
 	c.disp.OnCursorChanged(func(cur scene.Cursor) {
-		// 光标暂由宿主平台层落地（M3 接 Binder.SetCursor）。
+		// 光标落地：真窗由 Binder.SetCursor 换成 IDC_HAND/IDC_IBEAM 等。
+		// 用原子钩子而不是读 c.binder：分发在消息线程，不能在热路径抢
+		// c.mu（整帧合成持锁 20–30ms）。
 		c.lastCursor = cur
+		if p := c.cursorApply.Load(); p != nil {
+			(*p)(cur)
+		}
 	})
 	c.rebuildScene()
 	return true
@@ -1687,6 +1695,10 @@ func (c *Container) Start() error {
 	binder := host.NewBinder(c.host, c)
 	binder.SetIMEBridge(c.ime)
 	binder.SetRender(c.renderFrame)
+	// 光标落地：Dispatcher 命中的 HitSpec.Cursor → 窗口鼠标指针
+	// （IDC_HAND/IDC_IBEAM…）。Binder 只在变化时调 Form.SetCursor。
+	setCursor := binder.SetCursor
+	c.cursorApply.Store(&setCursor)
 	// 呈现链路：真窗需要一个 Presenter 把合成出的 Backing 画到窗口上。
 	// 像素提交走 LCL 无句柄控件的 OnPaint（见 host.BindCanvas），
 	// 不直接写窗口 DC —— 后者在 DWM 重定向表面上会间歇性失败。
@@ -1728,6 +1740,7 @@ func (c *Container) Start() error {
 				c.schedAtomic.Store(nil)
 				c.presenter = nil
 				c.binder = nil
+				c.cursorApply.Store(nil)
 				c.mu.Unlock()
 			})
 		}
