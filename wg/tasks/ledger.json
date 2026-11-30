@@ -160,5 +160,11 @@
     "component": "Affix",
     "state": "CLOSED",
     "updatedAt": "2026-11-30T17:42:23.9648056+08:00"
+  },
+  {
+    "taskId": "cursor-semantics",
+    "component": "Interaction",
+    "state": "CLOSED",
+    "updatedAt": "2026-11-30T20:18:13.2237964+08:00"
   }
 ]

@@ -8,6 +8,20 @@ import (
 	"github.com/energye/lcl/wg/widgets"
 )
 
+// popTip 包级持有（教训⑨）：Popover 有浮层句柄、Child 按钮有 hover 态，
+// Build 闭包内新建会让开关状态与按压反馈随重建丢失。
+var popTip = &widgets.Popover{
+	Child: widgets.NewButton("点我看详情"),
+	Title: "卡片标题",
+	Content: doc.Node(func(c *ui.BuildContext) *scene.Node {
+		col := scene.Flex(scene.Vertical, 6)
+		col.Add((&widgets.Label{Text: "这里是富内容区域："}).Build(c))
+		col.Add((&widgets.Label{Text: "支持任意 Widget 组合排版。"}).Build(c))
+		return col
+	}),
+	Width: 260,
+}
+
 func main() {
 	launcher.Main(doc.Meta{
 		ID: "popover", Title: "Popover 气泡卡片", Group: doc.GroupFeedback,
@@ -18,18 +32,7 @@ func main() {
 		},
 		Demos: []doc.Demo{
 			{Title: "点击弹出卡片", Note: "点击按钮开/再点关；标题+富内容 Widget", Build: func(ctx *ui.BuildContext) ui.Widget {
-				pop := &widgets.Popover{
-					Child: widgets.NewButton("点我看详情"),
-					Title: "卡片标题",
-					Content: doc.Node(func(c *ui.BuildContext) *scene.Node {
-						col := scene.Flex(scene.Vertical, 6)
-						col.Add((&widgets.Label{Text: "这里是富内容区域："}).Build(c))
-						col.Add((&widgets.Label{Text: "支持任意 Widget 组合排版。"}).Build(c))
-						return col
-					}),
-					Width: 260,
-				}
-				return pop
+				return popTip
 			}},
 		},
 		API: []doc.APIRow{

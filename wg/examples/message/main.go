@@ -20,6 +20,16 @@ var (
 // showFor 用 ctxRef 显示指定消息（demo 闭包外捕获 ctx）。
 var ctxRef *ui.BuildContext
 
+// msgDemoBtns 是四类型触发按钮（包级持有——Build 闭包内新建会丢
+// hover/pressed，教训⑨）。
+var msgDemoBtns = []*widgets.Button{
+	widgets.NewButton("显示信息"),
+	widgets.NewButton("显示成功"),
+	widgets.NewButton("显示警告"),
+	widgets.NewButton("显示错误"),
+	widgets.NewButton("显示加载"),
+}
+
 func main() {
 	launcher.Main(doc.Meta{
 		ID: "message", Title: "Message 全局提示", Group: doc.GroupFeedback,
@@ -32,24 +42,16 @@ func main() {
 			{Title: "四类型触发", Note: "点击按钮显示对应消息（顶部居中，3s 自动消失）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				doc.CaptureCtx(&ctxRef, ctx)
 				col := scene.Flex(scene.Vertical, 10)
-				type row struct {
-					btn *widgets.Button
-					m   *widgets.Message
-				}
-				for _, r0 := range []row{
-					{widgets.NewButton("显示信息"), msgInfo},
-					{widgets.NewButton("显示成功"), msgSuccess},
-					{widgets.NewButton("显示警告"), msgWarning},
-					{widgets.NewButton("显示错误"), msgError},
-					{widgets.NewButton("显示加载"), msgLoading},
-				} {
-					r := r0 // go 1.20 range 变量复用：闭包捕获前必须复制
-					r.btn.OnClick = func() {
+				msgs := []*widgets.Message{msgInfo, msgSuccess, msgWarning, msgError, msgLoading}
+				for i, m0 := range msgs {
+					m := m0 // go 1.20 range 变量复用：闭包捕获前必须复制
+					btn := msgDemoBtns[i]
+					btn.OnClick = func() {
 						if ctxRef != nil && ctxRef.Overlay != nil {
-							r.m.Show(ctxRef)
+							m.Show(ctxRef)
 						}
 					}
-					col.Add(r.btn.Build(ctx))
+					col.Add(btn.Build(ctx))
 				}
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},

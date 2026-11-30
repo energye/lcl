@@ -513,7 +513,8 @@ func (t *TimePicker) buildColumn(ctx *ui.BuildContext, th *theme.Data, colIdx in
 		if cellDisabled {
 			// 禁用格：独立锚（审计断言用）+ 吞掉点击（不选中、也不让
 			// down 冒泡触发浮层 OutsideClick 关闭——antd 禁用格点击无效）。
-			cell.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "time-cell-disabled"})
+			// Disabled 让分发器统一给 not-allowed 光标。
+			cell.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "time-cell-disabled", Disabled: true})
 			if ctx.Input != nil {
 				ctx.Input.Set(cell, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
 					return ev.Down()

@@ -78,6 +78,11 @@ type appRoot struct {
 	// 页头按钮（持久化，否则每次重建换实例、hover/pressed 丢失）。
 	btnRefresh *widgets.Button
 	btnExport  *widgets.Button
+	// 页内操作按钮（同样必须持久：Build 闭包内新建实例会丢 hover/pressed）。
+	batchShipBtn  *widgets.Button
+	editGoodsBtn  *widgets.Button
+	genReportBtn  *widgets.Button
+	custDetailBtn []*widgets.Button // 客户列表逐行「详情」（按行索引持久）
 	// 订单页「仅看今日」复选框（持久化——否则点不动）。
 	chkToday *widgets.Checkbox
 	// 订单流程步骤条（持久化，避免重建换实例）。
@@ -311,6 +316,23 @@ func (a *appRoot) initOnce(ctx *ui.BuildContext) {
 			widgets.NewMessage(widgets.MessageSuccess, "已导出「"+pageTitle(a.page)+"」报表").Show(a.lastCtx)
 		}
 	}
+	if a.batchShipBtn == nil {
+		a.batchShipBtn = widgets.NewButton("批量发货")
+		a.batchShipBtn.Type = widgets.TypePrimary
+	}
+	if a.editGoodsBtn == nil {
+		a.editGoodsBtn = widgets.NewButton("编辑商品")
+		a.editGoodsBtn.Type = widgets.TypePrimary
+	}
+	if a.genReportBtn == nil {
+		a.genReportBtn = widgets.NewButton("生成报表")
+		a.genReportBtn.Type = widgets.TypePrimary
+	}
+	if a.custDetailBtn == nil {
+		for i := 0; i < 5; i++ { // 客户列表固定 5 行
+			a.custDetailBtn = append(a.custDetailBtn, widgets.NewButton("详情"))
+		}
+	}
 	if a.chkToday == nil {
 		a.chkToday = widgets.NewCheckbox("仅看今日", true)
 	}
@@ -466,7 +488,7 @@ func (a *appRoot) buildOrders(ctx *ui.BuildContext, content *scene.Node) {
 	sp := scene.Box(scene.BoxSpec{})
 	sp.SetFlex(1, scene.FlexTight)
 	filters.Add(sp)
-	filters.Add((&widgets.Button{Text: "批量发货", Type: widgets.TypePrimary}).Build(ctx))
+	filters.Add(a.batchShipBtn.Build(ctx))
 	content.Add(filters)
 	content.Add(a.orderTabs.Build(ctx))
 	content.Add(sectionCard(ctx, "订单流程", a.orderSteps))
@@ -504,7 +526,7 @@ func (a *appRoot) buildCustomers(ctx *ui.BuildContext, content *scene.Node) {
 		{"孙悦", "135****1187", "普通", "杭州", 12},
 	}
 	col := scene.Flex(scene.Vertical, 10).SetCrossAlign(scene.CrossStretch)
-	for _, c := range customers {
+	for i, c := range customers {
 		row := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface), Border: scene.Stroke(th.Color.Border, 1), Radius: th.Radius.Base})
 		row.SetPadding(geom.InLTRB(16, 12, 16, 12))
 		line := scene.Flex(scene.Horizontal, 16).SetCrossAlign(scene.CrossCenter)
@@ -527,7 +549,7 @@ func (a *appRoot) buildCustomers(ctx *ui.BuildContext, content *scene.Node) {
 		}
 		line.Add((&widgets.Tag{Text: c.level, Preset: preset}).Build(ctx))
 		line.Add((&widgets.Label{Text: fmt.Sprintf("累计 %d 单", c.orders), Color: th.Color.TextMuted}).Build(ctx))
-		line.Add((&widgets.Button{Text: "详情"}).Build(ctx))
+		line.Add(a.custDetailBtn[i].Build(ctx))
 		row.Add(line)
 		col.Add(row)
 	}
@@ -567,7 +589,7 @@ func (a *appRoot) buildGoods(ctx *ui.BuildContext, content *scene.Node) {
 	right.Add((&widgets.Label{Text: "价格与库存", Size: th.Font.SizeLG, Color: th.Color.Text}).Build(ctx))
 	right.Add((&widgets.Progress{Value: 0.82, Width: 520, ShowInfo: true}).Build(ctx))
 	right.Add((&widgets.Progress{Value: 0.35, Width: 520, ShowInfo: true, Status: widgets.ProgressException}).Build(ctx))
-	right.Add((&widgets.Button{Text: "编辑商品", Type: widgets.TypePrimary}).Build(ctx))
+	right.Add(a.editGoodsBtn.Build(ctx))
 	row.Add(right)
 	content.Add(row)
 }
@@ -599,7 +621,7 @@ func (a *appRoot) buildReports(ctx *ui.BuildContext, content *scene.Node) {
 	sp := scene.Box(scene.BoxSpec{})
 	sp.SetFlex(1, scene.FlexTight)
 	bar.Add(sp)
-	bar.Add((&widgets.Button{Text: "生成报表", Type: widgets.TypePrimary}).Build(ctx))
+	bar.Add(a.genReportBtn.Build(ctx))
 	content.Add(bar)
 
 	content.Add(statRow(ctx,

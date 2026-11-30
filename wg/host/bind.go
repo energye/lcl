@@ -322,34 +322,51 @@ func (b *Binder) currentMods() input.Modifiers {
 }
 
 // SetCursor 设置窗口光标（只在变化时调用，避免每帧 FFI，§B9）。
+//
+// 目标必须是**鼠标下的 canvas 子控件**而不是 Form：LCL 的 Form 光标不会
+// 下传给覆盖全客户区的子控件（真窗 GetCursorInfo 实测：Form.SetCursor
+// 后仍是箭头，canvasHost.SetCursor 立即变手形）。画布未绑定时退回 Form。
 func (b *Binder) SetCursor(c scene.Cursor) {
-	if b.form == nil || (b.cursorSet && b.lastCur == c) {
+	if (b.cursorSet && b.lastCur == c) || (b.form == nil && b.host == nil) {
 		return
 	}
 	b.lastCur = c
 	b.cursorSet = true
-	b.form.SetCursor(cursorOf(c))
+	tc := cursorOf(c)
+	if b.host != nil {
+		if cc := b.host.CanvasControl(); cc != nil {
+			cc.SetCursor(tc)
+			return
+		}
+	}
+	if b.form != nil {
+		b.form.SetCursor(tc)
+	}
 }
 
-// cursorOf 把场景光标映射到 Windows 光标常量。
+// cursorOf 把场景光标映射到 LCL 的 TCursor。
+//
+// 注意值域：LCL 的 TCursor 用**负数系统光标枚举**（crHandPoint=-21…），
+// 正数会被当作 Screen.Cursors 的自定义槽位——传 Win32 的 IDC_HAND(32649)
+// 会得到无效光标（实测 HCURSOR=0/回退箭头）。两者不是同一套常量。
 func cursorOf(c scene.Cursor) types.TCursor {
 	switch c {
 	case scene.CursorPointer:
-		return 32649 // IDC_HAND
+		return types.CrHandPoint
 	case scene.CursorText:
-		return 32513 // IDC_IBEAM
+		return types.CrIBeam
 	case scene.CursorCrosshair:
-		return 32515 // IDC_CROSS
+		return types.CrCross
 	case scene.CursorMove:
-		return 32646 // IDC_SIZEALL
+		return types.CrSizeAll
 	case scene.CursorResizeEW:
-		return 32644 // IDC_SIZEWE
+		return types.CrSizeWE
 	case scene.CursorResizeNS:
-		return 32645 // IDC_SIZENS
+		return types.CrSizeNS
 	case scene.CursorNotAllowed:
-		return 32648 // IDC_NO
+		return types.CrNo
 	}
-	return 32512 // IDC_ARROW
+	return types.CrDefault
 }
 
 // screenToClient 把屏幕坐标换成客户区坐标（滚轮消息用）。

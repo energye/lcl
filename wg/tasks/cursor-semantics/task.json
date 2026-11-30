@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "id": "cursor-semantics",
+  "title": "光标语义底层修复 + 全组件补齐（antd 语义）+ 示例用法整改",
+  "component": "Interaction",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "Binder.cursorOf 改用 LCL TCursor 负数枚举，光标设到 canvas 子控件（Form 不下传）；Dispatcher 禁用节点统一 NotAllowed",
+    "组件全量补齐：Tag/Select/TreeSelect/Cascader tag-more、Splitter 方向、禁用日期/时间格、Typography 编辑态命中保留",
+    "示例整改：app/app-container/table/badge/ime/message/popover/result 的 Build 内新建有状态控件改为持有",
+    "验证：单测映射与禁用覆盖、真窗 GetCursorInfo 矩阵、gateprobe cursor 语义矩阵；全量门禁 audits=108/108"
+  ],
+  "specs": [
+    "wg/examples/button/spec.json",
+    "wg/examples/splitter/spec.json"
+  ],
+  "probes": [
+    "cursor-semantics"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/cursor-semantics/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-53ced0470bfb12e169cafacccd360ed5c6db37e0.json",
+    "verifiedTree": "b5f4775dc7e3432afacc008adb375266b42ab215"
+  },
+  "createdAt": "2026-11-30T18:22:07.3283853+08:00",
+  "updatedAt": "2026-11-30T20:18:13.2201053+08:00",
+  "closedAt": "2026-11-30T20:18:13.2201053+08:00"
+}

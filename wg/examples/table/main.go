@@ -88,7 +88,20 @@ var (
 	tblExpand *widgets.Table
 	tblSpan   *widgets.Table
 	tblRenderInited bool
+	// tblEditBtns 是单元格渲染卡的逐行「编辑」按钮（按行号持久——
+	// Build 闭包内新建会让 hover/pressed 随重建丢失，教训⑨）。
+	tblEditBtns = map[int]*widgets.Button{}
 )
+
+// tblEditBtn 取（或惰性创建）行号对应的编辑按钮实例。
+func tblEditBtn(row int) *widgets.Button {
+	b := tblEditBtns[row]
+	if b == nil {
+		b = &widgets.Button{Text: "编辑", Type: widgets.TypeLink, Size: ui.SizeSmall}
+		tblEditBtns[row] = b
+	}
+	return b
+}
 
 func init() {
 	// 单元格渲染卡（antd render 组件级对应）：状态列 Tag、操作列链接。
@@ -107,8 +120,8 @@ func init() {
 				return &widgets.Tag{Text: "开发中", Color: geom.RGBA(250, 140, 22)}
 			}},
 		{Title: "操作", Mode: widgets.ColumnFixed, Width: 120,
-			Render: func(int, any) ui.Widget {
-				return &widgets.Button{Text: "编辑", Type: widgets.TypeLink, Size: ui.SizeSmall}
+			Render: func(row int, _ any) ui.Widget {
+				return tblEditBtn(row)
 			}},
 	}
 	tblRender = widgets.NewTable(rcols, [][]any{

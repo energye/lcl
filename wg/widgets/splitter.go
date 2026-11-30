@@ -221,7 +221,16 @@ func (s *Splitter) buildDragger(ctx *ui.BuildContext, th *theme.Data, i int) *sc
 		line.SetStackPosition(geom.Pt((splitTriggerSize-splitBarSize)/2, 0))
 	}
 	trigger.Add(line)
-	trigger.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "split-dragger", Cursor: scene.CursorResizeEW})
+	// 光标按分隔方向给（antd Splitter：水平分隔条 col-resize、垂直 row-resize）；
+	// 面板不可调整时不给可拖拽光标。
+	dragCursor := scene.CursorDefault
+	if s.Panels[i].Resizable {
+		dragCursor = scene.CursorResizeEW
+		if s.Orientation == SplitVertical {
+			dragCursor = scene.CursorResizeNS
+		}
+	}
+	trigger.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "split-dragger", Cursor: dragCursor})
 	if s.Panels[i].Resizable && ctx.Input != nil {
 		g := &ui.GestureDetector{
 			OnPanStart: func(pos geom.Point) {

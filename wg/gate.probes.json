@@ -575,6 +575,33 @@
       ],
       "id": "cursor-wiring",
       "timeout": 120000000000
+    },
+    {
+      "covers": [
+        "wg/host/bind.go",
+        "wg/input/hit.go",
+        "wg/input/dispatch.go",
+        "wg/widgets/display.go",
+        "wg/widgets/select.go",
+        "wg/widgets/treeselect.go",
+        "wg/widgets/cascader.go",
+        "wg/widgets/splitter.go",
+        "wg/widgets/datepicker.go",
+        "wg/widgets/timepicker.go",
+        "wg/widgets/typography_editable.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeCursor",
+        "-count=1"
+      ],
+      "id": "cursor-semantics",
+      "timeout": 120000000000
     }
   ]
 }

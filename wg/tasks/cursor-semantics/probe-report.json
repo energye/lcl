@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "cursor-semantics",
+  "treeHash": "b5f4775dc7e3432afacc008adb375266b42ab215",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "cursor-semantics",
+      "status": "PASS",
+      "durationMs": 5550,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\cursor-semantics\\logs\\b5f4775dc7e3432afacc008adb375266b42ab215\\probe_cursor-semantics.log"
+    }
+  ]
+}

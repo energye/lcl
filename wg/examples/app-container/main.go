@@ -9,7 +9,13 @@ import (
 )
 
 // 实例必须包级持有（教训⑨）。
-var app = widgets.NewApp(nil)
+var (
+	app = widgets.NewApp(nil)
+	// 消息按钮同样包级持有：Build 闭包内新建会丢 hover/pressed（教训⑨）。
+	appMsgBtn = &widgets.Button{Text: "触发全局消息", Type: widgets.TypePrimary, OnClick: func() {
+		app.ShowMessage(widgets.MessageSuccess, "保存成功：所有更改已同步")
+	}}
+)
 
 func main() {
 	launcher.Main(doc.Meta{
@@ -22,10 +28,7 @@ func main() {
 		Demos: []doc.Demo{
 			{Title: "消息注入", Note: "点按钮 → app.ShowMessage(Success) → BandToast 消息（单例语义）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 12)
-				btn := &widgets.Button{Text: "触发全局消息", Type: widgets.TypePrimary, OnClick: func() {
-					app.ShowMessage(widgets.MessageSuccess, "保存成功：所有更改已同步")
-				}}
-				col.Add(btn.Build(ctx))
+				col.Add(appMsgBtn.Build(ctx))
 				col.Add((&widgets.Label{Text: "App 组合暴露反馈宿主——消息 ctx 由最近一次 Build 捕获"}).Build(ctx))
 				app.Child = doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 				return app

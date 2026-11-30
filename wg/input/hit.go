@@ -78,12 +78,22 @@ func (p Path) Absorb() bool {
 	return false
 }
 
-// Cursor 返回路径上最深的显式光标（默认返回 CursorDefault）。
+// Cursor 返回路径上最深交互节点的光标。
+//
+// 语义（antd/Web）：显式 Cursor 优先（可点=Pointer、输入=I-beam、
+// 分隔条=Resize…）；命中节点 Disabled 时统一 NotAllowed——禁用控件
+// 不显示可操作光标，而且 Disabled 会中断向祖先的继承（否则从祖先
+// 拿到 Pointer，看起来仍然"可点"）。
 func (p Path) Cursor() scene.Cursor {
 	for i := len(p.nodes) - 1; i >= 0; i-- {
-		if c := p.nodes[i].HitSpec().Cursor; c != scene.CursorDefault {
-			return c
+		h := p.nodes[i].HitSpec()
+		if !h.Disabled && h.Cursor == scene.CursorDefault {
+			continue
 		}
+		if h.Disabled {
+			return scene.CursorNotAllowed
+		}
+		return h.Cursor
 	}
 	return scene.CursorDefault
 }

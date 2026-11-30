@@ -8,6 +8,9 @@ import (
 	"github.com/energye/lcl/wg/widgets"
 )
 
+// 按钮实例包级持有（教训⑨）：Build 闭包内新建会丢 hover/pressed。
+var badgeMsgBtn = widgets.NewButton("消息")
+
 func main() {
 	launcher.Main(doc.Meta{
 		ID: "badge", Title: "Badge 徽标", Group: doc.GroupDisplay,
@@ -37,7 +40,7 @@ func main() {
 			{Title: "角标集成", Note: "Badge.Child 包裹 Avatar/Button，角标右上角出血", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 24)
 				row.Add((&widgets.Badge{Count: 5, Child: &widgets.Avatar{Icon: "user", Size: 40}}).Build(ctx))
-				row.Add((&widgets.Badge{Dot: true, Child: widgets.NewButton("消息")}).Build(ctx))
+				row.Add((&widgets.Badge{Dot: true, Child: badgeMsgBtn}).Build(ctx))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "OverflowCount", Note: "上限 10：Count=15 显示 10+（默认 99→99+）", Build: func(ctx *ui.BuildContext) ui.Widget {

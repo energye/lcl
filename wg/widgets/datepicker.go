@@ -119,7 +119,7 @@ func (d *DatePicker) Build(ctx *ui.BuildContext) *scene.Node {
 	ic.SetPositionKeepSize(true)
 	ic.SetStackPosition(geom.Pt(w-11-14, (h-14)/2))
 	n.Add(ic)
-	n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "date-picker", Cursor: scene.CursorPointer})
+	n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "date-picker", Cursor: scene.CursorPointer, Disabled: d.Disabled})
 
 	if ctx.Input != nil {
 		anchor := n
@@ -591,8 +591,9 @@ func (d *DatePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 			}
 		}
 		if disabled {
-			// 禁用格：锚改 disabled 标记（审计断言用），无点击手势。
-			cell.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "date-cell-disabled"})
+			// 禁用格：锚改 disabled 标记（审计断言用），无点击手势；
+			// Disabled 让分发器统一给 not-allowed 光标（antd 语义）。
+			cell.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "date-cell-disabled", Disabled: true})
 			weekRow.Add(cell)
 			daysThisRow++
 			if daysThisRow == 7 {

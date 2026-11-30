@@ -313,7 +313,7 @@ func (c *Cascader) buildMultiTrigger(ctx *ui.BuildContext, th *theme.Data, w flo
 		ct := scene.Text(scene.TextSpec{Src: chipText, Layout: cl, Color: th.Color.TextMuted})
 		ct.SetMargin(geom.InLTRB(tagPad, (tagH-cl.Size.H)/2, 0, 0))
 		chip.Add(ct)
-		chip.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "cascader-tag-more"})
+		chip.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "cascader-tag-more", Cursor: scene.CursorPointer})
 		n.Add(chip)
 	}
 	hh := y + tagH + innerPad

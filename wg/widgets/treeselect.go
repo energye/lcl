@@ -309,7 +309,7 @@ func (s *TreeSelect) buildMultiTrigger(ctx *ui.BuildContext, th *theme.Data, w f
 		ct := scene.Text(scene.TextSpec{Src: chipText, Layout: cl, Color: th.Color.TextMuted})
 		ct.SetMargin(geom.InLTRB(tagPad, (tagH-cl.Size.H)/2, 0, 0))
 		chip.Add(ct)
-		chip.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "treeselect-tag-more"})
+		chip.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "treeselect-tag-more", Cursor: scene.CursorPointer})
 		n.Add(chip)
 	}
 	h := y + tagH + innerPad

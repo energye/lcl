@@ -317,7 +317,13 @@ func (t *Tag) Build(ctx *ui.BuildContext) *scene.Node {
 	// （antd 交互：整框可点，× 独立热区）。此前 × 手势绑在子 Icon 节点 +
 	// 根 DeferToChild 的方案实测命中不到（--audit 点击 × 无效），改热区
 	// 分流后根节点直接吃事件，无子节点命中穿透问题。
-	n.SetHit(scene.HitSpec{Label: "tag", Behavior: scene.HitOpaque})
+	// 光标：checkable 整框可点 → Pointer；仅 closable 时框体不可点，
+	// × 的热区由子 Icon（CursorPointer）覆盖（antd：body 默认、× pointer）。
+	tagCursor := scene.CursorDefault
+	if t.Checkable {
+		tagCursor = scene.CursorPointer
+	}
+	n.SetHit(scene.HitSpec{Label: "tag", Behavior: scene.HitOpaque, Cursor: tagCursor})
 	// 走标准 attach 接线：InvalidateRoot 帧请求 + ctlKey 钉实例身份
 	// （缺 ctlKey 时重建被 hover 差分误判为悬停迁移，事件路由不稳定）。
 	hnd := t.tapHandler(ctx, false, func() {})

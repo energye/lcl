@@ -88,7 +88,11 @@ func (e *EditableText) Build(ctx *ui.BuildContext) *scene.Node {
 			return false
 		}
 		n := e.editor.Build(ctx)
-		n.SetHit(scene.HitSpec{Label: "typography-edit-input"})
+		// 只换定位锚，保留 Input 的 HitOpaque/CursorText/Disabled——
+		// 整份 SetHit 覆盖会把文本光标和命中吞掉（编辑态点不进去）。
+		hs := n.HitSpec()
+		hs.Label = "typography-edit-input"
+		n.SetHit(hs)
 		return n
 	}
 
