@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "text-glyph-clip",
+  "treeHash": "a947eb36a3c7e0c61f179ee32c81f8430bd08f62",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "text-glyph-clip",
+      "status": "PASS",
+      "durationMs": 5271,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\text-glyph-clip\\logs\\a947eb36a3c7e0c61f179ee32c81f8430bd08f62\\probe_text-glyph-clip.log"
+    }
+  ]
+}

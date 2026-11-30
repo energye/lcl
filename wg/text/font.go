@@ -140,6 +140,23 @@ type Layout struct {
 // Empty 表示没有可绘制内容。
 func (l *Layout) Empty() bool { return l == nil || len(l.Lines) == 0 }
 
+// PaintHeight 返回绘制整个排版所需的墨迹高度（DIP）。
+//
+// 行盒按 LineHeight 堆叠，但字形单元可能更高（显式 LineHeight 小于
+// 字体单元时，如压缩行距）。成熟框架（CSS/Qt/Flutter）只在祖先裁剪
+// 或视口处裁字形，绝不用行盒裁墨迹——因此绘制矩形取行盒与末行字形
+// 单元（基线 + descent）的并集，裁剪交给上传的祖先裁剪。
+func (l *Layout) PaintHeight() float32 {
+	if l == nil || len(l.Lines) == 0 {
+		return 0
+	}
+	cellBottom := float32(len(l.Lines)-1)*l.LineHeight + ascentOf(l.Font) + descentOf(l.Font)
+	if cellBottom > l.Size.H {
+		return cellBottom
+	}
+	return l.Size.H
+}
+
 // LineX 返回第 i 行在给定对齐下的起始 x 偏移。
 func (l *Layout) LineX(i int) float32 {
 	if i < 0 || i >= len(l.Lines) {
@@ -166,7 +183,7 @@ type Options struct {
 	Ellipsis string
 	// Align 是水平对齐。
 	Align Align
-	// LineHeight 是行高倍数（0 表示 1.2）。
+	// LineHeight 是行高倍数（0 表示字体默认行高：ascent+descent+leading）。
 	LineHeight float32
 }
 
@@ -227,13 +244,16 @@ func cacheKey(s string, f Font) string {
 	return string(buf)
 }
 
-// lineHeight 返回字体行高（DIP）。
+// lineHeight 返回默认行高（DIP），即字体单元高 + 外部行距
+// （ascent+descent+leading）。
+//
+// 这是 Win32/Qt/DirectWrite 的 normal 行距语义，保证行盒装得下整个
+// 字形单元；平台度量不可用时退化为 1.2×字号（见 measure_*.go）。
 func (f Font) lineHeight() float32 {
 	if f.Size <= 0 {
 		return 16
 	}
-	// 1.2 倍是排版惯例；平台度量拿到真实 ascent+descent 时会被覆盖。
-	return f.Size * 1.2
+	return defaultLineHeight(f)
 }
 
 // LayoutText 排版单一样式文本。
@@ -261,8 +281,9 @@ func LayoutText(s string, f Font, opts Options) *Layout {
 
 	l.Lines = lines
 	w := float32(0)
+	asc := ascentOf(f)
 	for i := range l.Lines {
-		l.Lines[i].Baseline = float32(i)*lh + ascentOf(f)
+		l.Lines[i].Baseline = float32(i)*lh + asc
 		if l.Lines[i].Width > w {
 			w = l.Lines[i].Width
 		}

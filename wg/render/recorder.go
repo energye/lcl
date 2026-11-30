@@ -326,8 +326,11 @@ func (r *Recorder) DrawText(l *text.Layout, origin geom.Point, color geom.Color)
 		return
 	}
 	dev := r.matrix.MapPoint(origin)
-	size := l.Size
-	rect := geom.RectXYWH(dev.X, dev.Y, size.W*r.matrix.ScaleFactor(), size.H*r.matrix.ScaleFactor())
+	scale := r.matrix.ScaleFactor()
+	// 绘制矩形的高度取 PaintHeight（行盒 ∪ 末行字形单元）：字形墨迹
+	// 低于行盒底部时（压缩行距）不能被行盒裁掉，与 CSS/Qt/Flutter 的
+	// "overflow 可见、只在祖先裁剪处裁"一致。
+	rect := geom.RectXYWH(dev.X, dev.Y, l.Size.W*scale, l.PaintHeight()*scale)
 	if r.clipValid {
 		// 文字命令的 Rect 同时是"文字通道的裁剪矩形"：文字不在光栅后端回放，
 		// 而是由 GDI 在像素写回后按这条矩形裁剪（见 03-ENGINE.md §9）。

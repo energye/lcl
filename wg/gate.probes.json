@@ -512,6 +512,28 @@
       ],
       "id": "text-cache",
       "timeout": 120000000000
+    },
+    {
+      "covers": [
+        "wg/render/recorder.go",
+        "wg/raster/gdi/painter_windows.go",
+        "wg/raster/gdi/text.go",
+        "wg/text/font.go",
+        "wg/text/measure_windows.go",
+        "wg/text/measure_other.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeTextGlyphClip$",
+        "-count=1"
+      ],
+      "id": "text-glyph-clip",
+      "timeout": 120000000000
     }
   ]
 }

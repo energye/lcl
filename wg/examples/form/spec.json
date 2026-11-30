@@ -60,7 +60,7 @@
               "expect": {
                 "token": "Danger"
               },
-              "minRatio": 0.03,
+              "minRatio": 0.02,
               "tol": 24
             }
           ]

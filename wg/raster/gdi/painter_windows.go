@@ -379,7 +379,10 @@ func (p *Painter) paintCached(dst *raster.Backing, dl *render.DisplayList, clip 
 				p.cache.store(key, e)
 			}
 			// 回放：entry 的墨迹原点相对基线的偏移是 (e.xoff, e.yoff)。
-			p.blendLine(dst, e, int(x)+e.xoff, int(y)+e.yoff, clip)
+			// 裁剪用**命令矩形 ∩ 帧裁剪**（area），与 TextPass 的 ETO_CLIPPED
+			// 口径一致：录制期祖先裁剪（滚动视口等）已并进 cmd.Rect，只用
+			// 帧裁剪回放会让降部/墨迹越过滚动边界。
+			p.blendLine(dst, e, int(x)+e.xoff, int(y)+e.yoff, area)
 			drawn++
 		}
 	}
@@ -389,18 +392,21 @@ func (p *Painter) paintCached(dst *raster.Backing, dl *render.DisplayList, clip 
 // renderLineEntry 用临时 DIB 渲染一行的黑底/白底两趟像素（缓存 miss）。
 //
 // 关键正确性约束：临时 DIB 里的渲染必须与真实 TextPass **逐像素同构**。
-// 真实 TextPass 用 cmd.Rect（整个 layout 矩形：Top=origin.Y、Bottom=
-// origin.Y+Size.H）做 ETO_CLIPPED 裁剪，且每行基线 y=int32(origin.Y +
-// i*lineH+ascent)。为完全复刻这个整数化，临时 DIB 的高度取**整个
-// layout 的像素高**，行画在其真实行位置（第 i 行基线 = int32(i*lineH+
-// Baseline)），裁剪 rc 覆盖整幅。这样任意行（含第一行顶部、末行底部
-// 的整数截断）都与真实一致。
+// 真实 TextPass 用 cmd.Rect（整个 layout 的绘制矩形：Top=origin.Y、
+// Bottom=origin.Y+PaintHeight）做 ETO_CLIPPED 裁剪，且每行基线
+// y=int32(origin.Y + i*lineH+ascent)。为完全复刻这个整数化，临时 DIB
+// 的高度取**整个 layout 的绘制像素高**，行画在其真实行位置（第 i 行基线 =
+// int32(i*lineH+Baseline)），裁剪 rc 覆盖整幅。这样任意行（含第一行顶部、
+// 末行底部降部的整数截断）都与真实一致。
 func (p *Painter) renderLineEntry(lay *text.Layout, lineIdx int, color geom.Color) *lineEntry {
 	line := lay.Lines[lineIdx]
 	pad := 2
-	// 宽度：行宽 + 两侧边距（防左出挑/右溢出）。高度：整个 layout 高。
+	// 绘制高取 PaintHeight：默认行高已含完整字形单元；显式压缩行距时
+	// 末行降部会伸出行盒，绘制矩形同步延伸，缓存也要捕获到那几行墨迹。
+	paintH := lay.PaintHeight()
+	// 宽度：行宽 + 两侧边距（防左出挑/右溢出）。高度：整个 layout 绘制高。
 	lw := int(line.Width+0.5) + 2*pad + 4
-	lh := int(lay.Size.H+0.5) + 2*pad
+	lh := int(paintH+0.5) + 2*pad
 	if lw <= 2*pad || lh <= 2*pad {
 		return nil
 	}
@@ -421,11 +427,11 @@ func (p *Painter) renderLineEntry(lay *text.Layout, lineIdx int, color geom.Colo
 	// 基线用 int32 截断（与真实 y=int32(origin.Y+line.Baseline) 一致），
 	// 不能用四舍五入——否则整数基线行（如首行 15.0）会与真实差 1px。
 	baseY := int32(line.Baseline) + int32(pad)
-	// rc 覆盖整幅（等价于真实 cmd.Rect 覆盖整个 layout）。
+	// rc 覆盖整幅（等价于真实 cmd.Rect 覆盖整个 layout 绘制盒）。
 	// rc 高度复刻真实 cmd.Rect 的整数高度：真实 Bottom = int32(origin.Y +
-	// Size.H)，origin.Y 整数时 = origin.Y + int32(Size.H)。用截断
-	// int32(Size.H)（非四舍五入），平移 pad。
-	rc := rect{Left: 0, Top: 0, Right: int32(lw), Bottom: int32(lay.Size.H) + int32(pad)}
+	// PaintHeight)，origin.Y 整数时 = origin.Y + int32(PaintHeight)。用截断
+	// int32(PaintHeight)（非四舍五入），平移 pad。
+	rc := rect{Left: 0, Top: 0, Right: int32(lw), Bottom: int32(paintH) + int32(pad)}
 	full := geom.RectXYWH(0, 0, float32(lw), float32(lh))
 
 	// 黑底趟
@@ -514,6 +520,7 @@ func copyRows(d *DIB, buf []byte, dw, dh int) {
 }
 
 // blendLine 把一行的 Pb/Pw 两趟按目标背景混进 dst（左上角在 (left,top)）。
+// clip 是命令矩形与帧裁剪的交集（与 TextPass 的 ETO_CLIPPED 同口径）。
 //
 // 逐通道：inv = Pw-Pb = 255*(1-a)；out = Pb + dst*inv/255。
 // 对不透明 dst 直接写 alpha=255；对半透明 dst 额外算 alpha=a+dst_a*(1-a)

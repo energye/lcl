@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "text-glyph-clip",
+  "title": "文字底部截断：默认行高取字体度量 + 绘制矩形覆盖字形单元",
+  "component": "Text",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "默认行高改为平台字体度量 ascent+descent+external leading（任意字体/字号自适应），基线保持 ascent",
+    "文字绘制矩形取行盒与末行字形单元的并集（PaintHeight），字形墨迹不被行盒裁剪；行缓存路径逐项复刻",
+    "数值回归：默认/压缩行距、缓存开/关下降部均上屏；wg/text 断言行高/基线/PaintHeight",
+    "真窗审计 failed=0 specFailed=0；§6A 探针覆盖 100 行批量回放"
+  ],
+  "specs": [
+    "wg/examples/text-layout/spec.json"
+  ],
+  "probes": [
+    "text-glyph-clip"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/text-glyph-clip/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-dd42bdbbfd128eb6a9fb052d9cdfc1805c7b77f5.json",
+    "verifiedTree": "a947eb36a3c7e0c61f179ee32c81f8430bd08f62"
+  },
+  "createdAt": "2026-11-30T08:54:47.1560937+08:00",
+  "updatedAt": "2026-11-30T11:17:58.0966268+08:00",
+  "closedAt": "2026-11-30T11:17:58.0966268+08:00"
+}

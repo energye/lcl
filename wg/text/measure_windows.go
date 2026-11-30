@@ -235,36 +235,35 @@ func runeAdvance(r rune, f Font) float32 {
 	return v
 }
 
-// ascentCache 缓存字体基线高度：LayoutText 每行都取一次 ascent，
-// 不缓存时同样是一行两次 GDI 调用。
-var ascentCache = struct {
-	sync.RWMutex
-	m map[faceKey]float32
-}{m: make(map[faceKey]float32, 32)}
-
-// clearPlatformCaches 清空平台层度量缓存（DPI/字体变化时由 ClearMeasureCache 调用）。
-func clearPlatformCaches() {
-	runeWidthCache.Lock()
-	runeWidthCache.m = make(map[runeKey]float32, 1024)
-	runeWidthCache.Unlock()
-	ascentCache.Lock()
-	ascentCache.m = make(map[faceKey]float32, 32)
-	ascentCache.Unlock()
+// fontMetrics 是字形单元度量（DIP）。
+//
+// ascent/descent 构成 GDI 的字符单元（tmHeight = ascent+descent），
+// leading 是单元之间的外部行距（tmExternalLeading，通常为 0）。
+type fontMetrics struct {
+	ascent, descent, leading float32
 }
 
-// ascentOf 返回基线到顶部的距离（DIP）。
-func ascentOf(f Font) float32 {
+// metricsCache 缓存字体单元度量：LayoutText 取基线、计算默认行高与
+// PaintHeight 都要用，不缓存时每行都是两三次 GDI 调用。
+var metricsCache = struct {
+	sync.RWMutex
+	m map[faceKey]fontMetrics
+}{m: make(map[faceKey]fontMetrics, 32)}
+
+// metricsOf 返回字体单元度量（DIP）。GDI 不可用时退化为 1.2×字号的
+// 经验比例（0.8 ascent / 0.2 descent），保证无会话环境仍可排版。
+func metricsOf(f Font) fontMetrics {
 	k := f.key()
-	ascentCache.RLock()
-	v, ok := ascentCache.m[k]
-	ascentCache.RUnlock()
+	metricsCache.RLock()
+	v, ok := metricsCache.m[k]
+	metricsCache.RUnlock()
 	if ok {
 		return v
 	}
 	dc := ensureDC()
 	hf := FontHandle(f)
 	if dc == 0 || hf == 0 {
-		return f.lineHeight() * 0.8
+		return fallbackMetrics(f)
 	}
 	fontMu.Lock()
 	prev, _, _ := procSelectObject.Call(dc, hf)
@@ -274,14 +273,59 @@ func ascentOf(f Font) float32 {
 		procSelectObject.Call(dc, prev)
 	}
 	fontMu.Unlock()
-	a := float32(tm.Ascent) / scale()
-	if a <= 0 {
-		return f.lineHeight() * 0.8
+	sc := scale()
+	m := fontMetrics{
+		ascent:  float32(tm.Ascent) / sc,
+		descent: float32(tm.Descent) / sc,
+		leading: float32(tm.ExternalLeading) / sc,
 	}
-	ascentCache.Lock()
-	ascentCache.m[k] = a
-	ascentCache.Unlock()
-	return a
+	if m.ascent <= 0 || m.descent < 0 {
+		return fallbackMetrics(f)
+	}
+	metricsCache.Lock()
+	metricsCache.m[k] = m
+	metricsCache.Unlock()
+	return m
+}
+
+// fallbackMetrics 在无 GDI 时按 1.2×字号估算单元度量。
+func fallbackMetrics(f Font) fontMetrics {
+	cell := f.Size * 1.2
+	if cell <= 0 {
+		cell = 16
+	}
+	return fontMetrics{ascent: cell * 0.8, descent: cell * 0.2}
+}
+
+// clearPlatformCaches 清空平台层度量缓存（DPI/字体变化时由 ClearMeasureCache 调用）。
+func clearPlatformCaches() {
+	runeWidthCache.Lock()
+	runeWidthCache.m = make(map[runeKey]float32, 1024)
+	runeWidthCache.Unlock()
+	metricsCache.Lock()
+	metricsCache.m = make(map[faceKey]fontMetrics, 32)
+	metricsCache.Unlock()
+}
+
+// ascentOf 返回基线到字形单元顶部的距离（DIP）。
+func ascentOf(f Font) float32 {
+	return metricsOf(f).ascent
+}
+
+// descentOf 返回基线到字形单元底部的距离（DIP）。
+func descentOf(f Font) float32 {
+	return metricsOf(f).descent
+}
+
+// defaultLineHeight 返回字体默认行高（DIP）：GDI 字符单元高加外部行距，
+// 与 Win32/Qt/DirectWrite 的 normal 行距语义一致。
+func defaultLineHeight(f Font) float32 {
+	m := metricsOf(f)
+	cell := m.ascent + m.descent
+	if cell <= 0 {
+		return f.Size * 1.2
+	}
+	return cell + m.leading
 }
 
 // ReleaseFonts 释放所有缓存的字体句柄（进程退出或 DPI 变化时调用）。

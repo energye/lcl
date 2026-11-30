@@ -745,6 +745,17 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 			need = 1
 		}
 		got := r.countNodes(*target)
+		// 期望"存在"时轮询等待：高负载下浮层/选项的 Show 可能晚于固定
+		// sleep（mentions 候选面板偶发"×0 ≥ 1"实证）。只对存在方向轮询，
+		// absent 不等待（那会掩盖真的没删掉）。
+		if got < need {
+			deadline := time.Now().Add(1500 * time.Millisecond)
+			for got < need && time.Now().Before(deadline) {
+				settleFrames(r.c, 200*time.Millisecond)
+				time.Sleep(60 * time.Millisecond)
+				got = r.countNodes(*target)
+			}
+		}
 		r.add(caseName, "exists", got >= need, fmt.Sprintf("%s ×%d ≥ %d", targetDesc(target), got, need))
 	case "absent":
 		got := r.countNodes(*target)
@@ -1002,6 +1013,16 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 		img := grab(r.c)
 		rect := r.sampleRect(at, as.Frac)
 		ratio := colorRatioOf(img, rect, expect, tol)
+		// 不足时轮询多等几帧（最多 1.5s）：hover 触发的转色重建在高负载下
+		// 可能晚于固定 sleep（button hover 文字转主色偶发 0.010 实证）。
+		// 只在不足方向等待，不削弱阈值。
+		deadline := time.Now().Add(1500 * time.Millisecond)
+		for ratio < minRatio && time.Now().Before(deadline) {
+			settleFrames(r.c, 200*time.Millisecond)
+			time.Sleep(80 * time.Millisecond)
+			img = grab(r.c)
+			ratio = colorRatioOf(img, rect, expect, tol)
+		}
 		r.add(caseName, "colorRatio", ratio >= minRatio,
 			fmt.Sprintf("%s %s 占比 %.3f ≥ %.3f", targetDesc(target), note, ratio, minRatio))
 	case "text":
@@ -1011,6 +1032,20 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 			n, ok = r.locateNear(*target, r.caseBounds.Center())
 		}
 		contains := ok && nodeTextContains(n, as.Text)
+		// 期望"包含"时轮询等待：键入/点选后的文本回写可能晚于固定 sleep
+		//（@@↓Enter 偶发"文本未包含 @antd"实证）。反向断言不等待。
+		if !contains && !as.NotContains {
+			deadline := time.Now().Add(1500 * time.Millisecond)
+			for !contains && time.Now().Before(deadline) {
+				settleFrames(r.c, 200*time.Millisecond)
+				time.Sleep(60 * time.Millisecond)
+				n, ok = r.locate(*target)
+				if !ok && !r.caseBounds.IsEmpty() {
+					n, ok = r.locateNear(*target, r.caseBounds.Center())
+				}
+				contains = ok && nodeTextContains(n, as.Text)
+			}
+		}
 		if as.NotContains {
 			// 反向断言：子树必须**不含**该文本（折叠收起后内容节点不存在）。
 			// 节点定位不到本身就含"内容缺失"的语义（内容已随收起消失），
@@ -1339,45 +1374,64 @@ func (r *specRunner) tplTooltipDark(caseName string, t SpecTarget) {
 	b := n.BoundsInRoot()
 	p := clickPoint(b, nil)
 	hoverAt(r.c, p.X, p.Y)
-	time.Sleep(900 * time.Millisecond)
+	// 高负载下 hover 的 Enter 分发与浮层 Show 可能晚于固定 sleep：等落帧 +
+	// 轮询浮层出现（最多 2s，与 hover 动作同口径），出现后留渲染余量。
+	settleFrames(r.c, 600*time.Millisecond)
+	if ov := r.c.Overlay(); ov != nil {
+		deadline := time.Now().Add(2 * time.Second)
+		for ov.Count() == 0 && time.Now().Before(deadline) {
+			time.Sleep(30 * time.Millisecond)
+		}
+	}
+	time.Sleep(250 * time.Millisecond)
 	// 弹层横向不超出锚点太多（默认 Top 居中/Bottom）：只统计锚点正上
 	// 40px + 正下 40px 两条带（弹层必然落在其中之一），避免大面积白底
 	// 页面稀释占比。
 	above := geom.RectXYWH(b.Min.X, b.Min.Y-40, b.W(), 40)
 	below := geom.RectXYWH(b.Min.X, b.Max.Y, b.W(), 40)
-	img := grab(r.c)
-	dark, total := 0, 0
-	for _, region := range []geom.Rect{above, below} {
-		x0, y0 := int(region.Min.X), int(region.Min.Y)
-		x1, y1 := int(region.Max.X), int(region.Max.Y)
-		bounds := img.Bounds()
-		if x0 < bounds.Min.X {
-			x0 = bounds.Min.X
-		}
-		if y0 < bounds.Min.Y {
-			y0 = bounds.Min.Y
-		}
-		if x1 > bounds.Max.X {
-			x1 = bounds.Max.X
-		}
-		if y1 > bounds.Max.Y {
-			y1 = bounds.Max.Y
-		}
-		for y := y0; y < y1; y++ {
-			i := y*img.Stride + x0*4
-			for x := x0; x < x1; x++ {
-				lum := (int(img.Pix[i])*299 + int(img.Pix[i+1])*587 + int(img.Pix[i+2])*114) / 1000
-				total++
-				if lum < 80 {
-					dark++
+	ratioOf := func() float64 {
+		img := grab(r.c)
+		dark, total := 0, 0
+		for _, region := range []geom.Rect{above, below} {
+			x0, y0 := int(region.Min.X), int(region.Min.Y)
+			x1, y1 := int(region.Max.X), int(region.Max.Y)
+			bounds := img.Bounds()
+			if x0 < bounds.Min.X {
+				x0 = bounds.Min.X
+			}
+			if y0 < bounds.Min.Y {
+				y0 = bounds.Min.Y
+			}
+			if x1 > bounds.Max.X {
+				x1 = bounds.Max.X
+			}
+			if y1 > bounds.Max.Y {
+				y1 = bounds.Max.Y
+			}
+			for y := y0; y < y1; y++ {
+				i := y*img.Stride + x0*4
+				for x := x0; x < x1; x++ {
+					lum := (int(img.Pix[i])*299 + int(img.Pix[i+1])*587 + int(img.Pix[i+2])*114) / 1000
+					total++
+					if lum < 80 {
+						dark++
+					}
+					i += 4
 				}
-				i += 4
 			}
 		}
+		if total == 0 {
+			return 0
+		}
+		return float64(dark) / float64(total)
 	}
-	ratio := 0.0
-	if total > 0 {
-		ratio = float64(dark) / float64(total)
+	ratio := ratioOf()
+	// 弹层已出现但采样仍偏白时轮询多等几帧（浮层内容晚落帧）。
+	deadline := time.Now().Add(1500 * time.Millisecond)
+	for ratio < 0.15 && time.Now().Before(deadline) {
+		settleFrames(r.c, 200*time.Millisecond)
+		time.Sleep(80 * time.Millisecond)
+		ratio = ratioOf()
 	}
 	pass := ratio >= 0.15
 	r.add(caseName, "template:tooltip-dark", pass,

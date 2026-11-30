@@ -54,6 +54,19 @@ func ascentOf(f Font) float32 {
 	return em * 0.8
 }
 
+func descentOf(f Font) float32 {
+	em := f.Size
+	if em <= 0 {
+		em = 14
+	}
+	return em * 0.2
+}
+
+// defaultLineHeight 在非 Windows 平台按 1.2×字号估算（无平台度量）。
+func defaultLineHeight(f Font) float32 {
+	return f.Size * 1.2
+}
+
 // clearPlatformCaches 在非 Windows 平台无平台缓存可清。
 func clearPlatformCaches() {}
 
