@@ -73,6 +73,46 @@ func TestProbeTextEngine(t *testing.T) {
 			t.Fatalf("两次渲染像素不一致 @%d: %08X vs %08X", i, a.Pix()[i], b.Pix()[i])
 		}
 	}
+	// 平滑 AA 守卫：在透明底上读 alpha（=覆盖率），必须含中间覆盖率与满覆盖；
+	// 防止再次用硬阈值二值化。
+	aaDst := raster.NewBacking(w, h)
+	aaDL := render.NewDisplayList(8)
+	aaRec := render.NewRecorderAt(aaDL, geom.Identity, geom.RectXYWH(0, 0, w, h), true)
+	aaRec.DrawText(text.LayoutText("Probe WG 引擎", font, text.Options{}), geom.Pt(4, 4), geom.RGBA(20, 30, 40))
+	textdraw.New().PaintText(aaDst, aaRec.Finish(), geom.RectXYWH(0, 0, w, h))
+	mid, full := 0, 0
+	for _, px := range aaDst.Pix() {
+		al := int(px >> 24)
+		if al > 0 && al < 255 {
+			mid++
+		} else if al == 255 {
+			full++
+		}
+	}
+	if ink := mid + full; ink == 0 || full == 0 || float64(mid) < float64(ink)*0.2 {
+		t.Fatalf("AA 覆盖率不连续（mid=%d full=%d）：疑被硬阈值二值化", mid, full)
+	}
+
+	// ClearType 式次像素守卫（系统 TTF/TTC 字体应出 R/G/B 彩边）。
+	sysLay := text.LayoutText("Aa中", text.DefaultFont(14), text.Options{})
+	if len(sysLay.Lines) > 0 && len(sysLay.Lines[0].Glyphs) > 0 {
+		lcdDst := raster.NewBacking(120, 40)
+		lcdDst.Fill(geom.RGBA(255, 255, 255))
+		lcdDL := render.NewDisplayList(4)
+		lcdRec := render.NewRecorderAt(lcdDL, geom.Identity, geom.RectXYWH(0, 0, 120, 40), true)
+		lcdRec.DrawText(sysLay, geom.Pt(4, 4), geom.RGBA(0, 0, 0))
+		textdraw.New().PaintText(lcdDst, lcdRec.Finish(), geom.RectXYWH(0, 0, 120, 40))
+		fringe := 0
+		for _, px := range lcdDst.Pix() {
+			r, g, b := (px>>16)&0xFF, (px>>8)&0xFF, px&0xFF
+			if r != g || g != b {
+				fringe++
+			}
+		}
+		if fringe == 0 {
+			t.Fatal("系统 TTF 字体没有次像素彩边（LCD 路径未生效）")
+		}
+	}
 
 	// 长段落断行：二分选断点不得超宽（负推进回退路径不影响此断言）。
 	long := strings.Repeat("word ", 200)

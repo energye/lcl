@@ -129,6 +129,64 @@ func TestPaintTextRotated(t *testing.T) {
 	}
 }
 
+// TestCoverageContinuous 锁定平滑 AA：墨迹必须同时包含中间覆盖率与满覆盖，
+// 防止再次用硬阈值/窗口把淡边裁成二值（锯齿/生硬笔画回归）。
+func TestCoverageContinuous(t *testing.T) {
+	p := New()
+	const w, h = 400, 60
+	dst := raster.NewBacking(w, h)
+	lay := text.LayoutText("Windows 微软雅黑 123", text.DefaultFont(14), text.Options{})
+	dl := render.NewDisplayList(4)
+	rec := render.NewRecorderAt(dl, geom.Identity, geom.RectXYWH(0, 0, w, h), true)
+	rec.DrawText(lay, geom.Pt(4, 4), geom.RGBA(0, 0, 0))
+	if n := p.PaintText(dst, rec.Finish(), geom.RectXYWH(0, 0, w, h)); n == 0 {
+		t.Fatal("没有绘制")
+	}
+	mid, full := 0, 0
+	for _, px := range dst.Pix() {
+		a := int(px >> 24)
+		if a > 0 && a < 255 {
+			mid++
+		} else if a == 255 {
+			full++
+		}
+	}
+	ink := mid + full
+	if ink == 0 || full == 0 {
+		t.Fatalf("墨迹缺少满覆盖像素（ink=%d full=%d）", ink, full)
+	}
+	if float64(mid) < float64(ink)*0.2 {
+		t.Fatalf("AA 中间覆盖率过少：mid=%d ink=%d（疑被硬阈值二值化）", mid, ink)
+	}
+}
+
+// TestSubpixelPositioning 断言 1/4 像素笔位产生不同蒙版（非整像素量化）。
+func TestSubpixelPositioning(t *testing.T) {
+	p := New()
+	lay := text.LayoutText("Hamburgefonstiv", text.DefaultFont(14), text.Options{})
+	paintAt := func(x float32) []uint32 {
+		dst := raster.NewBacking(240, 40)
+		dl := render.NewDisplayList(4)
+		rec := render.NewRecorderAt(dl, geom.Identity, geom.RectXYWH(0, 0, 240, 40), true)
+		rec.DrawText(lay, geom.Pt(x, 6), geom.RGBA(0, 0, 0))
+		p.PaintText(dst, rec.Finish(), geom.RectXYWH(0, 0, 240, 40))
+		out := make([]uint32, len(dst.Pix()))
+		copy(out, dst.Pix())
+		return out
+	}
+	a := paintAt(4.0)
+	b := paintAt(4.25)
+	diff := 0
+	for i := range a {
+		if a[i] != b[i] {
+			diff++
+		}
+	}
+	if diff == 0 {
+		t.Fatal("4.0 与 4.25 像素笔位输出完全相同，亚像素定位未生效")
+	}
+}
+
 // TestAtlasReuse 断言同字重复渲染命中图集。
 func TestAtlasReuse(t *testing.T) {
 	p := New()

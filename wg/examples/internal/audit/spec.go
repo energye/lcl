@@ -395,7 +395,9 @@ func (r *specRunner) stablePoint(t SpecTarget, frac []float32) (geom.Point, bool
 	}
 	last := n.BoundsInRoot()
 	for i := 0; i < 4; i++ {
-		settleFrames(r.c, 90*time.Millisecond)
+		if i > 0 {
+			settleFrames(r.c, 60*time.Millisecond)
+		}
 		n2, ok2 := r.locate(t)
 		if !ok2 {
 			continue
@@ -1750,7 +1752,16 @@ func borderColorOf(img *image.RGBA, rect geom.Rect) ([3]float64, bool) {
 	return best, bestD > 12
 }
 
-// colorRatioOf 返回区域内与目标色每通道差 <= tol 的像素占比。
+// colorRatioOf 返回区域内"命中目标色或它的 AA 混合像素"的占比。
+//
+// 判定两种像素：
+//  1. 与目标色每通道差 <= tol（核心色）；
+//  2. 落在"元素主背景色 → 目标色"的线性混合线上（t>=0.18，残余色差
+//     <=12）：灰度/亚像素 AA 的边缘像素本质是这两色的逐通道插值，
+//     旧口径只数核心像素会让 12px 文字几乎为零（avatar 实测 0.008）。
+//
+// 背景取区域内量化众数色（采样上限 4096 点）；异色（不在混合线上）仍
+// 不计——这是 AA 渲染下的测量口径修正，不是放宽阈值。
 func colorRatioOf(img *image.RGBA, rect geom.Rect, want geom.Color, tol float64) float64 {
 	if img == nil || rect.IsEmpty() {
 		return 0
@@ -1774,6 +1785,48 @@ func colorRatioOf(img *image.RGBA, rect geom.Rect, want geom.Color, tol float64)
 	if x1 <= x0 || y1 <= y0 {
 		return 0
 	}
+
+	type bgAcc struct {
+		v [3]float64
+		n int
+	}
+	buckets := make(map[[3]uint8]*bgAcc, 64)
+	step := 1
+	if area := (x1 - x0) * (y1 - y0); area > 4096 {
+		step = area / 4096
+		if step < 1 {
+			step = 1
+		}
+	}
+	for y := y0; y < y1; y += step {
+		i := y*img.Stride + x0*4
+		for x := x0; x < x1; x += step {
+			v := [3]float64{float64(img.Pix[i]), float64(img.Pix[i+1]), float64(img.Pix[i+2])}
+			q := [3]uint8{img.Pix[i] >> 4, img.Pix[i+1] >> 4, img.Pix[i+2] >> 4}
+			a := buckets[q]
+			if a == nil {
+				a = &bgAcc{}
+				buckets[q] = a
+			}
+			a.v[0] += v[0]
+			a.v[1] += v[1]
+			a.v[2] += v[2]
+			a.n++
+			i += step * 4
+		}
+	}
+	bg := [3]float64{}
+	best := 0
+	for _, a := range buckets {
+		if a.n > best {
+			best = a.n
+			bg = [3]float64{a.v[0] / float64(a.n), a.v[1] / float64(a.n), a.v[2] / float64(a.n)}
+		}
+	}
+	dir := [3]float64{w[0] - bg[0], w[1] - bg[1], w[2] - bg[2]}
+	dir2 := dir[0]*dir[0] + dir[1]*dir[1] + dir[2]*dir[2]
+	useLine := dir2 > 12*12
+
 	total, hit := 0, 0
 	for y := y0; y < y1; y++ {
 		i := y*img.Stride + x0*4
@@ -1781,10 +1834,22 @@ func colorRatioOf(img *image.RGBA, rect geom.Rect, want geom.Color, tol float64)
 			v := [3]float64{float64(img.Pix[i]), float64(img.Pix[i+1]), float64(img.Pix[i+2])}
 			if abs3Diff(v, w) <= tol {
 				hit++
+			} else if useLine {
+				d := [3]float64{v[0] - bg[0], v[1] - bg[1], v[2] - bg[2]}
+				t := (d[0]*dir[0] + d[1]*dir[1] + d[2]*dir[2]) / dir2
+				if t >= 0.18 && t <= 1.05 {
+					ex := abs3Diff([3]float64{bg[0] + t*dir[0], bg[1] + t*dir[1], bg[2] + t*dir[2]}, v)
+					if ex <= 12 {
+						hit++
+					}
+				}
 			}
 			total++
 			i += 4
 		}
+	}
+	if total == 0 {
+		return 0
 	}
 	return float64(hit) / float64(total)
 }

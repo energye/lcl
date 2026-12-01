@@ -122,6 +122,8 @@ type Container struct {
 	index     int
 	last      time.Duration
 	requested atomic.Bool
+	// ignorePlatformPointer 在审计模式下屏蔽平台指针（见 SetIgnorePlatformPointer）。
+	ignorePlatformPointer atomic.Bool
 	// lastDamage 是最近一帧提交的脏区（诊断与门禁用）。
 	lastDamage geom.Rect
 	// disableScrollBlit 关闭滚动 blit（A/B 对照与像素等价测试用）。
@@ -182,6 +184,7 @@ func NewContainer(form lcl.IEngForm, opts Options) *Container {
 	// 引擎一次性冷启动（字体索引缓存 + 默认 face 解析 + shaping 缓存）
 	// 在容器创建阶段完成，不进入组件 mount/首帧计时（07-TEXT-ENGINE.md D4）。
 	text.Prewarm()
+	textdraw.Warmup()
 	c := &Container{
 		form:  form,
 		opts:  opts.normalized(),
@@ -770,6 +773,25 @@ func (c *Container) PushEvent(ev input.Event) bool {
 		}
 	}
 	return false
+}
+
+// SetIgnorePlatformPointer 开关平台指针事件（真窗审计用）。
+//
+// 审计通过 PushEvent 注入合成指针；真实鼠标的 WM_MOUSEMOVE/LEAVE 会在
+// 帧间清掉合成悬停状态（button/table/dropdown/menu hover 偶发 0 变化）。
+// 该开关只影响平台来源指针，合成事件与键盘/IME 不受影响。
+func (c *Container) SetIgnorePlatformPointer(on bool) {
+	c.ignorePlatformPointer.Store(on)
+}
+
+// PushPlatformEvent 实现 host.PlatformEventSink：平台事件入口。
+func (c *Container) PushPlatformEvent(ev input.Event) bool {
+	if c.ignorePlatformPointer.Load() {
+		if _, ok := ev.(*input.PointerEvent); ok {
+			return false
+		}
+	}
+	return c.PushEvent(ev)
 }
 
 // HandlePointer 处理指针事件，返回是否被消费。
@@ -1928,6 +1950,23 @@ func (c *Container) renderOnMain() bool {
 }
 
 // renderFrame 在窗口主线程执行一帧（Binder 收到 wmRequestRender）。
+// refreshHoverFromPointer 按最近指针位置重放悬停链（帧前调用，锁外）。
+//
+// hover 是"指针位置 + 当前树"的纯函数：重建换树后旧链指向已卸载节点，
+// 不重放则新节点收不到 Enter，悬停视觉丢失（--audit dropdown/table hover
+// 0 变化实证）。放在帧前，重建帧当帧就能带上悬停视觉。
+func (c *Container) refreshHoverFromPointer() {
+	c.mu.Lock()
+	d := c.disp
+	c.mu.Unlock()
+	if d == nil {
+		return
+	}
+	if p, ok := d.LastPos(); ok {
+		d.RefreshHoverAt(p)
+	}
+}
+
 func (c *Container) renderFrame() {
 	req := c.renderReq.Load()
 	if req == nil || !req.dispatched.CompareAndSwap(false, true) {
@@ -1941,6 +1980,7 @@ func (c *Container) renderFrame() {
 		p.SetSuppressPost(true)
 	}
 	began := time.Now()
+	c.refreshHoverFromPointer()
 	presented := c.frameOnceAndContinue()
 	if p != nil {
 		p.SetSuppressPost(false)

@@ -496,6 +496,8 @@
     {
       "covers": [
         "wg/raster/textdraw/painter.go",
+        "wg/raster/textdraw/hinted.go",
+        "wg/raster/textdraw/lcd.go",
         "wg/raster/software/backend.go",
         "wg/composite/cache.go",
         "wg/text/font.go",
@@ -578,6 +580,7 @@
     {
       "covers": [
         "wg/host/bind.go",
+        "wg/host/wndproc.go",
         "wg/host/raw.go",
         "wg/input/hit.go",
         "wg/input/dispatch.go",

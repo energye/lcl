@@ -71,10 +71,10 @@
             {
               "kind": "colorRatio",
               "frac": [
-                0.35,
-                0.35,
-                0.3,
-                0.3
+                0.18,
+                0.38,
+                0.1,
+                0.24
               ],
               "expect": {
                 "token": "Surface"

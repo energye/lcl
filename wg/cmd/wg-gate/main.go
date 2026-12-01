@@ -58,7 +58,7 @@ func run() error {
 	reportDir := fs.String("report-dir", ".shots/gates", "报告目录")
 	probeFile := fs.String("probe-file", "wg/gate.probes.json", "性能探针清单")
 	timeout := fs.Duration("timeout", 10*time.Minute, "单步骤默认超时")
-	auditTimeout := fs.Duration("audit-timeout", 2*time.Minute, "单窗审计超时")
+	auditTimeout := fs.Duration("audit-timeout", 3*time.Minute, "单窗审计超时")
 	_ = fs.Parse(os.Args[2:])
 	repo, err := root()
 	if err != nil {

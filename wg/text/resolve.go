@@ -308,6 +308,24 @@ func Prewarm() {
 	_ = LayoutText("Aa中 123", f, Options{})
 }
 
+// FaceLocation 返回物理字体的文件路径与 TTC face 下标。
+//
+// 供字形光栅层用同一字体文件做 hinted rasterization（FreeType 端口）；
+// 注册字体返回 fileID 而非路径，调用方应检查文件存在性并回退。
+func FaceLocation(face *tsfont.Face) (file string, index int, ok bool) {
+	if face == nil {
+		return "", 0, false
+	}
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	res := engine.ensureResolverLocked()
+	loc := res.fm.FontLocation(face.Font)
+	if loc.File == "" {
+		return "", 0, false
+	}
+	return loc.File, int(loc.Index), true
+}
+
 // metricsOf 返回字体单元度量（DIP）。
 //
 // 来源是 harfbuzz 的 face extents（hhea/OS2，经 26.6 缩放），与 shaping

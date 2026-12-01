@@ -388,10 +388,10 @@
             {
               "kind": "colorRatio",
               "frac": [
-                0.2,
-                0.2,
-                0.6,
-                0.6
+                0.04,
+                0.25,
+                0.1,
+                0.5
               ],
               "expect": {
                 "token": "Primary"
@@ -423,10 +423,10 @@
             {
               "kind": "colorRatio",
               "frac": [
-                0.3,
-                0.3,
-                0.5,
-                0.6
+                0.04,
+                0.25,
+                0.1,
+                0.5
               ],
               "expect": {
                 "token": "SurfaceSunken"

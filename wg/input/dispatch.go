@@ -85,6 +85,8 @@ type Dispatcher struct {
 	cursor   scene.Cursor
 	onCursor func(scene.Cursor)
 	stats    DispStats
+	lastPos  geom.Point
+	hasPos   bool
 }
 
 // NewDispatcher 创建分发器。
@@ -341,6 +343,38 @@ func (d *Dispatcher) RefreshCursorAt(p geom.Point) {
 	d.fireCursor(cur, changed)
 }
 
+// RefreshHoverAt 按最近指针位置的命中重放悬停链（场景/布局变化后调用）。
+//
+// hover 是"指针位置 + 当前树"的纯函数：重建换树、异步布局落定后，
+// 旧悬停链指向的是已卸载节点；不重放的话新节点收不到 Enter，
+// 悬停视觉丢失（--audit 偶发 button/table/dropdown hover 0 变化）。
+func (d *Dispatcher) RefreshHoverAt(p geom.Point) {
+	d.mu.Lock()
+	var nodes []*scene.Node
+	if d.root != nil {
+		var path Path
+		if c, ok := d.caps[MousePointer]; ok {
+			path = Path{nodes: c.path}
+		} else {
+			path = HitTest(d.root, p)
+		}
+		nodes = path.nodes
+	}
+	enters, leaves := d.stageHoverLocked(nodes)
+	d.mu.Unlock()
+	d.applyHover(enters, leaves, &PointerEvent{Kind: PointerMove, Pos: p, PosRoot: p})
+}
+
+// LastPos 返回最近一次指针事件的位置（含同一份事件源，不区分合成/平台）。
+func (d *Dispatcher) LastPos() (geom.Point, bool) {
+	if d == nil {
+		return geom.Point{}, false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.lastPos, d.hasPos
+}
+
 // snapshotLocked 取路径上各节点的处理器快照（调用方持锁）。
 // 回调在锁外触发，分发期间用快照而不是每次查表。
 func (d *Dispatcher) snapshotLocked(nodes []*scene.Node) []Handler {
@@ -400,6 +434,9 @@ func (d *Dispatcher) Pointer(ev *PointerEvent) bool {
 		return false
 	}
 	d.stats.Pointers++
+	d.mu.Lock()
+	d.lastPos, d.hasPos = ev.PosRoot, true
+	d.mu.Unlock()
 	switch ev.Kind {
 	case PointerDown:
 		d.mu.Lock()

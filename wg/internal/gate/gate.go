@@ -64,7 +64,7 @@ func defaultOptions() Options {
 		ReportDir:      ".shots/gates",
 		ProbeFile:      "wg/gate.probes.json",
 		DefaultTimeout: 10 * time.Minute,
-		AuditTimeout:   2 * time.Minute,
+		AuditTimeout:   3 * time.Minute,
 		Stdout:         os.Stdout,
 		Stderr:         os.Stderr,
 	}

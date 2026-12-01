@@ -26,10 +26,10 @@
   ],
   "evidence": {
     "probeReport": "wg/tasks/text-engine/probe-report.json",
-    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-0bf80e0e6dbcebdeaf808b7df9e1027438fe01c6.json",
-    "verifiedTree": "e8258ea7d22751633578b14029407da5024cad70"
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-c5e41f85e75465beafe6e6585f6ef3d28fc1f2be.json",
+    "verifiedTree": "2e32c53e37395da546591c9461f5312b676c15e9"
   },
   "createdAt": "2026-11-30T23:41:30.9259133+08:00",
-  "updatedAt": "2026-12-01T10:02:19.6076001+08:00",
-  "closedAt": "2026-12-01T10:02:19.6076001+08:00"
+  "updatedAt": "2026-12-01T21:37:03.8132776+08:00",
+  "closedAt": "2026-12-01T21:37:03.8132776+08:00"
 }

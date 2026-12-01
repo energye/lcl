@@ -75,11 +75,19 @@ type Message struct {
 }
 
 // EventSink 接收归一化事件（由 wg.Container 实现）。
+// EventSink 是事件消费者。
 type EventSink interface {
 	// PushEvent 投递一个事件，返回是否被消费。
 	PushEvent(ev input.Event) bool
 	// RequestFrame 请求一帧（事件改变了状态就需要重绘）。
 	RequestFrame()
+}
+
+// PlatformEventSink 是可选接口：区分"平台来源"与程序内合成事件。
+// 真窗审计需要屏蔽真实鼠标（否则真实 WM_MOUSEMOVE/LEAVE 会清掉合成
+// hover 状态），合成事件仍走 PushEvent。
+type PlatformEventSink interface {
+	PushPlatformEvent(ev input.Event) bool
 }
 
 // ResizeSink 是可选的尺寸变化接口。
@@ -274,8 +282,15 @@ func (r *Router) emit(evs ...input.Event) {
 		return
 	}
 	consumed := false
+	ps, hasPlatform := r.sink.(PlatformEventSink)
 	for _, ev := range evs {
-		if r.sink.PushEvent(ev) {
+		handled := false
+		if hasPlatform {
+			handled = ps.PushPlatformEvent(ev)
+		} else {
+			handled = r.sink.PushEvent(ev)
+		}
+		if handled {
 			consumed = true
 		}
 	}
