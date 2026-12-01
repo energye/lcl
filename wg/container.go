@@ -16,8 +16,8 @@ import (
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/overlay"
 	"github.com/energye/lcl/wg/raster"
-	"github.com/energye/lcl/wg/raster/gdi"
 	"github.com/energye/lcl/wg/raster/software"
+	"github.com/energye/lcl/wg/raster/textdraw"
 	"github.com/energye/lcl/wg/render"
 	"github.com/energye/lcl/wg/scene"
 	"github.com/energye/lcl/wg/text"
@@ -179,6 +179,9 @@ type Container struct {
 // form 为 nil 时得到一个**无窗口容器**（等价于 NewHeadless）：根画布尺寸为 0，
 // 可手动 Resize，用于自检与出图。这条路径不访问任何 LCL 符号。
 func NewContainer(form lcl.IEngForm, opts Options) *Container {
+	// 引擎一次性冷启动（字体索引缓存 + 默认 face 解析 + shaping 缓存）
+	// 在容器创建阶段完成，不进入组件 mount/首帧计时（07-TEXT-ENGINE.md D4）。
+	text.Prewarm()
 	c := &Container{
 		form:  form,
 		opts:  opts.normalized(),
@@ -1166,7 +1169,8 @@ func (c *Container) ensureCompositor() error {
 		be = software.New(software.Options{DisableAA: !c.opts.AA})
 	}
 	c.backend = be
-	c.textPainter = gdi.NewPainter()
+	// 文字通道：引擎字形图集（07-TEXT-ENGINE.md；GDI 回放已删除）。
+	c.textPainter = textdraw.New()
 	comp, err := composite.New(composite.Options{
 		Backend:    be,
 		Text:       c.textPainter,

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "text-engine",
+  "treeHash": "e8258ea7d22751633578b14029407da5024cad70",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "text-engine",
+      "status": "PASS",
+      "durationMs": 6059,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\text-engine\\logs\\e8258ea7d22751633578b14029407da5024cad70\\probe_text-engine.log"
+    }
+  ]
+}

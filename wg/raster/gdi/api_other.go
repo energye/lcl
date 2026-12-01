@@ -6,18 +6,21 @@ import (
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/raster"
 	"github.com/energye/lcl/wg/render"
-	"github.com/energye/lcl/wg/text"
 )
 
 // 非 Windows 平台没有 GDI：本包保留同一套导出符号，让上层代码可以
-// 无条件引用（composite 只按 Capabilities 决定是否走文字通道）。
+// 无条件引用（几何对照后端只在 Windows 可用）。
 //
-// 行为约定：NewDIB 返回 nil，TextPass 返回 0，Backend.Draw 把整表计为
-// degraded —— 明确"做不到"，而不是假装画了（C22）。
+// 行为约定：NewDIB 返回 nil，Backend.Draw 把整表计为 degraded ——
+// 明确"做不到"，而不是假装画了（C22）。
 
 // DIB 是不可用占位类型。
+//
+// HDC/HBmp 只为跨平台编译期字段对齐（契约断言读取后判零），非 Windows
+// 永远为 0。
 type DIB struct {
 	W, H, Stride, Bpp int
+	HDC, HBmp         uintptr
 }
 
 // NewDIB 在非 Windows 平台始终返回 nil。
@@ -37,12 +40,6 @@ func (d *DIB) Clear(color uint32) {}
 
 // Delete 无操作。
 func (d *DIB) Delete() {}
-
-// TextPass 在非 Windows 平台不执行任何绘制。
-func TextPass(d *DIB, dl *render.DisplayList, clip geom.Rect) int { return 0 }
-
-// MeasureText 退回 text 包的估算度量。
-func MeasureText(s string, f text.Font) geom.Size { return text.Measure(s, f) }
 
 // Backend 是非 Windows 的占位后端：全部指令降级。
 type Backend struct {

@@ -54,6 +54,9 @@ type DatePicker struct {
 	MinuteStep int
 	// OnOk 点「确定」回调（antd onOk，ShowTime 模式下确认时触发）。
 	OnOk func()
+	// Now 是"当前时间"注入（Calendar.Now 同款可测性）：空则 time.Now。
+	// 面板打开时的默认月、"今天"高亮与时间默认值都走它。
+	Now func() time.Time
 	// rangeStage 范围选择进行到的阶段（0=未开始/已完成，1=已选起待选止）。
 	rangeStage int
 	// activeEnd 范围+时间联动时的活动端（0=起，1=止）：时间列作用于它，
@@ -81,6 +84,14 @@ type DatePicker struct {
 func NewDatePicker() *DatePicker {
 	now := time.Now()
 	return &DatePicker{Value: now, Placeholder: "请选择日期", PlaceholderT: "请选择日期"}
+}
+
+// nowTime 返回注入的当前时间（空则墙钟）。
+func (d *DatePicker) nowTime() time.Time {
+	if d.Now != nil {
+		return d.Now()
+	}
+	return time.Now()
 }
 
 // Build 实现 ui.Widget：触发框（Input 形态）。
@@ -269,7 +280,7 @@ func (d *DatePicker) buildTimePanel(ctx *ui.BuildContext, th *theme.Data, panelW
 			base = d.Value2
 		}
 		if base.IsZero() {
-			base = time.Now()
+			base = d.nowTime()
 		}
 		t := time.Date(base.Year(), base.Month(), base.Day(), hh, mm, 0, 0, time.Local)
 		if d.Range && d.activeEnd == 1 {
@@ -406,7 +417,7 @@ func (d *DatePicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *the
 		return
 	}
 	if d.Value.IsZero() {
-		now := time.Now()
+		now := d.nowTime()
 		d.viewYear, d.viewMonth = now.Year(), int(now.Month())
 	} else {
 		d.viewYear, d.viewMonth = d.Value.Year(), int(d.Value.Month())
@@ -540,7 +551,7 @@ func (d *DatePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 	// 周一为首：offset=(weekday+6)%7
 	offset := (int(first.Weekday()) + 6) % 7
 	daysInMonth := time.Date(d.viewYear, time.Month(d.viewMonth)+1, 0, 0, 0, 0, 0, time.Local).Day()
-	today := time.Now()
+	today := d.nowTime()
 	// 日期区：每周一行 Flex（绕开 Grid——Grid(7,0) 在浮层内实测
 	// dump 探针 60s 超时+锚定位失败，Flex 行是零歧义通道）。
 	grid := scene.Flex(scene.Vertical, 0)

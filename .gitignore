@@ -128,6 +128,8 @@ testdata
 # 审计 --audit 运行输出（页图+报告，生成产物不入库）
 .shots/
 
-# 本地放入的第三方源码（go-text/typesetting 独立模块，不参与主构建；
-# 是否入库由维护者单独决定，不混入引擎改动）
-wg/third_party/
+# 本地放入的第三方源码（go-text/typesetting 已按 07-TEXT-ENGINE.md 吸收为
+# 本库代码，随仓库入库；其它临时第三方源码仍不混入引擎改动）
+wg/third_party/*
+!wg/third_party/go-text/
+!wg/third_party/go-text/**

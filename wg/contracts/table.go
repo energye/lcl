@@ -45,8 +45,8 @@ var table = []Contract{
 		Assert: assertInPlaceAA,
 	},
 	{
-		ID: "C6", Title: "文字在像素写回后回放，保留 ClearType", Owner: "①",
-		Gate: "--screenshot", Since: M1,
+		ID: "C6", Title: "文字由引擎字形图集绘制，可参与离屏合成与变换", Owner: "①",
+		Gate: "--selftest", Since: M1,
 		Assert: assertTextReplay,
 	},
 	{
@@ -142,8 +142,8 @@ var table = []Contract{
 		Assert: assertDisplayListImmutable,
 	},
 	{
-		ID: "C24", Title: "文字在像素写回后设备空间回放并裁剪", Owner: "①",
-		Gate: "--screenshot", Since: M1,
+		ID: "C24", Title: "文字在合成阶段绘制，受命令矩形 ∩ 帧裁剪", Owner: "①",
+		Gate: "--selftest", Since: M1,
 		Assert: assertTextClipped,
 	},
 	{

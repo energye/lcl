@@ -1,0 +1,60 @@
+# 07-TEXT-ENGINE baseline: GDI text channel
+# date: 2026-11-30T23:46:55+08:00
+# go: go version go1.21.4 windows/amd64
+# env: windows/amd64 cpus=8
+# scene: 1440x880, 4x14=56 lines, 13px mixed CJK/Latin label
+# cmd: go test -run ^$ -bench BenchmarkPaintText56 -benchmem -count=10 ./wg/raster/gdi
+goos: windows
+goarch: amd64
+pkg: github.com/energye/lcl/wg/raster/gdi
+cpu: Intel(R) Xeon(R) CPU E3-1231 v3 @ 3.40GHz
+BenchmarkPaintText56/cold-8         	     410	   2992215 ns/op	 5132176 B/op	      47 allocs/op
+BenchmarkPaintText56/cold-8         	     228	   5184274 ns/op	 5132174 B/op	      47 allocs/op
+BenchmarkPaintText56/cold-8         	     262	   3833520 ns/op	 5132173 B/op	      47 allocs/op
+BenchmarkPaintText56/cold-8         	     408	   2983974 ns/op	 5132177 B/op	      47 allocs/op
+BenchmarkPaintText56/cold-8         	     391	   3219801 ns/op	 5132175 B/op	      47 allocs/op
+BenchmarkPaintText56/cold-8         	     420	   3378585 ns/op	 5132176 B/op	      47 allocs/op
+BenchmarkPaintText56/cold-8         	     415	   3078601 ns/op	 5132178 B/op	      47 allocs/op
+BenchmarkPaintText56/cold-8         	     364	   3250324 ns/op	 5132176 B/op	      47 allocs/op
+BenchmarkPaintText56/cold-8         	     380	   2924569 ns/op	 5132177 B/op	      47 allocs/op
+BenchmarkPaintText56/cold-8         	     394	   3392548 ns/op	 5132175 B/op	      47 allocs/op
+BenchmarkPaintText56/cache-on-8     	     762	   1728301 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	     678	   2126168 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	     703	   1644659 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	     770	   1746050 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	     693	   1628433 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	     728	   1792043 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	     728	   1694439 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	     688	   1636759 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	     667	   1697906 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	     744	   1588573 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-off-8    	     248	   5839196 ns/op	    8144 B/op	     173 allocs/op
+BenchmarkPaintText56/cache-off-8    	     228	   4999950 ns/op	    8144 B/op	     173 allocs/op
+BenchmarkPaintText56/cache-off-8    	     238	   4664539 ns/op	    8144 B/op	     173 allocs/op
+BenchmarkPaintText56/cache-off-8    	     250	   4986774 ns/op	    8144 B/op	     173 allocs/op
+BenchmarkPaintText56/cache-off-8    	     238	   5182190 ns/op	    8144 B/op	     173 allocs/op
+BenchmarkPaintText56/cache-off-8    	     254	   4893039 ns/op	    8144 B/op	     173 allocs/op
+BenchmarkPaintText56/cache-off-8    	     247	   5035331 ns/op	    8144 B/op	     173 allocs/op
+BenchmarkPaintText56/cache-off-8    	     213	   6475591 ns/op	    8144 B/op	     173 allocs/op
+BenchmarkPaintText56/cache-off-8    	     176	   6752576 ns/op	    8144 B/op	     173 allocs/op
+BenchmarkPaintText56/cache-off-8    	     218	   5335025 ns/op	    8144 B/op	     173 allocs/op
+PASS
+ok  	github.com/energye/lcl/wg/raster/gdi	50.970s
+
+# cmd: go test -run ^$ -bench BenchmarkLayoutText56 -benchmem -count=10 ./wg/text
+goos: windows
+goarch: amd64
+pkg: github.com/energye/lcl/wg/text
+cpu: Intel(R) Xeon(R) CPU E3-1231 v3 @ 3.40GHz
+BenchmarkLayoutText56-8   	   21621	     56121 ns/op	   34496 B/op	     504 allocs/op
+BenchmarkLayoutText56-8   	   20805	     55904 ns/op	   34496 B/op	     504 allocs/op
+BenchmarkLayoutText56-8   	   21661	     58232 ns/op	   34496 B/op	     504 allocs/op
+BenchmarkLayoutText56-8   	   21402	     59430 ns/op	   34496 B/op	     504 allocs/op
+BenchmarkLayoutText56-8   	   20617	     73726 ns/op	   34496 B/op	     504 allocs/op
+BenchmarkLayoutText56-8   	   20935	     57656 ns/op	   34496 B/op	     504 allocs/op
+BenchmarkLayoutText56-8   	   20768	     57861 ns/op	   34496 B/op	     504 allocs/op
+BenchmarkLayoutText56-8   	   21718	     57076 ns/op	   34496 B/op	     504 allocs/op
+BenchmarkLayoutText56-8   	   21320	     56079 ns/op	   34496 B/op	     504 allocs/op
+BenchmarkLayoutText56-8   	   20445	     56839 ns/op	   34496 B/op	     504 allocs/op
+PASS
+ok  	github.com/energye/lcl/wg/text	18.220s

@@ -46,6 +46,14 @@ func init() {
 	dpRangeTime.Placeholder = "起日"
 	dpRangeTime.Placeholder2 = "止日"
 
+	// 区间卡无初始值：清空 NewDatePicker 的"今天"默认值，并注入固定
+	// "今天"（2026-11-01）——面板默认月与今天高亮不随系统日期漂移
+	// （Calendar.Now 同款可测性；审计用例以 2026-11 为准）。
+	fixedNow := func() time.Time { return time.Date(2026, 11, 1, 9, 0, 0, 0, time.Local) }
+	dpRange.Value = time.Time{}
+	dpRange.Now = fixedNow
+	dpRangeTime.Now = fixedNow
+
 	// 时间联动卡（antd showTime）：面板底部时/分两列+确定，选日期不关面板。
 	dpTime.Value = time.Date(2026, 11, 18, 9, 30, 0, 0, time.Local)
 	dpTime.ShowTime = true

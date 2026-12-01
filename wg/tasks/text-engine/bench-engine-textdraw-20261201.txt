@@ -1,0 +1,32 @@
+# 07-TEXT-ENGINE phase2: engine text channel (textdraw)
+# date: 2026-12-01T00:22:44+08:00
+# go: go version go1.21.4 windows/amd64
+# env: windows/amd64 cpus=8
+# scene: 1440x880, 4x14=56 lines, 13px mixed CJK/Latin label
+# cmd: go test -run ^$ -bench BenchmarkPaintText56 -benchmem -count=10 ./wg/raster/textdraw
+goos: windows
+goarch: amd64
+pkg: github.com/energye/lcl/wg/raster/textdraw
+cpu: Intel(R) Xeon(R) CPU E3-1231 v3 @ 3.40GHz
+BenchmarkPaintText56/cold-8         	     500	   2363757 ns/op	 5182560 B/op	     437 allocs/op
+BenchmarkPaintText56/cold-8         	     488	   2308731 ns/op	 5182564 B/op	     437 allocs/op
+BenchmarkPaintText56/cold-8         	     531	   2264647 ns/op	 5182560 B/op	     437 allocs/op
+BenchmarkPaintText56/cold-8         	     519	   2279648 ns/op	 5182561 B/op	     437 allocs/op
+BenchmarkPaintText56/cold-8         	     535	   2318810 ns/op	 5182560 B/op	     437 allocs/op
+BenchmarkPaintText56/cold-8         	     505	   2275289 ns/op	 5182560 B/op	     437 allocs/op
+BenchmarkPaintText56/cold-8         	     525	   2464588 ns/op	 5182560 B/op	     437 allocs/op
+BenchmarkPaintText56/cold-8         	     543	   2280311 ns/op	 5182561 B/op	     437 allocs/op
+BenchmarkPaintText56/cold-8         	     496	   2301318 ns/op	 5182560 B/op	     437 allocs/op
+BenchmarkPaintText56/cold-8         	     516	   2312770 ns/op	 5182560 B/op	     437 allocs/op
+BenchmarkPaintText56/cache-on-8     	    1120	   1106675 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	     979	   1091947 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	    1042	   1126427 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	    1094	   1123859 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	    1093	   1126872 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	    1099	   1158878 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	    1021	   1129492 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	    1096	   1135499 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	    1040	   1155615 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPaintText56/cache-on-8     	    1070	   1131208 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/energye/lcl/wg/raster/textdraw	28.131s

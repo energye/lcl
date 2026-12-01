@@ -1,12 +1,11 @@
 //go:build windows
 
-// Package gdi 是 GDI 光栅后端：几何对照（A/B）与文字回放的通道。
+// Package gdi 是 GDI 几何对照后端（--render-matrix 的 ≤1px 断言与
+// WG_AA=0 性能参照）。
 //
-// 两个职责要分清：
-//   - **几何对照**：软件后端是主路径，GDI 提供"无抗锯齿"的硬边参照，
-//     用来验证形状位置（--render-matrix 的 ≤1px 断言）与做性能对照（WG_AA=0）。
-//   - **文字回放**：字形必须由 GDI 在设备空间画到最终 DIB 上，才能保留
-//     ClearType（C6/C24）。这条通道与形状光栅无关，两个后端都走它。
+// 文字不经过本包：07-TEXT-ENGINE.md 迁移后由 raster/textdraw 的引擎
+// 字形图集绘制（C6/C24）。本包只做形状：软件后端是主路径，GDI 提供
+// "无抗锯齿"的硬边参照。
 //
 // 能力边界：GDI 没有抗锯齿，Polygon 使用奇偶填充，不支持渐变与任意变换矩阵
 // （本包在 Go 侧先把路径扁平化并变换，再交给 GDI，因此变换是支持的，
@@ -17,7 +16,6 @@ import (
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/raster"
 	"github.com/energye/lcl/wg/render"
-	"github.com/energye/lcl/wg/text"
 )
 
 // Backend 是 GDI 形状后端。
@@ -60,7 +58,7 @@ func (b *Backend) Name() string { return "gdi" }
 // Caps 实现 raster.Backend。
 func (b *Backend) Caps() raster.Caps { return b.caps }
 
-// TextOps 返回上次 Draw 遇到的文字指令数（这些指令由 TextPass 执行）。
+// TextOps 返回上次 Draw 遇到的文字指令数（文字由引擎通道执行，这里只计数）。
 func (b *Backend) TextOps() int { return b.textOps }
 
 // Draw 实现 raster.Backend：把形状画进内部 DIB，再转成像素写入 dst。
@@ -215,6 +213,3 @@ func (b *Backend) Close() {
 		b.dib = nil
 	}
 }
-
-// 确保 text 包被引用（FontHandle 在 text.go 中使用；这里显式声明依赖方向）。
-var _ = text.DefaultFont

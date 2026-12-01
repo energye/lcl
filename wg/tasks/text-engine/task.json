@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "text-engine",
+  "title": "文字子系统引擎化：typesetting 排版 + 引擎字形光栅",
+  "component": "Text",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "wg/text 无 gdi32/user32/syscall，SystemUIFont 上移 host；wg/raster/gdi 无文字回放/缓存/FontHandle",
+    "typesetting 作为本库代码入库（无嵌套 go.mod），被 text 引用并纳入构建与门禁",
+    "删除 measure_other.go；darwin/linux/android/ios 交叉编译通过，headless golden 按平台基线通过",
+    "平台输入收敛为 UIFamily/DPIScale/FontCacheDir 三参数（有默认值），text 无 GOOS 分支（iOS 字体发现单列例外）",
+    "LayoutText/DrawText/Measure 签名不变，DIP 与 rune 偏移保留；排版变化重录 golden 并逐窗 audit 差异≤阈值",
+    "C6/C24 改写为引擎字形图集可参与离屏合成与变换；assert_m1 同步，不保留 GDI 回放保 ClearType",
+    "先归档 56 行整屏旧基线；迁移后文字通道中位数≤3ms，--bench 各项不劣化",
+    "Windows 全量门禁全绿（108 窗 audit/golden/bench/selftest/wg-diag 全矩阵）；迁移期保留 GDI 可切换，全绿后删除",
+    "验收口径与阶段计划以 docs/wg-engine/07-TEXT-ENGINE.md 为准"
+  ],
+  "specs": [
+    "wg/examples/text-layout/spec.json"
+  ],
+  "probes": [
+    "text-engine"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/text-engine/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-0bf80e0e6dbcebdeaf808b7df9e1027438fe01c6.json",
+    "verifiedTree": "e8258ea7d22751633578b14029407da5024cad70"
+  },
+  "createdAt": "2026-11-30T23:41:30.9259133+08:00",
+  "updatedAt": "2026-12-01T10:02:19.6076001+08:00",
+  "closedAt": "2026-12-01T10:02:19.6076001+08:00"
+}

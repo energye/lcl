@@ -17,7 +17,7 @@ func main() {
 	launcher.Main(doc.Meta{
 		ID: "text-layout", Title: "文本排版与测量", Group: doc.GroupVisual,
 		What: []string{
-			"text 包只排版不画字：LayoutText 产出 Layout，字形由 GDI 通道回放保 ClearType（C6/C24）",
+			"text 包只排版不画字：LayoutText 产出 Layout（typesetting 整形 + UAX14 断行），字形由引擎图集绘制（07-TEXT-ENGINE）",
 			"排版选项：MaxWidth 换行 / MaxLines 限行 / Ellipsis 省略；偏移统一按 rune 计算",
 			"Measure 测量 + Font.WithWeight/WithSize/WithFamily 派生字体",
 		},

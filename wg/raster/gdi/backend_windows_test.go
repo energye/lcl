@@ -9,7 +9,6 @@ import (
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/raster"
 	"github.com/energye/lcl/wg/render"
-	"github.com/energye/lcl/wg/text"
 )
 
 func recDL(fn func(c *render.Recorder)) *render.DisplayList {
@@ -88,67 +87,5 @@ func TestBackendStrokeWidth(t *testing.T) {
 	got := raster.AlphaBounds(dst)
 	if math.Abs(float64(got.H())-4) > 1.5 {
 		t.Fatalf("GDI 线高 = %v，期望约 4", got.H())
-	}
-}
-
-func TestTextPassDrawsPixels(t *testing.T) {
-	d := NewDIB(200, 60, 24)
-	if d == nil {
-		t.Skip("当前会话没有 GDI")
-	}
-	defer d.Delete()
-	d.Clear(0x00FFFFFF)
-
-	l := text.LayoutText("Hello 你好", text.DefaultFont(16), text.Options{})
-	dl := recDL(func(c *render.Recorder) {
-		c.DrawText(l, geom.Pt(4, 4), geom.RGBA(0, 0, 0))
-	})
-	n := TextPass(d, dl, geom.RectXYWH(0, 0, 200, 60))
-	if n == 0 {
-		t.Fatal("TextPass 未报告绘制行数")
-	}
-	d.Flush()
-
-	// 统计非白像素：文字必须真的落到 DIB 上
-	dark := 0
-	for y := 0; y < d.H; y++ {
-		row := d.Row(y)
-		for x := 0; x < d.W; x++ {
-			px := row[x*3:]
-			if px[0] < 200 || px[1] < 200 || px[2] < 200 {
-				dark++
-			}
-		}
-	}
-	if dark < 20 {
-		t.Fatalf("文字像素过少: %d", dark)
-	}
-}
-
-func TestTextPassRespectsClip(t *testing.T) {
-	d := NewDIB(200, 60, 24)
-	if d == nil {
-		t.Skip("当前会话没有 GDI")
-	}
-	defer d.Delete()
-	d.Clear(0x00FFFFFF)
-
-	l := text.LayoutText("Clipped Text", text.DefaultFont(16), text.Options{})
-	// 把裁剪限制在左半部分，只画第一行的一半
-	dl := recDL(func(c *render.Recorder) {
-		c.ClipRect(geom.RectXYWH(0, 0, 30, 60))
-		c.DrawText(l, geom.Pt(0, 2), geom.RGBA(0, 0, 0))
-	})
-	TextPass(d, dl, geom.RectXYWH(0, 0, 200, 60))
-	d.Flush()
-
-	for y := 0; y < d.H; y++ {
-		row := d.Row(y)
-		for x := 35; x < d.W; x++ {
-			px := row[x*3:]
-			if px[0] < 200 {
-				t.Fatalf("裁剪失效：(%d,%d) 出现文字像素", x, y)
-			}
-		}
 	}
 }

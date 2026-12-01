@@ -12,7 +12,10 @@ import (
 // 为什么不用 lcl.ICanvas：
 //   - gdi 后端必须在无窗口环境（CI、golden、--render-matrix）工作，
 //     而 LCL 的 Canvas 依赖其运行时与窗口生命周期；
-//   - 文字回放需要精确控制 DIB 格式与裁剪（C24），直接调 API 更可控。
+//   - 几何对照需要精确控制 DIB 格式与裁剪（--render-matrix 的 ≤1px 断言）。
+//
+// 文字不再经过本包：07-TEXT-ENGINE.md 迁移后由 raster/textdraw 的引擎
+// 字形图集绘制。本包只保留形状光栅的对照后端。
 //
 // 所有句柄都由本文件创建与释放，遵循"谁创建谁释放"（C21 的视图→位图→池
 // 顺序在 composite 层体现，这里只管位图与 DC）。
@@ -27,35 +30,22 @@ var (
 	procDeleteDC           = gdi32.NewProc("DeleteDC")
 	procGdiFlush           = gdi32.NewProc("GdiFlush")
 
-	procSetPixel   = gdi32.NewProc("SetPixel")
-	procPatBlt     = gdi32.NewProc("PatBlt")
-	procPolygon    = gdi32.NewProc("Polygon")
-	procPolyline   = gdi32.NewProc("Polyline")
-	procCreatePen  = gdi32.NewProc("CreatePen")
+	procSetPixel    = gdi32.NewProc("SetPixel")
+	procPatBlt      = gdi32.NewProc("PatBlt")
+	procPolygon     = gdi32.NewProc("Polygon")
+	procPolyline    = gdi32.NewProc("Polyline")
+	procCreatePen   = gdi32.NewProc("CreatePen")
 	procCreateBrush = gdi32.NewProc("CreateSolidBrush")
 
-	procSetBkMode       = gdi32.NewProc("SetBkMode")
-	procSetTextColor    = gdi32.NewProc("SetTextColor")
-	procSetTextAlign    = gdi32.NewProc("SetTextAlign")
-	procExtTextOutW     = gdi32.NewProc("ExtTextOutW")
-	procGetTextExtentPt = gdi32.NewProc("GetTextExtentPoint32W")
-	procIntersectClip   = gdi32.NewProc("IntersectClipRect")
-	procSaveDC          = gdi32.NewProc("SaveDC")
-	procRestoreDC       = gdi32.NewProc("RestoreDC")
+	procIntersectClip = gdi32.NewProc("IntersectClipRect")
+	procSaveDC        = gdi32.NewProc("SaveDC")
+	procRestoreDC     = gdi32.NewProc("RestoreDC")
 )
 
 const (
 	dibRGBColors = 0
 	psSolid      = 0
 	patCopy      = 0x00F00021
-	transparent  = 1
-	taLeft       = 0
-	taBaseline   = 24
-	// ETO_CLIPPED = 0x0004：按 ExtTextOutW 的 lpRect 裁剪输出。
-	// 注意不是 0x0100——这里曾写错，靠外层的 SaveDC+IntersectClipRect 兜住了裁剪，
-	// 于是每段文字多付 3 次 GDI 调用；改成真正的 ETO_CLIPPED 后可以省掉那 3 次。
-	etoClipped   = 0x0004
-	etoOpaque    = 0x0002
 )
 
 // bitmapInfoHeader 对应 BITMAPINFOHEADER（40 字节）。
@@ -76,11 +66,6 @@ type bitmapInfoHeader struct {
 // point 对应 POINT。
 type point struct {
 	X, Y int32
-}
-
-// rect 对应 RECT。
-type rect struct {
-	Left, Top, Right, Bottom int32
 }
 
 // DIB 是一块 GDI 位图及其内存 DC（top-down，行序与 Go 切片一致）。

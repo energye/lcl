@@ -10,6 +10,7 @@ import (
 	"github.com/energye/lcl/wg/raster"
 	"github.com/energye/lcl/wg/raster/gdi"
 	"github.com/energye/lcl/wg/raster/software"
+	"github.com/energye/lcl/wg/raster/textdraw"
 	"github.com/energye/lcl/wg/render"
 	"github.com/energye/lcl/wg/text"
 )
@@ -121,35 +122,38 @@ func assertInPlaceAA() error {
 	return nil
 }
 
-// ── C6 文字回放：必须走 GDI 且落在 24bpp 目标上 ────────────────────
+// ── C6 文字由引擎字形图集绘制 ──────────────────────────────────────
 
 func assertTextReplay() error {
-	d := gdi.NewDIB(160, 40, 24)
-	if d == nil {
-		return nil // 无 GDI 环境跳过
+	const w, h = 160, 40
+	dst := raster.NewBacking(w, h)
+	if dst == nil {
+		return fmt.Errorf("分配失败")
 	}
-	defer d.Delete()
-	d.Clear(0x00FFFFFF)
+	dst.Fill(geom.RGBA(255, 255, 255))
 
 	l := text.LayoutText("WG Engine 文字", text.DefaultFont(14), text.Options{})
 	dl := recordDL(func(c *render.Recorder) {
 		c.DrawText(l, geom.Pt(2, 2), geom.RGBA(0, 0, 0))
 	})
-	if n := gdi.TextPass(d, dl, geom.RectXYWH(0, 0, 160, 40)); n == 0 {
+	p := textdraw.New()
+	if n := p.PaintText(dst, dl, geom.RectXYWH(0, 0, w, h)); n == 0 {
 		return fmt.Errorf("文字通道未绘制任何行")
 	}
-	d.Flush()
 	dark := 0
-	for y := 0; y < d.H; y++ {
-		row := d.Row(y)
-		for x := 0; x < d.W; x++ {
-			if row[x*3] < 200 {
+	for y := 0; y < h; y++ {
+		row := dst.Row(y)
+		for x := 0; x < w; x++ {
+			if row[x]>>24 != 0 && row[x]&0xFF < 200 {
 				dark++
 			}
 		}
 	}
 	if dark < 10 {
-		return fmt.Errorf("文字未落到 DIB 上（黑像素 %d）", dark)
+		return fmt.Errorf("文字未落到画面上（暗像素 %d）", dark)
+	}
+	if hits, misses, bytes := p.TextCacheStats(); misses == 0 || bytes <= 0 {
+		return fmt.Errorf("字形图集未生效（hits=%d misses=%d bytes=%d）", hits, misses, bytes)
 	}
 	return nil
 }
@@ -389,28 +393,30 @@ func assertDisplayListImmutable() error {
 	return nil
 }
 
-// ── C24 文字设备空间回放并裁剪 ───────────────────────────────────
+// ── C24 文字在合成阶段绘制并受裁剪 ────────────────────────────────
 
 func assertTextClipped() error {
-	d := gdi.NewDIB(200, 40, 24)
-	if d == nil {
-		return nil
+	const w, h = 200, 40
+	dst := raster.NewBacking(w, h)
+	if dst == nil {
+		return fmt.Errorf("分配失败")
 	}
-	defer d.Delete()
-	d.Clear(0x00FFFFFF)
+	dst.Fill(geom.RGBA(255, 255, 255))
 
 	l := text.LayoutText("Clipped Text Sample", text.DefaultFont(14), text.Options{})
 	dl := recordDL(func(c *render.Recorder) {
 		c.ClipRect(geom.RectXYWH(0, 0, 24, 40))
 		c.DrawText(l, geom.Pt(0, 2), geom.RGBA(0, 0, 0))
 	})
-	gdi.TextPass(d, dl, geom.RectXYWH(0, 0, 200, 40))
-	d.Flush()
-	for y := 0; y < d.H; y++ {
-		row := d.Row(y)
-		for x := 28; x < d.W; x++ {
-			if row[x*3] < 200 {
-				return fmt.Errorf("裁剪外 (%d,%d) 出现文字像素", x, y)
+	p := textdraw.New()
+	if n := p.PaintText(dst, dl, geom.RectXYWH(0, 0, w, h)); n == 0 {
+		return fmt.Errorf("文字通道未绘制任何行")
+	}
+	for y := 0; y < h; y++ {
+		row := dst.Row(y)
+		for x := 28; x < w; x++ {
+			if row[x] != 0xFFFFFFFF {
+				return fmt.Errorf("裁剪外 (%d,%d) 出现文字像素 %08X", x, y, row[x])
 			}
 		}
 	}

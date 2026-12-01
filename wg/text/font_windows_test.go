@@ -2,28 +2,19 @@
 
 package text
 
-import (
-	"math"
-	"testing"
-)
+import "testing"
 
-// TestDefaultLineHeightUsesFontMetrics 断言默认行高来自平台字体度量
-// （ascent+descent+leading），而不是固定倍数——行盒必须装下整个字形
-// 单元，否则 GDI 按行盒裁剪时会把降部切掉。
-func TestDefaultLineHeightUsesFontMetrics(t *testing.T) {
+// TestDefaultFontResolvesCJK 断言默认 UI 字体在 Windows 上能解析中文字形
+// （平台输入缺省时用内置 "Microsoft YaHei UI"）。
+func TestDefaultFontResolvesCJK(t *testing.T) {
 	f := DefaultFont(14)
-	m := metricsOf(f)
-	if m.ascent <= 0 || m.descent <= 0 {
-		t.Fatalf("GDI 字体度量为空: %+v", m)
+	l := LayoutText("中A文b", f, Options{})
+	if len(l.Lines) != 1 || len(l.Lines[0].Glyphs) == 0 {
+		t.Fatalf("默认字体没有产出字形: %+v", l.Lines)
 	}
-	l := LayoutText("国Ag", f, Options{})
-	if want := m.ascent + m.descent + m.leading; math.Abs(float64(l.LineHeight-want)) > 0.01 {
-		t.Fatalf("默认行高 %v，期望字体度量 %v", l.LineHeight, want)
-	}
-	if math.Abs(float64(l.Lines[0].Baseline-m.ascent)) > 0.01 {
-		t.Fatalf("基线 %v，期望 ascent %v", l.Lines[0].Baseline, m.ascent)
-	}
-	if l.Size.H < m.ascent+m.descent-0.01 {
-		t.Fatalf("行盒高 %v 装不下字形单元 %v", l.Size.H, m.ascent+m.descent)
+	for i, g := range l.Lines[0].Glyphs {
+		if g.Face == nil || g.GID == 0 {
+			t.Fatalf("字形 %d 未解析到中文字形（face=%v gid=%d）", i, g.Face, g.GID)
+		}
 	}
 }

@@ -86,9 +86,8 @@ func TestProbeTextCache(t *testing.T) {
 	if median > 16*time.Millisecond {
 		t.Fatalf("整屏重绘帧中位 %v，阈值 16ms", median)
 	}
-	// 文字通道成本 = 命中回放的纯 Go 混合（命中率 99.9%，GDI 仅首次 miss）。
-	// 1.27M px² 整屏回放实测 2~3ms 波动；阈值 4ms 保留回归检测力
-	//（修复前 GDI 每帧重光栅 ~5ms，退化会明显超 4ms）。
+	// 文字通道成本 = 图集命中回放的纯 Go 混合（首帧 miss 后命中率≈100%）。
+	// 1.27M px² 整屏回放实测 2~3ms 波动；阈值 4ms 保留回归检测力。
 	if avgText > 4*time.Millisecond {
 		t.Fatalf("文字通道平均 %v，阈值 4ms", avgText)
 	}

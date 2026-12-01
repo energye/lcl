@@ -109,8 +109,28 @@ func runSteps(ctx context.Context, root, logDir string, stdout, stderr io.Writer
 }
 
 func baseSteps() []StepSpec {
+	// 纯 Go 核心（不含 host/lcl/purego）：android/ios 的交叉编译范围
+	// （07-TEXT-ENGINE.md T3）。linux/darwin 编译 ./wg/... 全量。
+	core := []string{
+		"./wg/geom", "./wg/render", "./wg/raster", "./wg/raster/software",
+		"./wg/raster/textdraw", "./wg/text", "./wg/composite", "./wg/scene",
+		"./wg/input", "./wg/ui", "./wg/widgets", "./wg/widgets/chart",
+		"./wg/overlay", "./wg/frame", "./wg/theme",
+	}
+	cross := func(id, goos, goarch string, pkg ...string) StepSpec {
+		return StepSpec{
+			ID:      id,
+			Args:    append([]string{"go", "build"}, pkg...),
+			Env:     []string{"GOOS=" + goos, "GOARCH=" + goarch, "CGO_ENABLED=0"},
+			Timeout: 10 * time.Minute,
+		}
+	}
 	return []StepSpec{
 		{ID: "build", Args: []string{"go", "build", "./wg/..."}, Timeout: 10 * time.Minute},
+		cross("crossbuild-linux", "linux", "amd64", "./wg/..."),
+		cross("crossbuild-darwin", "darwin", "arm64", "./wg/..."),
+		cross("crossbuild-android", "android", "arm64", core...),
+		cross("crossbuild-ios", "ios", "arm64", core...),
 		{ID: "vet", Args: []string{"go", "vet", "./wg/..."}, Timeout: 10 * time.Minute},
 		{ID: "checkdeps", Args: []string{"go", "run", "./wg/internal/checkdeps"}, Timeout: 5 * time.Minute},
 		{ID: "test", Args: []string{"go", "test", "-count=1", "./wg/..."}, Timeout: 15 * time.Minute},

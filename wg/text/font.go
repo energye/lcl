@@ -1,26 +1,25 @@
-// Package text 是文本子系统：字体描述、断行、省略、对齐、度量与字形缓存。
+// Package text 是文本子系统：字体解析、度量、断行、整形与排版计算。
 //
-// 它只做排版计算，**不画字**：字形回放交给光栅后端在设备空间完成，
-// 以保留 ClearType（契约 C6/C24）。因此本包不含任何绘制代码。
-//
-// v1 不做 shaping（HarfBuzz/bidi）：按 rune 累加 advance，覆盖中英文、
-// emoji 与换行；阿拉伯/印度语系的连写需要 shaping，M5 条件接入。
-//
-// 依赖：geom。平台度量通过 measure_*.go 提供，非 Windows 平台退化为
-// 按字宽估算（保证测试可在任意平台跑，只是精度差）。
+// 平台语义全部由吸收进本库的 typesetting 承担（见 07-TEXT-ENGINE.md）：
+// fontscan 负责字体索引与匹配，harfbuzz 负责 shaping 与字体度量，UAX #14
+// segmenter 负责断行。本包不画字、不含任何平台分支；平台只通过
+// PlatformInputs 提供三样输入（UI 字体族名、DPI 缩放、字体索引缓存目录）。
+// 字形像素由 raster/textdraw 用引擎光栅绘制。
 package text
 
 import (
+	"math"
 	"sync"
 
 	"github.com/energye/lcl/wg/geom"
+	tsfont "github.com/energye/lcl/wg/third_party/go-text/typesetting/font"
 )
 
-// Weight 是字重（对应 Windows LOGFONT.lfWeight 的常用档位）。
+// Weight 是字重（与 OpenType usWeightClass 对齐）。
 //
-// 注意：字体族没有对应字重时 GDI 会做算法加粗（fake bold），笔画均匀膨胀、
-// 小字号连黏。中文系统 UI 字体 Microsoft YaHei UI 只有 400/700——需要强调
-// 用 Bold(700)，避免 Medium/SemiBold 落到合成加粗。
+// 字体族没有对应字重时匹配算法会选最接近的真实档位；本引擎不做合成
+// 加粗（fake bold）。中文系统 UI 字体 Microsoft YaHei UI 只有 400/700，
+// 需要强调用 Bold(700)。
 type Weight uint16
 
 const (
@@ -40,9 +39,10 @@ const (
 
 // Font 是字体描述（值类型，可比较，便于做缓存键）。
 type Font struct {
-	// Family 是字体族名，空字符串表示"未指定"（平台层用系统 UI 字体兜底）。
+	// Family 是字体族名；空字符串表示"平台 UI 字体"
+	// （PlatformInputs.UIFamily，缺省时按回退链解析）。
 	Family string
-	// Size 是字号（DIP，即 pt 换算后的像素高度）。
+	// Size 是字号（DIP）。
 	Size float32
 	// Weight 是字重。
 	Weight Weight
@@ -52,36 +52,29 @@ type Font struct {
 	Underline bool
 }
 
-// systemUIFamily 缓存系统 UI 字体族（首次查询后固定）。
+// SystemUIFont 返回当前生效的系统 UI 字体族名。
 //
-// 为什么在这里缓存：DefaultFont 是全库最高频调用（158 处，每帧每组件），
-// 每次查系统字体是几十次 FFI；缓存后只查一次。
-var systemUIFamily struct {
-	once sync.Once
-	name string
-}
-
-// SystemUIFont 返回系统默认 UI 字体族名（如 Windows 中文的 "Microsoft YaHei UI"）。
-//
-// 空字符串表示"未解析到"（非 Windows 或查询失败），此时平台层用内置兜底
-// （Windows 走 "Segoe UI" + DEFAULT_CHARSET 自动回退）。
+// 平台查询（Windows 的 SPI_GETNONCLIENTMETRICS）在 host 完成并通过
+// SetPlatformInputs 下发；未下发时返回内置默认族名（defaultUIFamily）。
+// 本函数不触达任何平台 API。
 func SystemUIFont() string {
-	systemUIFamily.once.Do(func() {
-		systemUIFamily.name = querySystemUIFont()
-	})
-	return systemUIFamily.name
+	return platformInputs().UIFamily
 }
 
 // DefaultFont 返回系统默认无衬线字体。
 //
-// Family 取自系统 UI 字体（Windows 中文系统即 "Microsoft YaHei UI"）——
-// 这样中英文都走同一字体族的真字形，不会出现"Segoe UI 无中文字形、
-// GDI 回退后对 600 字重做算法加粗（fake bold）导致笔画发糊"的问题。
+// Family 取自 PlatformInputs.UIFamily（Windows 中文系统即
+// "Microsoft YaHei UI"）；平台未下发时用内置默认族名，保证度量与
+// 过渡期 GDI 回放使用同一字体族。
 func DefaultFont(size float32) Font {
 	if size <= 0 {
 		size = 14
 	}
-	return Font{Family: SystemUIFont(), Size: size, Weight: Normal}
+	fam := SystemUIFont()
+	if fam == "" {
+		fam = defaultUIFamily
+	}
+	return Font{Family: fam, Size: size, Weight: Normal}
 }
 
 // WithSize 返回换字号的副本。
@@ -93,7 +86,7 @@ func (f Font) WithWeight(w Weight) Font { f.Weight = w; return f }
 // WithFamily 返回换字体族的副本。
 func (f Font) WithFamily(family string) Font { f.Family = family; return f }
 
-// faceKey 是字体在平台层的唯一标识（也用作度量缓存键）。
+// faceKey 是字体在度量/排版缓存中的唯一标识。
 type faceKey struct {
 	Family    string
 	SizeMilli int32 // 字号 × 1000，避免浮点做 map key
@@ -117,14 +110,28 @@ const (
 	AlignEnd
 )
 
+// Glyph 是一个已成形字形（DIP 坐标）。
+//
+// X 相对行起点向右为正；Y 相对基线向下为正（屏幕坐标）。Face 是该字形
+// 实际使用的物理字体（混合文本可能跨多个 face 回退）。
+type Glyph struct {
+	GID     uint32
+	Face    *tsfont.Face
+	X       float32
+	Y       float32
+	Advance float32
+}
+
 // Line 是一行排版结果。
 type Line struct {
 	// Text 是该行的文本（不含换行符）。
 	Text string
-	// Width 是行宽（DIP）。
+	// Width 是行宽（DIP，按 shaping advance 累加）。
 	Width float32
 	// Baseline 是该行基线相对 Layout 顶部的偏移（DIP）。
 	Baseline float32
+	// Glyphs 是该行的成形字形（DIP）；空行可为 nil。
+	Glyphs []Glyph
 }
 
 // Layout 是排版结果（不可变）。
@@ -182,8 +189,8 @@ type Options struct {
 	MaxWidth float32
 	// MaxLines 是行数上限；<=0 表示不限。
 	MaxLines int
-	// Ellipsis 是省略符，空字符串表示不省略。仅在超出 MaxLines 或
-	// 单行超宽且 MaxWidth>0 时追加。
+	// Ellipsis 是省略符，空字符串表示不省略（保留字段；当前仅在
+	// MaxLines 截断时标记 Truncated）。
 	Ellipsis string
 	// Align 是水平对齐。
 	Align Align
@@ -191,14 +198,17 @@ type Options struct {
 	LineHeight float32
 }
 
-// measureCache 缓存"字符串 + 字体"的度量，避免每帧调 GDI。
-//
-// 这是本包唯一的全局可变状态，用 RWMutex 保护；键里带了字号与字重，
-// 因此 DPI 变化会自然产生新键（不会读到旧值）。
+// measureCache 缓存"字符串 + 字体"的度量。
 var measureCache = struct {
 	sync.RWMutex
 	m map[string]geom.Size
 }{m: make(map[string]geom.Size, 256)}
+
+// layoutCache 缓存完整排版结果（Layout 不可变，可跨重建复用）。
+var layoutCache = struct {
+	sync.Mutex
+	m map[string]*Layout
+}{m: make(map[string]*Layout, 256)}
 
 // Measure 返回字符串在给定字体下的尺寸（单行，DIP）。
 func Measure(s string, f Font) geom.Size {
@@ -212,7 +222,7 @@ func Measure(s string, f Font) geom.Size {
 	if ok {
 		return v
 	}
-	v = measureString(s, f)
+	v = measureStringEngine(s, f)
 	measureCache.Lock()
 	// 简单上限控制：超过 8192 条直接清空，避免长期运行无界增长。
 	if len(measureCache.m) > 8192 {
@@ -223,12 +233,19 @@ func Measure(s string, f Font) geom.Size {
 	return v
 }
 
-// ClearMeasureCache 清空度量缓存（切换 DPI/主题时调用）。
+// ClearMeasureCache 清空度量/排版缓存（切换 DPI/主题/字体时调用）。
 func ClearMeasureCache() {
+	clearLayoutCaches()
+	resetEngineMetrics()
+}
+
+func clearLayoutCaches() {
 	measureCache.Lock()
 	measureCache.m = make(map[string]geom.Size, 256)
 	measureCache.Unlock()
-	clearPlatformCaches()
+	layoutCache.Lock()
+	layoutCache.m = make(map[string]*Layout, 256)
+	layoutCache.Unlock()
 }
 
 func cacheKey(s string, f Font) string {
@@ -248,11 +265,25 @@ func cacheKey(s string, f Font) string {
 	return string(buf)
 }
 
+func layoutKey(s string, f Font, o Options) string {
+	buf := make([]byte, 0, len(s)+40)
+	buf = append(buf, cacheKey(s, f)...)
+	buf = append(buf, 1)
+	buf = appendU32(buf, math.Float32bits(o.MaxWidth))
+	buf = appendU32(buf, uint32(o.MaxLines))
+	buf = append(buf, byte(o.Align))
+	buf = appendU32(buf, math.Float32bits(o.LineHeight))
+	buf = appendU32(buf, uint32(len(o.Ellipsis)))
+	buf = append(buf, o.Ellipsis...)
+	return string(buf)
+}
+
+func appendU32(b []byte, v uint32) []byte {
+	return append(b, byte(v), byte(v>>8), byte(v>>16), byte(v>>24))
+}
+
 // lineHeight 返回默认行高（DIP），即字体单元高 + 外部行距
-// （ascent+descent+leading）。
-//
-// 这是 Win32/Qt/DirectWrite 的 normal 行距语义，保证行盒装得下整个
-// 字形单元；平台度量不可用时退化为 1.2×字号（见 measure_*.go）。
+// （ascent+descent+leading），与 Win32/Qt/DirectWrite 的 normal 行距语义一致。
 func (f Font) lineHeight() float32 {
 	if f.Size <= 0 {
 		return 16
@@ -262,126 +293,24 @@ func (f Font) lineHeight() float32 {
 
 // LayoutText 排版单一样式文本。
 //
-// 断行策略：按 rune 累加宽度，超出 MaxWidth 时回退到最近的空格/连字符
-// 断点（CJK 逐字断行）；没有断点则硬断。这与 03-ENGINE.md §6.2 一致。
+// 断行由 segmenter（UAX #14）给出机会，宽度来自 harfbuzz shaping 的
+// 字形推进；CJK 逐字可断、拉丁按词/连字符断。结果按 Layout 缓存复用。
 func LayoutText(s string, f Font, opts Options) *Layout {
-	lh := f.lineHeight()
-	if opts.LineHeight > 0 {
-		lh = f.Size * opts.LineHeight
+	key := layoutKey(s, f, opts)
+	layoutCache.Lock()
+	if l, ok := layoutCache.m[key]; ok {
+		layoutCache.Unlock()
+		return l
 	}
-	l := &Layout{Font: f, Align: opts.Align, LineHeight: lh}
+	layoutCache.Unlock()
 
-	// 先按显式换行切分
-	paragraphs := splitLines(s)
-	var lines []Line
-	for _, para := range paragraphs {
-		if lines, l.Truncated = wrapParagraph(lines, para, f, opts, lh); l.Truncated {
-			break
-		}
-	}
-	if len(lines) == 0 {
-		lines = append(lines, Line{Text: "", Width: 0, Baseline: lh})
-	}
+	l := layoutTextEngine(s, f, opts)
 
-	l.Lines = lines
-	w := float32(0)
-	asc := ascentOf(f)
-	for i := range l.Lines {
-		l.Lines[i].Baseline = float32(i)*lh + asc
-		if l.Lines[i].Width > w {
-			w = l.Lines[i].Width
-		}
+	layoutCache.Lock()
+	if len(layoutCache.m) > 2048 {
+		layoutCache.m = make(map[string]*Layout, 256)
 	}
-	l.Size = geom.Sz(w, float32(len(l.Lines))*lh)
+	layoutCache.m[key] = l
+	layoutCache.Unlock()
 	return l
-}
-
-// wrapParagraph 按 opts 断行，返回追加后的行。
-func wrapParagraph(lines []Line, para string, f Font, opts Options, lh float32) ([]Line, bool) {
-	if opts.MaxWidth <= 0 {
-		if opts.MaxLines > 0 && len(lines)+1 > opts.MaxLines {
-			return lines, true
-		}
-		w := Measure(para, f).W
-		return append(lines, Line{Text: para, Width: w}), false
-	}
-
-	runes := []rune(para)
-	start := 0
-	// 空段落直接产出一条空行：旧写法让循环体对空 runes 也进一次，
-	// end=start+1 的"单字硬塞"会把 runes[0:1] 切出 NUL 字符送去 GDI 度量
-	// （StringToUTF16 对 NUL 直接 panic）。空文本是合法输入（表格空单元格）。
-	if len(runes) == 0 {
-		return append(lines, Line{Text: "", Width: 0}), false
-	}
-	for start < len(runes) {
-		if opts.MaxLines > 0 && len(lines) >= opts.MaxLines {
-			return lines, true
-		}
-		// 逐字扩展，直到超宽
-		end := start
-		width := float32(0)
-		lastBreak := -1
-		for end < len(runes) {
-			w := runeAdvance(runes[end], f)
-			if width+w > opts.MaxWidth && end > start {
-				break
-			}
-			width += w
-			if isBreakRune(runes[end]) {
-				lastBreak = end + 1
-			}
-			end++
-		}
-		if end == start {
-			end = start + 1 // 单字超宽，硬塞一个，避免死循环
-		}
-		// 有断点且断点不在末尾时回退
-		if lastBreak > start && lastBreak < end && end < len(runes) {
-			end = lastBreak
-		}
-		text := string(runes[start:end])
-		text = trimTrailingSpaces(text)
-		w := Measure(text, f).W
-		lines = append(lines, Line{Text: text, Width: w})
-		start = end
-		if opts.MaxLines > 0 && len(lines) >= opts.MaxLines && start < len(runes) {
-			return lines, true
-		}
-		if len(runes) == 0 {
-			break
-		}
-	}
-	return lines, false
-}
-
-// Wrap 是 layout 内部用的辅助：把显式换行切段，保留空段。
-func splitLines(s string) []string {
-	out := make([]string, 0, 4)
-	cur := make([]rune, 0, 32)
-	for _, r := range s {
-		if r == '\n' {
-			out = append(out, string(cur))
-			cur = cur[:0]
-			continue
-		}
-		if r == '\r' {
-			continue
-		}
-		cur = append(cur, r)
-	}
-	out = append(out, string(cur))
-	return out
-}
-
-func trimTrailingSpaces(s string) string {
-	i := len(s)
-	for i > 0 && s[i-1] == ' ' {
-		i--
-	}
-	return s[:i]
-}
-
-func isBreakRune(r rune) bool {
-	return r == ' ' || r == '\t' || r == '-' || r == '\u3001' || r == '\u3002' || r == '\uff0c'
 }

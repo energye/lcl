@@ -326,15 +326,14 @@ func (r *Recorder) DrawText(l *text.Layout, origin geom.Point, color geom.Color)
 		return
 	}
 	dev := r.matrix.MapPoint(origin)
-	scale := r.matrix.ScaleFactor()
-	// 绘制矩形的高度取 PaintHeight（行盒 ∪ 末行字形单元）：字形墨迹
-	// 低于行盒底部时（压缩行距）不能被行盒裁掉，与 CSS/Qt/Flutter 的
-	// "overflow 可见、只在祖先裁剪处裁"一致。
-	rect := geom.RectXYWH(dev.X, dev.Y, l.Size.W*scale, l.PaintHeight()*scale)
+	// 绘制矩形取变换后排版盒的轴对齐包围盒：旋转/斜切时不能再用
+	// "宽度×scale"（会把墨迹裁在包围盒外）。高度取 PaintHeight
+	// （行盒 ∪ 末行字形单元），与 CSS/Qt/Flutter 的 overflow 语义一致。
+	box := geom.RectXYWH(origin.X, origin.Y, l.Size.W, l.PaintHeight())
+	rect := r.matrix.MapRect(box)
 	if r.clipValid {
-		// 文字命令的 Rect 同时是"文字通道的裁剪矩形"：文字不在光栅后端回放，
-		// 而是由 GDI 在像素写回后按这条矩形裁剪（见 03-ENGINE.md §9）。
-		// 不在这里与录制期裁剪求交，ClipRect 之后的文字就会溢出裁剪区。
+		// 文字命令的 Rect 同时是文字通道的裁剪矩形；不在这里与录制期
+		// 裁剪求交，ClipRect 之后的文字就会溢出裁剪区。
 		rect = rect.Intersect(r.clip)
 	}
 	if !r.visible(rect) {

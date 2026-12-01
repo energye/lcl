@@ -12,6 +12,7 @@ import (
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/scene"
+	"github.com/energye/lcl/wg/text"
 )
 
 // ── LCL 事件绑定 ────────────────────────────────────────────────────
@@ -126,6 +127,13 @@ type Binder struct {
 
 // NewBinder 创建绑定器。
 func NewBinder(h *Host, sink EventSink) *Binder {
+	// 平台对文字子系统的输入：UI 字体族名 + DPI（第三参数缓存目录由
+	// text 取默认）。见 07-TEXT-ENGINE.md T4。
+	text.SetPlatformInputs(text.PlatformInputs{
+		UIFamily: SystemUIFont(),
+		DPIScale: h.Scale(),
+	})
+	text.Prewarm()
 	norm := NewNormalizer(NewDPI(h.Scale()))
 	r := NewRouter(norm, sink)
 	b := &Binder{host: h, norm: norm, router: r, form: h.Form(), sink: sink}
@@ -133,6 +141,7 @@ func NewBinder(h *Host, sink EventSink) *Binder {
 	// 只记录客户区尺寸；Surface 几何由容器在 c.mu 下应用（见 Host.SetClientSize）。
 	r.OnResize = func(w, hgt int) { b.host.SetClientSize(w, hgt) }
 	r.OnDPI = func(d DPI) {
+		text.SetDPIScale(d.Scale())
 		b.norm.SetDPI(d)
 		if ds, ok := b.sink.(DPISink); ok {
 			// 容器路径：c.mu 下重排 + 重建 + 全根失效（见 Container.DPIChanged）。

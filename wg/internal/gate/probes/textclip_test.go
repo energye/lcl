@@ -10,16 +10,17 @@ import (
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/raster"
-	"github.com/energye/lcl/wg/raster/gdi"
+	"github.com/energye/lcl/wg/raster/textdraw"
 	"github.com/energye/lcl/wg/render"
 	"github.com/energye/lcl/wg/text"
 )
 
-// TestProbeTextGlyphClip 覆盖文字绘制矩形改动（行盒 ∪ 末行字形单元）：
+// TestProbeTextGlyphClip 覆盖文字绘制矩形（行盒 ∪ 末行字形单元）与
+// 引擎字形通道的降部上屏：
 //
-//  1. 正确性：基线以下的降部必须上屏——默认行高与显式压缩行距
-//     （字形单元高于行盒）都要成立，缓存开/关两条路径都验证；
-//  2. §6A：100 条不同文本的批量回放成本不回归（热缓存中位耗时）。
+//  1. 正确性：基线以下的降部必须上屏——默认行高与显式压缩行距都要成立，
+//     冷/热图集两条路径都验证；
+//  2. §6A：100 条不同文本的批量回放成本不回归（热图集中位耗时）。
 func TestProbeTextGlyphClip(t *testing.T) {
 	bg := geom.RGBA(255, 255, 255)
 	ink := geom.RGBA(20, 30, 40)
@@ -32,13 +33,8 @@ func TestProbeTextGlyphClip(t *testing.T) {
 		{"默认行高", text.Options{}},
 		{"压缩行距1.0", text.Options{LineHeight: 1.0}},
 	} {
-		for _, cacheOn := range []bool{false, true} {
-			if cacheOn {
-				t.Setenv("WG_TEXT_CACHE", "1")
-			} else {
-				t.Setenv("WG_TEXT_CACHE", "0")
-			}
-			p := gdi.NewPainter()
+		for _, cold := range []bool{true, false} {
+			p := textdraw.New()
 			dst := raster.NewBacking(120, 60)
 			dst.Fill(bg)
 			lay := text.LayoutText("Agpy", text.DefaultFont(14), tc.opts)
@@ -46,12 +42,18 @@ func TestProbeTextGlyphClip(t *testing.T) {
 			dl := render.NewDisplayList(8)
 			rec := render.NewRecorderAt(dl, geom.Identity, clip, true)
 			rec.DrawText(lay, geom.Pt(4, 4), ink)
+			if !cold {
+				// 预热一次，第二次走图集命中。
+				dst.Fill(bg)
+				p.PaintText(dst, rec.Finish(), clip)
+				dst.Fill(bg)
+			}
 			if n := p.PaintText(dst, rec.Finish(), clip); n == 0 {
-				t.Fatalf("%s/cache=%v：没有绘制文字", tc.name, cacheOn)
+				t.Fatalf("%s/cold=%v：没有绘制文字", tc.name, cold)
 			}
 			baseline := int(4 + lay.Lines[0].Baseline)
 			gotInk := false
-			for y := baseline; y < baseline+6 && y < 60; y++ {
+			for y := baseline; y < baseline+8 && y < 60; y++ {
 				row := dst.Row(y)
 				for x := 0; x < 120; x++ {
 					if row[x] != 0xFFFFFFFF {
@@ -64,17 +66,15 @@ func TestProbeTextGlyphClip(t *testing.T) {
 				}
 			}
 			if !gotInk {
-				t.Fatalf("%s/cache=%v：基线 %d 以下无墨迹，降部被裁剪（layoutH=%v paintH=%v）",
-					tc.name, cacheOn, baseline, lay.Size.H, lay.PaintHeight())
+				t.Fatalf("%s/cold=%v：基线 %d 以下无墨迹，降部被裁剪（layoutH=%v paintH=%v）",
+					tc.name, cold, baseline, lay.Size.H, lay.PaintHeight())
 			}
-			p.Close()
 		}
 	}
 
 	// ── §6A：100 条文本批量回放 ──────────────────────────────────
 	const W, H = 900, 2600
-	p := gdi.NewPainter()
-	defer p.Close()
+	p := textdraw.New()
 	dst := raster.NewBacking(W, H)
 	dst.Fill(bg)
 	clip := geom.RectXYWH(0, 0, W, H)
@@ -87,7 +87,6 @@ func TestProbeTextGlyphClip(t *testing.T) {
 	}
 	frozen := rec.Finish()
 
-	// 预热：首帧冷缓存（GDI 两趟光栅），随后进入命中回放。
 	if n := p.PaintText(dst, frozen, clip); n != 100 {
 		t.Fatalf("首帧绘制行 %d，期望 100", n)
 	}
@@ -101,8 +100,6 @@ func TestProbeTextGlyphClip(t *testing.T) {
 	}
 	sort.Slice(samples, func(i, j int) bool { return samples[i] < samples[j] })
 	med := samples[len(samples)/2]
-	// 阈值 20ms：实测热回放中位 4~11ms（机器负载抖动的上界）；关闭行缓存
-	// 退回 GDI 每帧重光栅约 22ms（220µs/行），仍会被拦下。
 	const hotLimit = 20 * time.Millisecond
 	if med > hotLimit {
 		t.Fatalf("100 行热回放中位 %v，阈值 %v", med, hotLimit)

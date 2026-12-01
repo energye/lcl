@@ -1,0 +1,8 @@
+== phase3 linux/amd64 ./wg/...
+linux_exit=0
+== darwin/arm64 ./wg/...
+darwin_exit=0
+== android/arm64 core
+android_exit=0
+== ios/arm64 core
+ios_exit=0

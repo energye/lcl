@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "taskId": "text-engine",
+  "probeId": "text-engine",
+  "covers": [
+    "wg/text/font.go",
+    "wg/text/resolve.go",
+    "wg/text/shape.go",
+    "wg/raster/textdraw/painter.go",
+    "wg/raster/software/backend.go",
+    "wg/raster/gdi/api_other.go",
+        "wg/raster/gdi/font_windows.go",
+        "wg/raster/gdi/painter_other.go",
+        "wg/raster/gdi/painter_windows.go",
+        "wg/raster/gdi/text.go",
+        "wg/raster/gdi/textcache_windows.go",
+    "wg/raster/gdi/api_windows.go",
+    "wg/raster/gdi/backend.go",
+    "wg/container.go",
+    "wg/host/bind.go",
+    "wg/host/bind_other.go",
+    "wg/host/present_other.go",
+    "wg/host/systemfont_windows.go",
+    "wg/host/systemfont_other.go",
+    "wg/render/recorder.go",
+    "wg/contracts/assert_m1.go",
+    "wg/contracts/table.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeTextEngine$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

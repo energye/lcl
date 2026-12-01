@@ -49,6 +49,9 @@ type ruleSet struct {
 	allowLCL bool
 	// allowUnsafe 表示允许 import unsafe。
 	allowUnsafe bool
+	// vendored 表示吸收进本库的第三方子树：允许子树内部互相引用与任意
+	// 外部依赖，但禁止反向依赖 wg 其余包与 lcl（07-TEXT-ENGINE.md D1）。
+	vendored bool
 }
 
 func set(names ...string) map[string]bool {
@@ -71,9 +74,16 @@ var rules = map[string]ruleSet{
 	"geom":  {allow: set()},
 	"theme": {allow: set("geom")},
 	"text": {
-		// 度量与字形句柄要走 GDI，因此允许 unsafe 操作 LOGFONT/TEXTMETRIC；
-		// 但不允许 import lcl（文本子系统必须能在无窗口环境工作）。
-		allow: set("geom"), allowUnsafe: true,
+		// 排版由吸收的 typesetting 承担（纯 Go），不再有平台调用/unsafe；
+		// 也不允许 import lcl：文本子系统必须能在无窗口环境工作。
+		allow: set("geom",
+			"third_party/go-text/typesetting/di",
+			"third_party/go-text/typesetting/font",
+			"third_party/go-text/typesetting/fontscan",
+			"third_party/go-text/typesetting/harfbuzz",
+			"third_party/go-text/typesetting/language",
+			"third_party/go-text/typesetting/segmenter",
+			"third_party/go-text/typesetting/shaping"),
 	},
 	"render": {allow: set("geom", "text", "theme")},
 	"raster": {
@@ -86,10 +96,14 @@ var rules = map[string]ruleSet{
 		allow: set("geom", "render", "raster"), allowUnsafe: true,
 	},
 	"raster/gdi": {
-		// GDI 后端是唯一可以同时碰 lcl 与 unsafe 的光栅路径。
-		// 它还需要 text 的字体描述（HFONT 缓存与排版结果），
-		// 因此允许依赖 text —— 这是"文字回放"职责决定的，不是图省事。
-		allow: set("geom", "render", "raster", "text"), allowLCL: true, allowUnsafe: true,
+		// 几何对照后端（--render-matrix 的 ≤1px 断言）；文字已迁到 textdraw。
+		allow: set("geom", "render", "raster"), allowLCL: true, allowUnsafe: true,
+	},
+	"raster/textdraw": {
+		// 引擎文字通道：图集 + software AA 蒙版；不碰 lcl/unsafe。
+		allow: set("geom", "render", "raster", "raster/software", "text",
+			"third_party/go-text/typesetting/font",
+			"third_party/go-text/typesetting/font/opentype"),
 	},
 	"scene":     {allow: set("geom", "render", "text", "theme")},
 	"composite": {allow: set("geom", "render", "raster", "scene", "theme")},
@@ -130,13 +144,16 @@ var rules = map[string]ruleSet{
 	"contracts": {
 		// 契约包只做断言，不参与渲染；C17 的断言实现需要调用检查器本身，
 		// 因此放行 internal/deps（同模块的静态分析工具，无运行时副作用）。
-		allow: set("geom", "frame", "raster", "raster/software", "raster/gdi",
+		allow: set("geom", "frame", "raster", "raster/software", "raster/gdi", "raster/textdraw",
 			"host", "render", "scene", "composite",
 			"input", "overlay", "ui", "theme", "text", "internal/deps"),
 	},
 	"internal":      {allowAll: true, allowUnsafe: true},
 	"internal/deps": {allowAll: true},
 	"cmd":           {allowAll: true, allowLCL: true},
+	// 吸收进本库的第三方源码（07-TEXT-ENGINE.md D1）：子树内部互相引用
+	// 与标准库/外部依赖放行，禁止反向依赖 wg 其它包与 lcl。
+	"third_party": {vendored: true},
 }
 
 // exempt 目录整体跳过（不属于架构管辖范围）。
@@ -233,6 +250,15 @@ func lookupRule(dir string) (ruleSet, bool) {
 
 // judge 判定单条 import 是否违规，返回原因。
 func judge(dir, imp string, rs ruleSet) (string, bool) {
+	if rs.vendored {
+		if strings.HasPrefix(imp, ModulePrefix+"/third_party/") {
+			return "", false
+		}
+		if strings.HasPrefix(imp, ModulePrefix) || imp == LCLPackage || strings.HasPrefix(imp, LCLPackage+"/") {
+			return "C17: vendored 代码不得反向依赖 wg 其它包或 lcl", true
+		}
+		return "", false
+	}
 	switch imp {
 	case "unsafe":
 		if !rs.allowUnsafe {

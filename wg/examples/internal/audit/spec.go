@@ -382,6 +382,33 @@ func clickPoint(b geom.Rect, frac []float32) geom.Point {
 	return geom.Point{X: b.Min.X + b.W()*frac[0], Y: b.Min.Y + b.H()*frac[1]}
 }
 
+// stablePoint 等目标 bounds 连续两拍一致后返回点击/悬停点。
+//
+// 全量串行末端高负载下，上一动作的重建/滚动惯性可能在本动作 locate 之后
+// 才落定；直接读 BoundsInRoot 会按旧坐标注入，点到邻居或空白（input
+// hover/focus 边框不转色的偶发实证）。这里每拍 settle 一帧后重取，直到
+// 坐标稳定；不改变断言，只保证注入点与当前布局一致。
+func (r *specRunner) stablePoint(t SpecTarget, frac []float32) (geom.Point, bool) {
+	n, ok := r.locate(t)
+	if !ok {
+		return geom.Point{}, false
+	}
+	last := n.BoundsInRoot()
+	for i := 0; i < 4; i++ {
+		settleFrames(r.c, 90*time.Millisecond)
+		n2, ok2 := r.locate(t)
+		if !ok2 {
+			continue
+		}
+		cur := n2.BoundsInRoot()
+		if cur == last {
+			return clickPoint(cur, frac), true
+		}
+		last = cur
+	}
+	return clickPoint(last, frac), true
+}
+
 // inViewport 判断节点是否在可视域内（ensureVisible 同判定口径）。
 // 首判 false 时等布局落定再重判一次：浮层刚 Show 时子节点 offset
 // 可能未被布局折算（SetStackPosition 只标异步脏），BoundsInRoot 读到
@@ -576,7 +603,11 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 				}
 			}
 		}
-		p := clickPoint(n.BoundsInRoot(), a.Click.Frac)
+		p, ok := r.stablePoint(*t, a.Click.Frac)
+		if !ok {
+			r.add(caseName, "操作", false, "click 目标消失："+targetDesc(t))
+			return false
+		}
 		injectDown(r.c, p.X, p.Y)
 		time.Sleep(60 * time.Millisecond)
 		injectUp(r.c, p.X, p.Y)
@@ -616,15 +647,13 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 				return false
 			}
 		}
-		// hover 前先等落帧再重新定位：基线/上一动作的 injectLeave 触发
-		// 重建，重建后布局可能尚未跑完，此时 BoundsInRoot 读到旧 offset，
-		// 按旧坐标 hover 会打偏（落到邻居/空白，hover 不生效——input
-		// error hover 边框不转色偶发实证）。等一帧落定后重取最新 bounds。
-		settleFrames(r.c, 200*time.Millisecond)
-		if n2, ok2 := r.locate(*t); ok2 {
-			n = n2
+		// hover 前等布局稳定后重取目标点：基线/上一动作的重建或滚动惯性
+		// 可能尚未落定，按旧坐标 hover 会打偏（input hover 边框不转色）。
+		p, ok := r.stablePoint(*t, a.Hover.Frac)
+		if !ok {
+			r.add(caseName, "操作", false, "hover 目标消失："+targetDesc(t))
+			return false
 		}
-		p := clickPoint(n.BoundsInRoot(), a.Hover.Frac)
 		hoverAt(r.c, p.X, p.Y)
 		// hover 重建落帧等待（两轮——见 settleFrames 注释）。
 		settleFrames(r.c, 600*time.Millisecond)
@@ -882,8 +911,8 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 		// 的行"=边框行（光晕/阴影行差异小），取该行横向前 10%..90% 均色。
 		want := [3]float64{float64(expect.R), float64(expect.G), float64(expect.B)}
 		// 高负载下 hover 边框转色可能晚落帧（读到 hover 前的旧色偶发实证）。
-		// 不符时轮询多等几帧（最多 1.5s），不削弱断言。
-		deadline := time.Now().Add(1500 * time.Millisecond)
+		// 不符时轮询多等几帧（最多 2.5s），不削弱断言。
+		deadline := time.Now().Add(2500 * time.Millisecond)
 		for (!found || abs3Diff(got, want) > tol) && time.Now().Before(deadline) {
 			settleFrames(r.c, 200*time.Millisecond)
 			time.Sleep(80 * time.Millisecond)
