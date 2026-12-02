@@ -421,6 +421,7 @@ func storeGetTextExt(this, vc, start, end, prc, pclipped uintptr) uintptr {
 	rc.Top = int32(r.Min.Y * scale)
 	rc.Right = rc.Left + int32(r.W()*scale)
 	rc.Bottom = rc.Top + int32(r.H()*scale)
+	tracef("get_text_ext_rect %d %d %d %d", rc.Left, rc.Top, rc.Right, rc.Bottom)
 	writeInt32(pclipped, 0)
 	return hrSOK
 }

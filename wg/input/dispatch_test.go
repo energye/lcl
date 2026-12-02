@@ -252,3 +252,33 @@ func approxPt(a, b geom.Point) bool {
 	d := a.Sub(b)
 	return d.X > -eps && d.X < eps && d.Y > -eps && d.Y < eps
 }
+
+func TestReplaceFocusDoesNotEmitEvents(t *testing.T) {
+	d := NewDispatcher(nil)
+	mk := func(label string, log *[]string) *scene.Node {
+		n := scene.Box(scene.BoxSpec{}).SetSize2(10, 10)
+		n.SetHit(scene.HitSpec{Label: label})
+		d.Set(n, Handler{Focus: func(ev *FocusEvent) bool {
+			kind := "in"
+			if ev.Kind == FocusOut {
+				kind = "out"
+			}
+			*log = append(*log, label+":"+kind)
+			return true
+		}})
+		return n
+	}
+	var log []string
+	a := mk("a", &log)
+	b := mk("b", &log)
+	c := mk("c", &log)
+	d.SetFocus(a)     // 真焦点变化：FocusIn(a)
+	d.ReplaceFocus(b) // 重建替换：静默
+	if len(log) != 1 || log[0] != "a:in" {
+		t.Fatalf("ReplaceFocus 不应发事件: %v", log)
+	}
+	d.SetFocus(c) // 真焦点变化：FocusOut(b) + FocusIn(c)
+	if len(log) != 3 || log[1] != "b:out" || log[2] != "c:in" {
+		t.Fatalf("真焦点变化事件错误: %v", log)
+	}
+}

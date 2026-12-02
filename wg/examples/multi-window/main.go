@@ -38,6 +38,7 @@ import (
 	"github.com/energye/lcl/wg/render"
 	"github.com/energye/lcl/wg/scene"
 	"github.com/energye/lcl/wg/text"
+	"github.com/energye/lcl/wg/textinput"
 	"github.com/energye/lcl/wg/ui"
 	"github.com/energye/lcl/wg/widgets"
 )
@@ -48,6 +49,17 @@ type mwForm struct {
 }
 
 var openCount int
+
+// 多窗口 IME 验收：两窗各一个输入框（包级持有，跨重建保状态）。
+var (
+	mwInput  = widgets.NewInput("主窗输入框：点这里输入，再点副窗验证焦点切换")
+	subInput = widgets.NewInput("副窗输入框：焦点应已从主窗切到本窗")
+)
+
+func init() {
+	mwInput.Width = 420
+	subInput.Width = 420
+}
 
 func main() {
 	if hasArg("--selfcheck") {
@@ -64,6 +76,12 @@ func main() {
 				lcl.Application.Terminate()
 			})
 		})
+	}
+	// 输入法预激活（首窗创建前；审计/自检不预热，避免污染会话状态）。
+	if !auditMode {
+		if err := textinput.Prewarm(); err != nil {
+			fmt.Fprintln(os.Stderr, "输入法预激活跳过:", err)
+		}
 	}
 	lcl.Init()
 	lcl.Application.Initialize()
@@ -152,6 +170,8 @@ func mainPage() ui.Widget {
 		&widgets.Label{Text: "· 帧泵按需武装：静止窗零帧零闹钟（C14），空闲成本为零"},
 		&widgets.Label{Text: "· 动画窗 60Hz 单 outstanding（C11）；N 窗的合成可并行（无全局锁）"},
 		&widgets.Label{Text: "· 关闭副窗即停该窗帧泵并释放呈现层"},
+		widgets.Title{Text: "多窗口文本输入（TSF/IMM）", Level: 4},
+		mwInput,
 		&widgets.Row{Gap: 12, Children: []ui.Widget{open, hint}},
 	}})
 }
@@ -175,6 +195,8 @@ func interactivePage() ui.Widget {
 		counter,
 		&widgets.Row{Gap: 16, Children: []ui.Widget{sw, &widgets.Label{Text: "开关"}}},
 		sl,
+		widgets.Title{Text: "副窗文本输入", Level: 4},
+		subInput,
 	}})
 }
 

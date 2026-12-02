@@ -19,6 +19,7 @@ import (
 var (
 	ed1    = newCanvasEditor("canvas-editor", "编辑器一：点这里，用真实输入法或下方按钮")
 	ed2    = newCanvasEditor("canvas-editor", "编辑器二：点它验证焦点切换（组合串不残留）")
+	edPwd  = newPasswordEditor("canvas-password", "密码框：IME 禁用，按键直通（掩码显示）")
 	simBtn = widgets.NewButton("模拟组合：ni hao → 你好")
 )
 
@@ -39,6 +40,7 @@ type canvasEditor struct {
 	placeholder string
 	width       float32
 	height      float32
+	password    bool
 
 	ed      *input.TextEditor
 	keys    *input.TextKeyHandler
@@ -50,6 +52,33 @@ type canvasEditor struct {
 
 func newCanvasEditor(label, placeholder string) *canvasEditor {
 	return &canvasEditor{label: label, placeholder: placeholder, width: 420, height: 40}
+}
+
+// newPasswordEditor 密码编辑器：InputPassword（后端禁用 IME），掩码显示。
+func newPasswordEditor(label, placeholder string) *canvasEditor {
+	w := newCanvasEditor(label, placeholder)
+	w.password = true
+	return w
+}
+
+// display 返回用于渲染的文本：密码框按 rune 掩码（区间偏移保持同长）。
+func (w *canvasEditor) display(text string) string {
+	if !w.password {
+		return text
+	}
+	runes := []rune(text)
+	for i := range runes {
+		runes[i] = '•'
+	}
+	return string(runes)
+}
+
+// inputType 返回给平台的输入类型（密码框由后端禁用 IME）。
+func (w *canvasEditor) inputType() textinput.InputType {
+	if w.password {
+		return textinput.InputPassword
+	}
+	return textinput.InputText
 }
 
 // Editor 返回编辑模型（诊断/测试用）。
@@ -91,8 +120,8 @@ func (w *canvasEditor) Build(ctx *ui.BuildContext) *scene.Node {
 	n := scene.Box(spec).SetSize2(w.width, w.height)
 
 	v := e.Value()
-	src, color := v.Text, th.Color.Text
-	if src == "" {
+	src, color := w.display(v.Text), th.Color.Text
+	if v.Text == "" {
 		src, color = w.placeholder, th.Color.TextPlaceholder
 	}
 	font := text.DefaultFont(th.Font.SizeBase)
@@ -112,7 +141,7 @@ func (w *canvasEditor) Build(ctx *ui.BuildContext) *scene.Node {
 	n.Add(tn)
 	w.text = tn
 
-	caretX := 11 + text.Measure(prefixAt(v), font).W
+	caretX := 11 + text.Measure(w.display(prefixAt(v)), font).W
 	caretLocal := geom.RectXYWH(caretX, textY, 2, lineH)
 	if focused {
 		cur := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Text)}).SetSize2(2, lineH)
@@ -138,14 +167,14 @@ func (w *canvasEditor) Build(ctx *ui.BuildContext) *scene.Node {
 			root.AddChild(w.focus)
 		}
 		if w.focus.Focused() && old != n && ctx.Input != nil {
-			ctx.Input.SetFocus(n)
+			ctx.Input.ReplaceFocus(n)
 		}
 	}
 
 	client := input.TextInputClientOf(e)
 	if ctx.TextInput != nil {
 		if focused {
-			ctx.TextInput.Focus(client, textinput.InputText)
+			ctx.TextInput.Focus(client, w.inputType())
 			ctx.TextInput.SetCaret(w, n, caretLocal)
 		} else {
 			ctx.TextInput.SetCaret(w, nil, geom.Rect{})
@@ -160,7 +189,7 @@ func (w *canvasEditor) Build(ctx *ui.BuildContext) *scene.Node {
 			return
 		}
 		vv := e.Value()
-		src2, color2 := vv.Text, th.Color.Text
+		src2, color2 := w.display(vv.Text), th.Color.Text
 		if vv.Text == "" {
 			src2, color2 = w.placeholder, th.Color.TextPlaceholder
 		}
@@ -174,7 +203,7 @@ func (w *canvasEditor) Build(ctx *ui.BuildContext) *scene.Node {
 		})
 		w.text.SetMarginPaint(margin)
 		n.MarkNeedsPaint()
-		cx := 11 + text.Measure(prefixAt(vv), font).W
+		cx := 11 + text.Measure(w.display(prefixAt(vv)), font).W
 		if w.caret != nil {
 			w.caret.SetStackPositionPaint(geom.Pt(cx, textY))
 		}
@@ -197,7 +226,7 @@ func (w *canvasEditor) Build(ctx *ui.BuildContext) *scene.Node {
 					ctx.Focus.Focus(w.focus)
 				}
 				if ctx.TextInput != nil {
-					ctx.TextInput.Focus(client, textinput.InputText)
+					ctx.TextInput.Focus(client, w.inputType())
 				}
 				cur := e.Value().Text
 				e.SetSelection(input.RangeAt(indexAtX(cur, font, ev.Pos.X-11)))
@@ -215,7 +244,7 @@ func (w *canvasEditor) Build(ctx *ui.BuildContext) *scene.Node {
 			Focus: func(ev *input.FocusEvent) bool {
 				if ctx.TextInput != nil {
 					if ev.Kind == input.FocusIn {
-						ctx.TextInput.Focus(client, textinput.InputText)
+						ctx.TextInput.Focus(client, w.inputType())
 					} else {
 						ctx.TextInput.Blur(client)
 						ctx.TextInput.SetCaret(w, nil, geom.Rect{})
@@ -258,36 +287,44 @@ func indexAtX(s string, font text.Font, x float32) int32 {
 	return best
 }
 
+var demoMeta = doc.Meta{
+	ID: "canvas-editor", Title: "自绘文本输入（公开接口）", Group: doc.GroupInput,
+	What: []string{
+		"非 widgets.Input 的自绘单行编辑器：只经公开契约接入输入法",
+		"BuildContext.TextInput（Focus/Blur/SetCaret）+ textinput.Client 驱动组合/提交/取消",
+		"光标锚点按 owner 上报，候选窗贴着真实光标；两个编辑器演示焦点切换",
+	},
+	Demos: []doc.Demo{
+		{Title: "自绘编辑器：聚焦与键入", Note: "真窗可直接用系统输入法；两个编辑器的焦点互斥切换", Build: func(ctx *ui.BuildContext) ui.Widget {
+			col := scene.Flex(scene.Vertical, 10)
+			col.Add(widgets.Label{Text: "点击编辑器后键入；组合串由输入法后端经公开 Client 驱动", Size: 12}.Build(ctx))
+			col.Add(ed1.Build(ctx))
+			col.Add(ed2.Build(ctx))
+			return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
+		}},
+		{Title: "密码输入：IME 禁用直通", Note: "密码框 Focus 时后端不聚焦文档；按键走引擎直通，掩码显示", Build: func(ctx *ui.BuildContext) ui.Widget {
+			col := scene.Flex(scene.Vertical, 10)
+			col.Add(widgets.Label{Text: "点密码框后键入：无输入法组合，字符以 • 掩码显示", Size: 12}.Build(ctx))
+			col.Add(edPwd.Build(ctx))
+			return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
+		}},
+		{Title: "模拟组合提交替换选区", Note: "按钮演示：hello 选区被 ni hao 组合串替换后提交为 你好", Build: func(ctx *ui.BuildContext) ui.Widget {
+			row := scene.Flex(scene.Horizontal, 10)
+			row.Add(simBtn.Build(ctx))
+			row.Add(widgets.Label{Text: "结果见上方编辑器二", Size: 12}.Build(ctx))
+			return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
+		}},
+	},
+	API: []doc.APIRow{
+		{Name: "ui.BuildContext.TextInput", Type: "ui.TextInputConnector", Desc: "容器级输入入口（Focus/Blur/SetCaret）"},
+		{Name: "textinput.Client.SetComposingRegion", Type: "func(r, text, style)", Desc: "组合串替换区间"},
+		{Name: "textinput.Client.CommitComposing", Type: "func(result string)", Desc: "提交并用结果串顶掉预编辑"},
+		{Name: "textinput.Client.CancelComposing", Type: "func()", Desc: "取消组合"},
+		{Name: "input.TextKeyHandler.Handle", Type: "func(*input.KeyEvent) bool", Desc: "编辑键处理（打字/删除/光标）"},
+		{Name: "Connect/Blur 生命周期", Type: "FocusIn/FocusOut", Desc: "焦点切换自动切文档；失焦取消组合"},
+	},
+}
+
 func main() {
-	launcher.Main(doc.Meta{
-		ID: "canvas-editor", Title: "自绘文本输入（公开接口）", Group: doc.GroupInput,
-		What: []string{
-			"非 widgets.Input 的自绘单行编辑器：只经公开契约接入输入法",
-			"BuildContext.TextInput（Focus/Blur/SetCaret）+ textinput.Client 驱动组合/提交/取消",
-			"光标锚点按 owner 上报，候选窗贴着真实光标；两个编辑器演示焦点切换",
-		},
-		Demos: []doc.Demo{
-			{Title: "自绘编辑器：聚焦与键入", Note: "真窗可直接用系统输入法；两个编辑器的焦点互斥切换", Build: func(ctx *ui.BuildContext) ui.Widget {
-				col := scene.Flex(scene.Vertical, 10)
-				col.Add(widgets.Label{Text: "点击编辑器后键入；组合串由输入法后端经公开 Client 驱动", Size: 12}.Build(ctx))
-				col.Add(ed1.Build(ctx))
-				col.Add(ed2.Build(ctx))
-				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
-			}},
-			{Title: "模拟组合提交替换选区", Note: "按钮演示：hello 选区被 ni hao 组合串替换后提交为 你好", Build: func(ctx *ui.BuildContext) ui.Widget {
-				row := scene.Flex(scene.Horizontal, 10)
-				row.Add(simBtn.Build(ctx))
-				row.Add(widgets.Label{Text: "结果见上方编辑器二", Size: 12}.Build(ctx))
-				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
-			}},
-		},
-		API: []doc.APIRow{
-			{Name: "ui.BuildContext.TextInput", Type: "ui.TextInputConnector", Desc: "容器级输入入口（Focus/Blur/SetCaret）"},
-			{Name: "textinput.Client.SetComposingRegion", Type: "func(r, text, style)", Desc: "组合串替换区间"},
-			{Name: "textinput.Client.CommitComposing", Type: "func(result string)", Desc: "提交并用结果串顶掉预编辑"},
-			{Name: "textinput.Client.CancelComposing", Type: "func()", Desc: "取消组合"},
-			{Name: "input.TextKeyHandler.Handle", Type: "func(*input.KeyEvent) bool", Desc: "编辑键处理（打字/删除/光标）"},
-			{Name: "Connect/Blur 生命周期", Type: "FocusIn/FocusOut", Desc: "焦点切换自动切文档；失焦取消组合"},
-		},
-	})
+	launcher.Main(demoMeta)
 }

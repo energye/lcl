@@ -104,7 +104,8 @@ func (b *controlBase) attach(ctx *ui.BuildContext, node *scene.Node, h input.Han
 		root.AddChild(b.focus)
 	}
 	if b.focus.Focused() && old != node && ctx.Input != nil {
-		ctx.Input.SetFocus(node)
+		// 重建换新节点：焦点所有者未变，静默替换投递目标（不触发 FocusOut/In）。
+		ctx.Input.ReplaceFocus(node)
 	}
 }
 

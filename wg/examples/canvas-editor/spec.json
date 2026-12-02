@@ -4,6 +4,7 @@
     "apiRows": 6,
     "sections": [
       "自绘编辑器：聚焦与键入",
+      "密码输入：IME 禁用直通",
       "模拟组合提交替换选区"
     ]
   },
@@ -23,6 +24,18 @@
           "target": { "label": "canvas-editor", "index": 1 },
           "then": [
             { "kind": "template", "template": "input-type" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "密码输入：IME 禁用直通",
+      "cases": [
+        {
+          "name": "密码框可聚焦（后端禁用 IME）",
+          "target": { "label": "canvas-password" },
+          "then": [
+            { "kind": "template", "template": "input-focus" }
           ]
         }
       ]

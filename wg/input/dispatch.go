@@ -174,6 +174,15 @@ func (d *Dispatcher) Handler(n *scene.Node) (Handler, bool) {
 	return h, ok
 }
 
+// ReplaceFocus 静默更新焦点投递目标：控件重建后场景节点换新，但**焦点所有者
+// 没变**，不是焦点变化。不能发 FocusOut/FocusIn——否则控件会在每次重建时
+// 提交/重建编辑连接（输入法组合被打断、TSF 焦点抖动）。
+func (d *Dispatcher) ReplaceFocus(n *scene.Node) {
+	d.mu.Lock()
+	d.focus = n
+	d.mu.Unlock()
+}
+
 // SetFocus 设置焦点节点（Key/IME 的投递目标）。
 func (d *Dispatcher) SetFocus(n *scene.Node) {
 	d.mu.Lock()

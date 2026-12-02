@@ -14,22 +14,26 @@ import (
 )
 
 // setCompartment 在对象（上下文/线程管理器）上设置隔间值（VT_I4）。
-func (m *Method) setCompartment(obj uintptr, id *guid, val int32) {
+// 返回各步 hr（诊断用）。
+func (m *Method) setCompartment(obj uintptr, id *guid, val int32) (hrQI, hrGet, hrSet uintptr) {
 	if obj == 0 {
-		return
+		return hrEInvalidArg, hrEInvalidArg, hrEInvalidArg
 	}
 	var cm uintptr
-	if hrFailed(comCall(obj, 0, uintptr(unsafe.Pointer(&iidCompMgr)), uintptr(unsafe.Pointer(&cm)))) || cm == 0 {
-		return
+	hrQI = comCall(obj, 0, uintptr(unsafe.Pointer(&iidCompMgr)), uintptr(unsafe.Pointer(&cm)))
+	if hrFailed(hrQI) || cm == 0 {
+		return hrQI, hrEInvalidArg, hrEInvalidArg
 	}
 	defer comCall(cm, 2)
 	var c uintptr
-	if hrFailed(comCall(cm, 3, uintptr(unsafe.Pointer(id)), uintptr(unsafe.Pointer(&c)))) || c == 0 {
-		return
+	hrGet = comCall(cm, 3, uintptr(unsafe.Pointer(id)), uintptr(unsafe.Pointer(&c)))
+	if hrFailed(hrGet) || c == 0 {
+		return hrQI, hrGet, hrEInvalidArg
 	}
 	defer comCall(c, 2)
 	v := variant{Vt: 3, Val: int64(val)}
-	comCall(c, 3, uintptr(m.clientID), uintptr(unsafe.Pointer(&v)))
+	hrSet = comCall(c, 3, uintptr(m.clientID), uintptr(unsafe.Pointer(&v)))
+	return hrQI, hrGet, hrSet
 }
 
 // Method 是 Windows TSF 输入法后端（Chromium/Edge TSFBridge 模型的最小实现）。
@@ -232,14 +236,24 @@ func (b *binding) Focus(c textinput.Client, t textinput.InputType) error {
 	// 测试/字段模式覆盖：强制转换模式为 native（中文）。
 	// 生产语义由用户输入法控制，默认不设置。
 	if os.Getenv("WG_TSF_FORCE_NATIVE") != "" {
-		b.m.setCompartment(b.ctx, &guidCompConv, int32(tfConvNative))
+		q1, g1, s1 := b.m.setCompartment(b.ctx, &guidCompConv, int32(tfConvNative))
+		q2, g2, s2 := b.m.setCompartment(b.m.tm, &guidCompConv, int32(tfConvNative))
+		tracef("force_native ctx[0x%X 0x%X 0x%X] tm[0x%X 0x%X 0x%X]",
+			uint32(q1), uint32(g1), uint32(s1), uint32(q2), uint32(g2), uint32(s2))
 	}
 	return nil
 }
 
 // associate 关联窗口焦点并聚焦文档（TSF runtime 会随 WM_ACTIVATE 改焦点）。
+//
+// 只有存在聚焦 Client 时才聚焦文档：文档聚焦但无 Client 时 TSF 会吞掉按键
+// （组合写入无处落地），表现为"没点输入框直接打字，键消失"。
 func (b *binding) associate() {
 	if b.m.tm == 0 || b.doc == 0 {
+		return
+	}
+	if b.store.client == nil {
+		comCall(b.m.tm, 8, 0) // SetFocus(NULL)：输入法不参与，按键直通引擎
 		return
 	}
 	var prev uintptr
@@ -249,12 +263,16 @@ func (b *binding) associate() {
 }
 
 // Blur 实现 textinput.Binding。
+//
+// 清空 Client 并失焦：否则窗口仍激活时 TSF 文档继续消费按键、
+// 写进已失焦的编辑器（旧桥是提交，新契约是取消）。
 func (b *binding) Blur() {
 	tracef("tsf_blur")
+	b.store.client = nil
+	b.store.composing = false
 	if b.m.tm != 0 {
 		comCall(b.m.tm, 8, 0)
 	}
-	b.store.composing = false
 }
 
 // SetCaret 实现 textinput.Binding（DIP；GetTextExt 时换算）。
