@@ -13,6 +13,7 @@ import (
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/scene"
 	"github.com/energye/lcl/wg/text"
+	"github.com/energye/lcl/wg/textinput"
 )
 
 // ── LCL 事件绑定 ────────────────────────────────────────────────────
@@ -106,6 +107,9 @@ type Binder struct {
 	sink   EventSink
 	hwnd   uintptr
 	ime    *IMEBridge
+	// 平台化输入服务（迁移开关；nil = 旧 IMM 平台层）。
+	tiSvc  *textinput.Service
+	tiSess *textinput.Session
 	// presenter 在 WM_PAINT 中把缓存帧提交到窗口 DC（呈现链路最后一公里）。
 	presenter *Presenter
 	// render 由容器注入：收到 wmRequestRender 时在主线程执行一帧
@@ -216,6 +220,7 @@ func (b *Binder) Uninstall() {
 		return
 	}
 	b.router.DetachIME()
+	b.disableTextInput()
 	if b.captured {
 		procReleaseCapture.Call()
 		b.captured = false
@@ -311,6 +316,23 @@ func (b *Binder) WndProc(msg *types.TLMessage) {
 	// 不含修饰位，鼠标消息的修饰位又可能与真实状态不同步。
 	b.router.SetMods(b.currentMods())
 
+	// 平台化输入服务（迁移期）：IME 消息交给后端处理并继续 DefWindowProc；
+	// 提交结果串后的系统补发 WM_CHAR 由后端抑制队列吞掉。
+	if b.tiSvc != nil {
+		switch m.Msg {
+		case wmChar, wmSysChar:
+			if b.tiSvc.TakeCommitChar(b.hwnd, uint16(m.WParam)) {
+				msg.Result = 0
+				return
+			}
+		case wmKeyDown, wmSysKeyDown:
+			b.tiSvc.ClearSuppressed(b.hwnd)
+			b.tiSvc.HandleMessage(b.hwnd, m.Msg, m.WParam, m.LParam)
+		case wmIMEStartComposition, wmIMEComposition, wmIMEEndComposition, wmIMESetContext:
+			b.tiSvc.HandleMessage(b.hwnd, m.Msg, m.WParam, m.LParam)
+		}
+	}
+
 	consumed := b.router.Handle(m)
 
 	// WM_PAINT：Router 只请求一帧并吞掉消息（不让 LCL 画背景）。
@@ -352,12 +374,19 @@ func (b *Binder) WndProc(msg *types.TLMessage) {
 	// 默认位置就是"候选框跑到窗口角落"的来源（canvas_ime 的实测结论）。
 	// WM_IME_COMPOSITION 的默认处理不动窗口位置，按光标变化去重即可
 	// （组合期每键 2–3 条消息都重摆位是卡顿主因）。
-	switch m.Msg {
-	case wmIMEStartComposition, wmIMESetContext:
-		b.repostIMECaret()
-	case wmIMEComposition:
-		if b.imeCaretOK {
-			b.SetIMECaret(b.imeCaret)
+	if b.tiSvc != nil {
+		switch m.Msg {
+		case wmIMEStartComposition, wmIMEComposition, wmIMEEndComposition, wmIMESetContext:
+			b.tiSvc.HandleMessageAfterDefault(b.hwnd, m.Msg, m.WParam, m.LParam)
+		}
+	} else {
+		switch m.Msg {
+		case wmIMEStartComposition, wmIMESetContext:
+			b.repostIMECaret()
+		case wmIMEComposition:
+			if b.imeCaretOK {
+				b.SetIMECaret(b.imeCaret)
+			}
 		}
 	}
 }

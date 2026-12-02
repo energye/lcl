@@ -1,0 +1,47 @@
+{
+  "id": "canvas-editor",
+  "structure": {
+    "apiRows": 6,
+    "sections": [
+      "自绘编辑器：聚焦与键入",
+      "模拟组合提交替换选区"
+    ]
+  },
+  "sections": [
+    {
+      "name": "自绘编辑器：聚焦与键入",
+      "cases": [
+        {
+          "name": "第一编辑器可聚焦并键入",
+          "target": { "label": "canvas-editor", "index": 0 },
+          "then": [
+            { "kind": "template", "template": "input-type" }
+          ]
+        },
+        {
+          "name": "第二编辑器可聚焦并键入（焦点切换）",
+          "target": { "label": "canvas-editor", "index": 1 },
+          "then": [
+            { "kind": "template", "template": "input-type" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "模拟组合提交替换选区",
+      "cases": [
+        {
+          "name": "模拟按钮提交 ni hao → 你好",
+          "target": { "label": "button", "text": "模拟组合" },
+          "then": [
+            { "kind": "template", "template": "button-press" },
+            {
+              "kind": "exists",
+              "target": { "label": "canvas-editor", "index": 1, "text": "你好" }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

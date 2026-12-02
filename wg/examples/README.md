@@ -63,6 +63,7 @@ go run ./wg/examples/<id> --audit  # 真窗审计（报告在 .shots/audit/<id>/
 | [icon](./icon) | Icon 图标 | 内置图标集、语义色与旋转 |
 | [image](./image) | Image 图片 | 预览、多图切换与加载失败占位 |
 | [ime](./ime) | IME 组合与选区 | 输入法组合串替换选区 |
+| [canvas-editor](./canvas-editor) | 自绘文本输入 | 非 Input 的自绘编辑器：BuildContext.TextInput + textinput.Client 公开契约接入 |
 | [input](./input) | Input 输入框 | variant、status、前后缀、计数与多行自适应 |
 | [input-number](./input-number) | InputNumber 数字输入框 | 步进、精度与键盘调整 |
 | [keyboard](./keyboard) | 键盘事件 | 按键事件的 Kind/Code/Mods 回显 |

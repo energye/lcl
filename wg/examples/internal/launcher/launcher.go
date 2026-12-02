@@ -28,6 +28,7 @@ import (
 	"github.com/energye/lcl/types"
 	"github.com/energye/lcl/wg"
 	"github.com/energye/lcl/wg/examples/doc"
+	"github.com/energye/lcl/wg/textinput"
 )
 
 // 默认窗口尺寸（--width/--height 可覆盖）。
@@ -135,6 +136,12 @@ type featureForm struct {
 // 退出协议与旧 cmd/wg-examples 一致：先 ReleasePresent 再 Terminate
 // （Terminate 之后运行时开始销毁，再 Free 呈现位图会 0xc0000005）。
 func realWindow(meta doc.Meta, o options) int {
+	// 输入法预激活必须发生在首个窗口创建之前（R0 时机契约，见
+	// docs/wg-engine/04-UI-INTERACTION.md §B7.2）：把微软拼音 TIP 的
+	// 懒加载成本从首键前移到启动期。失败只退回系统懒加载，不阻塞窗口。
+	if err := textinput.Prewarm(); err != nil {
+		fmt.Fprintln(os.Stderr, "输入法预激活跳过:", err)
+	}
 	lcl.Init()
 	lcl.Application.Initialize()
 	lcl.Application.SetMainFormOnTaskBar(true)

@@ -51,8 +51,11 @@ type BuildContext struct {
 	// SetTextEditor 在输入框获得/失去焦点时通知平台 IME。
 	// nil 表示没有平台输入法（headless 或还没绑定窗体）。
 	SetTextEditor func(*input.TextEditor)
-	Overlay       *overlay.Host
-	Scheduler     *frame.Scheduler
+	// TextInput 是容器级文本输入入口（新契约）：任意可编辑组件用公开
+	// textinput.Client 接入平台输入法。nil 表示宿主未接入（headless）。
+	TextInput TextInputConnector
+	Overlay   *overlay.Host
+	Scheduler *frame.Scheduler
 	// Inherited 读取祖先提供的配置（主题/媒体/滚动）。
 	Inherited func(key any) any
 

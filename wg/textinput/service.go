@@ -1,0 +1,291 @@
+package textinput
+
+import (
+	"errors"
+	"sync"
+
+	"github.com/energye/lcl/wg/geom"
+)
+
+// ErrDetached 表示会话已注销。
+var ErrDetached = errors.New("textinput: session detached")
+
+// Service 是每 UI 线程唯一的输入服务。
+//
+// 并发约定：所有方法都在 UI 线程调用；内部只对簿记加锁，平台与 Client
+// 回调在锁外执行（回调可能重入宿主）。
+type Service struct {
+	mu       sync.Mutex
+	host     Host
+	method   Method
+	sessions map[uintptr]*Session
+	focused  *Session
+	started  bool
+}
+
+// NewService 创建服务（method 必填）。
+func NewService(h Host, m Method) *Service {
+	if h == nil {
+		h = nopHost{}
+	}
+	return &Service{host: h, method: m, sessions: map[uintptr]*Session{}}
+}
+
+type nopHost struct{}
+
+func (nopHost) Scale(uintptr) float32 { return 1 }
+func (nopHost) RequestFrame()         {}
+
+// Start 初始化线程级后端（幂等）。
+func (s *Service) Start() error {
+	s.mu.Lock()
+	if s.started {
+		s.mu.Unlock()
+		return nil
+	}
+	s.started = true
+	m := s.method
+	s.mu.Unlock()
+	if err := m.Start(s.host); err != nil {
+		s.mu.Lock()
+		s.started = false
+		s.mu.Unlock()
+		return err
+	}
+	return nil
+}
+
+// Prewarm 把 IME 初始化前移（时机契约见 Method.Prewarm）。
+func (s *Service) Prewarm() error {
+	if err := s.Start(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	m := s.method
+	s.mu.Unlock()
+	return m.Prewarm()
+}
+
+// Attach 为窗口创建会话（同窗口幂等）。
+func (s *Service) Attach(winID uintptr) (*Session, error) {
+	if err := s.Start(); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	if sess := s.sessions[winID]; sess != nil {
+		s.mu.Unlock()
+		return sess, nil
+	}
+	m := s.method
+	s.mu.Unlock()
+
+	b, err := m.Attach(winID)
+	if err != nil {
+		return nil, err
+	}
+	sess := &Session{svc: s, winID: winID, bind: b}
+	s.mu.Lock()
+	if existing := s.sessions[winID]; existing != nil {
+		s.mu.Unlock()
+		b.Detach()
+		return existing, nil
+	}
+	s.sessions[winID] = sess
+	s.mu.Unlock()
+	return sess, nil
+}
+
+// Detach 注销窗口会话：先取消组合，再释放平台资源。
+func (s *Service) Detach(winID uintptr) {
+	s.mu.Lock()
+	sess := s.sessions[winID]
+	delete(s.sessions, winID)
+	var c Client
+	if sess != nil {
+		sess.dead = true
+		c = sess.client
+		sess.client = nil
+		if s.focused == sess {
+			s.focused = nil
+		}
+	}
+	s.mu.Unlock()
+	if sess == nil {
+		return
+	}
+	sess.bind.Blur()
+	if c != nil && !c.Value().Composing.IsEmpty() {
+		c.CancelComposing()
+	}
+	sess.bind.Detach()
+}
+
+// HandleMessage 把原生窗口消息交给后端（Windows）。返回 true 表示已消费。
+func (s *Service) HandleMessage(winID uintptr, msg uint32, wParam, lParam uintptr) bool {
+	s.mu.Lock()
+	m := s.method
+	s.mu.Unlock()
+	if h, ok := m.(MessageHandler); ok {
+		return h.HandleMessage(winID, msg, wParam, lParam)
+	}
+	return false
+}
+
+// HandleMessageAfterDefault 转发 DefWindowProc 之后的重摆位钩子。
+func (s *Service) HandleMessageAfterDefault(winID uintptr, msg uint32, wParam, lParam uintptr) {
+	s.mu.Lock()
+	m := s.method
+	s.mu.Unlock()
+	if h, ok := m.(PostMessageHandler); ok {
+		h.HandleMessageAfterDefault(winID, msg, wParam, lParam)
+	}
+}
+
+// TakeCommitChar 尝试吞掉一个系统补发的 WM_CHAR 码元。
+func (s *Service) TakeCommitChar(winID uintptr, code uint16) bool {
+	s.mu.Lock()
+	m := s.method
+	s.mu.Unlock()
+	if h, ok := m.(CommitCharSuppressor); ok {
+		return h.TakeCommitChar(winID, code)
+	}
+	return false
+}
+
+// ClearSuppressed 清空补发抑制队列（新按键/新组合时调用）。
+func (s *Service) ClearSuppressed(winID uintptr) {
+	s.mu.Lock()
+	m := s.method
+	s.mu.Unlock()
+	if h, ok := m.(CommitCharSuppressor); ok {
+		h.ClearSuppressed(winID)
+	}
+}
+
+// Shutdown 注销全部会话并停止后端（UI 线程尾部调用）。
+func (s *Service) Shutdown() {
+	s.mu.Lock()
+	ids := make([]uintptr, 0, len(s.sessions))
+	for id := range s.sessions {
+		ids = append(ids, id)
+	}
+	started := s.started
+	s.started = false
+	s.mu.Unlock()
+	for _, id := range ids {
+		s.Detach(id)
+	}
+	if started {
+		s.method.Stop()
+	}
+}
+
+// FocusedClient 返回当前聚焦的 Client（诊断用）。
+func (s *Service) FocusedClient() Client {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.focused == nil {
+		return nil
+	}
+	return s.focused.client
+}
+
+// Session 是单窗口的输入会话。
+type Session struct {
+	svc   *Service
+	winID uintptr
+	bind  Binding
+
+	// 以下字段受 svc.mu 保护。
+	client Client
+	typ    InputType
+	dead   bool
+}
+
+// WinID 返回会话所属窗口。
+func (se *Session) WinID() uintptr { return se.winID }
+
+// Client 返回当前 Client。
+func (se *Session) Client() Client {
+	se.svc.mu.Lock()
+	defer se.svc.mu.Unlock()
+	return se.client
+}
+
+// InputType 返回当前输入类型。
+func (se *Session) InputType() InputType {
+	se.svc.mu.Lock()
+	defer se.svc.mu.Unlock()
+	return se.typ
+}
+
+// Focus 把会话切到 c（跨窗口会自动失焦旧会话）。
+//
+// 焦点切换语义：旧 Client 的组合串取消（任务契约：失焦必须取消组合），
+// 平台侧先 Blur 再 Focus 新文档/文本存储。
+func (se *Session) Focus(c Client, t InputType) error {
+	if c == nil {
+		se.Blur()
+		return nil
+	}
+	sv := se.svc
+	sv.mu.Lock()
+	if se.dead {
+		sv.mu.Unlock()
+		return ErrDetached
+	}
+	old := se.client
+	oldTyp := se.typ
+	prev := sv.focused
+	se.client, se.typ = c, t
+	sv.focused = se
+	sv.mu.Unlock()
+
+	if prev != nil && prev != se {
+		prev.Blur()
+	}
+	if old == c && oldTyp == t {
+		return nil
+	}
+	if old != nil && old != c {
+		if !old.Value().Composing.IsEmpty() {
+			old.CancelComposing()
+		}
+		se.bind.Blur()
+	}
+	return se.bind.Focus(c, t)
+}
+
+// Blur 失焦：结束平台组合并取消客户端组合串。
+func (se *Session) Blur() {
+	sv := se.svc
+	sv.mu.Lock()
+	c := se.client
+	se.client = nil
+	if sv.focused == se {
+		sv.focused = nil
+	}
+	sv.mu.Unlock()
+	if c == nil {
+		return
+	}
+	se.bind.Blur()
+	if !c.Value().Composing.IsEmpty() {
+		c.CancelComposing()
+	}
+}
+
+// SetCaret 上报光标矩形（DIP，客户区坐标）。
+func (se *Session) SetCaret(r geom.Rect) {
+	sv := se.svc
+	sv.mu.Lock()
+	dead := se.dead
+	sv.mu.Unlock()
+	if dead {
+		return
+	}
+	se.bind.SetCaret(r)
+}
+
+// Detach 注销本会话（等价 Service.Detach）。
+func (se *Session) Detach() { se.svc.Detach(se.winID) }

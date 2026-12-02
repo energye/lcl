@@ -1,0 +1,163 @@
+package textinput
+
+import "unicode/utf8"
+
+// TextRange 是文本区间（rune 偏移，Start ≤ End）。
+type TextRange struct {
+	Start int32
+	End   int32
+}
+
+// RangeAt 返回光标区间。
+func RangeAt(i int32) TextRange { return TextRange{Start: i, End: i} }
+
+// RangeOf 返回 [start,end) 区间（自动纠正顺序）。
+func RangeOf(start, end int32) TextRange {
+	if start > end {
+		start, end = end, start
+	}
+	return TextRange{Start: start, End: end}
+}
+
+// Len 返回区间长度。
+func (r TextRange) Len() int32 {
+	if r.End <= r.Start {
+		return 0
+	}
+	return r.End - r.Start
+}
+
+// IsEmpty 表示光标（非选区）。
+func (r TextRange) IsEmpty() bool { return r.End <= r.Start }
+
+// Valid 判定区间是否落在长度 n 的文本内。
+func (r TextRange) Valid(n int32) bool {
+	return r.Start >= 0 && r.Start <= r.End && r.End <= n
+}
+
+// Clamp 把区间夹到 [0,n]。
+func (r TextRange) Clamp(n int32) TextRange {
+	s, e := r.Start, r.End
+	if s < 0 {
+		s = 0
+	}
+	if e < 0 {
+		e = 0
+	}
+	if s > n {
+		s = n
+	}
+	if e > n {
+		e = n
+	}
+	if s > e {
+		s = e
+	}
+	return TextRange{Start: s, End: e}
+}
+
+// EditValue 是编辑状态快照（不可变语义）。
+//
+// Composing 是 Text 内部的组合区间（不是另一份文本）：IME 预编辑串与
+// 已确认文本共存于同一字符串，光标/选区才能用同一套偏移表达。
+type EditValue struct {
+	Text      string
+	Selection TextRange
+	Composing TextRange
+}
+
+// Len 返回文本的 rune 数。
+func (v EditValue) Len() int32 { return int32(utf8.RuneCountInString(v.Text)) }
+
+// Cursor 返回光标位置。
+func (v EditValue) Cursor() int32 { return v.Selection.End }
+
+// HasSelection 表示存在选区。
+func (v EditValue) HasSelection() bool { return !v.Selection.IsEmpty() }
+
+// ComposingText 返回组合串。
+func (v EditValue) ComposingText() string {
+	if v.Composing.IsEmpty() {
+		return ""
+	}
+	r := v.Composing.Clamp(v.Len())
+	return string([]rune(v.Text)[r.Start:r.End])
+}
+
+// Normalized 修好越界区间。
+func (v EditValue) Normalized() EditValue {
+	n := v.Len()
+	v.Selection = v.Selection.Clamp(n)
+	v.Composing = v.Composing.Clamp(n)
+	return v
+}
+
+// InputType 是编辑语义类型（进协议，各平台映射为 IME 能力/限制）。
+type InputType uint8
+
+const (
+	// InputText 普通单行文本。
+	InputText InputType = iota
+	// InputPassword 密码：禁用 IME 与联想。
+	InputPassword
+	// InputMultiline 多行文本。
+	InputMultiline
+	// InputSearch 搜索框。
+	InputSearch
+	// InputNumber 数字输入。
+	InputNumber
+)
+
+// Multiline 表示允许多行。
+func (t InputType) Multiline() bool { return t == InputMultiline }
+
+// Sensitive 表示应禁用 IME（密码）。
+func (t InputType) Sensitive() bool { return t == InputPassword }
+
+// Action 是输入法/键盘触发的语义动作。
+type Action uint8
+
+const (
+	// ActionNone 无动作。
+	ActionNone Action = iota
+	// ActionDone 完成。
+	ActionDone
+	// ActionNext 下一个字段。
+	ActionNext
+	// ActionSearch 搜索。
+	ActionSearch
+	// ActionGo 前往。
+	ActionGo
+	// ActionNewline 换行（多行）。
+	ActionNewline
+)
+
+// String 返回可读名。
+func (a Action) String() string {
+	switch a {
+	case ActionDone:
+		return "done"
+	case ActionNext:
+		return "next"
+	case ActionSearch:
+		return "search"
+	case ActionGo:
+		return "go"
+	case ActionNewline:
+		return "newline"
+	default:
+		return "none"
+	}
+}
+
+// CompositionStyle 是组合串的显示样式（TSF display attribute 的归一化）。
+//
+// Clauses 是组合区间内的分段边界（相对组合区间起点，rune 偏移）；
+// 简单控件忽略即可，富输入法（日语 clause/中文分段）用。
+type CompositionStyle struct {
+	Underline bool
+	Clauses   []TextRange
+}
+
+// UnderlineStyle 是默认组合样式（下划线）。
+var UnderlineStyle = CompositionStyle{Underline: true}

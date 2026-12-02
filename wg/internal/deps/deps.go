@@ -118,12 +118,20 @@ var rules = map[string]ruleSet{
 		// host 需要 input 的事件类型：它把平台消息归一化成引擎事件，
 		// 不 import input 就只能再抄一份结构体，再写一层纯搬运的转换。
 		// 反向依赖（input → host）绝不成立，这才是真正要防的环。
-		allow:    set("geom", "frame", "render", "raster", "scene", "composite", "text", "theme", "input"),
+		allow:    set("geom", "frame", "render", "raster", "scene", "composite", "text", "theme", "input", "textinput"),
 		allowLCL: true, allowUnsafe: true,
 	},
-	"input":   {allow: set("geom", "frame", "render", "scene", "text")},
-	"overlay": {allow: set("geom", "host", "input", "scene", "theme")},
-	"ui":      {allow: set("geom", "frame", "input", "overlay", "render", "scene", "text", "theme")},
+	"input": {allow: set("geom", "frame", "render", "scene", "text", "textinput")},
+	// textinput 是公共输入契约：宿主无关，只依赖纯几何；后端在子包里实现，
+	// 禁止 import lcl/scene/input（契约的宿主解耦由本包的单测锁定）。
+	"textinput": {allow: set("geom", "textinput/internal/prewarmwin")},
+	// 平台预激活的内部实现：需要 unsafe 调 COM，不依赖其它 wg 包。
+	"textinput/internal/prewarmwin": {allow: set(), allowUnsafe: true},
+	// textinput/imm 是 Windows IMM32 后端：需要 unsafe 调 Win32，但只依赖
+	// 契约与几何，不依赖 LCL/场景树/输入层（迁移期回退/兼容第三方 IMM-IME）。
+	"textinput/imm": {allow: set("geom", "textinput"), allowUnsafe: true},
+	"overlay":       {allow: set("geom", "host", "input", "scene", "theme")},
+	"ui":            {allow: set("geom", "frame", "input", "overlay", "render", "scene", "text", "theme", "textinput")},
 	// widgets 需要 text 排版文本标签（Label/Input 的占位符与选区几何），
 	// 以及 overlay 的浮层入口（Tooltip/Popover）；render 用于 CustomPaintNode
 	// 录制图形（Spin/图表），与 ui 层同级放行；不得碰 GDI 句柄。
@@ -142,11 +150,11 @@ var rules = map[string]ruleSet{
 	// 各功能 main 不得绕过 launcher 直接碰呈现层。audit 是 launcher 的
 	// 自测引擎子包，经 launcher 在 --audit 模式下驱动。
 	"examples": {
-		allow: set("geom", "input", "render", "scene", "text", "theme", "ui", "widgets", "widgets/chart",
+		allow: set("geom", "input", "render", "scene", "text", "theme", "ui", "widgets", "widgets/chart", "textinput",
 			"", "host", "examples/doc", "examples/internal/launcher", "examples/internal/audit"),
 		allowLCL: true,
 	},
-	"diag":    {allowAll: true, allowLCL: true},
+	"diag": {allowAll: true, allowLCL: true},
 	"contracts": {
 		// 契约包只做断言，不参与渲染；C17 的断言实现需要调用检查器本身，
 		// 因此放行 internal/deps（同模块的静态分析工具，无运行时副作用）。

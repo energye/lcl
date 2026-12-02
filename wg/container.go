@@ -21,6 +21,7 @@ import (
 	"github.com/energye/lcl/wg/render"
 	"github.com/energye/lcl/wg/scene"
 	"github.com/energye/lcl/wg/text"
+	"github.com/energye/lcl/wg/textinput"
 	"github.com/energye/lcl/wg/theme"
 	"github.com/energye/lcl/wg/ui"
 )
@@ -89,7 +90,9 @@ type Container struct {
 	focus      *input.FocusManager
 	disp       *input.Dispatcher
 	ime        *host.IMEBridge // 平台输入法桥；当前编辑模型由聚焦的输入框切换
-	th         *theme.Data
+	// tiSess 是平台化输入会话（迁移开关 WG_TEXTINPUT；nil = 旧 IMM 桥）。
+	tiSessAtomic atomic.Pointer[textinput.Session]
+	th           *theme.Data
 	// inherited 是沿组件树向下传的配置（BuildContext.Inherited 的数据源）。
 	inherited map[any]any
 	// layoutAll 表示下一帧必须整树重排（挂载/换主题/resize）。
@@ -365,7 +368,21 @@ func (c *Container) buildContext() *ui.BuildContext {
 			Scale: scale, TextScale: 1,
 		},
 		Focus: c.focus, Input: c.disp, Overlay: c.ov, Scheduler: c.sched,
-		SetTextEditor: func(e *input.TextEditor) { c.ime.SetEditor(e) },
+		SetTextEditor: func(e *input.TextEditor) {
+			if sess := c.tiSessAtomic.Load(); sess != nil {
+				if e == nil {
+					sess.Blur()
+					return
+				}
+				typ := textinput.InputText
+				if e.Multiline() {
+					typ = textinput.InputMultiline
+				}
+				_ = sess.Focus(input.TextInputClientOf(e), typ)
+				return
+			}
+			c.ime.SetEditor(e)
+		},
 		Inherited: func(key any) any {
 			if inherited == nil {
 				return nil
@@ -412,15 +429,9 @@ func (c *Container) buildContext() *ui.BuildContext {
 		ViewportUse: func() { c.viewportDep = true },
 		// IME 光标锚点：输入控件在 Build 里上报（局部坐标，布局后换算）。
 		// 按 owner 归属：未聚焦输入框的 nil 上报不得清掉已聚焦控件的锚点。
-		ReportIMECaret: func(owner any, n *scene.Node, local geom.Rect) {
-			if n == nil {
-				if owner == nil || c.imeAnchorOwner == owner {
-					c.imeAnchor, c.imeAnchorLocal, c.imeAnchorOwner = nil, geom.Rect{}, nil
-				}
-				return
-			}
-			c.imeAnchor, c.imeAnchorLocal, c.imeAnchorOwner = n, local, owner
-		},
+		ReportIMECaret: c.setIMECaretAnchor,
+		// 新契约：任意可编辑组件经公开 Client 接入（迁移期需平台后端就绪）。
+		TextInput: containerTextInput{c: c},
 		// 插入符闪烁：输入控件上报光标节点，宿主负责 530ms 明暗切换。
 		ReportCaret: c.setCaretNode,
 	}
@@ -859,6 +870,40 @@ func (c *Container) HandlePointer(ev *input.PointerEvent) bool {
 	return handled
 }
 
+// setIMECaretAnchor 记录输入控件上报的光标锚点（owner 归属语义见
+// BuildContext.ReportIMECaret）。
+func (c *Container) setIMECaretAnchor(owner any, n *scene.Node, local geom.Rect) {
+	if n == nil {
+		if owner == nil || c.imeAnchorOwner == owner {
+			c.imeAnchor, c.imeAnchorLocal, c.imeAnchorOwner = nil, geom.Rect{}, nil
+		}
+		return
+	}
+	c.imeAnchor, c.imeAnchorLocal, c.imeAnchorOwner = n, local, owner
+}
+
+// containerTextInput 是 BuildContext.TextInput 的容器实现。
+//
+// 迁移期：仅当平台化输入服务启用（WG_TEXTINPUT）时生效；旧路径下这些
+// 调用是 no-op（任意 Client 尚不能由旧 IMEBridge 驱动）。
+type containerTextInput struct{ c *Container }
+
+func (k containerTextInput) Focus(cl textinput.Client, t textinput.InputType) {
+	if sess := k.c.tiSessAtomic.Load(); sess != nil {
+		_ = sess.Focus(cl, t)
+	}
+}
+
+func (k containerTextInput) Blur(cl textinput.Client) {
+	if sess := k.c.tiSessAtomic.Load(); sess != nil && sess.Client() == cl {
+		sess.Blur()
+	}
+}
+
+func (k containerTextInput) SetCaret(owner any, n *scene.Node, local geom.Rect) {
+	k.c.setIMECaretAnchor(owner, n, local)
+}
+
 // updateIMECaretLocked 把输入控件上报的光标锚点换算成客户区坐标（持锁）。
 //
 // 只认仍在当前场景树里的节点：重建换树后旧节点若没被新 Build 重新上报，
@@ -899,8 +944,23 @@ func (c *Container) syncIMECaret() {
 		c.imeCaretLast = r
 	}
 	c.mu.Unlock()
-	if ok && b != nil && changed {
+	if !ok || !changed {
+		return
+	}
+	if sess := c.tiSessAtomic.Load(); sess != nil {
+		sess.SetCaret(r)
+		return
+	}
+	if b != nil {
 		b.SetIMECaret(r)
+	}
+}
+
+// SetTextInputSession 接收 Binder 建立/销毁的平台化输入会话（迁移 A/B）。
+func (c *Container) SetTextInputSession(sess *textinput.Session) {
+	c.tiSessAtomic.Store(sess)
+	if sess != nil {
+		c.syncIMECaret()
 	}
 }
 
@@ -1805,6 +1865,12 @@ func (c *Container) Start() error {
 	// 窗口消息仍走 LCL 默认处理：鼠标键盘到不了分发器，输入法更是完全失联。
 	binder := host.NewBinder(c.host, c)
 	binder.SetIMEBridge(c.ime)
+	// 平台化输入服务（迁移开关）：旧 IMM 平台层同时关闭，桥保留供回退。
+	if m := newPlatformTextInput(); m != nil {
+		if err := binder.EnableTextInput(m); err != nil {
+			fmt.Fprintf(os.Stderr, "wg: 文本输入服务启动失败: %v"+string(rune(10)), err)
+		}
+	}
 	binder.SetRender(c.renderFrame)
 	// 光标落地：Dispatcher 命中的 HitSpec.Cursor → 窗口鼠标指针
 	// （IDC_HAND/IDC_IBEAM…）。Binder 只在变化时调 Form.SetCursor。
@@ -1853,6 +1919,7 @@ func (c *Container) Start() error {
 				c.binder = nil
 				c.cursorApply.Store(nil)
 				c.mu.Unlock()
+				c.tiSessAtomic.Store(nil)
 			})
 		}
 	}
