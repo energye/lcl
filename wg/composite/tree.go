@@ -429,9 +429,9 @@ func (b *builder) boundary(n *scene.Node, reason Reason) uint64 {
 
 	// 4) 决定合成方式
 	//
-	// 文字与离屏不再冲突：GDI 文字通道对非不透明目标走黑白双趟
-	// 保 alpha 写入（raster/gdi 的 Painter），文字可以正常进离屏，
-	// 组透明度/裁剪蒙版/滤镜/缓存对文字全部生效——没有 TextFlat 降级。
+	// 文字与离屏不再冲突：textdraw 以普通预乘混合绘制（掩版来自平台
+	// 后端），文字可以正常进离屏，组透明度/裁剪蒙版/滤镜/缓存对文字
+	// 全部生效——没有 TextFlat 降级。
 	needOff := layer.opacity < 1 || layer.clip != ClipNone ||
 		reason == ReasonFilter || reason == ReasonSurface
 	if reason == ReasonRepaintBoundary && b.opts.Cache {

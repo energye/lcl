@@ -166,7 +166,11 @@ func Run(ctx context.Context, root, tree string, opts Options) (*Report, error) 
 	if cfgErr != nil {
 		report.Steps = append(report.Steps, Step{ID: "probes:config", Status: StatusFail, Detail: cfgErr.Error()})
 	} else {
-		missing := MissingProbeCoverage(cfg, files)
+		probeFiles, err := ChangedFilesForProbes(root, tree)
+		if err != nil {
+			probeFiles = files
+		}
+		missing := MissingProbeCoverage(cfg, probeFiles)
 		for _, file := range missing {
 			report.Steps = append(report.Steps, Step{
 				ID: "probe-coverage:" + file, Status: StatusFail,
@@ -352,7 +356,11 @@ func Check(root, tree string, opts Options) error {
 	if len(missing) > 0 {
 		return fmt.Errorf("报告缺少必需步骤: %s", strings.Join(missing, ", "))
 	}
-	if len(MissingProbeCoverage(cfg, currentFiles)) > 0 {
+	probeFiles, err := ChangedFilesForProbes(root, tree)
+	if err != nil {
+		probeFiles = currentFiles
+	}
+	if len(MissingProbeCoverage(cfg, probeFiles)) > 0 {
 		return fmt.Errorf("存在未注册 §6A 性能探针的改动")
 	}
 	return nil

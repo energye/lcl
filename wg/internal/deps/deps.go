@@ -100,10 +100,16 @@ var rules = map[string]ruleSet{
 		allow: set("geom", "render", "raster"), allowLCL: true, allowUnsafe: true,
 	},
 	"raster/textdraw": {
-		// 引擎文字通道：图集 + software AA 蒙版；不碰 lcl/unsafe。
-		allow: set("geom", "render", "raster", "raster/software", "text",
+		// 引擎文字通道：字形掩版来自平台后端（MaskProvider），引擎负责
+		// 预混合/定位/图集/合成；不碰 lcl/unsafe。
+		allow: set("geom", "render", "raster", "text",
 			"third_party/go-text/typesetting/font",
-			"third_party/go-text/typesetting/font/opentype"),
+			"raster/textdraw/internal/dwrite"),
+	},
+	"raster/textdraw/internal/dwrite": {
+		// 平台字形后端（Windows DirectWrite COM）：需要 unsafe 调 COM；
+		// 不依赖其它 wg 包（与 Skia 的 platform scaler context 同层）。
+		allow: set(), allowUnsafe: true,
 	},
 	"scene":     {allow: set("geom", "render", "text", "theme")},
 	"composite": {allow: set("geom", "render", "raster", "scene", "theme")},

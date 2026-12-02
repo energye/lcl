@@ -1191,7 +1191,7 @@ func (c *Container) ensureCompositor() error {
 		be = software.New(software.Options{DisableAA: !c.opts.AA})
 	}
 	c.backend = be
-	// 文字通道：引擎字形图集（07-TEXT-ENGINE.md；GDI 回放已删除）。
+	// 文字通道：平台字形掩版 + 引擎合成（07-TEXT-ENGINE.md）。
 	c.textPainter = textdraw.New()
 	comp, err := composite.New(composite.Options{
 		Backend:    be,

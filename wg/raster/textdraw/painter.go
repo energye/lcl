@@ -1,10 +1,10 @@
 // Package textdraw 是引擎文字通道：把 DisplayList 里的文字指令用
-// 字形图集绘制到 32bpp 预乘缓冲。
+// 平台字形掩版绘制到 32bpp 预乘缓冲。
 //
-// 字形轮廓来自 typesetting 的 font.Face（字体单位），像素由
-// raster/software 的 AA 填充器生成覆盖率蒙版；图集按
-// (face, gid, 像素尺寸) 做 LRU。文字因此是普通像素混合，天然参与
-// 离屏合成、组透明度与变换（07-TEXT-ENGINE.md 契约 C6/C24）。
+// 字形像素来自平台后端（textdraw.MaskProvider；Windows 为 DirectWrite，
+// 与 Skia 的 SkScalerContext_DW 同构）；引擎负责 Skia 同款预混合、
+// LCD 打包、1/4px 亚像素定位与图集 LRU。文字因此是普通像素混合，天然
+// 参与离屏合成、组透明度与变换（07-TEXT-ENGINE.md 契约 C6/C24）。
 package textdraw
 
 import (
@@ -13,11 +13,9 @@ import (
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/raster"
-	"github.com/energye/lcl/wg/raster/software"
 	"github.com/energye/lcl/wg/render"
 	"github.com/energye/lcl/wg/text"
 	tsfont "github.com/energye/lcl/wg/third_party/go-text/typesetting/font"
-	tsot "github.com/energye/lcl/wg/third_party/go-text/typesetting/font/opentype"
 )
 
 // glyphKey 是图集键：同一 face 的同一字形在不同像素尺寸/线性变换下是
@@ -29,8 +27,8 @@ type glyphKey struct {
 	size int32
 	// mat 是 cmd.Matrix 的线性部分 ×1024（A,B,C,D）。
 	mat [4]int32
-	// frac 是笔位亚像素分桶（0..3，1/4 像素）：无 hinting 时靠亚像素
-	// 定位保持字距与笔画粗细一致（Skia/Flutter 的桌面文本口径）。
+	// frac 是笔位亚像素分桶（0..3，1/4 像素）：平台掩版按 Skia 的
+	// 1/4px 量化生成，保持字距与笔画粗细一致。
 	frac int8
 }
 
@@ -96,16 +94,36 @@ func (a *atlas) stats() (int, int, int64) { return a.hits, a.misses, a.bytes }
 // 每个 Container 持有一个实例（与旧 gdi.Painter 同粒度），
 // 因此内部状态（图集、蒙版缓冲）不需要加锁。
 type Painter struct {
-	be    *software.Backend
-	mask  *raster.Backing
 	atlas *atlas
+
+	pbKeys []preblendKey
+	pbVals []preblendTables
 }
 
 // New 创建引擎文字通道。
 func New() *Painter {
-	return &Painter{
-		be:    software.New(software.Options{}),
-		atlas: newAtlas(0),
+	return &Painter{atlas: newAtlas(0)}
+}
+
+// Warmup 预热平台字形后端（首帧前调用，移出首帧计时）。
+func Warmup() {
+	prov := activeMaskProvider()
+	if prov == nil {
+		return
+	}
+	lay := text.LayoutText("Aa中 123", text.DefaultFont(14), text.Options{})
+	for _, line := range lay.Lines {
+		for _, g := range line.Glyphs {
+			if g.Face == nil {
+				continue
+			}
+			file, index, ok := text.FaceLocation(g.Face)
+			if !ok {
+				continue
+			}
+			prov.GlyphMask(file, index, g.GID, 14, [4]float32{1, 0, 0, 1}, 0)
+			return
+		}
 	}
 }
 
@@ -144,6 +162,7 @@ func (p *Painter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip ge
 		sr := (base >> 16) & 0xFF
 		sg := (base >> 8) & 0xFF
 		sb := base & 0xFF
+		pre := p.preblendFor(sr, sg, sb, sa)
 
 		for i, line := range l.Lines {
 			if len(line.Glyphs) == 0 && line.Text == "" {
@@ -176,9 +195,9 @@ func (p *Painter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip ge
 				gx := int(baseX) + e.xoff
 				gy := int(math.Floor(float64(dy)+0.5)) + e.yoff
 				if e.rgb {
-					p.blendLCD(dst, e, gx, gy, area, sr, sg, sb, sa)
+					p.blendLCD(dst, e, gx, gy, area, sr, sg, sb, sa, pre)
 				} else {
-					p.blend(dst, e, gx, gy, area, sr, sg, sb, sa)
+					p.blend(dst, e, gx, gy, area, sr, sg, sb, sa, pre.lum)
 				}
 				drew = true
 			}
@@ -202,7 +221,10 @@ func (p *Painter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip ge
 	return drawn
 }
 
-// glyph 取（或光栅化）一个字形蒙版。
+// glyph 从平台后端取（或缓存）一个字形蒙版。
+//
+// 字形像素由平台提供（Windows：DirectWrite），与 Skia 的
+// SkScalerContext_DW 同构；轴对齐走 ClearType 三通道，旋转/斜切走灰度。
 func (p *Painter) glyph(face *tsfont.Face, gid uint32, sizePx float32, m geom.Matrix, frac int8) *glyphEntry {
 	if sizePx < 1 {
 		sizePx = 1
@@ -221,129 +243,51 @@ func (p *Painter) glyph(face *tsfont.Face, gid uint32, sizePx float32, m geom.Ma
 	if e := p.atlas.get(key); e != nil {
 		return e
 	}
-	// TTF/TTC 轴对齐：先走 ClearType 式 LCD 光栅（native 观感）；失败再试
-	// TrueType hinting 灰度；最后回退轮廓光栅。hinting/变换仅在轴对齐等比
-	// 缩放下成立。
-	if m.B == 0 && m.C == 0 && m.A > 0 && m.A == m.D {
-		if mask, w, h, xo, yo, ok := renderLCDMask(face, gid, sizePx*m.A, frac); ok {
-			e := &glyphEntry{
-				key: key, mask: mask, rgb: true, w: w, h: h,
-				xoff: xo, yoff: yo, bytes: int64(len(mask)) + 64,
-			}
-			p.atlas.put(e)
-			return e
-		}
-		if mask, w, h, xo, yo, ok := renderHintedMask(face, gid, sizePx*m.A, frac); ok {
-			e := &glyphEntry{
-				key: key, mask: mask, w: w, h: h,
-				xoff: xo, yoff: yo, bytes: int64(len(mask)) + 64,
-			}
-			p.atlas.put(e)
-			return e
-		}
-	}
-	outline, ok := text.GlyphOutline(face, gid)
-	if !ok || len(outline.Segments) == 0 {
+	empty := func() *glyphEntry {
 		e := &glyphEntry{key: key, empty: true, bytes: 64}
 		p.atlas.put(e)
 		return e
 	}
-	upem := face.Upem()
-	if upem == 0 {
-		e := &glyphEntry{key: key, empty: true, bytes: 64}
-		p.atlas.put(e)
-		return e
+	prov := activeMaskProvider()
+	if prov == nil {
+		return empty()
 	}
-	s := float64(sizePx) / float64(upem)
-	path := render.NewPath()
-	open := false
-	for i := range outline.Segments {
-		seg := &outline.Segments[i]
-		switch seg.Op {
-		case tsot.SegmentOpMoveTo:
-			if open {
-				path.Close()
-			}
-			x, y := glyphPt(seg.Args[0], s, m)
-			path.MoveTo(x, y)
-			open = true
-		case tsot.SegmentOpLineTo:
-			x, y := glyphPt(seg.Args[0], s, m)
-			path.LineTo(x, y)
-		case tsot.SegmentOpQuadTo:
-			cx, cy := glyphPt(seg.Args[0], s, m)
-			x, y := glyphPt(seg.Args[1], s, m)
-			path.QuadTo(cx, cy, x, y)
-		case tsot.SegmentOpCubeTo:
-			c1x, c1y := glyphPt(seg.Args[0], s, m)
-			c2x, c2y := glyphPt(seg.Args[1], s, m)
-			x, y := glyphPt(seg.Args[2], s, m)
-			path.CubicTo(c1x, c1y, c2x, c2y, x, y)
+	file, index, ok := text.FaceLocation(face)
+	if !ok {
+		return empty()
+	}
+	axis := m.B == 0 && m.C == 0 && m.A > 0 && m.A == m.D
+	em := sizePx
+	mat := [4]float32{1, 0, 0, 1}
+	if axis {
+		em = sizePx * m.A
+	} else {
+		// 旋转/斜切：均匀缩放并入字号，矩阵只保留方向；掩版转灰度。
+		sc := float32(math.Hypot(float64(m.A), float64(m.B)))
+		if sc <= 0 {
+			sc = 1
 		}
+		em = sizePx * sc
+		mat = [4]float32{m.A / sc, m.B / sc, m.C / sc, m.D / sc}
 	}
-	if open {
-		path.Close()
+	mask, w, h, xo, yo, ok := prov.GlyphMask(file, index, gid, em, mat, frac)
+	if !ok || w <= 0 || h <= 0 || len(mask) != w*h*3 {
+		return empty()
 	}
-	// 亚像素水平偏移（1/4 像素分桶）参与轮廓与墨迹包围盒。
-	if frac != 0 {
-		path = path.Transform(geom.Translate(float32(frac)/4, 0))
-	}
-	bounds := path.Bounds()
-	// 两侧各留 2px 余量给 AA 边缘。
-	x0 := int(math.Floor(float64(bounds.Min.X))) - 2
-	y0 := int(math.Floor(float64(bounds.Min.Y))) - 2
-	x1 := int(math.Ceil(float64(bounds.Max.X))) + 2
-	y1 := int(math.Ceil(float64(bounds.Max.Y))) + 2
-	w, h := x1-x0, y1-y0
-	if w <= 0 || h <= 0 || w > 4096 || h > 4096 {
-		e := &glyphEntry{key: key, empty: true, bytes: 64}
-		p.atlas.put(e)
-		return e
-	}
-	path = path.Transform(geom.Translate(float32(-x0), float32(-y0)))
-	if p.mask == nil || p.mask.W() < w || p.mask.H() < h {
-		mw, mh := w, h
-		if p.mask != nil {
-			if p.mask.W() > mw {
-				mw = p.mask.W()
-			}
-			if p.mask.H() > mh {
-				mh = p.mask.H()
-			}
+	if !axis {
+		// 灰度：与 Skia RGBToA8 一致，取三子像素覆盖率的均值。
+		gray := make([]uint8, w*h)
+		for i := 0; i < w*h; i++ {
+			gray[i] = uint8((int(mask[i*3]) + int(mask[i*3+1]) + int(mask[i*3+2])) / 3)
 		}
-		p.mask = raster.NewBacking(mw, mh)
-		if p.mask == nil {
-			e := &glyphEntry{key: key, empty: true, bytes: 64}
-			p.atlas.put(e)
-			return e
-		}
-	}
-	p.mask.Fill(geom.Color{})
-	p.be.Mask(p.mask, path, geom.Identity, geom.RectXYWH(0, 0, float32(w), float32(h)))
-	mask := make([]uint8, w*h)
-	for y := 0; y < h; y++ {
-		row := p.mask.Row(y)
-		for x := 0; x < w; x++ {
-			// 轮廓回退路径在此应用 gamma/死区（hinted 路径用 native 原始覆盖率）。
-			mask[y*w+x] = coverageLUT[uint8(row[x]>>24)]
-		}
+		mask = gray
 	}
 	e := &glyphEntry{
-		key: key, mask: mask, w: w, h: h,
-		xoff: x0, yoff: y0, bytes: int64(len(mask)) + 64,
+		key: key, mask: mask, rgb: axis, w: w, h: h,
+		xoff: xo, yoff: yo, bytes: int64(len(mask)) + 64,
 	}
 	p.atlas.put(e)
 	return e
-}
-
-// glyphPt 把字体单位坐标（Y 向上）映射到设备像素：先按字号缩放、
-// Y 翻转为屏幕方向，再应用命令矩阵的线性部分（平移由笔位置承担）。
-func glyphPt(pt tsfont.SegmentPoint, s float64, m geom.Matrix) (float32, float32) {
-	u := float64(pt.X) * s
-	v := float64(pt.Y) * s
-	x := float64(m.A)*u + float64(m.C)*(-v)
-	y := float64(m.B)*u + float64(m.D)*(-v)
-	return float32(x), float32(y)
 }
 
 // blend 把一个蒙版按颜色混合进 dst。
@@ -351,7 +295,7 @@ func glyphPt(pt tsfont.SegmentPoint, s float64, m geom.Matrix) (float32, float32
 //
 // 每个通道源/目标各自按该通道覆盖率插值；alpha 取三通道最大值（与
 // 预乘不变式一致）。这是 native 次像素渲染的合成口径。
-func (p *Painter) blendLCD(dst *raster.Backing, e *glyphEntry, left, top int, clip geom.Rect, sr, sg, sb, sa uint32) {
+func (p *Painter) blendLCD(dst *raster.Backing, e *glyphEntry, left, top int, clip geom.Rect, sr, sg, sb, sa uint32, pre preblendTables) {
 	for row := 0; row < e.h; row++ {
 		dy := top + row
 		if dy < 0 || dy >= dst.H() || float32(dy) < clip.Min.Y || float32(dy) >= clip.Max.Y {
@@ -374,7 +318,9 @@ func (p *Painter) blendLCD(dst *raster.Backing, e *glyphEntry, left, top int, cl
 		}
 		for col := c0; col < c1; col++ {
 			o := mo + col*3
-			cr, cg, cb := uint32(e.mask[o]), uint32(e.mask[o+1]), uint32(e.mask[o+2])
+			cr := uint32(pre.r[e.mask[o]])
+			cg := uint32(pre.g[e.mask[o+1]])
+			cb := uint32(pre.b[e.mask[o+2]])
 			if cr == 0 && cg == 0 && cb == 0 {
 				continue
 			}
@@ -415,7 +361,7 @@ func (p *Painter) blendLCD(dst *raster.Backing, e *glyphEntry, left, top int, cl
 	}
 }
 
-func (p *Painter) blend(dst *raster.Backing, e *glyphEntry, left, top int, clip geom.Rect, sr, sg, sb, sa uint32) {
+func (p *Painter) blend(dst *raster.Backing, e *glyphEntry, left, top int, clip geom.Rect, sr, sg, sb, sa uint32, lut *[256]uint8) {
 	for row := 0; row < e.h; row++ {
 		dy := top + row
 		if dy < 0 || dy >= dst.H() || float32(dy) < clip.Min.Y || float32(dy) >= clip.Max.Y {
@@ -438,7 +384,7 @@ func (p *Painter) blend(dst *raster.Backing, e *glyphEntry, left, top int, clip 
 			c1 = e.w
 		}
 		for col := c0; col < c1; col++ {
-			mv := e.mask[mo+col]
+			mv := lut[e.mask[mo+col]]
 			if mv == 0 {
 				continue
 			}
@@ -481,31 +427,6 @@ func (p *Painter) underline(dst *raster.Backing, x, baseline, width, size float3
 		}
 	}
 }
-
-// coverageLUT 是字形覆盖率的 gamma 校正（0.72，平滑曲线）。
-//
-// 灰度 AA 直通覆盖率会让小字号笔画偏细偏淡；native ClearType 带 gamma，
-// 这里用连续 gamma 逼近其视觉重量。**不做阈值/hard window**——那会把 AA
-// 淡边裁成二值，产生锯齿与生硬笔画（本轮回归教训）。只丢弃 <8% 的不可见
-// 淡边（<20/255 的叠色，视觉无感），避免无意义的覆盖率扩散。
-// coverageLUT 仅用于**轮廓回退路径**（CFF/注册字体/旋转斜切）：平滑
-// gamma 0.90 + 5% 不可见淡边死区。TTF/TTC 轴对齐走 TrueType hinting
-// 原始覆盖率（native 观感），不经过本表。禁止 hard window——会把 AA
-// 淡边裁成二值，产生锯齿与生硬笔画。
-var coverageLUT = func() [256]uint8 {
-	const gamma = 0.90
-	const toe = 0.05
-	var l [256]uint8
-	for i := 0; i < 256; i++ {
-		c := float64(i) / 255
-		if c < toe {
-			l[i] = 0
-			continue
-		}
-		l[i] = uint8(255*math.Pow(c, gamma) + 0.5)
-	}
-	return l
-}()
 
 // blendCoverage 把预乘颜色按覆盖率 mv 做 source-over 混合。
 func blendCoverage(dst uint32, mv uint8, sr, sg, sb, sa uint32) uint32 {

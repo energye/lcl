@@ -2,7 +2,9 @@ package text
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -68,28 +70,17 @@ type engineState struct {
 	res     *fontResolver
 	regs    []registeredFont
 	metrics map[faceKey]fontMetrics
+	// regPaths 把注册字体的 fileID 映射到“落盘缓存”路径（平台字形后端
+	// 需要真实文件创建字体面）；空串表示落盘失败，调用方回退不出字形。
+	regPaths map[string]string
 }
 
 var engine = engineState{metrics: make(map[faceKey]fontMetrics, 32)}
 
 // faceMu 串行化对 typesetting Face 的访问：上游明确 Face 非并发安全
 // （字形扩展/度量缓存是普通切片），多窗帧线程共享同一 face 时必须排队。
-// 锁序：engine.mu → faceMu；GlyphOutline 只取 faceMu。
+// 锁序：engine.mu → faceMu；face 数据访问只取 faceMu。
 var faceMu sync.Mutex
-
-// GlyphOutline 返回字形的矢量轮廓（字体单位，Y 轴向上）。
-//
-// 该入口对 Face 加锁，供 raster/textdraw 光栅化字形使用。
-func GlyphOutline(face *tsfont.Face, gid uint32) (tsfont.GlyphOutline, bool) {
-	if face == nil {
-		return tsfont.GlyphOutline{}, false
-	}
-	faceMu.Lock()
-	defer faceMu.Unlock()
-	data := face.GlyphData(tsfont.GID(gid))
-	out, ok := data.(tsfont.GlyphOutline)
-	return out, ok
-}
 
 type silentLogger struct{}
 
@@ -147,6 +138,7 @@ func SetPlatformInputs(p PlatformInputs) {
 	engine.inited = true
 	engine.res = nil
 	engine.metrics = make(map[faceKey]fontMetrics, 32)
+	engine.regPaths = nil
 	engine.mu.Unlock()
 	clearLayoutCaches()
 }
@@ -310,8 +302,8 @@ func Prewarm() {
 
 // FaceLocation 返回物理字体的文件路径与 TTC face 下标。
 //
-// 供字形光栅层用同一字体文件做 hinted rasterization（FreeType 端口）；
-// 注册字体返回 fileID 而非路径，调用方应检查文件存在性并回退。
+// 供平台字形后端（MaskProvider，Windows: DirectWrite）按同一物理字体
+// 创建字形面；注册字体返回 fileID 而非路径，调用方应检查文件存在性并回退。
 func FaceLocation(face *tsfont.Face) (file string, index int, ok bool) {
 	if face == nil {
 		return "", 0, false
@@ -323,7 +315,67 @@ func FaceLocation(face *tsfont.Face) (file string, index int, ok bool) {
 	if loc.File == "" {
 		return "", 0, false
 	}
+	if strings.HasPrefix(loc.File, "registered-") {
+		path, ok := engine.materializeRegisteredLocked(loc.File)
+		if !ok {
+			return "", 0, false
+		}
+		return path, int(loc.Index), true
+	}
 	return loc.File, int(loc.Index), true
+}
+
+// materializeRegisteredLocked 把内存注册字体落到 FontCacheDir，供平台
+// 字形后端（Windows: DirectWrite）按“文件 + face 索引”创建字体面。
+//
+// 文件名取内容哈希（去重、跨运行稳定）；写失败时返回 ok=false，调用方
+// 不出字形（不引入纯 Go 字形回退）。
+func (st *engineState) materializeRegisteredLocked(fileID string) (string, bool) {
+	if st.regPaths == nil {
+		st.regPaths = make(map[string]string, 4)
+	}
+	if path, ok := st.regPaths[fileID]; ok {
+		return path, path != ""
+	}
+	idx, err := strconv.Atoi(strings.TrimPrefix(fileID, "registered-"))
+	if err != nil || idx < 0 || idx >= len(st.regs) {
+		st.regPaths[fileID] = ""
+		return "", false
+	}
+	data := st.regs[idx].data
+	dir := st.ensureInputsLocked().FontCacheDir
+	if dir == "" {
+		dir = filepath.Join(os.TempDir(), "wg-fonts")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		st.regPaths[fileID] = ""
+		return "", false
+	}
+	ext := ".ttf"
+	if len(data) >= 4 {
+		switch string(data[:4]) {
+		case "ttcf":
+			ext = ".ttc"
+		case "OTTO":
+			ext = ".otf"
+		}
+	}
+	sum := sha256.Sum256(data)
+	path := filepath.Join(dir, fmt.Sprintf("font-%x%s", sum[:12], ext))
+	if _, err := os.Stat(path); err != nil {
+		tmp := path + ".tmp"
+		if err := os.WriteFile(tmp, data, 0o644); err != nil {
+			st.regPaths[fileID] = ""
+			return "", false
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			_ = os.Remove(tmp)
+			st.regPaths[fileID] = ""
+			return "", false
+		}
+	}
+	st.regPaths[fileID] = path
+	return path, true
 }
 
 // metricsOf 返回字体单元度量（DIP）。

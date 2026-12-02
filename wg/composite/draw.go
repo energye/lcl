@@ -45,11 +45,10 @@ func (c *Compositor) drawLayer(l *Layer, dst *raster.Backing, ox, oy int, clip g
 	}
 }
 
-// drawPicture 回放一段指令（形状走光栅后端，文字走设备空间通道）。
+// drawPicture 回放一段指令（形状走光栅后端，文字走 textdraw）。
 //
-// 文字直接画进 dst：不透明目标（主缓冲）走 GDI 单趟往返；
-// 透明目标（组层离屏）走黑白双趟保 alpha 写入——文字由此参与
-// 组透明度/裁剪蒙版/滤镜/缓存，不再需要任何降级或补画。
+// 文字由 textdraw 以普通预乘混合直接画进 dst（字形掩版来自平台后端），
+// 因此参与组透明度/裁剪蒙版/滤镜/缓存，不需要任何降级或补画。
 func (c *Compositor) drawPicture(dst *raster.Backing, dl *render.DisplayList, dx, dy int, clip geom.Rect, alpha float32) raster.Stats {
 	if dl == nil || dl.Empty() || dst == nil {
 		return raster.Stats{}

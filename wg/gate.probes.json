@@ -397,6 +397,7 @@
         "wg/container.go",
         "wg/composite/compositor.go",
         "wg/composite/draw.go",
+        "wg/composite/tree.go",
         "wg/frame/stats.go",
         "wg/raster/backing.go",
         "wg/raster/gdi/painter_windows.go",
@@ -496,9 +497,11 @@
     {
       "covers": [
         "wg/raster/textdraw/painter.go",
-        "wg/raster/textdraw/hinted.go",
-        "wg/raster/textdraw/lcd.go",
-        "wg/raster/software/backend.go",
+        "wg/raster/textdraw/provider.go",
+        "wg/raster/textdraw/provider_default_windows.go",
+        "wg/raster/textdraw/provider_default_other.go",
+        "wg/raster/textdraw/preblend.go",
+        "wg/raster/textdraw/internal/dwrite/provider_windows.go",
         "wg/composite/cache.go",
         "wg/text/font.go",
         "wg/text/shape.go",

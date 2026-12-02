@@ -58,13 +58,44 @@ func HeadTree(root string) (string, error) {
 }
 
 func ChangedFiles(root, tree string) ([]string, error) {
-	args := []string{"diff", "--name-only"}
+	return changedFiles(root, tree, "")
+}
+
+// ChangedFilesForProbes 返回需要 §6A 探针覆盖的改动路径。
+//
+// 已删除路径不再需要探针（删除本身不引入运行时性能路径）。
+func ChangedFilesForProbes(root, tree string) ([]string, error) {
+	return changedFiles(root, tree, "d")
+}
+
+func changedFiles(root, tree, diffFilter string) ([]string, error) {
+	var args []string
 	if head, err := HeadTree(root); err == nil && head != "" {
+		args = []string{"diff", "--name-only"}
+		if diffFilter != "" {
+			args = append(args, "--diff-filter="+diffFilter)
+		}
 		args = append(args, head, tree)
 	} else {
-		args = []string{"ls-tree", "-r", "--name-only", tree}
+		return listTree(root, tree)
 	}
 	out, err := gitOutput(root, args...)
+	if err != nil {
+		return nil, err
+	}
+	if out == "" {
+		return []string{}, nil
+	}
+	files := strings.Split(out, "\n")
+	for i := range files {
+		files[i] = filepath.ToSlash(files[i])
+	}
+	sort.Strings(files)
+	return files, nil
+}
+
+func listTree(root, tree string) ([]string, error) {
+	out, err := gitOutput(root, "ls-tree", "-r", "--name-only", tree)
 	if err != nil {
 		return nil, err
 	}

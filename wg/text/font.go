@@ -65,7 +65,7 @@ func SystemUIFont() string {
 //
 // Family 取自 PlatformInputs.UIFamily（Windows 中文系统即
 // "Microsoft YaHei UI"）；平台未下发时用内置默认族名，保证度量与
-// 过渡期 GDI 回放使用同一字体族。
+// 平台字形后端使用同一字体族。
 func DefaultFont(size float32) Font {
 	if size <= 0 {
 		size = 14

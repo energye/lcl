@@ -7,8 +7,8 @@
 //   - 支持：填充/描边/虚线、线性/径向渐变、矩形裁剪、任意仿射变换；
 //   - 不支持：路径裁剪（降级为包围盒）、位图绘制（M2）、扫描渐变（M4）。
 //
-// 文字不在本后端绘制：字形由 raster/textdraw 的引擎字形图集执行，其
-// 覆盖率蒙版通过本包的 Mask 入口复用同一套 AA 填充器（07-TEXT-ENGINE.md）。
+// 文字不在本后端绘制：字形由 raster/textdraw 经平台字形后端
+// （MaskProvider，Windows: DirectWrite）绘制（07-TEXT-ENGINE.md）。
 package software
 
 import (
@@ -37,8 +37,8 @@ type Backend struct {
 
 	fill filler
 
-	polys    []render.Polyline
-	outline  strokeBuf
+	polys   []render.Polyline
+	outline strokeBuf
 	// scratch 是"变换后的折线"暂存缓冲：addPolyline 只读取点、不保留引用，
 	// 因此同一条折线可以整批复用，避免每条折线都 make 一个新切片。
 	scratch []geom.Point
@@ -79,7 +79,7 @@ func (b *Backend) Caps() raster.Caps {
 		RadialGradient: true,
 		ClipRect:       true,
 		ClipPath:       false, // M1 降级为包围盒
-		Text:           false, // 文字由 raster/textdraw 的引擎通道执行
+		Text:           false, // 文字由 raster/textdraw（平台字形后端）执行
 		Image:          true,
 		Transform:      true,
 	}
@@ -87,19 +87,6 @@ func (b *Backend) Caps() raster.Caps {
 
 // TextOps 返回上次 Draw 遇到的文字指令数。
 func (b *Backend) TextOps() int { return b.textOps }
-
-// Mask 用与 Draw 相同的 AA 扫描线把 path 以白色不透明填充进 dst
-// （32bpp 预乘），调用方读取 alpha 通道即得覆盖率。
-//
-// 这是字形图集的专用入口（07-TEXT-ENGINE.md）：复用本后端的填充器，
-// 不复制一份 AA 实现。dst 必须已清空（透明），尺寸覆盖 path 的包围盒。
-func (b *Backend) Mask(dst *raster.Backing, path *render.Path, m geom.Matrix, clip geom.Rect) raster.Stats {
-	if dst == nil || path == nil || path.IsEmpty() {
-		return raster.Stats{}
-	}
-	paint := render.Fill(geom.RGBA(255, 255, 255))
-	return b.fillPath(dst, path, m, &paint, clip)
-}
 
 // CoverageBytes 返回覆盖率缓冲占用的字节数。
 //
