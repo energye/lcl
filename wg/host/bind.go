@@ -108,8 +108,9 @@ type Binder struct {
 	hwnd   uintptr
 	ime    *IMEBridge
 	// 平台化输入服务（迁移开关；nil = 旧 IMM 平台层）。
-	tiSvc  *textinput.Service
-	tiSess *textinput.Session
+	tiSvc    *textinput.Service
+	tiSess   *textinput.Session
+	tiThread uintptr
 	// presenter 在 WM_PAINT 中把缓存帧提交到窗口 DC（呈现链路最后一公里）。
 	presenter *Presenter
 	// render 由容器注入：收到 wmRequestRender 时在主线程执行一帧
@@ -328,7 +329,8 @@ func (b *Binder) WndProc(msg *types.TLMessage) {
 		case wmKeyDown, wmSysKeyDown:
 			b.tiSvc.ClearSuppressed(b.hwnd)
 			b.tiSvc.HandleMessage(b.hwnd, m.Msg, m.WParam, m.LParam)
-		case wmIMEStartComposition, wmIMEComposition, wmIMEEndComposition, wmIMESetContext:
+		case wmActivate, wmSetFocus, wmKillFocus,
+			wmIMEStartComposition, wmIMEComposition, wmIMEEndComposition, wmIMESetContext:
 			b.tiSvc.HandleMessage(b.hwnd, m.Msg, m.WParam, m.LParam)
 		}
 	}

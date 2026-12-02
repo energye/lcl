@@ -1,0 +1,498 @@
+//go:build windows
+
+package tsf
+
+import (
+	"sync/atomic"
+	"syscall"
+	"unicode/utf16"
+	"unicode/utf8"
+	"unsafe"
+
+	"github.com/energye/lcl/wg/geom"
+	"github.com/energye/lcl/wg/textinput"
+)
+
+// tsfStore 是 Go 实现的 ITextStoreACP。
+//
+// 对象首字段必须是 vtable 指针（COM 接口指针指向这里）。
+type tsfStore struct {
+	vtbl *storeVtbl
+
+	refs      int32
+	winID     uintptr
+	host      textinput.Host
+	client    textinput.Client
+	sink      uintptr // ITextStoreACPSink
+	locked    bool
+	composing bool
+	caret     geom.Rect // DIP
+	caretOK   bool
+	comp      *compSink // 组合 sink（框架在 CreateContext 后会 QI）
+}
+
+// storeVtbl 必须与 msctf.h ITextStoreACP 方法顺序严格一致（29 项）。
+type storeVtbl struct {
+	QueryInterface, AddRef, Release uintptr
+
+	AdviseSink, UnadviseSink, RequestLock, GetStatus, QueryInsert,
+	GetSelection, SetSelection, GetText, SetText, GetFormattedText,
+	GetEmbedded, QueryInsertEmbedded, InsertEmbedded, InsertTextAtSelection,
+	InsertEmbeddedAtSelection, RequestSupportedAttrs, RequestAttrsAtPosition,
+	RequestAttrsTransitioningAtPosition, FindNextAttrTransition,
+	RetrieveRequestedAttrs, GetEndACP, GetActiveView, GetACPFromPoint,
+	GetTextExt, GetScreenExt, GetWnd uintptr
+}
+
+var (
+	storeQIPtr                = syscall.NewCallback(storeQI)
+	storeAddRefPtr            = syscall.NewCallback(storeAddRef)
+	storeReleasePtr           = syscall.NewCallback(storeRelease)
+	storeAdvisePtr            = syscall.NewCallback(storeAdviseSink)
+	storeUnadvisePtr          = syscall.NewCallback(storeUnadviseSink)
+	storeRequestLockPtr       = syscall.NewCallback(storeRequestLock)
+	storeGetStatusPtr         = syscall.NewCallback(storeGetStatus)
+	storeQueryInsertPtr       = syscall.NewCallback(storeQueryInsert)
+	storeGetSelectionPtr      = syscall.NewCallback(storeGetSelection)
+	storeSetSelectionPtr      = syscall.NewCallback(storeSetSelection)
+	storeGetTextPtr           = syscall.NewCallback(storeGetText)
+	storeSetTextPtr           = syscall.NewCallback(storeSetText)
+	storeGetFormattedPtr      = syscall.NewCallback(storeGetFormattedText)
+	storeGetEmbeddedPtr       = syscall.NewCallback(storeGetEmbedded)
+	storeQueryInsEmbPtr       = syscall.NewCallback(storeQueryInsertEmbedded)
+	storeInsertEmbeddedPtr    = syscall.NewCallback(storeInsertEmbedded)
+	storeInsertAtSelectionPtr = syscall.NewCallback(storeInsertTextAtSelection)
+	storeInsertEmbAtSelPtr    = syscall.NewCallback(storeInsertEmbeddedAtSelection)
+	storeReqSupportedAttrsPtr = syscall.NewCallback(storeRequestSupportedAttrs)
+	storeReqAttrsAtPosPtr     = syscall.NewCallback(storeRequestAttrsAtPosition)
+	storeReqAttrsTransPtr     = syscall.NewCallback(storeRequestAttrsTransitioningAtPosition)
+	storeFindNextAttrPtr      = syscall.NewCallback(storeFindNextAttrTransition)
+	storeRetrieveAttrsPtr     = syscall.NewCallback(storeRetrieveRequestedAttrs)
+	storeGetEndACPPtr         = syscall.NewCallback(storeGetEndACP)
+	storeGetActiveViewPtr     = syscall.NewCallback(storeGetActiveView)
+	storeGetACPFromPointPtr   = syscall.NewCallback(storeGetACPFromPoint)
+	storeGetTextExtPtr        = syscall.NewCallback(storeGetTextExt)
+	storeGetScreenExtPtr      = syscall.NewCallback(storeGetScreenExt)
+	storeGetWndPtr            = syscall.NewCallback(storeGetWnd)
+)
+
+var storeVTable = &storeVtbl{
+	QueryInterface: storeQIPtr, AddRef: storeAddRefPtr, Release: storeReleasePtr,
+	AdviseSink: storeAdvisePtr, UnadviseSink: storeUnadvisePtr, RequestLock: storeRequestLockPtr,
+	GetStatus: storeGetStatusPtr, QueryInsert: storeQueryInsertPtr,
+	GetSelection: storeGetSelectionPtr, SetSelection: storeSetSelectionPtr,
+	GetText: storeGetTextPtr, SetText: storeSetTextPtr,
+	GetFormattedText: storeGetFormattedPtr, GetEmbedded: storeGetEmbeddedPtr,
+	QueryInsertEmbedded: storeQueryInsEmbPtr, InsertEmbedded: storeInsertEmbeddedPtr,
+	InsertTextAtSelection: storeInsertAtSelectionPtr, InsertEmbeddedAtSelection: storeInsertEmbAtSelPtr,
+	RequestSupportedAttrs: storeReqSupportedAttrsPtr, RequestAttrsAtPosition: storeReqAttrsAtPosPtr,
+	RequestAttrsTransitioningAtPosition: storeReqAttrsTransPtr, FindNextAttrTransition: storeFindNextAttrPtr,
+	RetrieveRequestedAttrs: storeRetrieveAttrsPtr, GetEndACP: storeGetEndACPPtr,
+	GetActiveView: storeGetActiveViewPtr, GetACPFromPoint: storeGetACPFromPointPtr,
+	GetTextExt: storeGetTextExtPtr, GetScreenExt: storeGetScreenExtPtr, GetWnd: storeGetWndPtr,
+}
+
+func newStore(winID uintptr, host textinput.Host) *tsfStore {
+	return &tsfStore{vtbl: storeVTable, refs: 1, winID: winID, host: host}
+}
+
+func storeOf(this uintptr) *tsfStore { return (*tsfStore)(ptrFromUintptr(this)) }
+
+func (s *tsfStore) value() textinput.EditValue {
+	if s.client == nil {
+		return textinput.EditValue{}
+	}
+	return s.client.Value()
+}
+
+// ── IUnknown ────────────────────────────────────────────────────────
+
+func storeQI(this, riid, ppv uintptr) uintptr {
+	s := storeOf(this)
+	if ppv == 0 {
+		return hrEInvalidArg
+	}
+	id := (*guid)(ptrFromUintptr(riid))
+	if guidEq(id, &iidIUnknown) || guidEq(id, &iidTextStoreACP) {
+		atomic.AddInt32(&s.refs, 1)
+		writeUintptr(ppv, this)
+		return hrSOK
+	}
+	if guidEq(id, &iidCompSink) && s.comp != nil {
+		atomic.AddInt32(&s.comp.refs, 1)
+		writeUintptr(ppv, uintptr(unsafe.Pointer(s.comp)))
+		tracef("store_qi_comp")
+		return hrSOK
+	}
+	writeUintptr(ppv, 0)
+	tracef("store_qi_miss %08X", id.Data1)
+	return hrENoInterface
+}
+
+func storeAddRef(this uintptr) uintptr {
+	s := storeOf(this)
+	return uintptr(atomic.AddInt32(&s.refs, 1))
+}
+
+func storeRelease(this uintptr) uintptr {
+	s := storeOf(this)
+	return uintptr(atomic.AddInt32(&s.refs, -1))
+}
+
+func guidEq(a, b *guid) bool { return a != nil && b != nil && *a == *b }
+
+// ── sink / 锁 ───────────────────────────────────────────────────────
+
+func storeAdviseSink(this, riid, punk, mask uintptr) uintptr {
+	s := storeOf(this)
+	id := (*guid)(ptrFromUintptr(riid))
+	if !guidEq(id, &iidTextStoreSink) {
+		return hrEInvalidArg
+	}
+	if s.sink != 0 {
+		comCall(s.sink, 2) // Release
+	}
+	s.sink = punk
+	if punk != 0 {
+		comCall(punk, 1) // AddRef
+	}
+	tracef("store_advise mask=%d", mask)
+	return hrSOK
+}
+
+func storeUnadviseSink(this, punk uintptr) uintptr {
+	s := storeOf(this)
+	if s.sink != 0 {
+		comCall(s.sink, 2)
+		s.sink = 0
+	}
+	return hrSOK
+}
+
+func storeRequestLock(this, flags, phr uintptr) uintptr {
+	s := storeOf(this)
+	if s.sink == 0 {
+		writeHR(phr, hrEFail)
+		return hrEFail
+	}
+	if s.locked {
+		// 嵌套锁：同步授予已持有；告知调用方已有同步锁即可。
+		writeHR(phr, 0x80040202) // TS_E_SYNCHRONOUS
+		return hrSOK
+	}
+	s.locked = true
+	comCall(s.sink, 8, flags) // ITextStoreACPSink::OnLockGranted
+	s.locked = false
+	writeInt32(phr, hrSOK)
+	return hrSOK
+}
+
+// ── 查询类 ──────────────────────────────────────────────────────────
+
+func storeGetStatus(this, pdcs uintptr) uintptr {
+	if pdcs != 0 {
+		st := (*tsStatus)(ptrFromUintptr(pdcs))
+		st.DwDynamicFlags, st.DwStaticFlags = 0, 0
+	}
+	return hrSOK
+}
+
+func storeQueryInsert(this, start, end, cch, pstart, pend uintptr) uintptr {
+	v := storeOf(this).value()
+	total := acpLen(v.Text)
+	s, e := int32(uint32(start)), int32(uint32(end))
+	if s < 0 || s > total || e < s || e > total {
+		return hrEInvalidArg
+	}
+	writeInt32(pstart, s)
+	writeInt32(pend, s+int32(uint32(cch)))
+	return hrSOK
+}
+
+func storeGetSelection(this, index, count, psel, pfetched uintptr) uintptr {
+	if psel == 0 || count == 0 {
+		return hrEInvalidArg
+	}
+	v := storeOf(this).value()
+	sel := (*tsSelectionACP)(ptrFromUintptr(psel))
+	sel.AcpStart = runeToACP(v.Text, v.Selection.Start)
+	sel.AcpEnd = runeToACP(v.Text, v.Selection.End)
+	sel.Style.Ase = 0
+	writeU32(pfetched, 1)
+	return hrSOK
+}
+
+func storeSetSelection(this, count, psel uintptr) uintptr {
+	if count == 0 || psel == 0 {
+		return hrEInvalidArg
+	}
+	s := storeOf(this)
+	if s.client == nil {
+		return hrEFail
+	}
+	v := s.client.Value()
+	sel := (*tsSelectionACP)(ptrFromUintptr(psel))
+	r := textinput.RangeOf(acpToRune(v.Text, sel.AcpStart), acpToRune(v.Text, sel.AcpEnd))
+	if setter, ok := s.client.(textinput.SelectionSetter); ok {
+		setter.SetSelection(r)
+	}
+	return hrSOK
+}
+
+// ── 文本读写 ────────────────────────────────────────────────────────
+
+func storeGetText(this, start, end, pch, cchReq, pcch, prun, runReq, prunRet, pnext uintptr) uintptr {
+	s := storeOf(this)
+	units := utf16.Encode([]rune(s.value().Text))
+	total := int32(len(units))
+	st, en := int32(uint32(start)), int32(uint32(end))
+	if st < 0 {
+		st = 0
+	}
+	if en < 0 || en > total {
+		en = total
+	}
+	if st > total {
+		st = total
+	}
+	if en < st {
+		en = st
+	}
+	n := en - st
+	if n > int32(uint32(cchReq)) {
+		n = int32(uint32(cchReq))
+	}
+	if n > 0 && pch != 0 {
+		dst := unsafe.Slice((*uint16)(ptrFromUintptr(pch)), n)
+		copy(dst, units[st:st+n])
+	}
+	writeU32(pcch, uint32(n))
+	if prun != 0 && runReq > 0 && prunRet != 0 {
+		run := (*tsRunInfo)(ptrFromUintptr(prun))
+		run.UCount = uint32(n)
+		run.Type = 0 // TS_RT_PLAIN
+		writeU32(prunRet, 1)
+	} else {
+		writeU32(prunRet, 0)
+	}
+	writeInt32(pnext, st+n)
+	return hrSOK
+}
+
+func storeSetText(this, flags, start, end, pch, cch, pchange uintptr) uintptr {
+	s := storeOf(this)
+	text := utf16Slice(pch, int32(uint32(cch)))
+	st, en := int32(uint32(start)), int32(uint32(end))
+	newEnd, ok := s.replaceACP(st, en, text, s.composing)
+	if ok && pchange != 0 {
+		ch := (*tsTextChange)(ptrFromUintptr(pchange))
+		ch.AcpStart, ch.AcpOldEnd, ch.AcpNewEnd = st, en, newEnd
+	}
+	s.notifyText(st, en, newEnd)
+	tracef("store_set %d %d %q -> %q", st, en, text, s.value().Text)
+	return hrSOK
+}
+
+func storeInsertTextAtSelection(this, flags, pch, cch, pstart, pend, pchange uintptr) uintptr {
+	s := storeOf(this)
+	if s.client == nil {
+		return hrEFail
+	}
+	text := utf16Slice(pch, int32(uint32(cch)))
+	v := s.client.Value()
+	sel := v.Selection.Clamp(v.Len())
+	if s.composing {
+		s.client.SetComposingRegion(sel, text, textinput.UnderlineStyle)
+	} else {
+		s.client.InsertText(text)
+	}
+	nv := s.client.Value()
+	acpStart := runeToACP(nv.Text, sel.Start)
+	acpEnd := acpStart + int32(len(utf16.Encode([]rune(text))))
+	writeInt32(pstart, acpStart)
+	writeInt32(pend, acpEnd)
+	if pchange != 0 {
+		ch := (*tsTextChange)(ptrFromUintptr(pchange))
+		ch.AcpStart, ch.AcpOldEnd, ch.AcpNewEnd = acpStart, acpStart, acpEnd
+	}
+	s.notifyText(acpStart, acpStart, acpEnd)
+	tracef("store_insert %q -> %q", text, nv.Text)
+	return hrSOK
+}
+
+// replaceACP 用 text 替换 ACP 区间（composing=true 走预编辑，否则落定）。
+func (s *tsfStore) replaceACP(start, end int32, text string, composing bool) (newEnd int32, ok bool) {
+	if s.client == nil {
+		return start, false
+	}
+	v := s.client.Value()
+	rs := acpToRune(v.Text, start)
+	re := acpToRune(v.Text, end)
+	r := textinput.RangeOf(rs, re).Clamp(v.Len())
+	s.client.SetComposingRegion(r, text, textinput.UnderlineStyle)
+	if !composing {
+		s.client.CommitComposing(text)
+	}
+	nv := s.client.Value()
+	return runeToACP(nv.Text, r.Start+runeLen(text)), true
+}
+
+func (s *tsfStore) notifyText(start, oldEnd, newEnd int32) {
+	if s.sink == 0 {
+		return
+	}
+	ch := tsTextChange{AcpStart: start, AcpOldEnd: oldEnd, AcpNewEnd: newEnd}
+	comCall(s.sink, 3, 0, uintptr(unsafe.Pointer(&ch)))
+	comCall(s.sink, 4)
+}
+
+// ── 其余方法 ────────────────────────────────────────────────────────
+
+func storeGetFormattedText(this, start, end, pp uintptr) uintptr     { return hrENotImpl }
+func storeGetEmbedded(this, pos, rguid, riid, ppunk uintptr) uintptr { return hrENotImpl }
+
+func storeQueryInsertEmbedded(this, pguid, pfmt, pok uintptr) uintptr {
+	writeInt32(pok, 0)
+	return hrSOK
+}
+
+func storeInsertEmbedded(this, flags, start, end, pdata, pchange uintptr) uintptr {
+	return hrENotImpl
+}
+
+func storeInsertEmbeddedAtSelection(this, flags, pdata, pstart, pend, pchange uintptr) uintptr {
+	return hrENotImpl
+}
+
+func storeRequestSupportedAttrs(this, flags, cfilter, pfilter uintptr) uintptr { return hrSOK }
+func storeRequestAttrsAtPosition(this, pos, cfilter, pfilter, flags uintptr) uintptr {
+	return hrSOK
+}
+func storeRequestAttrsTransitioningAtPosition(this, pos, cfilter, pfilter, flags uintptr) uintptr {
+	return hrSOK
+}
+
+func storeFindNextAttrTransition(this, start, halt, cfilter, pfilter, flags, pnext, pfound, poffset uintptr) uintptr {
+	writeInt32(pnext, 0)
+	writeInt32(pfound, 0)
+	writeInt32(poffset, 0)
+	return hrSOK
+}
+
+func storeRetrieveRequestedAttrs(this, count, pavals, pfetched uintptr) uintptr {
+	writeU32(pfetched, 0)
+	return hrSOK
+}
+
+func storeGetEndACP(this, pacp uintptr) uintptr {
+	writeInt32(pacp, acpLen(storeOf(this).value().Text))
+	return hrSOK
+}
+
+func storeGetActiveView(this, pvc uintptr) uintptr {
+	writeU32(pvc, 1)
+	return hrSOK
+}
+
+func storeGetACPFromPoint(this, vc, ppt, flags, pacp uintptr) uintptr {
+	v := storeOf(this).value()
+	writeInt32(pacp, runeToACP(v.Text, v.Selection.End))
+	return hrSOK
+}
+
+func storeGetTextExt(this, vc, start, end, prc, pclipped uintptr) uintptr {
+	s := storeOf(this)
+	tracef("get_text_ext %d %d", int32(uint32(start)), int32(uint32(end)))
+	if prc == 0 {
+		return hrEInvalidArg
+	}
+	scale := float32(1)
+	if s.host != nil && s.winID != 0 {
+		if v := s.host.Scale(s.winID); v > 0 {
+			scale = v
+		}
+	}
+	r := s.caret
+	if !s.caretOK {
+		r = geom.RectXYWH(0, 0, 2, 16)
+	}
+	rc := (*rect)(ptrFromUintptr(prc))
+	rc.Left = int32(r.Min.X * scale)
+	rc.Top = int32(r.Min.Y * scale)
+	rc.Right = rc.Left + int32(r.W()*scale)
+	rc.Bottom = rc.Top + int32(r.H()*scale)
+	writeInt32(pclipped, 0)
+	return hrSOK
+}
+
+func storeGetScreenExt(this, vc, prc uintptr) uintptr {
+	s := storeOf(this)
+	if prc == 0 || s.winID == 0 {
+		return hrEInvalidArg
+	}
+	var rc rect
+	procGetClientRect.Call(s.winID, uintptr(unsafe.Pointer(&rc)))
+	pt := point{}
+	procClientToScreen.Call(s.winID, uintptr(unsafe.Pointer(&pt)))
+	out := (*rect)(ptrFromUintptr(prc))
+	out.Left, out.Top = rc.Left+pt.X, rc.Top+pt.Y
+	out.Right, out.Bottom = rc.Right+pt.X, rc.Bottom+pt.Y
+	return hrSOK
+}
+
+func storeGetWnd(this, vc, phwnd uintptr) uintptr {
+	writeUintptr(phwnd, storeOf(this).winID)
+	return hrSOK
+}
+
+// ── UTF-16 / ACP 换算 ───────────────────────────────────────────────
+
+func acpLen(s string) int32 { return int32(len(utf16.Encode([]rune(s)))) }
+
+func runeLen(s string) int32 { return int32(utf8.RuneCountInString(s)) }
+
+func runeToACP(s string, runeIdx int32) int32 {
+	if runeIdx <= 0 {
+		return 0
+	}
+	r := []rune(s)
+	if int(runeIdx) > len(r) {
+		runeIdx = int32(len(r))
+	}
+	n := int32(0)
+	for _, ch := range r[:runeIdx] {
+		if ch > 0xFFFF {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
+func acpToRune(s string, acp int32) int32 {
+	if acp <= 0 {
+		return 0
+	}
+	r := []rune(s)
+	used := int32(0)
+	for i, ch := range r {
+		w := int32(1)
+		if ch > 0xFFFF {
+			w = 2
+		}
+		if used+w > acp {
+			return int32(i)
+		}
+		used += w
+	}
+	return int32(len(r))
+}
+
+func utf16Slice(p uintptr, cch int32) string {
+	if p == 0 || cch <= 0 {
+		return ""
+	}
+	units := unsafe.Slice((*uint16)(ptrFromUintptr(p)), cch)
+	return string(utf16.Decode(units))
+}

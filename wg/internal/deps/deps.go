@@ -130,6 +130,8 @@ var rules = map[string]ruleSet{
 	// textinput/imm 是 Windows IMM32 后端：需要 unsafe 调 Win32，但只依赖
 	// 契约与几何，不依赖 LCL/场景树/输入层（迁移期回退/兼容第三方 IMM-IME）。
 	"textinput/imm": {allow: set("geom", "textinput"), allowUnsafe: true},
+	// textinput/tsf 是 Windows TSF 后端（Go COM + ITextStoreACP）。
+	"textinput/tsf": {allow: set("geom", "textinput"), allowUnsafe: true},
 	"overlay":       {allow: set("geom", "host", "input", "scene", "theme")},
 	"ui":            {allow: set("geom", "frame", "input", "overlay", "render", "scene", "text", "theme", "textinput")},
 	// widgets 需要 text 排版文本标签（Label/Input 的占位符与选区几何），

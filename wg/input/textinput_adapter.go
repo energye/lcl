@@ -62,6 +62,11 @@ func (a TextInputClient) PerformAction(act textinput.Action) {
 	a.E.PerformAction(textinputAction(act))
 }
 
+// SetSelection 实现 textinput.SelectionSetter（可选能力）。
+func (a TextInputClient) SetSelection(r textinput.TextRange) {
+	a.E.SetSelection(RangeOf(r.Start, r.End))
+}
+
 // CursorRect 实现 textinput.Client。
 func (a TextInputClient) CursorRect() geom.Rect {
 	if a.E.CursorRect == nil {

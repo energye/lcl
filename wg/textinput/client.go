@@ -33,6 +33,11 @@ type SurroundingTextProvider interface {
 	SurroundingText() (text string, selection TextRange, ok bool)
 }
 
+// SelectionSetter 是可选能力：平台设置选区/光标（TSF 组合与光标同步用）。
+type SelectionSetter interface {
+	SetSelection(r TextRange)
+}
+
 // CharacterBoundsProvider 是可选能力：逐字矩形（候选跟随/触摸定位用）。
 type CharacterBoundsProvider interface {
 	CharacterBounds(r TextRange) (rect geom.Rect, ok bool)

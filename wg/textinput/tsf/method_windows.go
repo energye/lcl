@@ -1,0 +1,314 @@
+//go:build windows
+
+package tsf
+
+import (
+	"fmt"
+	"os"
+	"sync"
+	"time"
+	"unsafe"
+
+	"github.com/energye/lcl/wg/geom"
+	"github.com/energye/lcl/wg/textinput"
+)
+
+// setCompartment 在对象（上下文/线程管理器）上设置隔间值（VT_I4）。
+func (m *Method) setCompartment(obj uintptr, id *guid, val int32) {
+	if obj == 0 {
+		return
+	}
+	var cm uintptr
+	if hrFailed(comCall(obj, 0, uintptr(unsafe.Pointer(&iidCompMgr)), uintptr(unsafe.Pointer(&cm)))) || cm == 0 {
+		return
+	}
+	defer comCall(cm, 2)
+	var c uintptr
+	if hrFailed(comCall(cm, 3, uintptr(unsafe.Pointer(id)), uintptr(unsafe.Pointer(&c)))) || c == 0 {
+		return
+	}
+	defer comCall(c, 2)
+	v := variant{Vt: 3, Val: int64(val)}
+	comCall(c, 3, uintptr(m.clientID), uintptr(unsafe.Pointer(&v)))
+}
+
+// Method 是 Windows TSF 输入法后端（Chromium/Edge TSFBridge 模型的最小实现）。
+//
+// 线程级单例：Service 池保证每个 UI 线程一个 Method（TSF 线程管理器是
+// 线程级资源）；每窗口一个 binding（DocumentMgr + Context + TextStore）。
+type Method struct {
+	mu          sync.Mutex
+	host        textinput.Host
+	tm          uintptr // ITfThreadMgr
+	clientID    uint32
+	bindings    map[uintptr]*binding
+	started     bool
+	deactivated bool
+}
+
+// New 返回 textinput.Method。
+func New() textinput.Method { return NewMethod() }
+
+// NewMethod 返回具体类型（诊断/测试用）。
+func NewMethod() *Method { return &Method{bindings: map[uintptr]*binding{}} }
+
+// Start 初始化线程级 TSF 状态。
+func (m *Method) Start(host textinput.Host) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.started {
+		return nil
+	}
+	m.host = host
+	hr, _, _ := procCoInitializeEx.Call(0, coinitApartment)
+	if hrFailed(hr) && uint32(hr) != 0x80010106 { // RPC_E_CHANGED_MODE 可继续
+		return fmt.Errorf("tsf: CoInitializeEx 0x%X", uint32(hr))
+	}
+	var tm uintptr
+	if hr = coCreate(&clsidTFThreadMgr, &iidTFThreadMgr, &tm); hrFailed(hr) || tm == 0 {
+		return fmt.Errorf("tsf: CoCreateInstance(ThreadMgr) 0x%X", uint32(hr))
+	}
+	var tid uint32
+	if hr = comCall(tm, 3, uintptr(unsafe.Pointer(&tid))); hrFailed(hr) {
+		comCall(tm, 2)
+		return fmt.Errorf("tsf: Activate 0x%X", uint32(hr))
+	}
+	m.tm, m.clientID = tm, tid
+	m.setOpen(true)
+	m.started = true
+	tracef("tsf_start tid=%d", tid)
+	return nil
+}
+
+// Prewarm 复用包级启动期预激活（幂等；首窗创建前调用有效）。
+func (m *Method) Prewarm() error { return textinput.Prewarm() }
+
+// setOpen 设置线程键盘打开状态（组合可用）。
+func (m *Method) setOpen(open bool) {
+	if m.tm == 0 {
+		return
+	}
+	var cm uintptr
+	if hrFailed(comCall(m.tm, 0, uintptr(unsafe.Pointer(&iidCompMgr)), uintptr(unsafe.Pointer(&cm)))) || cm == 0 {
+		return
+	}
+	defer comCall(cm, 2)
+	var c uintptr
+	if hrFailed(comCall(cm, 3, uintptr(unsafe.Pointer(&guidCompOpenClose)), uintptr(unsafe.Pointer(&c)))) || c == 0 {
+		return
+	}
+	defer comCall(c, 2)
+	v := variant{Vt: 3} // VT_I4
+	if open {
+		v.Val = 1
+	}
+	comCall(c, 3, uintptr(m.clientID), uintptr(unsafe.Pointer(&v)))
+}
+
+// Attach 创建窗口级文档/上下文/文本存储。
+func (m *Method) Attach(winID uintptr) (textinput.Binding, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if b := m.bindings[winID]; b != nil {
+		return b, nil
+	}
+	if m.tm == 0 {
+		return nil, fmt.Errorf("tsf: not started")
+	}
+	var doc uintptr
+	if hr := comCall(m.tm, 5, uintptr(unsafe.Pointer(&doc))); hrFailed(hr) || doc == 0 {
+		return nil, fmt.Errorf("tsf: CreateDocumentMgr 0x%X", uint32(hr))
+	}
+	st := newStore(winID, m.host)
+	sink := newCompSink(st)
+	st.comp = sink
+	var ctx uintptr
+	var ec uint32
+	hr := comCall(doc, 3, uintptr(m.clientID), 0,
+		uintptr(unsafe.Pointer(st)),
+		uintptr(unsafe.Pointer(&ctx)), uintptr(unsafe.Pointer(&ec)))
+	if hrFailed(hr) || ctx == 0 {
+		comCall(doc, 2)
+		return nil, fmt.Errorf("tsf: CreateContext 0x%X", uint32(hr))
+	}
+	if hr = comCall(doc, 4, ctx); hrFailed(hr) { // Push
+		comCall(ctx, 2)
+		comCall(doc, 2)
+		return nil, fmt.Errorf("tsf: Push 0x%X", uint32(hr))
+	}
+	var source uintptr
+	var cookie uint32
+	hr = comCall(ctx, 0, uintptr(unsafe.Pointer(&iidTFSource)), uintptr(unsafe.Pointer(&source)))
+	tracef("ctx_source hr=0x%X src=%x", uint32(hr), source)
+	if !hrFailed(hr) && source != 0 {
+		adv := comCall(source, 3, uintptr(unsafe.Pointer(&iidCompSink)), uintptr(unsafe.Pointer(sink)), uintptr(unsafe.Pointer(&cookie)))
+		tracef("advise_comp hr=0x%X cookie=%d", uint32(adv), cookie)
+	}
+	b := &binding{m: m, winID: winID, doc: doc, ctx: ctx, store: st, source: source, cookie: cookie, comp: sink, ec: ec}
+	m.bindings[winID] = b
+	tracef("tsf_attach win=%x", winID)
+	return b, nil
+}
+
+// Stop 释放线程级状态（先逐个 detach，再 Deactivate）。
+func (m *Method) Stop() {
+	m.mu.Lock()
+	ids := make([]uintptr, 0, len(m.bindings))
+	for id := range m.bindings {
+		ids = append(ids, id)
+	}
+	tm := m.tm
+	m.mu.Unlock()
+	for _, id := range ids {
+		if b := m.binding(id); b != nil {
+			b.Detach()
+		}
+	}
+	m.mu.Lock()
+	if tm != 0 && !m.deactivated {
+		comCall(tm, 4) // Deactivate
+		comCall(tm, 2) // Release
+		m.deactivated = true
+	}
+	m.tm, m.started = 0, false
+	m.mu.Unlock()
+	tracef("tsf_stop")
+}
+
+func (m *Method) binding(winID uintptr) *binding {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.bindings[winID]
+}
+
+// HandleMessage 处理窗口激活/焦点（TSF 文档焦点跟随窗口激活）。
+func (m *Method) HandleMessage(winID uintptr, msg uint32, wParam, lParam uintptr) bool {
+	b := m.binding(winID)
+	if b == nil {
+		return false
+	}
+	switch msg {
+	case wmActivate:
+		if uint32(wParam&0xFFFF) != waInactive {
+			b.associate()
+		}
+	case wmSetFocus:
+		b.associate()
+	}
+	return false
+}
+
+// binding 是单窗口的 TSF 会话。
+type binding struct {
+	m      *Method
+	winID  uintptr
+	doc    uintptr // ITfDocumentMgr
+	ctx    uintptr // ITfContext
+	ec     uint32
+	source uintptr // ITfSource
+	cookie uint32
+	comp   *compSink
+	store  *tsfStore
+}
+
+// Focus 实现 textinput.Binding。
+func (b *binding) Focus(c textinput.Client, t textinput.InputType) error {
+	tracef("tsf_focus sensitive=%v", t.Sensitive())
+	b.store.client = c
+	b.store.composing = false
+	if t.Sensitive() {
+		// 密码：不聚焦文档 → IME 不参与，按键走引擎直通。
+		comCall(b.m.tm, 8, 0)
+		b.m.mu.Lock()
+		b.m.setOpen(false)
+		b.m.mu.Unlock()
+		tracef("tsf_focus_sensitive")
+		return nil
+	}
+	b.m.mu.Lock()
+	b.m.setOpen(true)
+	b.m.mu.Unlock()
+	b.associate()
+	// 测试/字段模式覆盖：强制转换模式为 native（中文）。
+	// 生产语义由用户输入法控制，默认不设置。
+	if os.Getenv("WG_TSF_FORCE_NATIVE") != "" {
+		b.m.setCompartment(b.ctx, &guidCompConv, int32(tfConvNative))
+	}
+	return nil
+}
+
+// associate 关联窗口焦点并聚焦文档（TSF runtime 会随 WM_ACTIVATE 改焦点）。
+func (b *binding) associate() {
+	if b.m.tm == 0 || b.doc == 0 {
+		return
+	}
+	var prev uintptr
+	hr := comCall(b.m.tm, 9, b.winID, b.doc, uintptr(unsafe.Pointer(&prev))) // AssociateFocus
+	hr2 := comCall(b.m.tm, 8, b.doc)                                         // SetFocus
+	tracef("tsf_assoc hr=0x%X focus_hr=0x%X", uint32(hr), uint32(hr2))
+}
+
+// Blur 实现 textinput.Binding。
+func (b *binding) Blur() {
+	tracef("tsf_blur")
+	if b.m.tm != 0 {
+		comCall(b.m.tm, 8, 0)
+	}
+	b.store.composing = false
+}
+
+// SetCaret 实现 textinput.Binding（DIP；GetTextExt 时换算）。
+func (b *binding) SetCaret(r geom.Rect) {
+	b.store.caret, b.store.caretOK = r, true
+}
+
+// Detach 实现 textinput.Binding。
+func (b *binding) Detach() {
+	b.Blur()
+	if b.source != 0 && b.cookie != 0 {
+		comCall(b.source, 4, uintptr(b.cookie)) // UnadviseSink
+	}
+	if b.doc != 0 {
+		comCall(b.doc, 5, tfPopfAll) // Pop(TF_POPF_ALL)
+	}
+	if b.ctx != 0 {
+		comCall(b.ctx, 2)
+	}
+	if b.source != 0 {
+		comCall(b.source, 2)
+	}
+	if b.doc != 0 {
+		comCall(b.doc, 2)
+	}
+	b.store.client = nil
+	b.m.mu.Lock()
+	delete(b.m.bindings, b.winID)
+	b.m.mu.Unlock()
+	tracef("tsf_detach win=%x", b.winID)
+}
+
+// ── 诊断（WG_TEXTINPUT_TRACE=文件路径） ─────────────────────────────
+
+var (
+	traceOnce sync.Once
+	traceFile *os.File
+)
+
+func tracef(format string, args ...any) {
+	traceOnce.Do(func() {
+		p := os.Getenv("WG_TEXTINPUT_TRACE")
+		if p == "" {
+			return
+		}
+		f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o666)
+		if err == nil {
+			traceFile = f
+		}
+	})
+	if traceFile == nil {
+		return
+	}
+	fmt.Fprintf(traceFile, "%d ", time.Now().UnixMicro())
+	fmt.Fprintf(traceFile, format, args...)
+	fmt.Fprintln(traceFile)
+}
