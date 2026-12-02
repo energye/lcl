@@ -357,20 +357,33 @@ func (r *specRunner) ensureVisible(t SpecTarget) bool {
 	return b.Max.Y > 48 && b.Min.Y < vh-48
 }
 
-// settleFrames 等待 PresentStats 帧号增长（一次重建必然触发一次重绘），
-// 直到 max 超时。高负载全量串行回归下"动作→重建→呈现"偶发超出固定
-// sleep，采样读到旧帧（聚焦边框读成 hover 色、像素占比 0.000 等）。
-// settleFrames 等待 PresentStats 帧号增长两轮（一次动作触发的整树重建
-// 在高负载下常跨两帧：重建帧 + 呈现帧，只等一轮会采到重建中途的帧——
-// input/input-number 聚焦边框读到 hover 色、button hover colorRatio
-// 0.082↔0.012 摆动均实证）。两轮各自独立超时，避免慢帧拖满总时长。
+// settleFrames 等待动作触发的重建落帧，直到 max 超时。
+//
+// 高负载全量串行回归下"动作→重建→呈现"偶发超出固定 sleep，采样读到
+// 旧帧（聚焦边框读成 hover 色、像素占比 0.000 等）；一次动作触发的整树
+// 重建在高负载下常跨两帧（重建帧 + 呈现帧），因此要求帧号前进两拍。
+//
+// 关键约束：帧泵是**按需装填**的（C14），没有待处理请求时根本不会有
+// 新帧。此前"硬等帧号前进、两轮各自超时"在静止窗上空转到 max
+// （单次 click→断言白耗 1.5–2.4s，把 message 3s TTL 的断言顶到过期，
+// 全量门禁负载下判"浮层 0"的实证）。改为握手式：两拍未满且
+// FramePending 为假时，留 30ms 确认窗（覆盖 AfterFunc(0) 延迟装帧）
+// 即可返回；有请求/有动画时照常等帧。
 func settleFrames(c *wg.Container, max time.Duration) {
-	for round := 0; round < 2; round++ {
-		f0 := c.PresentStats().Frames
-		deadline := time.Now().Add(max)
-		for c.PresentStats().Frames <= f0 && time.Now().Before(deadline) {
-			time.Sleep(20 * time.Millisecond)
+	deadline := time.Now().Add(max)
+	start := c.PresentStats().Frames
+	for time.Now().Before(deadline) {
+		if c.PresentStats().Frames-start >= 2 {
+			return
 		}
+		if !c.FramePending() {
+			time.Sleep(30 * time.Millisecond)
+			if !c.FramePending() && c.PresentStats().Frames-start < 2 {
+				return
+			}
+			continue
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
@@ -409,6 +422,39 @@ func (r *specRunner) stablePoint(t SpecTarget, frac []float32) (geom.Point, bool
 		last = cur
 	}
 	return clickPoint(last, frac), true
+}
+
+// hoverTarget 注入合成悬停并校验悬停链命中目标；失效时重新定位重试。
+func (r *specRunner) hoverTarget(t SpecTarget, frac []float32) bool {
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			if !r.ensureVisible(t) {
+				return false
+			}
+		}
+		p, ok := r.stablePoint(t, frac)
+		if !ok {
+			return false
+		}
+		hoverAt(r.c, p.X, p.Y)
+		settleFrames(r.c, 400*time.Millisecond)
+		time.Sleep(120 * time.Millisecond)
+		n, ok := r.locate(t)
+		if !ok {
+			continue
+		}
+		d := r.c.Dispatcher()
+		if d == nil {
+			return false
+		}
+		chain := d.HoverChain()
+		for _, hn := range chain {
+			if hn == n || (n.Key() != "" && hn.Key() == n.Key()) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // inViewport 判断节点是否在可视域内（ensureVisible 同判定口径）。
@@ -651,15 +697,13 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 		}
 		// hover 前等布局稳定后重取目标点：基线/上一动作的重建或滚动惯性
 		// 可能尚未落定，按旧坐标 hover 会打偏（input hover 边框不转色）。
-		p, ok := r.stablePoint(*t, a.Hover.Frac)
-		if !ok {
-			r.add(caseName, "操作", false, "hover 目标消失："+targetDesc(t))
+		// hover 后校验悬停链确实落在目标上：滚动惯性/延迟重建可能让
+		// stablePoint 的坐标在注入后失效（高负载下 input/switch hover
+		// 偶发 0 变化的实证）。不成立则重新滚动/定位后再注入，最多 3 次。
+		if !r.hoverTarget(*t, a.Hover.Frac) {
+			r.add(caseName, "操作", false, "hover 未命中目标："+targetDesc(t))
 			return false
 		}
-		hoverAt(r.c, p.X, p.Y)
-		// hover 重建落帧等待（两轮——见 settleFrames 注释）。
-		settleFrames(r.c, 600*time.Millisecond)
-		time.Sleep(250 * time.Millisecond) // 帧呈现到栅格化完成的余量（高负载下 80ms 偶发不够）
 		// 悬停弹浮层（Dropdown/Tooltip）额外轮询：hover 分发到 Child 的
 		// Enter 若在高负载下晚一拍，浮层尚未 Show，随后 overlay 断言读 0。
 		// 等浮层出现（最多 2s——全量末端高负载下 Enter 分发可能晚数拍），

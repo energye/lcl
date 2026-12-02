@@ -23,7 +23,7 @@ func boxesForGauss(sigma float32, n int) [3]int {
 	if sigma <= 0 || n <= 0 {
 		return out
 	}
-	wIdeal := math.Sqrt((12*float64(sigma)*float64(sigma)/float64(n)) + 1)
+	wIdeal := math.Sqrt((12 * float64(sigma) * float64(sigma) / float64(n)) + 1)
 	wl := int(math.Floor(wIdeal))
 	if wl%2 == 0 {
 		wl--
@@ -225,7 +225,7 @@ func maskBoxV(src, dst []uint8, w, h, r int) {
 	}
 }
 
-// shadowMargin 返回阴影需要向外扩出的像素数（偏移 + 3σ 覆盖 99.7%）。
+// shadowMargin 返回阴影需要向外扩出的像素数（偏移 + spread + 3σ 覆盖 99.7%）。
 func shadowMargin(s *scene.ShadowSpec) int {
 	if s == nil {
 		return 0
@@ -233,6 +233,9 @@ func shadowMargin(s *scene.ShadowSpec) int {
 	m := int(math.Abs(float64(s.Dx)))
 	if a := int(math.Abs(float64(s.Dy))); a > m {
 		m = a
+	}
+	if sp := int(math.Ceil(float64(s.Spread))); sp > 0 {
+		m += sp
 	}
 	m += int(math.Ceil(float64(s.Blur) * 3))
 	return m

@@ -117,6 +117,14 @@ func dumpMeta(meta doc.Meta) {
 	fmt.Println(string(out))
 }
 
+// auditSpecFile 返回审计用例路径；WG_AUDIT_SPEC 可覆盖（内存/回归诊断用）。
+func auditSpecFile(id string) string {
+	if p := os.Getenv("WG_AUDIT_SPEC"); p != "" {
+		return p
+	}
+	return filepath.Join("wg", "examples", id, "spec.json")
+}
+
 // featureForm 是功能窗宿主。每个功能一个独立进程，天然一窗一种。
 type featureForm struct {
 	lcl.TEngForm
@@ -175,6 +183,9 @@ func auditWindow(meta doc.Meta, o options) int {
 
 	form.container = wg.NewContainer(&form, wg.DefaultOptions())
 	form.container.MountWidget(doc.Page(meta))
+	// 审计只认合成事件：平台指针/滚轮/键盘/IME 全部屏蔽，
+	// 避免真人操作鼠标/键盘干扰 hover、滚动与点击坐标。
+	form.container.SetIgnorePlatformInput(true)
 
 	go func() {
 		deadline := time.Now().Add(3 * time.Second)
@@ -202,7 +213,7 @@ func auditWindow(meta doc.Meta, o options) int {
 
 		// 声明式用例：wg/examples/<id>/spec.json（规范见 docs §06）。
 		var spec *audit.Spec
-		if data, err := os.ReadFile(filepath.Join("wg", "examples", meta.ID, "spec.json")); err == nil {
+		if data, err := os.ReadFile(auditSpecFile(meta.ID)); err == nil {
 			if s, perr := audit.ParseSpec(data); perr != nil {
 				fmt.Fprintln(os.Stderr, "spec 解析失败:", perr)
 			} else {
@@ -216,8 +227,8 @@ func auditWindow(meta doc.Meta, o options) int {
 			rf.WriteString(string(data))
 			rf.Close()
 		}
-		fmt.Printf("[audit] %s pages=%d elements=%d failed=%d\n",
-			meta.ID, rep.Pages, rep.Elements, rep.Failed)
+		fmt.Printf("[audit] %s pages=%d elements=%d failed=%d droppedInput=%d\n",
+			meta.ID, rep.Pages, rep.Elements, rep.Failed, form.container.PlatformInputDropped())
 		for _, fd := range rep.Findings {
 			if !fd.OK {
 				fmt.Printf("[audit]   FAIL %-8s %-8s %s\n", fd.Element, fd.Check, fd.Detail)

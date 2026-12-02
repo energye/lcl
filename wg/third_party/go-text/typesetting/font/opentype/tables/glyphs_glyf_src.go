@@ -36,6 +36,28 @@ func ParseLoca(src []byte, numGlyphs int, isLong bool) (out []uint32, err error)
 // Glyph Data
 type Glyf []Glyph
 
+// ParseGlyfBounds 只解析每个字形的包围盒（wg layout-only 路径）。
+//
+// shaping 的 GlyphExtents 只需要 xMin/yMin/xMax/yMax 与 hmtx；轮廓点表
+// 由平台字形后端负责。这里只读 10 字节字形头，不解析轮廓点。
+func ParseGlyfBounds(src []byte, locaOffsets []uint32) Glyf {
+	out := make(Glyf, len(locaOffsets)-1)
+	for i := range out {
+		start, end := locaOffsets[i], locaOffsets[i+1]
+		if start == end || end < start || int(end) > len(src) || end-start < 10 {
+			continue
+		}
+		h := src[start:end]
+		out[i] = Glyph{
+			XMin: int16(binary.BigEndian.Uint16(h[2:])),
+			YMin: int16(binary.BigEndian.Uint16(h[4:])),
+			XMax: int16(binary.BigEndian.Uint16(h[6:])),
+			YMax: int16(binary.BigEndian.Uint16(h[8:])),
+		}
+	}
+	return out
+}
+
 // ParseGlyf parses the 'glyf' table.
 // locaOffsets has length numGlyphs + 1, and is returned by ParseLoca
 func ParseGlyf(src []byte, locaOffsets []uint32) (Glyf, error) {

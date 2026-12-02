@@ -144,11 +144,20 @@ func (n *Node) recordBox(c render.Canvas) {
 	}
 	r := geom.RectXYWH(0, 0, n.size.W, n.size.H)
 
-	// 阴影：Blur<=0 走硬阴影（偏移 + 半透明，零成本）；
+	// 阴影：Blur<=0 走硬阴影（偏移 + spread 的直接填充，零成本）；
 	// Blur>0 交给 composite 的滤镜层做离屏卷积——这里**不能**同时画，
 	// 否则硬影和软影会叠成两层。
 	if b.Shadow != nil && b.Shadow.Color.A > 0 && b.Shadow.Blur <= 0 {
-		c.FillRRect(r.Offset(b.Shadow.Dx, b.Shadow.Dy), b.Radius, render.Fill(b.Shadow.Color))
+		sr := r.Offset(b.Shadow.Dx, b.Shadow.Dy)
+		radius := b.Radius
+		if sp := b.Shadow.Spread; sp != 0 {
+			sr = sr.Expand(sp)
+			radius += sp
+			if radius < 0 {
+				radius = 0
+			}
+		}
+		c.FillRRect(sr, radius, render.Fill(b.Shadow.Color))
 	}
 	if b.Fill.Shader != nil || !b.Fill.Color.IsTransparent() {
 		if b.Radius > 0 {
@@ -171,15 +180,29 @@ func (n *Node) recordBox(c render.Canvas) {
 		// tol，饱和色（主色/红/黄）墨量被白底稀释到断言必失败。
 		// 描边以路径为中心覆盖 [p-0.5, p+0.5]：路径对齐到**半整数**设备
 		// 像素，描边才正好铺满一个像素行（整数路径仍会跨行各半）。
+		// 四条边都必须各自对齐：原先只对 Min 取整再沿用原宽高，且 Min
+		// 公式多偏了 +1 行——整圈边框被推到右下，右/下边画在盒**外**，
+		// 命中区不含那条可见边框线，悬停下/右边框没有任何反馈（真窗
+		// input hover 实证）。Min 取包含盒起点的像素行；Max 取
+		// floor(edge-0.5)+0.5，保证描边整行留在盒内。
 		// 仅在纯平移矩阵（scale=1）下取整；带缩放的 HiDPI 路径不动。
 		if rc, ok := c.(*render.Recorder); ok {
 			if m := rc.Matrix(); m.A == 1 && m.B == 0 && m.C == 0 && m.D == 1 {
-				snap := func(v, off float32) float32 {
-					return float32(math.Floor(float64(v+off)+0.5)) + 0.5 - off
+				snapMin := func(v, off float32) float32 {
+					return float32(math.Floor(float64(v+off))) + 0.5 - off
 				}
-				r2 = geom.RectXYWH(
-					snap(r2.Min.X, m.E), snap(r2.Min.Y, m.F),
-					r2.W(), r2.H())
+				snapMax := func(v, off float32) float32 {
+					return float32(math.Floor(float64(v+off)-0.5)) + 0.5 - off
+				}
+				x0, y0 := snapMin(r2.Min.X, m.E), snapMin(r2.Min.Y, m.F)
+				x1, y1 := snapMax(r2.Max.X, m.E), snapMax(r2.Max.Y, m.F)
+				if x1 < x0 {
+					x1 = x0
+				}
+				if y1 < y0 {
+					y1 = y0
+				}
+				r2 = geom.RectXYWH(x0, y0, x1-x0, y1-y0)
 			}
 		}
 		if b.Radius > 0 {

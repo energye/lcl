@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"runtime/pprof"
 	"strings"
 	"time"
 
@@ -164,7 +166,7 @@ func auditApp(meta AppMeta, o options) int {
 	lcl.Application.SetMainFormOnTaskBar(true)
 	form := newMaximizedForm(meta, o)
 	// 审计只认合成事件：真实鼠标移动/离开会清掉合成 hover 状态。
-	form.container.SetIgnorePlatformPointer(true)
+	form.container.SetIgnorePlatformInput(true)
 	go func() {
 		deadline := time.Now().Add(3 * time.Second)
 		for form.container.PresentStats().Frames < 2 && time.Now().Before(deadline) {
@@ -172,7 +174,7 @@ func auditApp(meta AppMeta, o options) int {
 		}
 		time.Sleep(300 * time.Millisecond)
 		var spec *audit.Spec
-		if data, err := os.ReadFile(filepath.Join("wg", "examples", meta.ID, "spec.json")); err == nil {
+		if data, err := os.ReadFile(auditSpecFile(meta.ID)); err == nil {
 			if s, perr := audit.ParseSpec(data); perr == nil {
 				spec = s
 			}
@@ -183,11 +185,19 @@ func auditApp(meta AppMeta, o options) int {
 			rf.WriteString(string(data))
 			rf.Close()
 		}
-		fmt.Printf("[audit] %s pages=%d elements=%d failed=%d\n",
-			meta.ID, rep.Pages, rep.Elements, rep.Failed)
+		fmt.Printf("[audit] %s pages=%d elements=%d failed=%d droppedInput=%d\n",
+			meta.ID, rep.Pages, rep.Elements, rep.Failed, form.container.PlatformInputDropped())
 		for _, fd := range rep.Findings {
 			if !fd.OK {
 				fmt.Printf("[audit]   FAIL %-8s %-8s %s\n", fd.Element, fd.Check, fd.Detail)
+			}
+		}
+		// WG_MEMPROFILE：审计结束时导出 Go 堆 profile（内存回归诊断）。
+		if mp := os.Getenv("WG_MEMPROFILE"); mp != "" {
+			runtime.GC()
+			if f, merr := os.Create(mp); merr == nil {
+				_ = pprof.WriteHeapProfile(f)
+				f.Close()
 			}
 		}
 		code := rep.Failed

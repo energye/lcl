@@ -60,13 +60,22 @@ func ParseTTF(file Resource) (*Face, error) {
 // ParseTTC parse an Opentype font file, with support for collections.
 // Single font files are supported, returning a slice with length 1.
 func ParseTTC(file Resource) ([]*Face, error) {
+	return parseTTC(file, true)
+}
+
+// ParseTTCForLayout 是 ParseTTC 的“只要排版表”版本（wg 平台字形后端路径）。
+func ParseTTCForLayout(file Resource) ([]*Face, error) {
+	return parseTTC(file, false)
+}
+
+func parseTTC(file Resource, outlines bool) ([]*Face, error) {
 	lds, err := ot.NewLoaders(file)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]*Face, len(lds))
 	for i, ld := range lds {
-		ft, err := NewFont(ld)
+		ft, err := newFont(ld, outlines)
 		if err != nil {
 			return nil, fmt.Errorf("reading font %d of collection: %s", i, err)
 		}
@@ -192,7 +201,12 @@ type Font struct {
 // NewFont loads all the font tables, sanitizing them.
 // An error is returned only when required tables 'cmap', 'head', 'maxp' are invalid (or missing).
 // More control on errors is available by using package [tables].
-func NewFont(ld *ot.Loader) (*Font, error) {
+func NewFont(ld *ot.Loader) (*Font, error) { return newFont(ld, true) }
+
+// NewFontForLayout 只加载排版/度量所需的表（wg：字形像素来自平台后端）。
+func NewFontForLayout(ld *ot.Loader) (*Font, error) { return newFont(ld, false) }
+
+func newFont(ld *ot.Loader, outlines bool) (*Font, error) {
 	var (
 		out Font
 		err error
@@ -248,39 +262,48 @@ func NewFont(ld *ot.Loader) (*Font, error) {
 
 	out.upem = out.head.Upem()
 
+	// wg patch: 轮廓/彩色层仅在全量模式加载；平台字形后端不需要。
+	// 两模式都要每字形 bbox（shaping 的 GlyphExtents 需要），
+	// layout-only 只读 10 字节头，不解析轮廓点。
 	raw, _ = ld.RawTable(ot.MustNewTag("glyf"))
 	locaRaw, _ := ld.RawTable(ot.MustNewTag("loca"))
-	loca, err := tables.ParseLoca(locaRaw, out.nGlyphs, out.head.IndexToLocFormat == 1)
-	if err == nil { // ParseGlyf panics if len(loca) == 0
-		out.glyf, _ = tables.ParseGlyf(raw, loca)
+	loca, locaErr := tables.ParseLoca(locaRaw, out.nGlyphs, out.head.IndexToLocFormat == 1)
+	if locaErr == nil { // ParseGlyf panics if len(loca) == 0
+		if outlines {
+			out.glyf, _ = tables.ParseGlyf(raw, loca)
+		} else {
+			out.glyf = tables.ParseGlyfBounds(raw, loca)
+		}
 	}
 
-	out.bitmap = selectBitmapTable(ld)
+	if outlines {
+		out.bitmap = selectBitmapTable(ld)
 
-	raw, _ = ld.RawTable(ot.MustNewTag("sbix"))
-	sbix, _, _ := tables.ParseSbix(raw, out.nGlyphs)
-	out.sbix = newSbix(sbix)
+		raw, _ = ld.RawTable(ot.MustNewTag("sbix"))
+		sbix, _, _ := tables.ParseSbix(raw, out.nGlyphs)
+		out.sbix = newSbix(sbix)
 
-	out.cff, _ = loadCff(ld, out.nGlyphs)
-	out.cff2, _ = loadCff2(ld, out.nGlyphs, len(out.fvar))
+		out.cff, _ = loadCff(ld, out.nGlyphs)
+		out.cff2, _ = loadCff2(ld, out.nGlyphs, len(out.fvar))
 
-	raw, _ = ld.RawTable(ot.MustNewTag("post"))
-	post, _, _ := tables.ParsePost(raw)
-	out.post, _ = newPost(post)
+		raw, _ = ld.RawTable(ot.MustNewTag("post"))
+		post, _, _ := tables.ParsePost(raw)
+		out.post, _ = newPost(post)
 
-	raw, _ = ld.RawTable(ot.MustNewTag("SVG "))
-	svg, _, _ := tables.ParseSVG(raw)
-	out.svg, _ = newSvg(svg)
+		raw, _ = ld.RawTable(ot.MustNewTag("SVG "))
+		svg, _, _ := tables.ParseSVG(raw)
+		out.svg, _ = newSvg(svg)
 
-	raw, _ = ld.RawTable(ot.MustNewTag("COLR"))
-	if colr, err := tables.ParseCOLR(raw); err == nil {
-		out.COLR = &colr
-		// color table without CPAL is broken
-		raw, _ = ld.RawTable(ot.MustNewTag("CPAL"))
-		cpal, _, _ := tables.ParseCPAL(raw)
-		out.CPAL, err = newCPAL(cpal)
-		if err != nil {
-			return nil, err
+		raw, _ = ld.RawTable(ot.MustNewTag("COLR"))
+		if colr, err := tables.ParseCOLR(raw); err == nil {
+			out.COLR = &colr
+			// color table without CPAL is broken
+			raw, _ = ld.RawTable(ot.MustNewTag("CPAL"))
+			cpal, _, _ := tables.ParseCPAL(raw)
+			out.CPAL, err = newCPAL(cpal)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -298,9 +321,11 @@ func NewFont(ld *ot.Loader) (*Font, error) {
 		mvar, _, _ := tables.ParseMVAR(raw)
 		out.mvar, _ = newMvar(mvar, axisCount)
 
-		raw, _ = ld.RawTable(ot.MustNewTag("gvar"))
-		gvar, _, _ := tables.ParseGvar(raw)
-		out.gvar, _ = newGvar(gvar, out.glyf)
+		if outlines {
+			raw, _ = ld.RawTable(ot.MustNewTag("gvar"))
+			gvar, _, _ := tables.ParseGvar(raw)
+			out.gvar, _ = newGvar(gvar, out.glyf)
+		}
 
 		raw, _ = ld.RawTable(ot.MustNewTag("HVAR"))
 		hvar, _, err := tables.ParseHVAR(raw)

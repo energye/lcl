@@ -365,6 +365,21 @@ func (d *Dispatcher) RefreshHoverAt(p geom.Point) {
 	d.applyHover(enters, leaves, &PointerEvent{Kind: PointerMove, Pos: p, PosRoot: p})
 }
 
+// HoverChain 返回当前悬停链（根→命中节点）的快照。
+//
+// 供审计在注入合成 hover 后校验"悬停确实落在目标上"（滚动惯性/延迟
+// 重建会让注入坐标失效）。
+func (d *Dispatcher) HoverChain() []*scene.Node {
+	if d == nil {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([]*scene.Node, len(d.hover))
+	copy(out, d.hover)
+	return out
+}
+
 // LastPos 返回最近一次指针事件的位置（含同一份事件源，不区分合成/平台）。
 func (d *Dispatcher) LastPos() (geom.Point, bool) {
 	if d == nil {

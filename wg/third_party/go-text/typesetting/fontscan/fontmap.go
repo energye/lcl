@@ -263,7 +263,7 @@ func (fm *FontMap) AddFont(fontFile font.Resource, fileID, familyName string) er
 	}
 
 	// eagerly load the faces
-	faces, err := font.ParseTTC(fontFile)
+	faces, err := font.ParseTTCForLayout(fontFile)
 	if err != nil {
 		return fmt.Errorf("unsupported font resource: %s", err)
 	}

@@ -295,8 +295,10 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 		spec.Border = scene.Stroke(border, bw)
 	}
 	if focused && w.Variant == InputOutlined && w.Status == StatusOK {
-		// antd 焦点光晕：主色 10% 的 2px 环，用零偏移阴影近似。
-		spec.Shadow = &scene.ShadowSpec{Dx: 0, Dy: 0, Blur: 3, Color: geom.RGBAa(22, 119, 255, 26)}
+		// antd 焦点光晕 = `0 0 0 2px` 主色 10%：零模糊 + 2px spread 硬阴影。
+		// 不能用模糊阴影近似——那会开滤镜层，组合期每键重卷积一遍离屏
+		// （实测 ~1–1.5ms/键），且视觉上比 antd 更散。
+		spec.Shadow = &scene.ShadowSpec{Dx: 0, Dy: 0, Spread: 2, Color: geom.RGBAa(22, 119, 255, 26)}
 	}
 	if w.Disabled {
 		spec.Shadow = nil
@@ -632,7 +634,8 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 			spec.Border = scene.Stroke(b, bwidth)
 		}
 		if focused && w.Variant == InputOutlined && w.Status == StatusOK {
-			spec.Shadow = &scene.ShadowSpec{Dx: 0, Dy: 0, Blur: 3, Color: geom.RGBAa(22, 119, 255, 26)}
+			// 同 Build：antd 0 0 0 2px 光晕 = spread 硬阴影（无滤镜层）。
+			spec.Shadow = &scene.ShadowSpec{Dx: 0, Dy: 0, Spread: 2, Color: geom.RGBAa(22, 119, 255, 26)}
 		}
 		node.SetBox(spec)
 		node.MarkNeedsPaint()

@@ -178,5 +178,11 @@
     "component": "Text",
     "state": "CLOSED",
     "updatedAt": "2026-12-01T21:37:03.8169334+08:00"
+  },
+  {
+    "taskId": "ime-platform-service",
+    "component": "Input/IME",
+    "state": "NEW",
+    "updatedAt": "2026-12-02T19:15:18.5037017+08:00"
   }
 ]

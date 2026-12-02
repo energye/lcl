@@ -144,10 +144,16 @@ type BoxSpec struct {
 	Shadow *ShadowSpec
 }
 
-// ShadowSpec 是阴影（dx,dy,blur,color）。
+// ShadowSpec 是阴影（dx,dy,blur,spread,color）。
+//
+// 语义对齐 CSS box-shadow：spread 把阴影矩形向外扩（负值向内收），
+// radius 同步增减；blur>0 走离屏卷积，blur<=0 走硬阴影（直接填充）。
+// antd 的焦点光晕是 `0 0 0 2px rgba(…)`（零模糊 + 2px spread），用
+// Spread 表达即可免掉一条滤镜层，也避免模糊近似的偏差。
 type ShadowSpec struct {
 	Dx, Dy float32
 	Blur   float32
+	Spread float32
 	Color  geom.Color
 }
 

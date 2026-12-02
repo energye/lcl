@@ -438,8 +438,9 @@ func (e *TextEditor) replaceSelection(s string) {
 //
 // IME 每敲一个字母都会重送整个组合串（拼音 "zhong" 的中间态是 "z"、"zh"…），
 // 所以语义是"替换上一次的组合区间"，不是"追加"。
+// 与上次完全相同的重送（光标/候选变化时 IME 会重复发）是 no-op：
+// 不推撤销点、不通知重建——组合期每键 2–3 条消息里常有重复。
 func (e *TextEditor) SetComposingRegion(start, end int32, text string) {
-	e.pushUndo()
 	runes := []rune(e.value.Text)
 	r := RangeOf(start, end).Clamp(int32(len(runes)))
 
@@ -455,13 +456,20 @@ func (e *TextEditor) SetComposingRegion(start, end int32, text string) {
 	}
 
 	ins := []rune(text)
+	c := r.Start + int32(len(ins))
+	if e.value.Composing == RangeOf(r.Start, c) &&
+		e.value.Selection == RangeAt(c) &&
+		string(runes[r.Start:r.End]) == text {
+		return
+	}
+
+	e.pushUndo()
 	out := make([]rune, 0, len(runes)+len(ins))
 	out = append(out, runes[:r.Start]...)
 	out = append(out, ins...)
 	out = append(out, runes[r.End:]...)
 	e.value.Text = string(out)
 
-	c := r.Start + int32(len(ins))
 	e.value.Selection = RangeAt(c)
 	e.value.Composing = RangeOf(r.Start, c)
 	e.changed()

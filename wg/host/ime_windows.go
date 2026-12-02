@@ -3,6 +3,7 @@
 package host
 
 import (
+	"math"
 	"syscall"
 	"unsafe"
 
@@ -174,11 +175,11 @@ func (w *windowsIME) HandleMessage(msg uint32, wParam, lParam uintptr) ([]input.
 	return nil, false
 }
 
-// SetCandidates 把组合窗与候选窗都摆到光标处（**Form 客户区**坐标）。
+// SetCandidates 把组合窗与候选窗都摆到光标处（**Form 客户区像素**坐标）。
 //
 // 两条实测约束（继承 canvas_ime）：
 //   - ptCurrentPos 是 hwnd 客户区坐标，不是屏幕坐标（给屏幕坐标候选框会
-//     跑到屏幕左上角）；
+//     跑到屏幕左上角）；调用方负责 DIP→像素换算（非 100% DPI 必需）；
 //   - 只设 COMPOSITIONFORM 不够：候选列表由 CANDIDATEFORM 决定，必须
 //     同时 ImmSetCandidateWindow，否则候选框仍停在默认位置。
 func (w *windowsIME) SetCandidates(r geom.Rect) {
@@ -190,7 +191,7 @@ func (w *windowsIME) SetCandidates(r geom.Rect) {
 	// 组合串放在光标行**顶端**（与 canvas_ime 的已验证实现一致：真实
 	// 输入法把组合窗锚在行首，候选列表再往下 20px；用行底会让候选框
 	// 整体偏低一行的位置）。
-	pt := point{X: int32(r.Min.X), Y: int32(r.Min.Y)}
+	pt := point{X: int32(math.Round(float64(r.Min.X))), Y: int32(math.Round(float64(r.Min.Y)))}
 	cf := compositionForm{
 		style:      cfsPoint | cfsForcePosition,
 		currentPos: pt,

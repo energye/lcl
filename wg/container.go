@@ -122,8 +122,13 @@ type Container struct {
 	index     int
 	last      time.Duration
 	requested atomic.Bool
-	// ignorePlatformPointer 在审计模式下屏蔽平台指针（见 SetIgnorePlatformPointer）。
-	ignorePlatformPointer atomic.Bool
+	// hoverStale 标脏悬停链：只有重建/布局/DPI 变化后指针位置命中的节点
+	// 才可能变，帧前重放按需执行（静止帧/纯重绘帧不再每帧 HitTest）。
+	hoverStale atomic.Bool
+	// ignorePlatformInput 在审计模式下屏蔽全部平台输入（见 SetIgnorePlatformInput）。
+	ignorePlatformInput atomic.Bool
+	// droppedPlatformInput 记录审计期间被屏蔽的平台输入条数（环境干扰可见）。
+	droppedPlatformInput atomic.Uint64
 	// lastDamage 是最近一帧提交的脏区（诊断与门禁用）。
 	lastDamage geom.Rect
 	// disableScrollBlit 关闭滚动 blit（A/B 对照与像素等价测试用）。
@@ -775,23 +780,32 @@ func (c *Container) PushEvent(ev input.Event) bool {
 	return false
 }
 
-// SetIgnorePlatformPointer 开关平台指针事件（真窗审计用）。
+// SetIgnorePlatformInput 开关平台输入事件（真窗审计用）。
 //
-// 审计通过 PushEvent 注入合成指针；真实鼠标的 WM_MOUSEMOVE/LEAVE 会在
-// 帧间清掉合成悬停状态（button/table/dropdown/menu hover 偶发 0 变化）。
-// 该开关只影响平台来源指针，合成事件与键盘/IME 不受影响。
-func (c *Container) SetIgnorePlatformPointer(on bool) {
-	c.ignorePlatformPointer.Store(on)
+// 审计通过 PushEvent 注入合成事件；真实鼠标的 WM_MOUSEMOVE/LEAVE/WHEEL
+// 会清掉合成悬停或滚走页面（button/table/dropdown/menu hover 偶发 0
+// 变化、点击 0 变化的实证），真人键盘/IME 同样会干扰审计输入流。
+// 开启后平台来源的指针/滚轮/键盘/IME 事件全部丢弃，只接受合成事件。
+func (c *Container) SetIgnorePlatformInput(on bool) {
+	c.ignorePlatformInput.Store(on)
 }
 
 // PushPlatformEvent 实现 host.PlatformEventSink：平台事件入口。
 func (c *Container) PushPlatformEvent(ev input.Event) bool {
-	if c.ignorePlatformPointer.Load() {
-		if _, ok := ev.(*input.PointerEvent); ok {
-			return false
+	if c.ignorePlatformInput.Load() {
+		if ev != nil {
+			c.droppedPlatformInput.Add(1)
 		}
+		return false
 	}
 	return c.PushEvent(ev)
+}
+
+// PlatformInputDropped 返回审计期间被屏蔽的平台输入条数。
+//
+// 非零表示运行期间发生过真人鼠标/滚轮/键盘干扰（已被隔离，不影响审计）。
+func (c *Container) PlatformInputDropped() uint64 {
+	return c.droppedPlatformInput.Load()
 }
 
 // HandlePointer 处理指针事件，返回是否被消费。
@@ -1133,6 +1147,15 @@ func (c *Container) RequestFrame() {
 	}
 }
 
+// FramePending 报告是否有尚未呈现的帧请求（deferred 也算）。
+//
+// 帧泵按需装填：没有待处理请求时不会有新帧。审计的落帧握手必须据此
+// 判断"要不要等"，否则空等到超时（message 3s TTL 断言在门禁负载下
+// 因 click→断言延迟过期判 0 的实证）。
+func (c *Container) FramePending() bool {
+	return c.requested.Load() || c.deferred.Load()
+}
+
 // requestFrame 是"可能已经在帧内"的安全版本。
 //
 // 浮层宿主的 OnChange 既可能被用户代码调用（帧外），也可能被帧内的
@@ -1386,6 +1409,9 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	// 否则界面会晚一帧才跟上状态（肉眼见"点一下慢半拍"）。
 	if c.rebuildDirtyWidget() {
 		c.requested.Store(true)
+		// 重建换树后旧悬停链指向已卸载节点：帧前按最近指针位置重放
+		// （见 refreshHoverFromPointer）。纯重绘/静止帧不重放。
+		c.hoverStale.Store(true)
 	}
 
 	root := c.host.Root()
@@ -1433,8 +1459,12 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 			sceneDirty = c.scene.AnyDirty()
 			sceneDirty.Layout = false
 		}
-		if needLayout && c.ov != nil {
-			c.ov.Relayout() // 布局变了，锚点跟着走
+		if needLayout {
+			// 布局落定后节点位置变化，指针下的命中可能改变：重放悬停链。
+			c.hoverStale.Store(true)
+			if c.ov != nil {
+				c.ov.Relayout() // 布局变了，锚点跟着走
+			}
 		}
 	}
 	// IME 光标锚点：布局后把控件局部矩形换算成客户区坐标。
@@ -1980,8 +2010,13 @@ func (c *Container) renderFrame() {
 		p.SetSuppressPost(true)
 	}
 	began := time.Now()
-	c.refreshHoverFromPointer()
 	presented := c.frameOnceAndContinue()
+	// 悬停是"指针位置 + 当前树"的纯函数：只有重建/布局后链上的节点
+	// 身份才可能失效。帧后按需重放——Enter/Leave 会自行请求下一帧重绘
+	// （此前每帧 HitTest，纯重绘帧白耗；放帧前会与持锁的 Build 竞争）。
+	if c.hoverStale.Swap(false) {
+		c.refreshHoverFromPointer()
+	}
 	if p != nil {
 		p.SetSuppressPost(false)
 		if presented {

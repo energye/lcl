@@ -1,0 +1,42 @@
+{
+  "requirements": [
+    "【定位】通用文本输入服务而非 widgets.Input 附属：任何具备编辑语义的渲染组件（表格单元格、树重命名、自绘编辑器、画布内编辑区、第三方控件）仅通过公开接口接入，不假设组件结构或控件类型；上层平台无感知",
+    "【参考】单一参考基准为 Chromium/Edge 的 TSF 服务模型（线程级服务/窗口级会话/焦点级文档）；各平台实现细节以成熟 embedder 源码为准并留档（Flutter GTK/macOS/iOS、Wayland text-input-v3、Chromium TSFBridge）",
+    "【公共契约】新增公共包 wg/textinput：Client/Method/EditValue/InputType/组合样式/可选能力接口；不得出现 LCL、场景树或平台符号；容器级入口为唯一权威（BuildContext 便捷访问）",
+    "【宿主解耦】输入模块与全部后端不依赖 LCL：只经不透明宿主接口（winID、消息/事件泵挂钩、渲染坐标与帧回调）接入；当前 LCL 宿主与未来原生宿主（win32/cocoa/wayland/x11，移动端原生宿主待定）共用同一模块与契约；wg/textinput 与后端实现禁止 import LCL",
+    "【接入契约】接入方实现 Client 并 Attach(winID)/Focus/Blur/Detach；attach/detach 与组件生命周期解耦；同窗口多 Client 按焦点切换，跨窗口按会话隔离",
+    "【能力分层】最小 Client：输入/删除/设置组合区间/提交/取消/编辑区与光标矩形/动作；可选能力：surrounding text、逐字矩形（候选跟随）、重转换等按接口探测，简单控件零负担",
+    "【样板】提供一个非 widgets.Input 的自绘单行编辑器样板：仅用公开接口完成组合/提交/候选定位/焦点切换，并纳入单测与真窗审计",
+    "【服务生命周期】每 UI 线程一个服务（activate/deactivate 各一次）；每窗口一个会话；焦点切换只切文档/文本存储；失焦必须取消组合",
+    "【销毁顺序】按平台契约执行：Windows Unadvise→Pop(TF_POPF_ALL)→Release→Deactivate；GTK focus_out/reset→destroy；macOS resign→discardMarkedText；Android closeConnection/restartInput；Wayland disable→destroy",
+    "【输入类型】InputType（Text/Password/Multiline/Search/Number…）进协议；密码框禁用 IME，各平台映射：TSF disabled context、GTK purpose/hints、Wayland hidden_text、macOS secureTextEntry、Android inputType、iOS isSecureTextEntry",
+    "【多窗口】服务按 UI 线程建模（每线程一个服务）、每窗口一个会话；跨窗焦点切换与窗口关闭顺序正确；当前 LCL 宿主为单 UI 线程，未来原生宿主多 UI 线程时按线程扩展服务",
+    "【键路由】IME 先行：TSF ITfKeystrokeMgr、GTK filter_keypress、macOS NSTextInputContext handleEvent、Wayland 协议事件；未消费才进入引擎键链，回退顺序明确",
+    "【组合与撤销】真实 preedit（区间+样式/clause）与 commit/cancel 完整；CUAS 只剩空格的问题在 TSF 下消除；组合期间不产生独立撤销点，提交才入撤销栈",
+    "【坐标】Client 仅上报 DIP（光标/编辑区/可选逐字矩形）；后端负责 DIP→像素、macOS 屏幕坐标换算、Wayland v2 同帧 commit；候选窗跟随光标",
+    "【异步与线程】契约规定 Client 回调均在 UI 线程；异步后端（Android、部分 Wayland）在内部完成排队与序列号校验",
+    "【首键停顿必须解决】R0 做根因定位与对照实验（同条件下对照用户认可的无卡顿软件、CUAS 应用与裸 Win32；校验自动化注入方法偏差；验证 TSF 原型与启动期初始化/预热方案），找到可实施解并落地；验收口径为“按下→组合输入可见”的延迟不劣于用户认可的成熟软件基线；不允许以“系统行为”豁免或留待后续",
+    "【Windows 后端】TSF 主路径：线程 TLS 单例、按输入类型预建文档、GetTextExt/布局回调定位候选、密码 disabled context；IMM32 回退（第三方 IMM-IME）；运行时可 A/B 切换",
+    "【Linux 后端】三层：① GTK GtkIMContext 首期（每引擎单 context、创建后 focus_out 预热、组合期 set_cursor_location、filter_keypress 先行，覆盖 GTK 下 X11 与 Wayland 桌面）；② Wayland 原生 text-input-v3（enable/disable、double-buffer+commit+done、serial、同帧 cursor rectangle、preedit/commit/delete_surrounding、content hint/purpose）；③ X11 原生 XIM（XOpenIM/XCreateIC/XFilterEvent）仅作回退；自动选择 + 显式覆盖",
+    "【macOS 后端】NSTextInputClient：NSView 插件承载、NSTextInputContext handleEvent、setMarkedText/insertText/unmarkText、firstRect 屏幕坐标换算、doCommandBySelector 批量回传、clearClient 提交并 discardMarkedText；按视图/窗口隔离",
+    "【Android/iOS 后端】Android：InputConnection + EditorInfo + InputMethodManager，IME 线程回调排队到 UI 线程，restartInput 处理焦点；iOS：UITextInput/UIKeyInput（insertText/deleteBackward/marked text/firstRect/traits），系统管理键盘与候选",
+    "【扩展机制】后端注册/选择机制公开（自动选择+显式覆盖）；新增平台只实现 Method 不改上层；未实现平台提供空实现并保持交叉编译通过",
+    "【重写与迁移】当前输入层整层重写：删除以 WM_IME_/Imm/GCS 为中心的旧实现；迁移期保留开关回退，验收通过后删除旧路径；Input/TextEditor 公开 API 保持兼容或仅增量",
+    "【测试与回归】headless fake Method 使输入法单测与真窗审计不依赖真实 IME；既有 input/ime 相关审计 failed=0 不回退；自绘编辑器样板纳入单测+审计",
+    "【跨平台验收与文档】windows/linux/darwin/android/ios 交叉编译全绿；可用平台真机冒烟并记录（Linux GTK+Wayland/X11 会话、macOS 候选跟随、Android/iOS 软键盘组合与动作），不可用平台以 headless 契约测试兜底并标注；04-UI §B7 重写 + 接入指南 + 决策记录（首键结论、后端选择、R0 数据）；Windows 全量门禁按轮次授权执行",
+    "【激活/首显响应】窗口被遮挡或最小化后激活、以及首次显示时必须立即呈现：激活路径不做重建/全窗重绘，出现后不得冻结或延迟出帧；验收基线为同机成熟软件/裸 Win32 对照；首次呈现冷启动（实测 app 首帧链约 0.45–0.5s）必须定位并优化到与成熟软件相当"
+  ],
+  "title": "输入法平台化：通用 wg/textinput 服务 + 全平台可插拔后端（win32 TSF/IMM、GTK、Wayland、X11、macOS、Android、iOS），上层平台无感知",
+  "component": "Input/IME",
+  "specs": null,
+  "source": {
+    "type": "plan"
+  },
+  "state": "NEW",
+  "version": 1,
+  "updatedAt": "2026-12-02T21:55:00+08:00",
+  "evidence": {},
+  "id": "ime-platform-service",
+  "createdAt": "2026-12-02T19:15:18.4077925+08:00",
+  "probes": null
+}

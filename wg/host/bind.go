@@ -123,6 +123,11 @@ type Binder struct {
 	// 这份快照重新摆位（与 canvas_ime 的 PositionIME 同一套路）。
 	imeCaret   geom.Rect
 	imeCaretOK bool
+	// imeCaretSet 是最近一次真正下发平台的矩形（客户区像素）：组合期
+	// 同一光标的重复消息只摆位一次——每条 3 次 IMM 跨线程往返实测
+	// 1–6.7ms，重复下发是组合期卡顿主因。
+	imeCaretSet   geom.Rect
+	imeCaretSetOK bool
 }
 
 // NewBinder 创建绑定器。
@@ -218,10 +223,55 @@ func (b *Binder) Uninstall() {
 	b.installed = false
 }
 
-// SetIMECaret 把组合窗/候选窗摆到光标处（客户端像素坐标）。
+// SetIMECaret 把组合窗/候选窗摆到光标处（rect 是场景 DIP 坐标）。
+//
+// 仅当矩形真的变化时才下发平台：每次 SetIMECaret 是 ImmGetContext +
+// ImmSetCompositionWindow + ImmSetCandidateWindow 三次 IMM 跨线程往返，
+// 组合期每键 2–3 条 WM_IME_COMPOSITION 携带同一光标，重复下发实测
+// 1–6.7ms/次，是中文组合输入卡顿的主因。最终位置不变——下发只在
+// 光标变化的那一拍发生。
 func (b *Binder) SetIMECaret(rect geom.Rect) {
 	b.imeCaret, b.imeCaretOK = rect, true
-	b.router.SetIMECaret(rect)
+	px := b.imeCaretPixels(rect)
+	if b.imeCaretSetOK && b.imeCaretSet == px {
+		return
+	}
+	b.imeCaretSet, b.imeCaretSetOK = px, true
+	b.router.SetIMECaret(px)
+}
+
+// repostIMECaret 在 DefWindowProc 重置 IME 窗口位置后强制重新摆位。
+//
+// 不能走 SetIMECaret 的变化去重：WM_IME_STARTCOMPOSITION / WM_IME_SETCONTEXT
+// 的默认处理会把组合窗/候选窗挪回默认位置，即使光标没动也必须压回去。
+func (b *Binder) repostIMECaret() {
+	if !b.imeCaretOK {
+		return
+	}
+	px := b.imeCaretPixels(b.imeCaret)
+	b.imeCaretSet, b.imeCaretSetOK = px, true
+	b.router.SetIMECaret(px)
+}
+
+// imeCaretPixels 把场景 DIP 矩形换算成客户区像素。
+//
+// IMM 的 COMPOSITIONFORM / CANDIDATEFORM 只认客户区**像素**；场景坐标
+// 是 DIP，96 DPI 下两者恰好相等，非 100% 缩放时不换算组合窗/候选窗
+// 会整体错位（Windows IME 语义与 Chromium IMEInputHandler 一致：
+// 上报前先做 DIP→px）。
+func (b *Binder) imeCaretPixels(rect geom.Rect) geom.Rect {
+	if b.host == nil {
+		return rect
+	}
+	return imeCaretToPixels(rect, b.host.Scale())
+}
+
+// imeCaretToPixels 是 DIP→客户区像素的纯换算（可单测）。
+func imeCaretToPixels(rect geom.Rect, scale float32) geom.Rect {
+	if scale == 0 || scale == 1 {
+		return rect
+	}
+	return geom.RectXYWH(rect.Min.X*scale, rect.Min.Y*scale, rect.W()*scale, rect.H()*scale)
 }
 
 // WndProc 是接管后的窗口过程。
@@ -300,10 +350,14 @@ func (b *Binder) WndProc(msg *types.TLMessage) {
 	// 组合窗/候选窗必须在默认处理之后重新摆位：DefWindowProc 处理
 	// WM_IME_STARTCOMPOSITION / WM_IME_SETCONTEXT 时会重设 IME 窗口位置，
 	// 默认位置就是"候选框跑到窗口角落"的来源（canvas_ime 的实测结论）。
+	// WM_IME_COMPOSITION 的默认处理不动窗口位置，按光标变化去重即可
+	// （组合期每键 2–3 条消息都重摆位是卡顿主因）。
 	switch m.Msg {
-	case wmIMEStartComposition, wmIMEComposition, wmIMESetContext:
+	case wmIMEStartComposition, wmIMESetContext:
+		b.repostIMECaret()
+	case wmIMEComposition:
 		if b.imeCaretOK {
-			b.router.SetIMECaret(b.imeCaret)
+			b.SetIMECaret(b.imeCaret)
 		}
 	}
 }

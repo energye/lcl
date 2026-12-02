@@ -137,7 +137,7 @@ func (fp *Footprint) loadFromDisk() (*font.Face, error) {
 		return nil, fmt.Errorf("invalid font index in collection: %d >= %d", index, len(loaders))
 	}
 
-	ft, err := font.NewFont(loaders[location.Index])
+	ft, err := font.NewFontForLayout(loaders[location.Index])
 	if err != nil {
 		return nil, fmt.Errorf("reading font at %s: %s", location.File, err)
 	}

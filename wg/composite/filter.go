@@ -210,7 +210,15 @@ func applyFilters(l *Layer, pad int, content, dst *raster.Backing) {
 	if l.boxShadow != nil {
 		m := make([]uint8, w*h)
 		nr := geom.RectXYWH(0, 0, l.nodeSize.W, l.nodeSize.H).Offset(float32(pad), float32(pad))
-		fillRRectShadowMask(m, w, h, nr, l.boxRadius)
+		radius := l.boxRadius
+		if sp := l.boxShadow.Spread; sp != 0 {
+			nr = nr.Expand(sp)
+			radius += sp
+			if radius < 0 {
+				radius = 0
+			}
+		}
+		fillRRectShadowMask(m, w, h, nr, radius)
 		m = offsetMask(m, w, h, roundf(l.boxShadow.Dx), roundf(l.boxShadow.Dy))
 		if l.boxShadow.Blur > 0 {
 			blurMask(m, w, h, l.boxShadow.Blur)
