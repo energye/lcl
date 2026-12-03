@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "taskId": "input-editing-foundation",
+  "treeHash": "89e2afbf7a83558b1385bbdcae0c32272e579f1e",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "input-editing",
+      "status": "PASS",
+      "durationMs": 11729,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\input-editing-foundation\\logs\\89e2afbf7a83558b1385bbdcae0c32272e579f1e\\probe_input-editing.log"
+    },
+    {
+      "probeId": "ime-backend-select",
+      "status": "PASS",
+      "durationMs": 4180,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\input-editing-foundation\\logs\\89e2afbf7a83558b1385bbdcae0c32272e579f1e\\probe_ime-backend-select.log"
+    }
+  ]
+}

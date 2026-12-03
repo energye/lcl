@@ -136,3 +136,93 @@ func TestKeyHandlerKeyUpDoesNotEdit(t *testing.T) {
 		t.Fatalf("KeyDown 左移应一格：%d", got)
 	}
 }
+
+// keyEv 造按键（M1：选择扩展/剪贴板/撤销键位）。
+func keyEv(k KeyKind, c KeyCode, m Modifiers) *KeyEvent {
+	return &KeyEvent{Kind: k, Code: c, Mods: m}
+}
+
+func TestShiftExtendsSelection(t *testing.T) {
+	e := NewTextEditor(false)
+	e.InsertText("abcd")
+	e.SetSelection(RangeAt(2))
+	h := NewTextKeyHandler(e)
+	if !h.Handle(keyEv(KeyDown, CodeRight, ModShift)) {
+		t.Fatal("Shift+Right 应被消费")
+	}
+	if e.Value().Selection != RangeOf(2, 3) || e.Value().Text != "abcd" {
+		t.Fatalf("Shift+Right sel=%v text=%q", e.Value().Selection, e.Value().Text)
+	}
+	h.Handle(keyEv(KeyDown, CodeRight, ModShift))
+	h.Handle(keyEv(KeyDown, CodeLeft, ModShift|ModControl)) // 按词向左
+	if e.Value().Text != "abcd" {
+		t.Fatalf("扩展选择不应改文本: %q", e.Value().Text)
+	}
+	if e.Value().Selection.IsEmpty() {
+		t.Fatal("扩展后应有选区")
+	}
+	// Shift+Home 扩到首。
+	h.Handle(keyEv(KeyDown, CodeHome, ModShift))
+	if e.Value().Selection.Start != 0 {
+		t.Fatalf("Shift+Home sel=%v", e.Value().Selection)
+	}
+}
+
+func TestUndoRedoKeys(t *testing.T) {
+	e := NewTextEditor(false)
+	h := NewTextKeyHandler(e)
+	h.Handle(&KeyEvent{Kind: KeyDown, Text: "a"})
+	h.Handle(&KeyEvent{Kind: KeyDown, Text: "b"})
+	if e.Value().Text != "ab" {
+		t.Fatalf("text=%q", e.Value().Text)
+	}
+	h.Handle(keyEv(KeyDown, CodeZ, ModControl))
+	if e.Value().Text != "a" {
+		t.Fatalf("Ctrl+Z 后 text=%q", e.Value().Text)
+	}
+	h.Handle(keyEv(KeyDown, CodeY, ModControl))
+	if e.Value().Text != "ab" {
+		t.Fatalf("Ctrl+Y 后 text=%q", e.Value().Text)
+	}
+	h.Handle(keyEv(KeyDown, CodeZ, ModControl))
+	h.Handle(keyEv(KeyDown, CodeZ, ModControl|ModShift)) // Shift+Z 重做
+	if e.Value().Text != "ab" {
+		t.Fatalf("Ctrl+Shift+Z 后 text=%q", e.Value().Text)
+	}
+}
+
+func TestClipboardKeys(t *testing.T) {
+	e := NewTextEditor(false)
+	clip := NewMemoryClipboard()
+	e.Clipboard = clip
+	h := NewTextKeyHandler(e)
+	h.Handle(&KeyEvent{Kind: KeyDown, Text: "hello"})
+	h.Handle(keyEv(KeyDown, CodeA, ModControl))
+	h.Handle(keyEv(KeyDown, CodeC, ModControl))
+	if txt, _ := clip.ReadText(); txt != "hello" {
+		t.Fatalf("Ctrl+C 剪贴板=%q", txt)
+	}
+	h.Handle(keyEv(KeyDown, CodeX, ModControl))
+	if e.Value().Text != "" {
+		t.Fatalf("Ctrl+X 后 text=%q", e.Value().Text)
+	}
+	h.Handle(keyEv(KeyDown, CodeV, ModControl))
+	if e.Value().Text != "hello" {
+		t.Fatalf("Ctrl+V 后 text=%q", e.Value().Text)
+	}
+}
+
+// Ctrl+方向仍走编辑语义（按词移动），不得被快捷键层拦截。
+func TestCtrlArrowStillWordMove(t *testing.T) {
+	e := NewTextEditor(false)
+	e.InsertText("ab cd")
+	e.SetSelection(RangeAt(5))
+	h := NewTextKeyHandler(e)
+	h.Handle(keyEv(KeyDown, CodeLeft, ModControl))
+	if e.Value().Selection != RangeAt(3) {
+		t.Fatalf("Ctrl+Left sel=%v", e.Value().Selection)
+	}
+	if !e.Value().Selection.IsEmpty() != false {
+		t.Fatalf("普通移动不应产生选区: %v", e.Value().Selection)
+	}
+}

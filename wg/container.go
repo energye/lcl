@@ -1880,7 +1880,9 @@ func (c *Container) Start() error {
 	// 平台消息必须在消息循环启动前接管。此前 Run 只跑了帧泵，
 	// 窗口消息仍走 LCL 默认处理：鼠标键盘到不了分发器，输入法更是完全失联。
 	binder := host.NewBinder(c.host, c)
-	// 平台化输入服务（迁移开关）：旧 IMM 平台层同时关闭，桥保留供回退。
+	// L0 系统服务：真实窗注入系统剪贴板（headless 保持 nil，测试注入内存版）。
+	input.SetClipboard(host.NewClipboard())
+	// 平台化输入服务：默认 TSF（10+）/IMM（6.x），见 container_textinput_windows.go。
 	if m := newPlatformTextInput(); m != nil {
 		if err := binder.EnableTextInput(m); err != nil {
 			fmt.Fprintf(os.Stderr, "wg: 文本输入服务启动失败: %v"+string(rune(10)), err)

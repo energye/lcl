@@ -167,7 +167,11 @@ type EditStats struct {
 	Actions    int
 	Dropped    int
 	Undos      int
+	Redos      int
 	Selections int
+	Copies     int
+	Cuts       int
+	Pastes     int
 }
 
 // TextEditor 是可编辑文本的模型，同时实现 TextInputClient。
@@ -179,8 +183,17 @@ type TextEditor struct {
 	value     EditingValue
 	multiline bool
 
-	undo  []EditingValue
-	undos int
+	undo []EditingValue
+	redo []EditingValue
+
+	// anchor/focus 是"扩展选择"的两端：anchor 在普通光标移动/点击时
+	// 重置，Shift+移动只动 focus；value.Selection 恒为两者的归一化区间、
+	// 光标方向由 focus 表达（方向影响后续 Shift 的行为）。
+	anchor int32
+	focus  int32
+
+	// Clipboard 覆写本编辑器的剪贴板（nil 用 input.DefaultClipboard）。
+	Clipboard Clipboard
 
 	// OnChanged 在每次编辑后调用（含组合串变化）。
 	OnChanged func(EditingValue)
@@ -214,38 +227,74 @@ func (e *TextEditor) changed() {
 	}
 }
 
-// pushUndo 记录撤销点。
+// pushUndo 记录撤销点；任何新编辑都会丢弃重做栈（标准编辑语义）。
 func (e *TextEditor) pushUndo() {
 	e.undo = append(e.undo, e.value)
 	if len(e.undo) > 64 {
 		e.undo = e.undo[1:]
 	}
+	e.redo = e.redo[:0]
 }
 
-// Undo 回退一次编辑。
+// Undo 回退一次编辑（可重做）。
 func (e *TextEditor) Undo() bool {
 	if len(e.undo) == 0 {
 		return false
 	}
+	cur := e.value
 	e.value = e.undo[len(e.undo)-1]
 	e.undo = e.undo[:len(e.undo)-1]
+	e.redo = append(e.redo, cur)
+	if len(e.redo) > 64 {
+		e.redo = e.redo[1:]
+	}
 	e.stats.Undos++
+	e.anchor, e.focus = e.value.Selection.End, e.value.Selection.End
+	e.changed()
+	return true
+}
+
+// Redo 重做一次被撤销的编辑。
+func (e *TextEditor) Redo() bool {
+	if len(e.redo) == 0 {
+		return false
+	}
+	cur := e.value
+	e.value = e.redo[len(e.redo)-1]
+	e.redo = e.redo[:len(e.redo)-1]
+	e.undo = append(e.undo, cur)
+	if len(e.undo) > 64 {
+		e.undo = e.undo[1:]
+	}
+	e.stats.Redos++
+	e.anchor, e.focus = e.value.Selection.End, e.value.Selection.End
 	e.changed()
 	return true
 }
 
 // ── 值操作 ──────────────────────────────────────────────────────────
 
-// SetValue 外部赋值（受控输入/初始化）。会清空撤销栈。
+// SetValue 外部赋值（受控输入/初始化）。会清空撤销/重做栈。
 func (e *TextEditor) SetValue(v EditingValue) {
 	e.value = v.normalize()
 	e.undo = e.undo[:0]
+	e.redo = e.redo[:0]
+	e.anchor, e.focus = e.value.Selection.End, e.value.Selection.End
 	e.changed()
 }
 
 // SetSelection 设置选区（光标）。
+//
+// 非空区间按"从 Start 扩到 End"表达（anchor=Start、focus=End）；
+// 点击/键盘普通移动用 RangeAt 重置两端。
 func (e *TextEditor) SetSelection(r TextRange) {
-	e.value.Selection = r.Clamp(e.value.Len())
+	r = r.Clamp(e.value.Len())
+	e.value.Selection = r
+	if r.IsEmpty() {
+		e.anchor, e.focus = r.Start, r.Start
+	} else {
+		e.anchor, e.focus = r.Start, r.End
+	}
 	e.stats.Selections++
 	e.changed()
 }
@@ -265,6 +314,180 @@ func (e *TextEditor) MoveCursor(delta int32) {
 		c = n
 	}
 	e.SetSelection(RangeAt(c))
+}
+
+// ── 扩展选择（Shift+移动 / 拖选）────────────────────────────────────
+
+// ExtendTo 把选择焦点移到 pos，anchor 保持——Shift+移动、拖选走这条。
+func (e *TextEditor) ExtendTo(pos int32) {
+	n := e.value.Len()
+	if pos < 0 {
+		pos = 0
+	}
+	if pos > n {
+		pos = n
+	}
+	e.focus = pos
+	e.value.Selection = RangeOf(e.anchor, e.focus)
+	e.stats.Selections++
+	e.changed()
+}
+
+// ExtendCursor 把焦点移动 delta 个 rune（anchor 不动）。
+func (e *TextEditor) ExtendCursor(delta int32) { e.ExtendTo(e.focus + delta) }
+
+// ExtendWord 把焦点按词移动（anchor 不动）。
+func (e *TextEditor) ExtendWord(dir int32) {
+	e.ExtendTo(wordBoundary([]rune(e.value.Text), e.focus, dir))
+}
+
+// ExtendHome/ExtendEnd 把焦点扩到文本首/尾。
+func (e *TextEditor) ExtendHome() { e.ExtendTo(0) }
+func (e *TextEditor) ExtendEnd()  { e.ExtendTo(e.value.Len()) }
+
+// Anchor 返回扩展选择的固定端（诊断/测试用）。
+func (e *TextEditor) Anchor() int32 { return e.anchor }
+
+// FocusPosition 返回选择焦点（插入符所在端）。
+//
+// 方向回折的选择（focus < anchor）与 Selection.End 不同：编辑器绘制插入符
+// 与上报 IME 光标都必须用焦点端，否则反向选择时光标画在错误一端。
+func (e *TextEditor) FocusPosition() int32 { return e.focus }
+
+// wordBoundary 返回从 c 出发按 dir 跨一个词的落点。
+//
+// 中文没有空格分词，与 Ctrl+←/→ 的既有语义一致：连续非空白算一个词。
+func wordBoundary(runes []rune, c int32, dir int32) int32 {
+	n := int32(len(runes))
+	if c < 0 {
+		c = 0
+	}
+	if c > n {
+		c = n
+	}
+	if dir < 0 {
+		for c > 0 && isSpace(runes[c-1]) {
+			c--
+		}
+		for c > 0 && !isSpace(runes[c-1]) {
+			c--
+		}
+		return c
+	}
+	for c < n && isSpace(runes[c]) {
+		c++
+	}
+	for c < n && !isSpace(runes[c]) {
+		c++
+	}
+	return c
+}
+
+// ── 剪贴板命令（L2 编排，L0 服务由宿主注入）──────────────────────────
+
+func (e *TextEditor) clip() Clipboard {
+	if e.Clipboard != nil {
+		return e.Clipboard
+	}
+	return defaultClipboard
+}
+
+// Copy 复制选区文本到剪贴板；无选区或无剪贴板返回 false。
+func (e *TextEditor) Copy() bool {
+	c := e.clip()
+	sel := e.value.Selection.Clamp(e.value.Len())
+	if c == nil || sel.IsEmpty() {
+		return false
+	}
+	c.WriteText(string([]rune(e.value.Text)[sel.Start:sel.End]))
+	e.stats.Copies++
+	return true
+}
+
+// Cut 剪切选区（复制 + 删除，可撤销）。
+func (e *TextEditor) Cut() bool {
+	c := e.clip()
+	sel := e.value.Selection.Clamp(e.value.Len())
+	if c == nil || sel.IsEmpty() {
+		return false
+	}
+	c.WriteText(string([]rune(e.value.Text)[sel.Start:sel.End]))
+	e.replaceSelection("")
+	e.stats.Cuts++
+	return true
+}
+
+// Paste 用剪贴板文本替换选区/插入光标处（可撤销；按编辑器单/多行过滤）。
+func (e *TextEditor) Paste() bool {
+	c := e.clip()
+	if c == nil {
+		return false
+	}
+	text, ok := c.ReadText()
+	if !ok {
+		return false
+	}
+	text = e.filter(text)
+	if text == "" {
+		e.stats.Dropped++
+		return false
+	}
+	e.InsertText(text)
+	e.stats.Pastes++
+	return true
+}
+
+// SelectWordAt 选中 pos 所在的连续非空白串（双击选词；空白处选中连续空白）。
+func (e *TextEditor) SelectWordAt(pos int32) {
+	runes := []rune(e.value.Text)
+	n := int32(len(runes))
+	if n == 0 {
+		e.SetSelection(RangeAt(0))
+		return
+	}
+	if pos < 0 {
+		pos = 0
+	}
+	if pos >= n {
+		pos = n - 1
+	}
+	space := isSpace(runes[pos])
+	start, end := pos, pos+1
+	for start > 0 && isSpace(runes[start-1]) == space {
+		start--
+	}
+	for end < n && isSpace(runes[end]) == space {
+		end++
+	}
+	e.SetSelection(RangeOf(start, end))
+}
+
+// SelectLineAt 选中 pos 所在的整行（不含换行符；三击选行走这条）。
+func (e *TextEditor) SelectLineAt(pos int32) {
+	runes := []rune(e.value.Text)
+	n := int32(len(runes))
+	if n == 0 {
+		e.SetSelection(RangeAt(0))
+		return
+	}
+	if pos < 0 {
+		pos = 0
+	}
+	if pos >= n {
+		pos = n - 1
+	}
+	start, end := pos, pos
+	for start > 0 && runes[start-1] != '\n' {
+		start--
+	}
+	for end < n && runes[end] != '\n' {
+		end++
+	}
+	if start == end { // 空行：光标定位
+		e.SetSelection(RangeAt(start))
+		return
+	}
+	e.SetSelection(RangeOf(start, end))
 }
 
 // ── TextInputClient ─────────────────────────────────────────────────
@@ -299,6 +522,7 @@ func (e *TextEditor) InsertText(s string) {
 	e.value.Text = string(out)
 	c := sel.Start + int32(len(ins))
 	e.value.Selection = RangeAt(c)
+	e.anchor, e.focus = c, c
 	e.stats.Inserts++
 	e.changed()
 }
@@ -355,6 +579,7 @@ func (e *TextEditor) deleteSpan(delta int32) {
 	out = append(out, runes[min32(c, target)+1:]...)
 	e.value.Text = string(out)
 	e.value.Selection = RangeAt(min32(c, target))
+	e.anchor, e.focus = min32(c, target), min32(c, target)
 	e.value.Composing = TextRange{}
 	e.stats.Deletes++
 	e.changed()
@@ -373,6 +598,7 @@ func (e *TextEditor) replaceSelection(s string) {
 	e.value.Text = string(out)
 	c := sel.Start + int32(len(ins))
 	e.value.Selection = RangeAt(c)
+	e.anchor, e.focus = c, c
 	e.value.Composing = TextRange{}
 	e.stats.Deletes++
 	e.changed()
@@ -415,6 +641,7 @@ func (e *TextEditor) SetComposingRegion(start, end int32, text string) {
 	e.value.Text = string(out)
 
 	e.value.Selection = RangeAt(c)
+	e.anchor, e.focus = c, c
 	e.value.Composing = RangeOf(r.Start, c)
 	e.changed()
 }
@@ -445,6 +672,7 @@ func (e *TextEditor) CommitComposingWith(s string) {
 	e.value.Text = string(out)
 	c := r.Start + int32(len(ins))
 	e.value.Selection = RangeAt(c)
+	e.anchor, e.focus = c, c
 	e.value.Composing = TextRange{}
 	e.stats.Commits++
 	e.changed()
@@ -463,6 +691,7 @@ func (e *TextEditor) CancelComposing() {
 	out = append(out, runes[r.End:]...)
 	e.value.Text = string(out)
 	e.value.Selection = RangeAt(r.Start)
+	e.anchor, e.focus = r.Start, r.Start
 	e.changed()
 }
 
@@ -476,6 +705,7 @@ func (e *TextEditor) SelectionChanged(r TextRange) {
 		return
 	}
 	e.value.Selection = r
+	e.anchor, e.focus = r.End, r.End
 	e.changed()
 }
 

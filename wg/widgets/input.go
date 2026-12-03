@@ -333,7 +333,7 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	font := text.DefaultFont(m.Font)
 	lineH := text.Measure("Ag", font).H
-	caretIdx := int(v.Selection.End)
+	caretIdx := int(e.FocusPosition())
 	caretX := textWidth(v.Text, caretIdx, font)
 	if !w.Multiline {
 		// 单行横向滚动：保证光标在可视区内。
@@ -481,7 +481,7 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 				ComposingStart: vv.Composing.Start, ComposingEnd: vv.Composing.End,
 				MaxWidth: innerW, LayoutFont: font, LayoutW: innerW,
 			})
-			cx := textWidth(vv.Text, int(vv.Selection.End), font)
+			cx := textWidth(vv.Text, int(e.FocusPosition()), font)
 			if cx-w.scrollX > innerW-2 {
 				w.scrollX = cx - (innerW - 2)
 			}

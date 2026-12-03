@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "taskId": "input-editing-foundation",
+  "probeId": "input-editing",
+  "covers": [
+    "wg/input/",
+    "wg/widgets/input.go",
+    "wg/ui/shortcut.go",
+    "wg/host/clipboard_windows.go",
+    "wg/host/clipboard_other.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-count=1",
+    "./wg/input/...",
+    "./wg/widgets",
+    "./wg/ui",
+    "./wg/host"
+  ],
+  "timeout": 300000000000
+}

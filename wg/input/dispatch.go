@@ -1,6 +1,7 @@
 package input
 
 import (
+	"reflect"
 	"sync"
 
 	"github.com/energye/lcl/wg/geom"
@@ -31,13 +32,19 @@ type Handler struct {
 	IME func(*IMEEvent) bool
 	// Focus 处理焦点变化。
 	Focus func(*FocusEvent) bool
+	// Shortcut 是本子树（节点及后代）的快捷键映射：键从焦点沿父链
+	// 冒泡时在 Key 回调之后匹配，命中产生 Intent 并按类型向上找 Actions。
+	Shortcut map[Shortcut]Intent
+	// Actions 是本子树的意图处理器（Intent 动态类型 → 处理函数）。
+	Actions map[reflect.Type]IntentAction
 }
 
 // empty 表示没有任何回调。
 func (h Handler) empty() bool {
 	return h.Capture == nil && h.Pointer == nil && h.Bubble == nil &&
 		h.Enter == nil && h.Leave == nil && h.Wheel == nil &&
-		h.Key == nil && h.IME == nil && h.Focus == nil
+		h.Key == nil && h.IME == nil && h.Focus == nil &&
+		len(h.Shortcut) == 0 && len(h.Actions) == 0
 }
 
 // capture 是某个指针的捕获快照。
@@ -76,17 +83,19 @@ type DispStats struct {
 // 回调都在锁外触发**——回调会再入分发器（键盘路由回 SetFocus），持锁
 // 回调就是自己等自己。cursor/stats 只由主线程写，留在锁外。
 type Dispatcher struct {
-	mu       sync.Mutex
-	root     *scene.Node
-	handlers map[uint64]Handler
-	caps     map[PointerID]capture
-	hover    []*scene.Node
-	focus    *scene.Node
-	cursor   scene.Cursor
-	onCursor func(scene.Cursor)
-	stats    DispStats
-	lastPos  geom.Point
-	hasPos   bool
+	mu           sync.Mutex
+	root         *scene.Node
+	handlers     map[uint64]Handler
+	caps         map[PointerID]capture
+	hover        []*scene.Node
+	focus        *scene.Node
+	cursor       scene.Cursor
+	onCursor     func(scene.Cursor)
+	appShortcuts map[Shortcut]Intent
+	appActions   map[reflect.Type]IntentAction
+	stats        DispStats
+	lastPos      geom.Point
+	hasPos       bool
 }
 
 // NewDispatcher 创建分发器。
@@ -161,6 +170,67 @@ func (d *Dispatcher) Set(n *scene.Node, h Handler) {
 		d.handlers[n.ID()] = h
 	}
 	d.mu.Unlock()
+}
+
+// Merge 合并节点处理器：只填 add 中非 nil/非空的字段，保留已有回调。
+//
+// 节点修饰（ui.Shortcuts/ui.Actions 等包装组件）用它对子组件已注册的
+// Handler 做增量挂载——不得覆盖子组件自己的 Pointer/Key 等回调。
+func (d *Dispatcher) Merge(n *scene.Node, add Handler) {
+	if n == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	h := d.handlers[n.ID()]
+	if add.Capture != nil {
+		h.Capture = add.Capture
+	}
+	if add.Pointer != nil {
+		h.Pointer = add.Pointer
+	}
+	if add.Bubble != nil {
+		h.Bubble = add.Bubble
+	}
+	if add.Enter != nil {
+		h.Enter = add.Enter
+	}
+	if add.Leave != nil {
+		h.Leave = add.Leave
+	}
+	if add.Wheel != nil {
+		h.Wheel = add.Wheel
+	}
+	if add.Key != nil {
+		h.Key = add.Key
+	}
+	if add.IME != nil {
+		h.IME = add.IME
+	}
+	if add.Focus != nil {
+		h.Focus = add.Focus
+	}
+	if len(add.Shortcut) > 0 {
+		if h.Shortcut == nil {
+			h.Shortcut = make(map[Shortcut]Intent, len(add.Shortcut))
+		}
+		for k, v := range add.Shortcut {
+			h.Shortcut[k] = v
+		}
+	}
+	if len(add.Actions) > 0 {
+		if h.Actions == nil {
+			h.Actions = make(map[reflect.Type]IntentAction, len(add.Actions))
+		}
+		for k, v := range add.Actions {
+			h.Actions[k] = v
+		}
+	}
+	if h.empty() {
+		delete(d.handlers, n.ID())
+	} else {
+		d.handlers[n.ID()] = h
+	}
 }
 
 // Handler 返回节点的处理器。
@@ -634,6 +704,10 @@ func (d *Dispatcher) Wheel(ev *WheelEvent) bool {
 //
 // 焦点链在事件开始时快照：回调（h.Key → 焦点路由 → SetFocus）在锁外，
 // 可能改写 d.focus，但本次事件的传播链不应被中途改变。
+// Key 处理键盘：焦点节点 Key → 父链 Key → 父链 Shortcuts → 应用级 Shortcuts。
+//
+// 文本输入（WM_CHAR）在按键链之后由控件 Key 回调的"编辑键"分支消化，
+// 不在本函数内；快捷键只匹配无文本的语义键（见 matchShortcut）。
 func (d *Dispatcher) Key(ev *KeyEvent) bool {
 	if ev == nil {
 		return false
@@ -651,6 +725,21 @@ func (d *Dispatcher) Key(ev *KeyEvent) bool {
 				return true
 			}
 		}
+	}
+	ctx := &ActionContext{Ev: ev, Dispatch: d}
+	for i := range chain {
+		if in, ok := matchShortcut(chain[i].Shortcut, ev); ok {
+			// 命中即消费：意图没有对应 Action 也不得再落成字符/继续冒泡。
+			d.runIntent(ctx, chain, i, in)
+			return true
+		}
+	}
+	d.mu.Lock()
+	in, ok := matchShortcut(d.appShortcuts, ev)
+	d.mu.Unlock()
+	if ok {
+		d.runIntent(ctx, nil, 0, in)
+		return true
 	}
 	return false
 }

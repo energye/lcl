@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "id": "input-editing-foundation",
+  "title": "常用文本编辑/输入功能做全（底层通用基座）",
+  "component": "Input",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "应用级快捷键基础设施：按 04 §B8 实现 Shortcuts/Actions/Intent（焦点键→子树 Shortcuts→应用级→文本 的消费顺序），控件 Key 先行；单测锁定顺序",
+    "编辑命令完备：撤销/重做（Ctrl+Z/Y，组合期不推撤销点）、全选、按词/行/文档选择命令、剪切=复制+删、复制、粘贴（替换选区）；只读/禁用态不执行",
+    "剪贴板：host 新增 Clipboard 契约（CF_UNICODETEXT 读写、空/失败兜底），input 命令接入；不触碰 L1 输入桥",
+    "选区/组合渲染接线：scene/text 渲染消费 TextSpec 的 SelStart/SelEnd/SelectionColor 与 ComposingStart/End（高亮+下划线，跨行分段），像素/数值验收",
+    "选区交互：Shift+方向/Home/End 扩选、拖选（方向翻转/自动滚动）、双击选词、三击选行、点空白清选区；单行 Input 全部覆盖",
+    "TextArea 虚拟化：间隙缓冲+行首索引；行高统一（总高=行数×行高）；只布局视口行并缓存；按行脏区绘制；10k/50k 行验收（逐键\u003c2–3ms、只绘可见行）",
+    "TextArea 功能：纵向滚动/滚动条、跨行选区与光标（行,x 映射）、上下键/Home/End、IME 组合跨行下划线、MaxLines/MaxLength/AutoSize",
+    "组件补齐：Input 密码掩码+显隐切换、只读态（可选中/复制不可编辑）、右键菜单（剪切/复制/粘贴/全选，可编辑态感知）",
+    "输入意图：控件声明 InputType，平台后端映射 Search/Number/URL 等键盘类型；Enter 等语义动作由编辑模型执行",
+    "高级 IME 接线：CompositionStyle.Clauses（TSF display attributes→分段下划线）与 surrounding text/逐字矩形（可选能力）；候选定位事实源仍为锚点管线",
+    "边界与非目标：系统拖放（文本拖入/拖出）与 UIA/AX 无障碍映射维持既有 M5 边界；Linux/macOS/Android/iOS 输入后端属 R3–R5 另一任务",
+    "工程约束：C17 边界不变（textinput 不承载编辑/渲染）；linux/darwin 交叉编译绿；canvas-editor/input/ime 审计不回退；新增 TextArea 样板+spec+audit+§6A 数值探针；04/05 文档同步"
+  ],
+  "specs": [
+    "wg/examples/canvas-editor/spec.json",
+    "wg/examples/input/spec.json"
+  ],
+  "probes": [
+    "input-editing",
+    "ime-backend-select"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/input-editing-foundation/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-d869183b19bd90e49e416e79f7d44aee6f87fed6.json",
+    "verifiedTree": "89e2afbf7a83558b1385bbdcae0c32272e579f1e"
+  },
+  "createdAt": "2026-12-03T17:26:47.4550416+08:00",
+  "updatedAt": "2026-12-03T19:08:51.8649449+08:00",
+  "closedAt": "2026-12-03T19:08:51.8649449+08:00"
+}

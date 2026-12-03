@@ -190,5 +190,11 @@
     "component": "Input/IME",
     "state": "CLOSED",
     "updatedAt": "2026-12-03T17:08:56.4182519+08:00"
+  },
+  {
+    "taskId": "input-editing-foundation",
+    "component": "Input",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-03T19:08:51.869636+08:00"
   }
 ]

@@ -53,16 +53,40 @@ func (h *TextKeyHandler) Handle(ev *KeyEvent) bool {
 		return true
 	}
 
-	// Ctrl/Alt 组合只有语义，没有文本。目前内核只实现全选；
-	// 其余组合留给注册在前面的快捷键处理器（复制/粘贴/撤销）。
+	// Ctrl/Alt 组合只有语义，没有文本。
 	//
 	// 编辑键必须先放行：Ctrl+←/→ 是按词移动，Ctrl+Backspace 是删词，
 	// 它们落在"编辑"而不是"快捷键"这一侧。若在这里一刀切拦截，
 	// 用户按 Ctrl+← 会毫无反应——而这正是最容易漏测的组合。
+	//
+	// Ctrl 命令：A 全选、C 复制、X 剪切、V 粘贴、Z 撤销（Shift+Z 重做）、
+	// Y 重做。剪贴板命令走编辑模型（模型只依赖注入的 Clipboard 契约）。
 	if (ev.Mods.Has(ModControl) || ev.Mods.Has(ModAlt)) && !isEditingKey(ev.Code) {
-		if ev.Code == CodeA && ev.Mods.Has(ModControl) {
-			h.editor.SelectAll()
-			return true
+		if ev.Mods.Has(ModControl) {
+			switch ev.Code {
+			case CodeA:
+				h.editor.SelectAll()
+				return true
+			case CodeC:
+				h.editor.Copy()
+				return true
+			case CodeX:
+				h.editor.Cut()
+				return true
+			case CodeV:
+				h.editor.Paste()
+				return true
+			case CodeZ:
+				if ev.Mods.Has(ModShift) {
+					h.editor.Redo()
+				} else {
+					h.editor.Undo()
+				}
+				return true
+			case CodeY:
+				h.editor.Redo()
+				return true
+			}
 		}
 		return h.unhandled(ev)
 	}
@@ -75,16 +99,24 @@ func (h *TextKeyHandler) Handle(ev *KeyEvent) bool {
 		h.editor.DeleteForward()
 		return true
 	case CodeLeft:
-		h.moveWord(ev, -1)
+		h.move(ev, -1)
 		return true
 	case CodeRight:
-		h.moveWord(ev, 1)
+		h.move(ev, 1)
 		return true
 	case CodeHome:
-		h.editor.SetSelection(RangeAt(0))
+		if ev.Mods.Has(ModShift) {
+			h.editor.ExtendHome()
+		} else {
+			h.editor.SetSelection(RangeAt(0))
+		}
 		return true
 	case CodeEnd:
-		h.editor.SetSelection(RangeAt(h.editor.Value().Len()))
+		if ev.Mods.Has(ModShift) {
+			h.editor.ExtendEnd()
+		} else {
+			h.editor.SetSelection(RangeAt(h.editor.Value().Len()))
+		}
 		return true
 	case CodeEnter:
 		// 单行框的 PerformAction 会把 Newline 降级成 Done（不插换行）。
@@ -103,33 +135,20 @@ func (h *TextKeyHandler) Handle(ev *KeyEvent) bool {
 	return h.unhandled(ev)
 }
 
-// moveWord 按 Ctrl 时跨一个词，否则逐 rune。
-//
-// 中文没有空格分词，按"连续非空白算一个词"处理：Ctrl+← 在
-// "你好 world" 里从末尾先跳到 world 起点，再跳到开头，符合直觉。
-func (h *TextKeyHandler) moveWord(ev *KeyEvent, dir int32) {
-	if !ev.Mods.Has(ModControl) {
+// move 处理 ←/→：Shift 扩展选择、Ctrl 按词、否则逐 rune。
+func (h *TextKeyHandler) move(ev *KeyEvent, dir int32) {
+	shift := ev.Mods.Has(ModShift)
+	ctrl := ev.Mods.Has(ModControl)
+	switch {
+	case shift && ctrl:
+		h.editor.ExtendWord(dir)
+	case shift:
+		h.editor.ExtendCursor(dir)
+	case ctrl:
+		h.editor.SetSelection(RangeAt(wordBoundary([]rune(h.editor.Value().Text), h.editor.Value().Cursor(), dir)))
+	default:
 		h.editor.MoveCursor(dir)
-		return
 	}
-	s := []rune(h.editor.Value().Text)
-	c := int(h.editor.Value().Cursor())
-	if dir < 0 {
-		for c > 0 && isSpace(s[c-1]) {
-			c--
-		}
-		for c > 0 && !isSpace(s[c-1]) {
-			c--
-		}
-	} else {
-		for c < len(s) && isSpace(s[c]) {
-			c++
-		}
-		for c < len(s) && !isSpace(s[c]) {
-			c++
-		}
-	}
-	h.editor.SetSelection(RangeAt(int32(c)))
 }
 
 func (h *TextKeyHandler) action(a Action, ev *KeyEvent) {

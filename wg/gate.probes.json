@@ -17,16 +17,20 @@
         "wg/host/winver_windows.go",
         "wg/host/winver_other.go",
         "wg/host/textinput_windows.go",
+        "wg/host/clipboard_windows.go",
+        "wg/host/clipboard_other.go",
         "wg/container_textinput_windows.go",
         "wg/ui/textinput.go",
-        "wg/ui/widget.go"
+        "wg/ui/widget.go",
+        "wg/ui/shortcut.go"
       ],
       "command": [
         "go",
         "test",
         "./wg/host",
+        "./wg/ui",
         "-run",
-        "^TestAtLeastWindows10$",
+        "^(TestAtLeastWindows10|TestClipboardRoundTrip|TestShortcutsWrapperMerges)$",
         "-count=1"
       ],
       "timeout": 120000000000
@@ -687,6 +691,26 @@
         "./wg/textinput/..."
       ],
       "timeout": 180000000000
+    },
+    {
+      "id": "input-editing",
+      "covers": [
+        "wg/input/",
+        "wg/widgets/input.go",
+        "wg/ui/shortcut.go",
+        "wg/host/clipboard_windows.go",
+        "wg/host/clipboard_other.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "./wg/input/...",
+        "./wg/widgets",
+        "./wg/ui",
+        "./wg/host"
+      ],
+      "timeout": 300000000000
     }
   ]
 }
