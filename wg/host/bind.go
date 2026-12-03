@@ -3,6 +3,7 @@
 package host
 
 import (
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -71,6 +72,58 @@ const wmRequestPresent = 0x8000 + 0x21
 // 的穿线竞态（showcase 的帧槽模型）。
 const wmRequestRender = 0x8000 + 0x23
 
+// wmRequestInvoke 是私有"在 UI 线程执行回调"消息。
+//
+// 审计/自检在后台 goroutine 注入合成事件；输入分发会走到输入法后端
+// （TSF 文本服务/ImmSet*），这些是 UI 线程亲和的 COM/Win32 对象——
+// 跨线程裸调是未定义行为（真窗 audit 偶发 0xc000041d/0xc0000005）。
+// PushEvent 检测到非 UI 线程时经本消息把分发同步搬回 UI 线程。
+const wmRequestInvoke = 0x8000 + 0x25
+
+// OnUIThread 表示当前 goroutine 是否是窗口 UI 线程。
+func (b *Binder) OnUIThread() bool { return currentThreadID() == b.uiTID }
+
+// InvokeSync 在 UI 线程同步执行 fn（已在 UI 线程则内联执行）。
+//
+// 用于把后台注入的合成事件搬回 UI 线程；窗口已不可投递时退化为内联。
+func (b *Binder) InvokeSync(fn func()) {
+	if fn == nil {
+		return
+	}
+	if b.OnUIThread() {
+		fn()
+		return
+	}
+	b.invokeMu.Lock()
+	b.invokeQ = append(b.invokeQ, fn)
+	b.invokeMu.Unlock()
+	if r, _, _ := procPostMessage.Call(b.hwnd, wmRequestInvoke, 0, 0); r == 0 {
+		// 窗口已销毁等极端情况：退回旧行为（内联），保持调用不悬挂。
+		b.invokeMu.Lock()
+		q := b.invokeQ
+		b.invokeQ = nil
+		b.invokeMu.Unlock()
+		for _, f := range q {
+			f()
+		}
+	}
+}
+
+// drainInvoke 在 UI 线程排空待执行回调。
+func (b *Binder) drainInvoke() {
+	for {
+		b.invokeMu.Lock()
+		if len(b.invokeQ) == 0 {
+			b.invokeMu.Unlock()
+			return
+		}
+		f := b.invokeQ[0]
+		b.invokeQ = b.invokeQ[1:]
+		b.invokeMu.Unlock()
+		f()
+	}
+}
+
 // PostPresent 请求主线程尽快呈现（在帧泵 goroutine 调用；Presenter 自带
 // 合并标记，一条消息对应最新像素）。
 func PostPresent(hwnd uintptr) {
@@ -106,8 +159,7 @@ type Binder struct {
 	form   lcl.IEngForm
 	sink   EventSink
 	hwnd   uintptr
-	ime    *IMEBridge
-	// 平台化输入服务（迁移开关；nil = 旧 IMM 平台层）。
+	// 平台化输入服务（每 UI 线程一个，经线程池共享）。
 	tiSvc    *textinput.Service
 	tiSess   *textinput.Session
 	tiThread uintptr
@@ -123,16 +175,10 @@ type Binder struct {
 	lastCur   scene.Cursor
 	cursorSet bool
 
-	// imeCaret 是最近一次上报的 IME 光标矩形（客户区坐标）。
-	// 组合窗/候选窗在 DefWindowProc 里会被重置，必须在默认处理之后用
-	// 这份快照重新摆位（与 canvas_ime 的 PositionIME 同一套路）。
-	imeCaret   geom.Rect
-	imeCaretOK bool
-	// imeCaretSet 是最近一次真正下发平台的矩形（客户区像素）：组合期
-	// 同一光标的重复消息只摆位一次——每条 3 次 IMM 跨线程往返实测
-	// 1–6.7ms，重复下发是组合期卡顿主因。
-	imeCaretSet   geom.Rect
-	imeCaretSetOK bool
+	// UI 线程回调搬运（audit/自检的后台注入 → UI 线程）。
+	uiTID    uintptr
+	invokeMu sync.Mutex
+	invokeQ  []func()
 }
 
 // NewBinder 创建绑定器。
@@ -146,7 +192,7 @@ func NewBinder(h *Host, sink EventSink) *Binder {
 	text.Prewarm()
 	norm := NewNormalizer(NewDPI(h.Scale()))
 	r := NewRouter(norm, sink)
-	b := &Binder{host: h, norm: norm, router: r, form: h.Form(), sink: sink}
+	b := &Binder{host: h, norm: norm, router: r, form: h.Form(), sink: sink, uiTID: currentThreadID()}
 	r.SetScreenToClient(b.screenToClient)
 	// 只记录客户区尺寸；Surface 几何由容器在 c.mu 下应用（见 Host.SetClientSize）。
 	r.OnResize = func(w, hgt int) { b.host.SetClientSize(w, hgt) }
@@ -160,30 +206,14 @@ func NewBinder(h *Host, sink EventSink) *Binder {
 		}
 		b.host.SetScale(d.Scale())
 	}
-	b.ime = NewIMEBridge(nil)
 	if b.form != nil {
 		b.hwnd = uintptr(b.form.Handle())
-		r.SetIME(newPlatformIME(b.hwnd, b.ime), b.ime)
 	}
 	return b
 }
 
 // Router 返回消息路由。
 func (b *Binder) Router() *Router { return b.router }
-
-// IME 返回桥实例；容器把当前聚焦输入框的 TextEditor 交给它。
-func (b *Binder) IME() *IMEBridge { return b.ime }
-
-// SetIMEBridge 替换桥实例（容器持有长期实例，Binder 只在安装时借用）。
-func (b *Binder) SetIMEBridge(br *IMEBridge) {
-	if br == nil {
-		return
-	}
-	b.ime = br
-	if b.form != nil {
-		b.router.SetIME(newPlatformIME(b.hwnd, br), br)
-	}
-}
 
 // SetPresenter 绑定呈现器：WM_PAINT 时由它把缓存帧提交到窗口 DC。
 func (b *Binder) SetPresenter(p *Presenter) { b.presenter = p }
@@ -204,9 +234,6 @@ func (b *Binder) Install() error {
 	}
 	b.form.SetOnWndProc(b.WndProc)
 	b.installed = true
-	// 输入法上下文：越早越好（Install 时窗口已获句柄；拿不到会在
-	// WM_SETFOCUS 再补）。
-	b.router.AttachIME()
 	return nil
 }
 
@@ -220,64 +247,12 @@ func (b *Binder) Uninstall() {
 	if b.form == nil || !b.installed {
 		return
 	}
-	b.router.DetachIME()
 	b.disableTextInput()
 	if b.captured {
 		procReleaseCapture.Call()
 		b.captured = false
 	}
 	b.installed = false
-}
-
-// SetIMECaret 把组合窗/候选窗摆到光标处（rect 是场景 DIP 坐标）。
-//
-// 仅当矩形真的变化时才下发平台：每次 SetIMECaret 是 ImmGetContext +
-// ImmSetCompositionWindow + ImmSetCandidateWindow 三次 IMM 跨线程往返，
-// 组合期每键 2–3 条 WM_IME_COMPOSITION 携带同一光标，重复下发实测
-// 1–6.7ms/次，是中文组合输入卡顿的主因。最终位置不变——下发只在
-// 光标变化的那一拍发生。
-func (b *Binder) SetIMECaret(rect geom.Rect) {
-	b.imeCaret, b.imeCaretOK = rect, true
-	px := b.imeCaretPixels(rect)
-	if b.imeCaretSetOK && b.imeCaretSet == px {
-		return
-	}
-	b.imeCaretSet, b.imeCaretSetOK = px, true
-	b.router.SetIMECaret(px)
-}
-
-// repostIMECaret 在 DefWindowProc 重置 IME 窗口位置后强制重新摆位。
-//
-// 不能走 SetIMECaret 的变化去重：WM_IME_STARTCOMPOSITION / WM_IME_SETCONTEXT
-// 的默认处理会把组合窗/候选窗挪回默认位置，即使光标没动也必须压回去。
-func (b *Binder) repostIMECaret() {
-	if !b.imeCaretOK {
-		return
-	}
-	px := b.imeCaretPixels(b.imeCaret)
-	b.imeCaretSet, b.imeCaretSetOK = px, true
-	b.router.SetIMECaret(px)
-}
-
-// imeCaretPixels 把场景 DIP 矩形换算成客户区像素。
-//
-// IMM 的 COMPOSITIONFORM / CANDIDATEFORM 只认客户区**像素**；场景坐标
-// 是 DIP，96 DPI 下两者恰好相等，非 100% 缩放时不换算组合窗/候选窗
-// 会整体错位（Windows IME 语义与 Chromium IMEInputHandler 一致：
-// 上报前先做 DIP→px）。
-func (b *Binder) imeCaretPixels(rect geom.Rect) geom.Rect {
-	if b.host == nil {
-		return rect
-	}
-	return imeCaretToPixels(rect, b.host.Scale())
-}
-
-// imeCaretToPixels 是 DIP→客户区像素的纯换算（可单测）。
-func imeCaretToPixels(rect geom.Rect, scale float32) geom.Rect {
-	if scale == 0 || scale == 1 {
-		return rect
-	}
-	return geom.RectXYWH(rect.Min.X*scale, rect.Min.Y*scale, rect.W()*scale, rect.H()*scale)
 }
 
 // WndProc 是接管后的窗口过程。
@@ -313,6 +288,13 @@ func (b *Binder) WndProc(msg *types.TLMessage) {
 		return
 	}
 
+	// 私有 UI 线程回调：排空后台投递的分发闭包（审计合成事件等）。
+	if m.Msg == wmRequestInvoke {
+		b.drainInvoke()
+		msg.Result = 0
+		return
+	}
+
 	// 修饰键用 GetKeyState 取，而不是靠 wParam 猜：键盘消息的 wParam
 	// 不含修饰位，鼠标消息的修饰位又可能与真实状态不同步。
 	b.router.SetMods(b.currentMods())
@@ -330,7 +312,10 @@ func (b *Binder) WndProc(msg *types.TLMessage) {
 			b.tiSvc.ClearSuppressed(b.hwnd)
 			b.tiSvc.HandleMessage(b.hwnd, m.Msg, m.WParam, m.LParam)
 		case wmActivate, wmSetFocus, wmKillFocus,
-			wmIMEStartComposition, wmIMEComposition, wmIMEEndComposition, wmIMESetContext:
+			wmIMEStartComposition, wmIMEComposition, wmIMEEndComposition, wmIMESetContext,
+			wmMove, wmSize, wmDpiChanged:
+			// 窗口移动/改尺寸/DPI 变化：IMM 组合窗/候选窗按客户区坐标摆位，
+			// 不重发会停在旧屏幕位置（候选窗不跟随窗口跨屏）。
 			b.tiSvc.HandleMessage(b.hwnd, m.Msg, m.WParam, m.LParam)
 		}
 	}
@@ -380,15 +365,6 @@ func (b *Binder) WndProc(msg *types.TLMessage) {
 		switch m.Msg {
 		case wmIMEStartComposition, wmIMEComposition, wmIMEEndComposition, wmIMESetContext:
 			b.tiSvc.HandleMessageAfterDefault(b.hwnd, m.Msg, m.WParam, m.LParam)
-		}
-	} else {
-		switch m.Msg {
-		case wmIMEStartComposition, wmIMESetContext:
-			b.repostIMECaret()
-		case wmIMEComposition:
-			if b.imeCaretOK {
-				b.SetIMECaret(b.imeCaret)
-			}
 		}
 	}
 }

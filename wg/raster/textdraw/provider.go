@@ -6,13 +6,20 @@ package textdraw
 // macOS/iOS：CoreText；Linux：FreeType），引擎负责掩版的 gamma
 // 预混合、亚像素定位、缓存与合成。
 
+import (
+	"github.com/energye/lcl/wg/text"
+	tsfont "github.com/energye/lcl/wg/third_party/go-text/typesetting/font"
+)
+
 // MaskProvider 是平台字形掩版接口。
 type MaskProvider interface {
-	// GlyphMask 返回字形掩版（ClearType 三通道 R,G,B 交错覆盖率）。
-	// file/faceIndex 来自 text.FaceLocation；emSize 是设备像素字号；
-	// mat 是命令矩阵线性部分（轴对齐时为恒等）；frac 是 1/4 像素笔位。
-	// xoff/yoff 相对基线笔位（设备像素）。ok=false 表示无掩版。
-	GlyphMask(file string, faceIndex int, gid uint32, emSize float32, mat [4]float32, frac int8) (mask []uint8, w, h, xoff, yoff int, ok bool)
+	// GlyphMask 返回字形掩版。file/faceIndex 来自 text.FaceLocation；
+	// emSize 是设备像素字号；mat 是命令矩阵线性部分（轴对齐时为恒等）；
+	// frac 是 1/4 像素笔位。xoff/yoff 相对基线笔位（设备像素）。
+	// lcd=true：3 通道 R,G,B 交错覆盖率（ClearType 主路径）；
+	// lcd=false：单通道覆盖率（平台回退/轮廓回退）。
+	// ok=false 表示无掩版（空字形或平台后端失败）。
+	GlyphMask(file string, faceIndex int, gid uint32, emSize float32, mat [4]float32, frac int8) (mask []uint8, w, h, xoff, yoff int, lcd bool, ok bool)
 }
 
 var maskProvider MaskProvider
@@ -25,4 +32,25 @@ func activeMaskProvider() MaskProvider {
 		maskProvider = defaultMaskProvider()
 	}
 	return maskProvider
+}
+
+// StageProbe 是后端可选诊断能力：报告三级掩版可达性。
+type StageProbe interface {
+	ProbeStages(file string, faceIndex int, gid uint32, emSize float32) (clear, alias, outline bool, w, h int)
+}
+
+// ProbeMaskStages 返回字形在平台后端的三级掩版可用性（Windows 诊断用）。
+// stage 依次为 ClearType / ALIASED / 轮廓回退；ok=false 表示后端不支持探测。
+func ProbeMaskStages(face *tsfont.Face, gid uint32, sizePx float32) (clear, alias, outline bool, w, h int, ok bool) {
+	prov := activeMaskProvider()
+	sp, isProbe := prov.(StageProbe)
+	if !isProbe {
+		return false, false, false, 0, 0, false
+	}
+	file, index, okLoc := text.FaceLocation(face)
+	if !okLoc {
+		return false, false, false, 0, 0, false
+	}
+	clear, alias, outline, w, h = sp.ProbeStages(file, index, gid, sizePx)
+	return clear, alias, outline, w, h, true
 }

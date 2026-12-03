@@ -270,20 +270,28 @@ func (p *Painter) glyph(face *tsfont.Face, gid uint32, sizePx float32, m geom.Ma
 		em = sizePx * sc
 		mat = [4]float32{m.A / sc, m.B / sc, m.C / sc, m.D / sc}
 	}
-	mask, w, h, xo, yo, ok := prov.GlyphMask(file, index, gid, em, mat, frac)
-	if !ok || w <= 0 || h <= 0 || len(mask) != w*h*3 {
+	mask, w, h, xo, yo, lcd, ok := prov.GlyphMask(file, index, gid, em, mat, frac)
+	if !ok || w <= 0 || h <= 0 {
 		return empty()
 	}
-	if !axis {
-		// 灰度：与 Skia RGBToA8 一致，取三子像素覆盖率的均值。
+	if lcd {
+		if len(mask) != w*h*3 {
+			return empty()
+		}
+	} else if len(mask) != w*h {
+		return empty()
+	}
+	if !axis && lcd {
+		// 旋转/斜切不收子像素：与 Skia RGBToA8 一致，取三子像素覆盖率均值。
 		gray := make([]uint8, w*h)
 		for i := 0; i < w*h; i++ {
 			gray[i] = uint8((int(mask[i*3]) + int(mask[i*3+1]) + int(mask[i*3+2])) / 3)
 		}
 		mask = gray
+		lcd = false
 	}
 	e := &glyphEntry{
-		key: key, mask: mask, rgb: axis, w: w, h: h,
+		key: key, mask: mask, rgb: lcd, w: w, h: h,
 		xoff: xo, yoff: yo, bytes: int64(len(mask)) + 64,
 	}
 	p.atlas.put(e)

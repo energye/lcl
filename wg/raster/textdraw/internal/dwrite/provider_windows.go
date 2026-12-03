@@ -5,6 +5,12 @@
 // 与 Skia 的 SkScalerContext_DW 同构：CreateGlyphRunAnalysis 产出
 // CLEARTYPE_3x1 覆盖率纹理；掩版的 gamma/预混合、亚像素定位、缓存和
 // 合成都由引擎完成。这里只负责"向平台要字形像素"。
+//
+// 三级回退与 Skia 一致（SkScalerContext_win_dw.cpp generateMetrics）：
+// GetAlphaTextureBounds 会按字形返回空 bounds（含 0x80000000 哨兵），
+// 先降级 ALIASED_1x1 纹理，仍空则取轮廓自行光栅（outline_windows.go）。
+// 缺这一链会把"平台偶发空掩版"缓存成永空白——Win7 的 DWrite 1.1 上
+// 表现为整字消失（Win10 DWrite 3.x 不触发）。
 package dwrite
 
 import (
@@ -16,7 +22,7 @@ import (
 )
 
 var (
-	dwriteDLL             = syscall.NewLazyDLL("dwrite.dll")
+	dwriteDLL               = syscall.NewLazyDLL("dwrite.dll")
 	procDWriteCreateFactory = dwriteDLL.NewProc("DWriteCreateFactory")
 )
 
@@ -32,6 +38,13 @@ const (
 	vtCreateGlyphRunAnalysis  = 23
 )
 
+// IDWriteFontFace vtable 下标：GetGlyphRunOutline。
+// 方法顺序（含 IsSymbolFont、ReleaseFontTable）：GetType=3、GetFiles=4、
+// GetIndex=5、GetSimulations=6、IsSymbolFont=7、GetMetrics=8、
+// GetGlyphCount=9、GetDesignGlyphMetrics=10、GetGlyphIndices=11、
+// TryGetFontTable=12、ReleaseFontTable=13、GetGlyphRunOutline=14。
+const vtGetGlyphRunOutline = 14
+
 // IDWriteGlyphRunAnalysis vtable 下标。
 const (
 	vtGetAlphaTextureBounds = 3
@@ -40,19 +53,16 @@ const (
 
 // DWrite 枚举。
 const (
-	fontFaceTypeTrueType     = 1
+	fontFaceTypeTrueType       = 1
 	fontFaceTypeFontCollection = 2
-	fontFaceTypeCFF          = 0
-	renderingModeNatural     = 4
-	renderingModeNaturalSym  = 5
-	measuringModeNatural     = 0
-	textureClearType3x1      = 1
+	fontFaceTypeCFF            = 0
+	renderingModeAliased       = 1
+	renderingModeNatural       = 4
+	renderingModeNaturalSym    = 5
+	measuringModeNatural       = 0
+	textureAliased1x1          = 0
+	textureClearType3x1        = 1
 )
-
-var runtimeProcs struct {
-	once sync.Once
-	fn   uintptr
-}
 
 func procCall(fn uintptr, args ...uintptr) uintptr {
 	r, _, _ := syscall.SyscallN(fn, args...)
@@ -188,75 +198,135 @@ func (p *Provider) face(file string, index int) unsafe.Pointer {
 	return face
 }
 
-// GlyphMask 返回字形的 ClearType 三通道覆盖率掩版。
-//
-// emSize 是设备像素字号；mat 是命令矩阵线性部分；frac 是 1/4 像素笔位
-// （0..3）。掩版字节为 R,G,B 交错（子像素覆盖率），xoff/yoff 相对基线
-// 笔位（设备像素）。ok=false 表示无掩版（空字形或 DirectWrite 失败）。
-func (p *Provider) GlyphMask(file string, faceIndex int, gid uint32, emSize float32, mat [4]float32, frac int8) (mask []uint8, w, h, xoff, yoff int, ok bool) {
-	if emSize <= 0 {
-		return nil, 0, 0, 0, 0, false
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if !p.ensureFactory() {
-		return nil, 0, 0, 0, 0, false
-	}
-	face := p.face(file, faceIndex)
-	if face == nil {
-		return nil, 0, 0, 0, 0, false
-	}
-	var gid16 uint16 = uint16(gid)
+// glyphRunAnalysis 用给定渲染模式/纹理类型创建分析并取 bounds。
+func (p *Provider) glyphRunAnalysis(face unsafe.Pointer, gid uint16, emSize float32,
+	xf matrix, renderMode, textureType uint32) (analysis unsafe.Pointer, rc dwrect, ok bool) {
 	var advance float32
 	var off glyphOffset
 	run := glyphRun{
 		fontFace:      uintptr(face),
 		fontEmSize:    emSize,
 		glyphCount:    1,
-		glyphIndices:  &gid16,
+		glyphIndices:  &gid,
 		glyphAdvances: &advance,
 		glyphOffsets:  &off,
 	}
-	xf := matrix{m11: mat[0], m12: mat[1], m21: mat[2], m22: mat[3]}
-	if frac != 0 {
-		xf.dx = float32(frac) / 4
-	}
-	mode := uintptr(renderingModeNatural)
-	if emSize > 20 {
-		mode = renderingModeNaturalSym
-	}
-	var analysis unsafe.Pointer
 	hr := comCall(p.factory, vtCreateGlyphRunAnalysis,
 		uintptr(unsafe.Pointer(&run)),
 		f32bits(1.0), // pixelsPerDip
 		uintptr(unsafe.Pointer(&xf)),
-		mode,
+		uintptr(renderMode),
 		measuringModeNatural,
 		0, // baselineOriginX（亚像素在矩阵 dx 中）
 		0, // baselineOriginY
 		uintptr(unsafe.Pointer(&analysis)))
 	if hr != 0 || analysis == nil {
-		return nil, 0, 0, 0, 0, false
+		return nil, dwrect{}, false
 	}
-	defer comRelease(analysis)
-	var rc dwrect
-	hr = comCall(analysis, vtGetAlphaTextureBounds, textureClearType3x1, uintptr(unsafe.Pointer(&rc)))
+	hr = comCall(analysis, vtGetAlphaTextureBounds, uintptr(textureType), uintptr(unsafe.Pointer(&rc)))
 	if hr != 0 {
-		return nil, 0, 0, 0, 0, false
+		comRelease(analysis)
+		return nil, dwrect{}, false
 	}
-	w, h = int(rc.right-rc.left), int(rc.bottom-rc.top)
+	w, h := rc.right-rc.left, rc.bottom-rc.top
 	if w <= 0 || h <= 0 || w > 4096 || h > 4096 {
-		return nil, 0, 0, 0, 0, false
+		comRelease(analysis)
+		return nil, dwrect{}, false
 	}
-	mask = make([]uint8, w*h*3)
-	size := uintptr(len(mask))
-	hr = comCall(analysis, vtCreateAlphaTexture,
-		textureClearType3x1, uintptr(unsafe.Pointer(&rc)),
-		uintptr(unsafe.Pointer(&mask[0])), size)
-	if hr != 0 {
-		return nil, 0, 0, 0, 0, false
+	return analysis, rc, true
+}
+
+// GlyphMask 返回字形掩版。
+//
+// 主路径 ClearType 3x1（Skia 同款模式选择）；bounds 空/失败时按 Skia 的
+// 回退链降级：ALIASED_1x1 → 轮廓路径光栅。emSize 是设备像素字号；
+// mat 是命令矩阵线性部分；frac 是 1/4 像素笔位。掩版原点相对基线笔位
+// （设备像素）；lcd=true 表示三通道子像素掩版，false 为单通道覆盖率。
+// ok=false 表示三级都出不了字形。
+func (p *Provider) GlyphMask(file string, faceIndex int, gid uint32, emSize float32, mat [4]float32, frac int8) (mask []uint8, w, h, xoff, yoff int, lcd bool, ok bool) {
+	if emSize <= 0 {
+		return nil, 0, 0, 0, 0, false, false
 	}
-	return mask, w, h, int(rc.left), int(rc.top), true
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.ensureFactory() {
+		return nil, 0, 0, 0, 0, false, false
+	}
+	face := p.face(file, faceIndex)
+	if face == nil {
+		return nil, 0, 0, 0, 0, false, false
+	}
+	gid16 := uint16(gid)
+	xf := matrix{m11: mat[0], m12: mat[1], m21: mat[2], m22: mat[3]}
+	if frac != 0 {
+		xf.dx = float32(frac) / 4
+	}
+	// 主路径：ClearType 3x1（≤20px NATURAL，>20px NATURAL_SYMMETRIC）。
+	mode := uint32(renderingModeNatural)
+	if emSize > 20 {
+		mode = renderingModeNaturalSym
+	}
+	if an, rc, okA := p.glyphRunAnalysis(face, gid16, emSize, xf, mode, textureClearType3x1); okA {
+		defer comRelease(an)
+		w, h = int(rc.right-rc.left), int(rc.bottom-rc.top)
+		mask = make([]uint8, w*h*3)
+		hr := comCall(an, vtCreateAlphaTexture,
+			textureClearType3x1, uintptr(unsafe.Pointer(&rc)),
+			uintptr(unsafe.Pointer(&mask[0])), uintptr(len(mask)))
+		if hr == 0 {
+			return mask, w, h, int(rc.left), int(rc.top), true, true
+		}
+	}
+	// 回退一：ALIASED + ALIASED_1x1（Skia 同款；位图/难整形字形的常走项）。
+	if an, rc, okA := p.glyphRunAnalysis(face, gid16, emSize, xf, renderingModeAliased, textureAliased1x1); okA {
+		defer comRelease(an)
+		w, h = int(rc.right-rc.left), int(rc.bottom-rc.top)
+		mask = make([]uint8, w*h)
+		hr := comCall(an, vtCreateAlphaTexture,
+			textureAliased1x1, uintptr(unsafe.Pointer(&rc)),
+			uintptr(unsafe.Pointer(&mask[0])), uintptr(len(mask)))
+		if hr == 0 {
+			return mask, w, h, int(rc.left), int(rc.top), false, true
+		}
+	}
+	// 回退二：轮廓路径光栅（平台纹理两档都空——不应留白）。
+	if m, mw, mh, mx, my, okO := p.outlineMask(face, gid16, emSize, xf); okO {
+		return m, mw, mh, mx, my, false, true
+	}
+	return nil, 0, 0, 0, 0, false, false
+}
+
+// ProbeStages 报告三级掩版可用性（诊断：textprobe）。
+func (p *Provider) ProbeStages(file string, faceIndex int, gid uint32, emSize float32) (clear, alias, outline bool, w, h int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if emSize <= 0 || !p.ensureFactory() {
+		return
+	}
+	face := p.face(file, faceIndex)
+	if face == nil {
+		return
+	}
+	xf := matrix{m11: 1, m22: 1}
+	mode := uint32(renderingModeNatural)
+	if emSize > 20 {
+		mode = renderingModeNaturalSym
+	}
+	if an, rc, okA := p.glyphRunAnalysis(face, uint16(gid), emSize, xf, mode, textureClearType3x1); okA {
+		clear = true
+		w, h = int(rc.right-rc.left), int(rc.bottom-rc.top)
+		comRelease(an)
+	}
+	if _, _, okA := p.glyphRunAnalysis(face, uint16(gid), emSize, xf, renderingModeAliased, textureAliased1x1); okA {
+		alias = true
+	}
+	if _, mw, mh, _, _, okO := p.outlineMask(face, uint16(gid), emSize, xf); okO && mw > 0 && mh > 0 {
+		outline = true
+		if !clear && !alias {
+			w, h = mw, mh
+		}
+	}
+	return
 }
 
 // Describe 返回底层后端名（诊断用）。

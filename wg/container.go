@@ -89,10 +89,12 @@ type Container struct {
 	ov         *overlay.Host
 	focus      *input.FocusManager
 	disp       *input.Dispatcher
-	ime        *host.IMEBridge // 平台输入法桥；当前编辑模型由聚焦的输入框切换
-	// tiSess 是平台化输入会话（迁移开关 WG_TEXTINPUT；nil = 旧 IMM 桥）。
+	// tiSess 是平台化输入会话（真实窗由 Binder 注入；headless 用 fake）。
 	tiSessAtomic atomic.Pointer[textinput.Session]
-	th           *theme.Data
+	// headless 输入：fake 服务（formtest/自检注入组合用）。
+	tiFakeSvc *textinput.Service
+	tiFake    *textinput.FakeMethod
+	th        *theme.Data
 	// inherited 是沿组件树向下传的配置（BuildContext.Inherited 的数据源）。
 	inherited map[any]any
 	// layoutAll 表示下一帧必须整树重排（挂载/换主题/resize）。
@@ -105,6 +107,9 @@ type Container struct {
 	presenter *host.Presenter
 	// binder 是平台消息接管器；Run 里安装，WM_PAINT 时驱动 presenter.Paint。
 	binder *host.Binder
+	// binderAtomic 是给非 UI 线程（审计/自检注入）用的 Binder 快照：
+	// PushEvent 依据它判断是否需要把分发搬回 UI 线程。
+	binderAtomic atomic.Pointer[host.Binder]
 
 	// 帧泵（Run 启动；无窗口模式下由调用方手动 FrameOnce/Tick）
 	sched *frame.Scheduler // schedAtomic 是给平台回调（WM_SIZE/WM_PAINT）用的无锁快照。
@@ -197,10 +202,18 @@ func NewContainer(form lcl.IEngForm, opts Options) *Container {
 		form:  form,
 		opts:  opts.normalized(),
 		clock: frame.NewWallClock(),
-		ime:   host.NewIMEBridge(nil),
 		st:    stateCreated,
 	}
 	c.host = host.New(form)
+	if form == nil {
+		// headless：fake 服务让新契约下的输入链路（含自检/审计）不依赖平台 IME。
+		fake := textinput.NewFakeMethod()
+		svc := textinput.NewService(nil, fake)
+		if sess, err := svc.Attach(0); err == nil {
+			c.tiFake, c.tiFakeSvc = fake, svc
+			c.tiSessAtomic.Store(sess)
+		}
+	}
 	return c
 }
 
@@ -368,21 +381,6 @@ func (c *Container) buildContext() *ui.BuildContext {
 			Scale: scale, TextScale: 1,
 		},
 		Focus: c.focus, Input: c.disp, Overlay: c.ov, Scheduler: c.sched,
-		SetTextEditor: func(e *input.TextEditor) {
-			if sess := c.tiSessAtomic.Load(); sess != nil {
-				if e == nil {
-					sess.Blur()
-					return
-				}
-				typ := textinput.InputText
-				if e.Multiline() {
-					typ = textinput.InputMultiline
-				}
-				_ = sess.Focus(input.TextInputClientOf(e), typ)
-				return
-			}
-			c.ime.SetEditor(e)
-		},
 		Inherited: func(key any) any {
 			if inherited == nil {
 				return nil
@@ -620,14 +618,6 @@ func (c *Container) Focus() *input.FocusManager {
 	return c.focus
 }
 
-// IME 返回输入法桥。聚焦的输入框通过 BuildContext.SetTextEditor 切换它，
-// 平台消息经宿主路由进入这里；headless 下可以直接 Handle 注入消息做门禁。
-func (c *Container) IME() *host.IMEBridge {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.ime
-}
-
 // Dispatcher 返回事件分发器（给节点挂处理器用）。
 func (c *Container) Dispatcher() *input.Dispatcher {
 	c.mu.Lock()
@@ -764,10 +754,26 @@ func (c *Container) ShowToast(msg string, d time.Duration) overlay.Handle {
 // ── 输入 ────────────────────────────────────────────────────────────
 
 // PushEvent 实现 host.EventSink：接收平台层归一化后的事件。
+// PushEvent 投递引擎事件（宿主归一化输出与审计合成注入共用入口）。
+//
+// 真实窗口的消息在 UI 线程；审计/自检从后台 goroutine 注入。输入分发会
+// 触达输入法后端（TSF 文本服务/ImmSet*，UI 线程亲和）——后台调用时经
+// Binder 把分发同步搬回 UI 线程，随后端线程亲和约定（跨线程裸调曾致
+// 真窗 audit 偶发 0xc000041d）。
 func (c *Container) PushEvent(ev input.Event) bool {
 	if ev == nil {
 		return false
 	}
+	if b := c.binderAtomic.Load(); b != nil && !b.OnUIThread() {
+		var ok bool
+		b.InvokeSync(func() { ok = c.pushEvent(ev) })
+		return ok
+	}
+	return c.pushEvent(ev)
+}
+
+// pushEvent 在 UI 线程执行分发。
+func (c *Container) pushEvent(ev input.Event) bool {
 	switch e := ev.(type) {
 	case *input.PointerEvent:
 		return c.HandlePointer(e)
@@ -872,6 +878,11 @@ func (c *Container) HandlePointer(ev *input.PointerEvent) bool {
 
 // setIMECaretAnchor 记录输入控件上报的光标锚点（owner 归属语义见
 // BuildContext.ReportIMECaret）。
+//
+// 编辑时刻（组合串更新/键入，消息线程帧外）立即把新光标推给平台：
+// TIP 在写组合后**同步**查询 GetTextExt，若等帧尾才推，候选窗会先落在
+// 旧光标、帧后再跳到新光标——逐键左右跳的直接来源。帧内（Build/布局
+// 持锁，新节点尚未接入场景）不做映射，帧尾统一同步。
 func (c *Container) setIMECaretAnchor(owner any, n *scene.Node, local geom.Rect) {
 	if n == nil {
 		if owner == nil || c.imeAnchorOwner == owner {
@@ -880,12 +891,13 @@ func (c *Container) setIMECaretAnchor(owner any, n *scene.Node, local geom.Rect)
 		return
 	}
 	c.imeAnchor, c.imeAnchorLocal, c.imeAnchorOwner = n, local, owner
+	if c.mu.TryLock() {
+		c.syncIMECaretLocked()
+		c.mu.Unlock()
+	}
 }
 
 // containerTextInput 是 BuildContext.TextInput 的容器实现。
-//
-// 迁移期：仅当平台化输入服务启用（WG_TEXTINPUT）时生效；旧路径下这些
-// 调用是 no-op（任意 Client 尚不能由旧 IMEBridge 驱动）。
 type containerTextInput struct{ c *Container }
 
 func (k containerTextInput) Focus(cl textinput.Client, t textinput.InputType) {
@@ -931,30 +943,33 @@ func (c *Container) updateIMECaretLocked() {
 	c.imeCaretOK = true
 }
 
-// syncIMECaret 把最新光标矩形交给平台输入法（仅主线程调用）。
+// syncIMECaretLocked 计算映射并推送（调用方持锁；仅主线程）。
 //
-// 仅当光标矩形变化时才调用平台（每次 SetIMECaret 是 ImmGetContext +
-// ImmSetCompositionWindow + ImmSetCandidateWindow 三次 IMM 往返）。IME
-// 组合期每键一帧，若每帧都无条件定位候选窗，会在部分输入法上明显卡顿。
+// 仅当光标矩形变化时才调用平台：每次 SetCaret 会触发 IMM 摆位往返或
+// TSF 记录；组合期每键一帧，无条件下发会在部分输入法上明显卡顿。
+// 只有会话存在时才记录已推矩形——会话晚于锚点建立时不会丢首次定位。
+func (c *Container) syncIMECaretLocked() {
+	c.updateIMECaretLocked()
+	if !c.imeCaretOK || c.imeCaret == c.imeCaretLast {
+		return
+	}
+	sess := c.tiSessAtomic.Load()
+	if sess == nil {
+		return
+	}
+	c.imeCaretLast = c.imeCaret
+	sess.SetCaret(c.imeCaret)
+}
+
+// syncIMECaret 帧尾同步（持锁入口）。
 func (c *Container) syncIMECaret() {
 	c.mu.Lock()
-	ok, r, b := c.imeCaretOK, c.imeCaret, c.binder
-	changed := ok && r != c.imeCaretLast
-	if changed {
-		c.imeCaretLast = r
-	}
-	c.mu.Unlock()
-	if !ok || !changed {
-		return
-	}
-	if sess := c.tiSessAtomic.Load(); sess != nil {
-		sess.SetCaret(r)
-		return
-	}
-	if b != nil {
-		b.SetIMECaret(r)
-	}
+	defer c.mu.Unlock()
+	c.syncIMECaretLocked()
 }
+
+// FakeIME 返回 headless 容器的 fake 输入后端（formtest/自检用；真实窗为 nil）。
+func (c *Container) FakeIME() *textinput.FakeMethod { return c.tiFake }
 
 // SetTextInputSession 接收 Binder 建立/销毁的平台化输入会话（迁移 A/B）。
 func (c *Container) SetTextInputSession(sess *textinput.Session) {
@@ -1527,8 +1542,9 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 			}
 		}
 	}
-	// IME 光标锚点：布局后把控件局部矩形换算成客户区坐标。
-	c.updateIMECaretLocked()
+	// IME 光标锚点：布局后把控件局部矩形换算成客户区坐标并推送
+	// （焦点点击当帧就把候选窗定位到真实光标）。
+	c.syncIMECaretLocked()
 
 	// 结构变化（增删画布/改尺寸）必须整屏重画：布局可能整体位移。
 	dirty := root.HasDamage() || root.StructureDirty() || c.requested.Load() || sceneDirty.Any()
@@ -1864,7 +1880,6 @@ func (c *Container) Start() error {
 	// 平台消息必须在消息循环启动前接管。此前 Run 只跑了帧泵，
 	// 窗口消息仍走 LCL 默认处理：鼠标键盘到不了分发器，输入法更是完全失联。
 	binder := host.NewBinder(c.host, c)
-	binder.SetIMEBridge(c.ime)
 	// 平台化输入服务（迁移开关）：旧 IMM 平台层同时关闭，桥保留供回退。
 	if m := newPlatformTextInput(); m != nil {
 		if err := binder.EnableTextInput(m); err != nil {
@@ -1917,6 +1932,7 @@ func (c *Container) Start() error {
 				c.schedAtomic.Store(nil)
 				c.presenter = nil
 				c.binder = nil
+				c.binderAtomic.Store(nil)
 				c.cursorApply.Store(nil)
 				c.mu.Unlock()
 				c.tiSessAtomic.Store(nil)
@@ -1936,6 +1952,7 @@ func (c *Container) Start() error {
 	c.mu.Lock()
 	c.binder = binder
 	c.mu.Unlock()
+	c.binderAtomic.Store(binder)
 
 	sched.RequestFrame()
 	return nil

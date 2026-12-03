@@ -45,10 +45,7 @@ func (hubHost) Scale(winID uintptr) float32 {
 // RequestFrame 无需额外帧：Client 编辑会经 OnChanged 置脏并请求帧。
 func (hubHost) RequestFrame() {}
 
-// EnableTextInput 启用平台化输入服务（线程级共享），并关闭旧的 IMM 平台层。
-//
-// 迁移期开关：容器按 WG_TEXTINPUT 选择后端；旧 IMEBridge 保留供回退与
-// 合成诊断（formtest）。
+// EnableTextInput 启用平台化输入服务（线程级共享）。
 func (b *Binder) EnableTextInput(m textinput.Method) error {
 	if m == nil || b.hwnd == 0 {
 		return nil
@@ -69,7 +66,6 @@ func (b *Binder) EnableTextInput(m textinput.Method) error {
 		return err
 	}
 	b.tiSvc, b.tiSess, b.tiThread = svc, sess, tid
-	b.router.SetIME(nil, nil)
 	if s, ok := b.sink.(TextInputSink); ok {
 		s.SetTextInputSession(sess)
 	}

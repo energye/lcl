@@ -5,9 +5,9 @@ import (
 	"time"
 
 	"github.com/energye/lcl/wg/geom"
-	"github.com/energye/lcl/wg/host"
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/scene"
+	"github.com/energye/lcl/wg/textinput"
 	"github.com/energye/lcl/wg/theme"
 	"github.com/energye/lcl/wg/ui"
 )
@@ -17,20 +17,34 @@ type controlRig struct {
 	root *scene.Node
 	disp *input.Dispatcher
 	fm   *input.FocusManager
-	ime  *host.IMEBridge
+	ti   *textinput.FakeMethod
+	sess *textinput.Session
 }
+
+// rigConnector 是 ui.TextInputConnector 的测试实现：接到 fake 会话。
+type rigConnector struct{ sess *textinput.Session }
+
+func (c rigConnector) Focus(cl textinput.Client, t textinput.InputType) { _ = c.sess.Focus(cl, t) }
+func (c rigConnector) Blur(cl textinput.Client) {
+	if c.sess.Client() == cl {
+		c.sess.Blur()
+	}
+}
+func (c rigConnector) SetCaret(any, *scene.Node, geom.Rect) {}
 
 func newControlRig() *controlRig {
 	root := scene.Stack().SetSize2(400, 300)
 	disp := input.NewDispatcher(root)
 	fm := input.NewFocusManager(input.NewFocusNode(false))
 	fm.Attach(disp)
-	ime := host.NewIMEBridge(nil)
+	ti := textinput.NewFakeMethod()
+	svc := textinput.NewService(nil, ti)
+	sess, _ := svc.Attach(1)
 	r := &controlRig{
-		root: root, disp: disp, fm: fm, ime: ime,
+		root: root, disp: disp, fm: fm, ti: ti, sess: sess,
 		ctx: &ui.BuildContext{
 			Theme: theme.Default(), Focus: fm, Input: disp,
-			SetTextEditor: ime.SetEditor,
+			TextInput: rigConnector{sess: sess},
 		},
 	}
 	return r
@@ -148,9 +162,8 @@ func TestInputKeyboardAndIME(t *testing.T) {
 	if h.Value().Text != "" {
 		t.Fatalf("退格后 = %q", h.Value().Text)
 	}
-	r.ime.Handle(host.IMFEvent{Kind: host.IMFStartComposition})
-	r.ime.Handle(host.IMFEvent{Kind: host.IMFUpdateComposition, Text: "zhong", Cursor: 5})
-	r.ime.Handle(host.IMFEvent{Kind: host.IMFResult, Text: "中"})
+	r.ti.Binding(1).Compose("zhong")
+	r.ti.Binding(1).Commit("中")
 	if got := h.Value().Text; got != "中" {
 		t.Fatalf("中文上屏 = %q", got)
 	}
@@ -167,15 +180,15 @@ func TestInputFocusConnectsIME(t *testing.T) {
 		t.Fatal("输入框没有焦点节点")
 	}
 	r.fm.Focus(w.focus)
-	if r.ime.Active() || r.ime.Stats().Starts != 0 {
-		t.Fatal("未输入时不该开始组合")
+	if r.sess.Client() == nil {
+		t.Fatal("IME 未接到聚焦的输入框（TextInput.Focus 没生效）")
 	}
-	r.ime.Handle(host.IMFEvent{Kind: host.IMFStartComposition})
-	if !r.ime.Active() {
-		t.Fatal("IME 未接到聚焦的输入框（SetTextEditor 没生效）")
+	r.ti.Binding(1).Compose("zhong")
+	if w.Editor().Value().Composing.IsEmpty() {
+		t.Fatal("组合串未进入编辑模型")
 	}
 	r.fm.Blur()
-	if r.ime.Active() {
+	if !w.Editor().Value().Composing.IsEmpty() {
 		t.Fatal("失焦后组合未撤销")
 	}
 }

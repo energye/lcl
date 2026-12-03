@@ -18,22 +18,23 @@ import (
 )
 
 const (
-	wmKeyDown    = 0x0100
-	wmSysKeyDown = 0x0104
-
 	wmImeStartComposition = 0x010D
 	wmImeEndComposition   = 0x010E
 	wmImeComposition      = 0x010F
 	wmImeSetContext       = 0x0281
 
+	wmMove       = 0x0003
+	wmSize       = 0x0005
+	wmDpiChanged = 0x02E0
+
 	gcsCompReadStr = 0x0001
 	gcsCompStr     = 0x0008
-	gcsCursorPos   = 0x0080
 	gcsResultStr   = 0x0800
 
 	cfsPoint         = 0x0002
 	cfsForcePosition = 0x0020
 	cfsCandidatePos  = 0x0040
+	cfsExclude       = 0x0080
 )
 
 var (
@@ -137,8 +138,6 @@ func (m *Method) HandleMessage(winID uintptr, msg uint32, wParam, lParam uintptr
 		return false
 	}
 	switch msg {
-	case wmKeyDown, wmSysKeyDown:
-		b.clearSuppressed()
 	case wmImeStartComposition:
 		b.start()
 	case wmImeComposition:
@@ -147,11 +146,18 @@ func (m *Method) HandleMessage(winID uintptr, msg uint32, wParam, lParam uintptr
 		b.end()
 	case wmImeSetContext:
 		b.reposition(true)
+	case wmMove, wmSize, wmDpiChanged:
+		// 窗口移动/改尺寸/DPI 变化：组合窗/候选窗按客户区坐标摆位，
+		// 不重发会停在旧屏幕位置（候选窗跨屏不跟随）。
+		b.reposition(true)
 	}
 	return false
 }
 
 // HandleMessageAfterDefault 实现 textinput.PostMessageHandler。
+//
+// 组合窗/候选窗必须在 DefWindowProc 之后重摆：默认处理会重置 IME 窗口位置
+// （canvas_ime 的实测结论）。
 func (m *Method) HandleMessageAfterDefault(winID uintptr, msg uint32, wParam, lParam uintptr) {
 	b := m.binding(winID)
 	if b == nil {
@@ -165,35 +171,26 @@ func (m *Method) HandleMessageAfterDefault(winID uintptr, msg uint32, wParam, lP
 	}
 }
 
-// TakeCommitChar 实现 textinput.CommitCharSuppressor。
-func (m *Method) TakeCommitChar(winID uintptr, code uint16) bool {
-	if b := m.binding(winID); b != nil {
-		return b.takeCommitChar(code)
-	}
-	return false
-}
-
-// ClearSuppressed 实现 textinput.CommitCharSuppressor。
-func (m *Method) ClearSuppressed(winID uintptr) {
-	if b := m.binding(winID); b != nil {
-		b.clearSuppressed()
-	}
-}
-
 // binding 是单窗口的 IMM 会话。
+//
+// 锁口径：mu 只保护组合状态且**绝不跨 Client 调用持有**——
+// 组合回调会同步触发 Client 编辑（SetComposingRegion → 控件刷新 → 会话
+// SetCaret 重入本绑定），持有 mu 再进 SetCaret 会自死锁（Win7 真机
+// `all goroutines asleep` 栈实证）。caret/lastPx 仅 UI 线程访问，
+// SetCaret/reposition 因此天然可重入。
 type binding struct {
 	m     *Method
 	winID uintptr
 
-	mu       sync.Mutex
-	client   textinput.Client
-	typ      textinput.InputType
-	caret    geom.Rect // DIP
+	mu     sync.Mutex
+	client textinput.Client
+	typ    textinput.InputType
+	comp   compState
+
+	caret    geom.Rect // DIP，仅 UI 线程
 	caretOK  bool
 	lastPx   geom.Rect
 	lastPxOK bool
-	comp     compState
-	suppress []uint16
 }
 
 type compState struct {
@@ -201,8 +198,14 @@ type compState struct {
 	first    bool
 	text     string
 	start    int32
-	cursor   int32
 	replaced string
+}
+
+func (b *binding) snapshot() (textinput.Client, textinput.InputType) {
+	b.mu.Lock()
+	c, t := b.client, b.typ
+	b.mu.Unlock()
+	return c, t
 }
 
 // Focus 实现 textinput.Binding。
@@ -218,15 +221,15 @@ func (b *binding) Focus(c textinput.Client, t textinput.InputType) error {
 func (b *binding) Blur() {
 	b.mu.Lock()
 	b.comp = compState{}
-	b.suppress = nil
 	b.mu.Unlock()
 }
 
 // SetCaret 实现 textinput.Binding（DIP → 像素后摆位）。
+//
+// 可能从组合回调内重入（Client 同步编辑 → 会话推送光标）：
+// 不持锁、只写 UI 线程字段再重摆，天然可重入。
 func (b *binding) SetCaret(r geom.Rect) {
-	b.mu.Lock()
 	b.caret, b.caretOK = r, true
-	b.mu.Unlock()
 	b.reposition(false)
 }
 
@@ -235,138 +238,122 @@ func (b *binding) Detach() {
 	b.mu.Lock()
 	b.client = nil
 	b.comp = compState{}
-	b.suppress = nil
 	b.mu.Unlock()
 }
 
-// ── 组合状态机（与旧 IMEBridge 语义对齐） ─────────────────────────────
+// ── 组合状态机（与 canvas_ime 语义一致；回调外调 Client） ─────────────
 
 func (b *binding) start() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.client == nil || b.typ.Sensitive() {
+	c, typ := b.snapshot()
+	if c == nil || typ.Sensitive() {
 		return
 	}
-	v := b.client.Value()
+	v := c.Value()
+	b.mu.Lock()
 	b.comp = compState{active: true, first: true, start: v.Selection.Start}
-	b.suppress = nil // 新组合开始：旧的补发序列结束
+	b.mu.Unlock()
 	tracef("start %d", v.Selection.Start)
 }
 
 func (b *binding) composition(flags uint32) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.client == nil || b.typ.Sensitive() {
-		return
-	}
 	h := context(b.winID)
 	if h == 0 {
 		return
 	}
 	defer release(b.winID, h)
+	// 上屏语义与 canvas_ime（Win7 验证过的基线）一致：结果串**只观测**
+	// 不插入——文本由系统随后补发的 WM_CHAR 流落到编辑模型。自己提交结果
+	// 再抑制 WM_CHAR 在 Win7 的原生 IME 上会出现"提交一次 + 补发再插一次"
+	// （真机表现："nihao" → "你好你好"）；且结果串与组合串可能同帧到达，
+	// 同帧的 COMPSTR 必须跳过，否则结果后又把预编辑塞回去。
 	if flags&gcsResultStr != 0 {
-		if s := compString(h, gcsResultStr); s != "" {
-			b.commitLocked(s)
-		}
+		b.result(compString(h, gcsResultStr))
+		return
 	}
 	if flags&(gcsCompStr|gcsCompReadStr) != 0 {
-		b.updateLocked(compString(h, gcsCompStr), cursorPos(h))
+		b.update(compString(h, gcsCompStr))
 	}
 }
 
-func (b *binding) updateLocked(text string, cursor int32) {
-	if b.client == nil || b.typ.Sensitive() {
+func (b *binding) update(text string) {
+	c, typ := b.snapshot()
+	if c == nil || typ.Sensitive() {
 		return
 	}
-	c := b.client
+	b.mu.Lock()
+	comp := b.comp
+	b.mu.Unlock()
 	v := c.Value()
-	b.suppress = nil // 组合更新开始：上一次上屏的补发序列结束
-	if !b.comp.active {
-		b.comp = compState{active: true, first: true, start: v.Selection.Start}
+	if !comp.active {
+		comp = compState{active: true, first: true, start: v.Selection.Start}
 	}
-	start := b.comp.start
-	end := start + runeLen(b.comp.text)
-	if b.comp.first && b.comp.text == "" {
+	start := comp.start
+	end := start + runeLen(comp.text)
+	if comp.first && comp.text == "" {
 		if !v.Selection.IsEmpty() {
 			sel := v.Selection.Clamp(v.Len())
 			start, end = sel.Start, sel.End
 			runes := []rune(v.Text)
-			b.comp.replaced = string(runes[sel.Start:sel.End])
+			comp.replaced = string(runes[sel.Start:sel.End])
 		}
 	}
 	r := textinput.RangeOf(start, end).Clamp(v.Len())
-	c.SetComposingRegion(r, text, textinput.UnderlineStyle)
+	c.SetComposingRegion(r, text, textinput.UnderlineStyle) // 可能重入 SetCaret（见 binding 注释）
 	nv := c.Value()
-	b.comp.active = true
-	b.comp.first = false
-	b.comp.text = text
-	b.comp.cursor = cursor
-	b.comp.start = nv.Composing.Start
+	b.mu.Lock()
+	b.comp = compState{
+		active:   true,
+		first:    false,
+		text:     text,
+		start:    nv.Composing.Start,
+		replaced: comp.replaced,
+	}
+	b.mu.Unlock()
 	tracef("update %q -> %q", text, nv.Text)
 }
 
-func (b *binding) commitLocked(text string) {
-	if b.client == nil || b.typ.Sensitive() {
+// result 处理结果串：撤掉预编辑、复位组合状态（文本由系统 WM_CHAR 上屏）。
+func (b *binding) result(s string) {
+	c, typ := b.snapshot()
+	b.mu.Lock()
+	comp := b.comp
+	b.comp = compState{}
+	b.mu.Unlock()
+	if c == nil || typ.Sensitive() {
 		return
 	}
-	c := b.client
-	c.CommitComposing(text)
-	b.setSuppressed(text)
-	b.comp = compState{}
-	tracef("commit %q -> %q", text, c.Value().Text)
+	if comp.active {
+		// 预编辑是临时文本，撤掉等系统字符落定；选区替换由结果字符完成，
+		// 不还原被替换内容（与提交语义一致）。
+		c.CancelComposing()
+	}
+	tracef("result %q (由系统 WM_CHAR 上屏)", s)
 }
 
 func (b *binding) end() {
+	c, _ := b.snapshot()
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.client == nil {
+	comp := b.comp
+	b.comp = compState{}
+	b.mu.Unlock()
+	if c == nil || !comp.active {
 		return
 	}
-	if b.comp.active {
-		if b.comp.text != "" {
-			b.client.CancelComposing()
-		}
-		if b.comp.replaced != "" {
-			b.client.InsertText(b.comp.replaced)
-		}
-		tracef("end -> %q", b.client.Value().Text)
+	if comp.text != "" {
+		c.CancelComposing()
 	}
-	b.comp = compState{}
-}
-
-// ── WM_CHAR 补发抑制 ────────────────────────────────────────────────
-
-func (b *binding) setSuppressed(s string) {
-	b.suppress = utf16.Encode([]rune(s))
-}
-
-func (b *binding) takeCommitChar(code uint16) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if len(b.suppress) == 0 {
-		return false
+	if comp.replaced != "" {
+		c.InsertText(comp.replaced)
 	}
-	if b.suppress[0] == code {
-		b.suppress = b.suppress[1:]
-		tracef("suppress %04X", code)
-		return true
-	}
-	tracef("suppress_miss %04X", code)
-	b.suppress = nil
-	return false
-}
-
-func (b *binding) clearSuppressed() {
-	b.mu.Lock()
-	b.suppress = nil
-	b.mu.Unlock()
+	tracef("end -> %q", c.Value().Text)
 }
 
 // ── 组合窗/候选窗摆位（DefWindowProc 之后压制） ─────────────────────
-
+//
+// 坐标是窗口客户区像素（ImmSet* 的约定）。候选窗放在光标矩形正下方并
+// 用 CFS_EXCLUDE 排除光标行，跨屏跟随依赖 WM_MOVE/DPI 变化的重发。
 func (b *binding) reposition(force bool) {
-	b.mu.Lock()
-	c := b.client
+	c, _ := b.snapshot()
 	caret, ok := b.caret, b.caretOK
 	scale := b.m.scale(b.winID)
 	px := caret
@@ -374,11 +361,9 @@ func (b *binding) reposition(force bool) {
 		px = geom.RectXYWH(caret.Min.X*scale, caret.Min.Y*scale, caret.W()*scale, caret.H()*scale)
 	}
 	if !force && b.lastPxOK && b.lastPx == px {
-		b.mu.Unlock()
 		return
 	}
 	b.lastPx, b.lastPxOK = px, true
-	b.mu.Unlock()
 	if c == nil || !ok {
 		return
 	}
@@ -388,17 +373,29 @@ func (b *binding) reposition(force bool) {
 	}
 	defer release(b.winID, h)
 	pt := point{X: int32(math.Round(float64(px.Min.X))), Y: int32(math.Round(float64(px.Min.Y)))}
+	caretPx := rect32{
+		Left:   int32(math.Floor(float64(px.Min.X))),
+		Top:    int32(math.Floor(float64(px.Min.Y))),
+		Right:  int32(math.Ceil(float64(px.Max.X))),
+		Bottom: int32(math.Ceil(float64(px.Max.Y))),
+	}
+	if caretPx.Right <= caretPx.Left {
+		caretPx.Right = caretPx.Left + 2
+	}
+	if caretPx.Bottom <= caretPx.Top {
+		caretPx.Bottom = caretPx.Top + 16
+	}
 	cf := compositionForm{
 		style:      cfsPoint | cfsForcePosition,
 		currentPos: pt,
-		area:       rect32{Left: pt.X, Top: pt.Y, Right: pt.X + 200, Bottom: pt.Y + 28},
+		area:       caretPx,
 	}
 	procImmSetCompositionWindow.Call(h, uintptr(unsafe.Pointer(&cf)))
-	candPos := point{X: pt.X, Y: pt.Y + 20}
+	candPos := point{X: pt.X, Y: caretPx.Bottom + 2}
 	cand := candidateForm{
-		style:      cfsCandidatePos,
+		style:      cfsCandidatePos | cfsExclude,
 		currentPos: candPos,
-		area:       rect32{Left: candPos.X, Top: candPos.Y, Right: candPos.X + 320, Bottom: candPos.Y + 160},
+		area:       caretPx,
 	}
 	procImmSetCandidateWindow.Call(h, uintptr(unsafe.Pointer(&cand)))
 }
@@ -429,11 +426,6 @@ func compString(h uintptr, flag uint32) string {
 		return ""
 	}
 	return string(utf16.Decode(units[:int(p)/2]))
-}
-
-func cursorPos(h uintptr) int32 {
-	n, _, _ := procImmGetCompositionStringW.Call(h, gcsCursorPos, 0, 0)
-	return int32(n)
 }
 
 // ── 诊断（WG_TEXTINPUT_TRACE=文件路径） ─────────────────────────────

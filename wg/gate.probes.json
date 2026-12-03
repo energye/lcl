@@ -13,6 +13,26 @@
   "probes": [
     {
       "covers": [
+        "wg/host/winver_windows.go",
+        "wg/host/winver_other.go",
+        "wg/host/textinput_windows.go",
+        "wg/container_textinput_windows.go",
+        "wg/ui/textinput.go",
+        "wg/ui/widget.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "./wg/host",
+        "-run",
+        "^TestAtLeastWindows10$",
+        "-count=1"
+      ],
+      "id": "ime-backend-select",
+      "timeout": 120000000000
+    },
+    {
+      "covers": [
         "wg/widgets/feedback.go"
       ],
       "command": [
@@ -502,6 +522,7 @@
         "wg/raster/textdraw/provider_default_other.go",
         "wg/raster/textdraw/preblend.go",
         "wg/raster/textdraw/internal/dwrite/provider_windows.go",
+        "wg/raster/textdraw/internal/dwrite/outline_windows.go",
         "wg/composite/cache.go",
         "wg/text/font.go",
         "wg/text/shape.go",

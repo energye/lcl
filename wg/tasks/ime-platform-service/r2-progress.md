@@ -106,6 +106,108 @@
   输入不再污染判定（本轮 extKeys=0）。
 - 未收口：全量机械门禁（wg-gate run）与提交；冷态首键 A/B 仍待自然重登录。
 
+## 2026-12-03 R6 收敛（删旧桥 + Input 迁移新契约 + headless fake）
+
+- **删除旧 IME 平台层**：`host.IMEBridge/windowsIME`（`ime*.go` 5 文件）、
+  `Container.IME()`、`ui.BuildContext.SetTextEditor`、`input.TextInputConnection`/
+  `TextEditor.conn`、`WG_TEXTINPUT=legacy` 回退；`WG_TEXTINPUT` 仅剩 `imm` 一个回退值。
+- **控件迁移**：`widgets.Input`/`InputNumber` 改走 `BuildContext.TextInput.Focus/Blur`；
+  新增 `Input.Password`（→`InputPassword`）与 `inputType()`（Multiline→`InputMultiline`）。
+- **headless**：`Container.FakeIME()`（`textinput.FakeMethod` 服务）；`diag/formtest/
+  inputtest/keyselftest`、`contracts/assert_m3` 自检全部从旧桥迁到 fake 服务。
+- **契约补充**：`textinput.UTF16Len/UTF16CursorToRune`（UTF-16↔rune 换算下沉）。
+- **验证**：
+  - 四窗真窗审计（TSF 默认）：ime/input/canvas-editor/multi-window 全部 failed=0；
+  - 真窗 TSF 干净试次（extKeys=0）：点击输入框 → `tsf_focus → comp_start →
+    store_set "a" → store_set "工" → comp_end "工"`；
+  - `wg-diag -inputtest` 22/22、`-keyselftest` 14/14、`-formtest` 7/7；
+  - 跨平台：linux/amd64、darwin/arm64 `go build ./wg/...` 通过（bind_other 旧桩已清）。
+- 未收口：全量机械门禁与提交；冷态首键 A/B 仍待自然重登录。
+
+## 2026-12-03 用户虚拟机实测（Win7/Win10）：候选定位与缺字
+
+用户报告（Win10 + Win7 双机实测，截图见对话）：① 候选框位置不对——Win10 输入时
+左右跳，Win7 完全跑到屏幕底部；② Win7 上大量常用汉字不显示（同一字符标题可见、
+正文空白）。
+
+- **候选左右跳（Win10）根因**：TSF 候选窗位置来自 `GetTextExt`，光标矩形此前只在
+  帧尾 `renderFrame` 后 `syncIMECaret`；TIP 每键写完组合**立即**查询，拿到上一帧
+  旧光标 → 候选先落旧位、帧后再跳新位。修复：`setIMECaretAnchor`（编辑同步回调）
+  里立即映射并推送（`syncIMECaretLocked`，TryLock 避开帧内 Build）；`imeCaretLast`
+  只在会话存在时记录（顺带修掉"会话晚于锚点建立丢首次定位"）。真窗 trace
+  （`WG_TEXTINPUT_TRACE`，n/i/h/a/o）：每个 `store_set` 同微秒内
+  `get_text_ext_rect` 即新光标，x 单调 83→91→95→103→111→119。
+- **候选落屏幕底部（Win7）根因**：Win7 中文 IME 以 IMM32 为主，TSF 文档拿不到其
+  组合，`WM_IME_*` 无人调 `ImmSetCompositionWindow/ImmSetCandidateWindow`，候选窗
+  落 IME 默认位置（屏幕底部）。修复：`newPlatformTextInput` 按
+  `host.AtLeastWindows10()`（RtlGetVersion，root 包不允许 unsafe）选择——6.x 默认
+  IMM32（canvas_ime 同语义摆位），10+ 保持 TSF；新增 `failoverMethod`：TSF
+  Start/Attach 失败自动整体切 IMM32。`WG_TEXTINPUT=imm|tsf` 强制不变。
+- **Win7 缺字根因**：`IDWriteGlyphRunAnalysis::GetAlphaTextureBounds` 会**按字形**
+  返回空 bounds（Skia `SkScalerContext_win_dw.cpp` 注释记录含 `0x80000000` 哨兵；
+  Win7 DWrite 1.1 触发、Win10 DWrite 3.x 未触发），空掩版被当空字形缓存 → 永空白。
+  修复：Skia 同构三级回退——ClearType 3x1 → ALIASED_1x1（灰度）→ 轮廓回退
+  （`GetGlyphRunOutline` + 引擎覆盖率光栅）。`MaskProvider.GlyphMask` 增 `lcd`；
+  painter 灰度掩版走单通道混合。实现注记：`IDWriteFontFace` vtable 含
+  `IsSymbolFont`（GetGlyphRunOutline=14、GetGlyphIndices=11）；
+  `D2D1_BEZIER_SEGMENT` 为 3 点 24 字节；GetGlyphRunOutline 本进程首次调用可能
+  S_OK 但无回调（惰性准备），空结果重试。
+- **诊断**：`wg-diag -textprobe "<串>"` 逐字形打印物理字体/GID/C-A-O 三级可达性
+  （Win7 VM 现场复核入口）。Win10 样例 20 字全 ClearType 可达。
+- 验证：`TestOutlineFallback` 10/10；四窗审计 failed=0（含 `WG_TEXTINPUT=imm`
+  强制）；全量门禁见收口轮。
+
+## 2026-12-03 用户二次实测：Win7 死锁 + 候选不跟随
+
+- **Win7 崩溃（all goroutines asleep）**：IMM 组合回调（WM_IME_COMPOSITION）里
+  `binding.mu` 已持有 → Client.SetComposingRegion 同步编辑 → 控件刷新 →
+  会话同步推送 `SetCaret` → 重入同一把锁（Go 互斥量非重入）自死锁；帧 goroutine
+  又在等容器锁，运行时报全局死锁。修复：绑定锁只护"组合/补发"状态，**绝不跨
+  Client 调用持锁**；`SetCaret/reposition` 只写 UI 线程字段、天然可重入。
+  回归用例 `TestSetCaretReentrantDuringComposition`（组合/提交回调内重入
+  SetCaret，3s 超时守门）。
+- **候选窗位置与跨屏**：IMM 候选窗原用 `y+20` 固定偏移；改为光标矩形下沿 +2px，
+  并以 `CFS_EXCLUDE` 排除光标行。`WM_MOVE/WM_SIZE/WM_DPICHANGED` 转发到
+  文本服务：IMM 强制重摆组合/候选窗；TSF 经
+  `ITextStoreACPSink::OnLayoutChange(TS_LC_CHANGE, vcView)` 通知 TIP 重新
+  查询 `GetTextExt`——窗口拖到其它显示器/DPI 缩放后候选窗跟随。
+- 探针：新增 `ime-backend-select`（covers `wg/host/winver_*.go`、
+  `wg/container_textinput_windows.go`）+ `TestAtLeastWindows10`。
+- **审计注入线程亲和（根因修复）**：`--audit` 在后台 goroutine 注入合成事件，
+  分发会触达 TSF 文本服务/`ImmSet*`（UI 线程亲和的 COM/Win32）——跨线程裸调
+  在真窗 audit 偶发 0xc000041d/0xc0000005（栈：audit.injectDown → Focus →
+  tsf.setOpen → comCall）。修复：`Container.PushEvent` 判断线程归属，非 UI
+  线程经新增 `Binder.InvokeSync`（私有消息 `wmRequestInvoke`，同步等待）搬回
+  UI 线程再分发；窗口不可投递时内联兜底。input 审计连跑 8 次全绿
+  （含真实输入干扰轮次）。
+
+## 2026-12-03 用户三测：候选框位置随机错位（TSF GetTextExt 坐标空间）
+
+- 现象（`go run ./examples/input`，Win10）：候选框不在光标正下方——有的页在
+  文本框上方，有的在屏幕左侧；重构前（旧 IMEBridge=IMM 直传）位置正确。
+- 根因：`ITextStoreACP::GetTextExt` 的 prc 契约是**屏幕坐标**
+  （"bounding box, in screen coordinates"）。R2 起我们返回客户区像素，TIP
+  把它当屏幕坐标 → 候选窗偏移一个窗口原点，并被 `GetScreenExt`（真屏幕
+  矩形）当作越界裁剪贴边 → "文本框上方/屏幕左边"的随机位置。R2 的
+  83,376–85,393 数值是客户区口径，当时据此判定"正确"是错误结论（已收回）。
+- 修复：`storeGetTextExt` 返回 `ClientToScreen` 换算后的屏幕矩形（trace 增加
+  origin 字段）；IMM 路径不变（ImmSet* 直接吃客户区坐标，canvas_ime 已验证）。
+- 回归：真窗 trace 校验 rect=client+origin；候选实际位置待用户复测确认。
+
+## 2026-12-03 用户四测（Win10 通过；Win7 双份上屏 + 字体混排）
+
+- **Win7 "nihao"→"你好你好"**：IMM 上屏语义与基线不符。canvas_ime（Win7 验证
+  过的方案）从不用 `GCS_RESULTSTR` 插入文本——上屏只走系统补发的 `WM_CHAR`
+  流。我们此前"提交结果串 + 抑制补发 WM_CHAR"在 Win7 原生 IME 上会出现提交
+  与补发并存（时序/END 差异），于是双份。修复：结果串只观测并撤预编辑；
+  结果与组合串同帧到达时跳过 COMPSTR；`end` 仅负责取消路径。单测改为参考
+  流程（重复结果串不产生文本）；CUAS 真窗 trace：`result "你哈"` 后下段组合
+  从 `"你哈o"` 续起（证明 WM_CHAR 已入模型、无抑制参与）。
+- **Win7 字体样式混杂**：Win7 中文系统 SPI 族名为本地化写法（如"微软雅黑"）
+  或没有 UI 变体，`Microsoft YaHei UI` 解析失败 → 拉丁用 Segoe UI、CJK 逐字
+  回退到其它字体，一行混排。修复：`text` 默认回退链在 Segoe 前加入
+  `Microsoft YaHei` / `微软雅黑` 别名，保证命中雅黑本体（自带拉丁字形）。
+
 ## 下一步实验（按序）
 
 1. 模式确定：测试前用 Shift 把 IME 切到中文并验证（可通过连续两进程：进程 A shift，

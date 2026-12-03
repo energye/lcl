@@ -209,9 +209,9 @@ func TestAtlasEviction(t *testing.T) {
 	a := newAtlas(1024)
 	for i := 0; i < 20; i++ {
 		e := &glyphEntry{
-			key:   glyphKey{gid: uint32(i), size: 56},
-			mask:  make([]uint8, 128),
-			w:     16, h: 8,
+			key:  glyphKey{gid: uint32(i), size: 56},
+			mask: make([]uint8, 128),
+			w:    16, h: 8,
 			bytes: 128 + 64,
 		}
 		a.put(e)
@@ -219,5 +219,43 @@ func TestAtlasEviction(t *testing.T) {
 	_, _, bytes := a.stats()
 	if bytes > a.budget {
 		t.Fatalf("图集占用 %d 超过预算 %d", bytes, a.budget)
+	}
+}
+
+// fakeGrayProvider 返回单通道灰度掩版（模拟平台 ALIASED/轮廓回退）。
+type fakeGrayProvider struct{ calls int }
+
+func (f *fakeGrayProvider) GlyphMask(string, int, uint32, float32, [4]float32, int8) ([]uint8, int, int, int, int, bool, bool) {
+	f.calls++
+	const w, h = 3, 3
+	m := make([]uint8, w*h)
+	for i := range m {
+		m[i] = 255
+	}
+	return m, w, h, 0, -2, false, true
+}
+
+// TestPaintTextGrayMask 断言后端回退为单通道掩版时照常出墨迹。
+func TestPaintTextGrayMask(t *testing.T) {
+	fp := &fakeGrayProvider{}
+	SetMaskProvider(fp)
+	defer SetMaskProvider(nil)
+	p := New()
+	dst := drawText(t, p, 120, 40, "AB", 14, geom.RGBA(0, 0, 0),
+		geom.Pt(4, 4), geom.RectXYWH(0, 0, 120, 40))
+	if fp.calls == 0 {
+		t.Fatal("灰度掩版未被请求")
+	}
+	dark := 0
+	for y := 0; y < dst.H(); y++ {
+		row := dst.Row(y)
+		for x := 0; x < dst.W(); x++ {
+			if row[x]>>24 == 255 && row[x]&0xFF < 128 {
+				dark++
+			}
+		}
+	}
+	if dark == 0 {
+		t.Fatal("灰度回退掩版没有出墨迹")
 	}
 }

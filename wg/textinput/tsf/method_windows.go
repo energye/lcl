@@ -198,8 +198,21 @@ func (m *Method) HandleMessage(winID uintptr, msg uint32, wParam, lParam uintptr
 		}
 	case wmSetFocus:
 		b.associate()
+	case wmMove, wmSize, wmDpiChanged:
+		// 窗口移动/缩放/DPI 切换：通知 TIP 视图布局变化，候选/组合窗
+		// 按 GetTextExt 重新定位（否则停在旧屏幕位置，跨屏不跟随）。
+		b.notifyLayoutChange()
 	}
 	return false
+}
+
+// notifyLayoutChange 经 ITextStoreACPSink::OnLayoutChange 通知视图变化。
+func (b *binding) notifyLayoutChange() {
+	if b.store.client == nil || b.store.sink == 0 {
+		return
+	}
+	comCall(b.store.sink, 5, tsLcChange, 1) // OnLayoutChange(TS_LC_CHANGE, vcView)
+	tracef("tsf_layout_change")
 }
 
 // binding 是单窗口的 TSF 会话。

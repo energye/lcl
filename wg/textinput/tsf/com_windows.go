@@ -47,12 +47,16 @@ const (
 	clsctxInprocServer = 0x1
 	coinitApartment    = 0x2
 
-	wmActivate  = 0x0006
-	wmSetFocus  = 0x0007
-	wmKillFocus = 0x0008
-	wmKeyDown   = 0x0100
-	waInactive  = 0
-	tfPopfAll   = 0x1
+	wmActivate   = 0x0006
+	wmMove       = 0x0003
+	wmSize       = 0x0005
+	wmSetFocus   = 0x0007
+	wmKillFocus  = 0x0008
+	wmDpiChanged = 0x02E0
+	wmKeyDown    = 0x0100
+	waInactive   = 0
+	tfPopfAll    = 0x1
+	tsLcChange   = 1
 )
 
 var (

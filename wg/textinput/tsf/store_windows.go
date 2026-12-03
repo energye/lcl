@@ -400,6 +400,12 @@ func storeGetACPFromPoint(this, vc, ppt, flags, pacp uintptr) uintptr {
 	return hrSOK
 }
 
+// storeGetTextExt 返回指定范围的**屏幕坐标**包围盒（TSF 契约）。
+//
+// 文档明确要求屏幕坐标（ITextStoreACP::GetTextExt：
+// "receives the bounding box, in screen coordinates"）。此前返回客户区
+// 坐标，TIP 当屏幕坐标用 → 候选窗偏移窗口原点并被视图矩形裁剪贴边
+// （真窗表现：候选框跑到文本框上方/屏幕左侧）。单行布局按光标矩形返回。
 func storeGetTextExt(this, vc, start, end, prc, pclipped uintptr) uintptr {
 	s := storeOf(this)
 	tracef("get_text_ext %d %d", int32(uint32(start)), int32(uint32(end)))
@@ -421,7 +427,14 @@ func storeGetTextExt(this, vc, start, end, prc, pclipped uintptr) uintptr {
 	rc.Top = int32(r.Min.Y * scale)
 	rc.Right = rc.Left + int32(r.W()*scale)
 	rc.Bottom = rc.Top + int32(r.H()*scale)
-	tracef("get_text_ext_rect %d %d %d %d", rc.Left, rc.Top, rc.Right, rc.Bottom)
+	// 客户区 → 屏幕（hwnd 最小化时拿不到原点，退回客户区口径由 TIP 处理）。
+	var origin point
+	procClientToScreen.Call(s.winID, uintptr(unsafe.Pointer(&origin)))
+	rc.Left += origin.X
+	rc.Right += origin.X
+	rc.Top += origin.Y
+	rc.Bottom += origin.Y
+	tracef("get_text_ext_rect %d %d %d %d origin=%d,%d", rc.Left, rc.Top, rc.Right, rc.Bottom, origin.X, origin.Y)
 	writeInt32(pclipped, 0)
 	return hrSOK
 }

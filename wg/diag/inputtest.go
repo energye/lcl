@@ -9,6 +9,7 @@ import (
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/render"
 	"github.com/energye/lcl/wg/scene"
+	"github.com/energye/lcl/wg/textinput"
 )
 
 // ── --inputtest ─────────────────────────────────────────────────────
@@ -409,19 +410,10 @@ func caseComposingCommit() (string, error) {
 
 func caseIMEUTF16() (string, error) {
 	// 组合串 "😀中"：emoji 占 2 个 UTF-16 码元，光标在 3 表示"emoji+中"之后。
-	e := input.NewTextEditor(false)
-	e.SetValue(input.EditingValue{Text: "", Selection: input.RangeAt(0)})
-	br := host.NewIMEBridge(e)
-	br.SetClock(func() time.Time { return itAt(0) })
-	br.Handle(host.IMFEvent{Kind: host.IMFStartComposition})
-	br.Handle(host.IMFEvent{Kind: host.IMFUpdateComposition, Text: "😀中", Cursor: 3})
-	comp := br.Composition()
-	got := fmt.Sprintf("text=%q cursor=%d(rune) utf16=%d",
-		e.Value().Text, comp.Cursor, host.UTF16Len("😀中"))
-	if e.Value().Text != "😀中" {
-		return got, fmt.Errorf("组合串写入错误")
-	}
-	if comp.Cursor != 2 {
+	cursor, fixed := textinput.UTF16CursorToRune("😀中", 3)
+	got := fmt.Sprintf("cursor=%d(rune) fixed=%v utf16=%d",
+		cursor, fixed, textinput.UTF16Len("😀中"))
+	if cursor != 2 || !fixed {
 		return got, fmt.Errorf("UTF-16 光标 3 应换算成 rune 2")
 	}
 	return got, nil
@@ -430,15 +422,17 @@ func caseIMEUTF16() (string, error) {
 func caseIMECancelOnEnd() (string, error) {
 	e := input.NewTextEditor(false)
 	e.SetValue(input.EditingValue{Text: "x", Selection: input.RangeAt(1)})
-	br := host.NewIMEBridge(e)
-	br.Handle(host.IMFEvent{Kind: host.IMFStartComposition})
-	br.Handle(host.IMFEvent{Kind: host.IMFUpdateComposition, Text: "ni"})
-	br.Handle(host.IMFEvent{Kind: host.IMFEndComposition})
-	got := fmt.Sprintf("text=%q cancels=%d", e.Value().Text, br.Stats().Cancels)
+	m := textinput.NewFakeMethod()
+	svc := textinput.NewService(nil, m)
+	sess, _ := svc.Attach(1)
+	sess.Focus(input.TextInputClientOf(e), textinput.InputText)
+	m.Binding(1).Compose("ni")
+	sess.Blur()
+	got := fmt.Sprintf("text=%q", e.Value().Text)
 	if e.Value().Text != "x" {
 		return got, fmt.Errorf("取消后不该留下拼音")
 	}
-	if br.Active() {
+	if !e.Value().Composing.IsEmpty() {
 		return got, fmt.Errorf("组合状态未复位")
 	}
 	return got, nil
@@ -447,11 +441,13 @@ func caseIMECancelOnEnd() (string, error) {
 func caseIMEResult() (string, error) {
 	e := input.NewTextEditor(false)
 	e.SetValue(input.EditingValue{Text: "", Selection: input.RangeAt(0)})
-	br := host.NewIMEBridge(e)
-	br.Handle(host.IMFEvent{Kind: host.IMFStartComposition})
-	br.Handle(host.IMFEvent{Kind: host.IMFUpdateComposition, Text: "zhong"})
-	br.Handle(host.IMFEvent{Kind: host.IMFResult, Text: "中"})
-	got := fmt.Sprintf("text=%q commits=%d", e.Value().Text, br.Stats().Commits)
+	m := textinput.NewFakeMethod()
+	svc := textinput.NewService(nil, m)
+	sess, _ := svc.Attach(1)
+	sess.Focus(input.TextInputClientOf(e), textinput.InputText)
+	m.Binding(1).Compose("zhong")
+	m.Binding(1).Commit("中")
+	got := fmt.Sprintf("text=%q", e.Value().Text)
 	if e.Value().Text != "中" {
 		return got, fmt.Errorf("上屏结果错误（可能重复或丢拼音）")
 	}

@@ -25,7 +25,7 @@ func main() {
 		ID: "focus", Title: "焦点域与 Tab", Group: doc.GroupInput,
 		What: []string{
 			"FocusManager 管理 Tab 遍历：真窗里 Tab / Shift+Tab 顺序切换",
-			"焦点改变后 Key/IME 投给新节点（SetTextEditor 通知平台输入法）",
+			"焦点改变后 Key/IME 投给新节点（BuildContext.TextInput 切平台输入法客户端）",
 			"组件用 FocusNode 参与焦点链，重建后由 controlBase 重指向新节点",
 		},
 		Demos: []doc.Demo{
@@ -40,7 +40,7 @@ func main() {
 		API: []doc.APIRow{
 			{Name: "FocusManager", Type: "ctx.Focus", Desc: "焦点域（Tab 遍历/SetCurrent）"},
 			{Name: "Input.FocusNode", Type: "字段", Desc: "组件的焦点节点"},
-			{Name: "SetTextEditor", Type: "回调", Desc: "焦点进出时通知平台 IME（C28）"},
+			{Name: "BuildContext.TextInput", Type: "ui.TextInputConnector", Desc: "焦点进出时切换平台 IME 客户端（C28）"},
 			{Name: "重建安全", Type: "约定", Desc: "focusNode 重建后自动重指向新节点"},
 		},
 	})

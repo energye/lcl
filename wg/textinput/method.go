@@ -57,10 +57,11 @@ type PostMessageHandler interface {
 	HandleMessageAfterDefault(winID uintptr, msg uint32, wParam, lParam uintptr)
 }
 
-// CommitCharSuppressor 由在提交结果串后需要抑制系统补发 WM_CHAR 的后端实现。
+// CommitCharSuppressor 由"自行写入结果串"的后端实现，用于抑制系统随后
+// 补发的 WM_CHAR 码元（否则二次上屏）。
 //
-// Windows IMM 路径透传 WM_IME_COMPOSITION 后，系统会为 GCS_RESULTSTR 逐码元
-// 补发 WM_CHAR；结果串已写入 Client，不吞会二次上屏。
+// Windows IMM 基线（canvas_ime 同构）不自行插入结果串——上屏文本走系统
+// WM_CHAR 流，因此 IMM 后端不实现本接口；留给需要自提交的平台/后端。
 type CommitCharSuppressor interface {
 	TakeCommitChar(winID uintptr, code uint16) bool
 	ClearSuppressed(winID uintptr)

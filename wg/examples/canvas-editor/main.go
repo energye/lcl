@@ -321,7 +321,7 @@ var demoMeta = doc.Meta{
 		{Name: "textinput.Client.CommitComposing", Type: "func(result string)", Desc: "提交并用结果串顶掉预编辑"},
 		{Name: "textinput.Client.CancelComposing", Type: "func()", Desc: "取消组合"},
 		{Name: "input.TextKeyHandler.Handle", Type: "func(*input.KeyEvent) bool", Desc: "编辑键处理（打字/删除/光标）"},
-		{Name: "Connect/Blur 生命周期", Type: "FocusIn/FocusOut", Desc: "焦点切换自动切文档；失焦取消组合"},
+		{Name: "Focus/Blur 生命周期", Type: "FocusIn/FocusOut", Desc: "焦点切换自动切文档；失焦取消组合"},
 	},
 }
 

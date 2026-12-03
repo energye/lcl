@@ -11,7 +11,6 @@ import (
 
 	"github.com/energye/lcl/wg"
 	"github.com/energye/lcl/wg/geom"
-	"github.com/energye/lcl/wg/host"
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/scene"
 	"github.com/energye/lcl/wg/widgets"
@@ -69,10 +68,14 @@ func (r *formRig) focus(n *input.FocusNode) {
 }
 
 func (r *formRig) ime(text string) {
-	r.c.IME().Handle(host.IMFEvent{Kind: host.IMFStartComposition})
-	r.c.IME().Handle(host.IMFEvent{Kind: host.IMFUpdateComposition, Text: text, Cursor: int32(len([]rune(text)))})
-	r.c.IME().Handle(host.IMFEvent{Kind: host.IMFResult, Text: text})
-	r.c.IME().Handle(host.IMFEvent{Kind: host.IMFEndComposition})
+	m := r.c.FakeIME()
+	if m == nil {
+		return
+	}
+	if fb := m.Binding(0); fb != nil {
+		fb.Compose(text)
+		fb.Commit(text)
+	}
 }
 
 // clickNode 按节点的根空间包围盒中心投递一次真实点击。

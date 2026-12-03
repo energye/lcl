@@ -12,8 +12,8 @@ import (
 //
 // 分工（04-UI-INTERACTION.md §B7.1）：
 //   - TextEditor 是**模型**：文本、选区、组合串、撤销；
-//   - TextInputConnection 是**平台连接**：host 实现，把编辑状态告诉 IME；
-//   - TextInputClient 是平台回调进来的**接口**（本文件由 TextEditor 实现）。
+//   - 平台连接由 wg/textinput 的 Client/Method 承担（本包只提供
+//     TextInputClientOf 适配）；TextEditor 不再持有平台对象。
 //
 // 偏移单位统一用 **rune**，不是 UTF-16 码元、也不是字节：
 //   - 字节偏移在中文/emoji 上会把一个字符切成两半（切出无效 UTF-8）；
@@ -170,20 +170,6 @@ type EditStats struct {
 	Selections int
 }
 
-// TextInputConnection 是编辑模型与平台键盘/输入法之间的连接。
-//
-// 由 host 实现（Windows 下最终落到 imm32）。单独抽出来是为了让
-// 无窗口自检能用一个假的 connection 跑完整编辑流程——IME 行为没法在
-// CI 里点出来，但"编辑模型对组合串的处理"完全可以。
-type TextInputConnection interface {
-	// SetEditingState 告诉平台当前文本与选区（决定候选框与光标）。
-	SetEditingState(v EditingValue)
-	// SetClientRect 告诉平台光标矩形（候选框贴着光标，§B7.1）。
-	SetClientRect(r geom.Rect)
-	// Close 断开（提交或取消组合串由实现决定，默认提交）。
-	Close()
-}
-
 // TextEditor 是可编辑文本的模型，同时实现 TextInputClient。
 //
 // 为什么模型与控件分离：同一个编辑模型要服务输入框、密码框、富文本的
@@ -191,7 +177,6 @@ type TextInputConnection interface {
 // 而"光标在哪、选区多大、组合串到哪"的规则必须处处一致。
 type TextEditor struct {
 	value     EditingValue
-	conn      TextInputConnection
 	multiline bool
 
 	undo  []EditingValue
@@ -221,53 +206,11 @@ func (e *TextEditor) Value() EditingValue { return e.value }
 // Stats 返回统计。
 func (e *TextEditor) Stats() EditStats { return e.stats }
 
-// Connected 表示是否已接上平台键盘。
-func (e *TextEditor) Connected() bool { return e.conn != nil }
-
-// ── 连接生命周期 ────────────────────────────────────────────────────
-
-// Connect 接上平台连接（焦点进入）：立刻同步一次编辑状态与光标矩形。
-func (e *TextEditor) Connect(c TextInputConnection) {
-	if c == nil || e.conn == c {
-		return
-	}
-	if e.conn != nil {
-		e.conn.Close()
-	}
-	e.conn = c
-	e.sync()
-}
-
-// Disconnect 断开（焦点离开）：先提交组合串再关连接。
-//
-// 顺序不能反：先关连接的话，IME 会把未提交的组合串丢掉，
-// 用户打了一半的拼音就凭空消失。
-func (e *TextEditor) Disconnect() {
-	if e.conn == nil {
-		return
-	}
-	e.CommitComposing()
-	e.conn.Close()
-	e.conn = nil
-}
-
-// sync 把状态推给平台。
-func (e *TextEditor) sync() {
-	if e.conn == nil {
-		return
-	}
-	e.conn.SetEditingState(e.value)
-	if e.CursorRect != nil {
-		e.conn.SetClientRect(e.CursorRect(e.value))
-	}
-}
-
-// changed 通知外部并同步平台。
+// changed 通知外部。
 func (e *TextEditor) changed() {
 	if e.OnChanged != nil {
 		e.OnChanged(e.value)
 	}
-	e.sync()
 }
 
 // pushUndo 记录撤销点。

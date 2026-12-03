@@ -5,6 +5,7 @@ import (
 
 	"github.com/energye/lcl/wg/host"
 	"github.com/energye/lcl/wg/input"
+	"github.com/energye/lcl/wg/textinput"
 )
 
 // 本文件是 M3 到期契约的断言实现。
@@ -111,10 +112,12 @@ func assertTextKeySeparation() error {
 
 	// ⑧ 中文上屏：组合串必须被汉字顶掉，且不残留拼音。
 	e2 := input.NewTextEditor(false)
-	br := host.NewIMEBridge(e2)
-	br.Handle(host.IMFEvent{Kind: host.IMFStartComposition})
-	br.Handle(host.IMFEvent{Kind: host.IMFUpdateComposition, Text: "zhong"})
-	br.Handle(host.IMFEvent{Kind: host.IMFResult, Text: "中"})
+	m := textinput.NewFakeMethod()
+	svc := textinput.NewService(nil, m)
+	sess, _ := svc.Attach(1)
+	sess.Focus(input.TextInputClientOf(e2), textinput.InputText)
+	m.Binding(1).Compose("zhong")
+	m.Binding(1).Commit("中")
 	if e2.Value().Text != "中" || e2.Value().Composing.Start != 0 {
 		return fmt.Errorf("IME 上屏结果 = %q 组合区 = %+v", e2.Value().Text, e2.Value().Composing)
 	}

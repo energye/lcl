@@ -88,6 +88,12 @@ func (silentLogger) Printf(string, ...interface{}) {}
 
 var defaultFamilies = []string{
 	"Microsoft YaHei UI",
+	// 雅黑别名（英文 + 中文系统本地化族名）：Win7 中文系统的 UI 字体族名
+	// 是本地化写法/无 UI 变体，只认 "Microsoft YaHei UI" 会在 Win7 上解析
+	// 失败 → 拉丁落 Segoe UI、CJK 逐字回退到别的字体，一行文字混排两种
+	// 字体。别名保证任一路径都命中雅黑本体（其自带拉丁字形）。
+	"Microsoft YaHei",
+	"微软雅黑",
 	"Segoe UI",
 	"Noto Sans CJK SC",
 	"Noto Sans",

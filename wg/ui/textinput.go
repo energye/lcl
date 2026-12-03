@@ -8,9 +8,9 @@ import (
 
 // TextInputConnector 是容器级文本输入入口（BuildContext.TextInput）。
 //
-// 任意具备编辑语义的渲染组件用它接入平台输入法；与 widgets.Input 的
-// SetTextEditor 并存（后者是迁移期旧路径）。Focus/Blur/SetCaret 都必须在
-// UI 线程调用；SetCaret 的 owner 语义与 ReportIMECaret 相同（按登记者归属）。
+// 任意具备编辑语义的渲染组件用它接入平台输入法（widgets.Input 与自绘样板
+// 均走此入口）。Focus/Blur/SetCaret 都必须在 UI 线程调用；SetCaret 的
+// owner 语义与 ReportIMECaret 相同（按登记者归属）。
 type TextInputConnector interface {
 	// Focus 让 client 接管本窗口的输入法会话（自动失焦旧 client）。
 	Focus(c textinput.Client, t textinput.InputType)

@@ -1,6 +1,9 @@
 package textinput
 
-import "unicode/utf8"
+import (
+	"unicode/utf16"
+	"unicode/utf8"
+)
 
 // TextRange 是文本区间（rune 偏移，Start ≤ End）。
 type TextRange struct {
@@ -90,6 +93,35 @@ func (v EditValue) Normalized() EditValue {
 	v.Selection = v.Selection.Clamp(n)
 	v.Composing = v.Composing.Clamp(n)
 	return v
+}
+
+// UTF16Len 返回 s 的 UTF-16 码元数（平台边界换算用）。
+func UTF16Len(s string) int32 { return int32(len(utf16.Encode([]rune(s)))) }
+
+// UTF16CursorToRune 把 UTF-16 码元偏移换算成 rune 偏移（Windows IME 光标）。
+// fixed 表示确实发生了换算差异（代理对存在）。
+func UTF16CursorToRune(s string, u16 int32) (int32, bool) {
+	if u16 <= 0 {
+		return 0, false
+	}
+	units := UTF16Len(s)
+	if u16 >= units {
+		r := int32(utf8.RuneCountInString(s))
+		return r, r != u16
+	}
+	var runes, used int32
+	for _, ch := range s {
+		w := int32(1)
+		if ch > 0xFFFF {
+			w = 2
+		}
+		if used+w > u16 {
+			break
+		}
+		used += w
+		runes++
+	}
+	return runes, runes != u16
 }
 
 // InputType 是编辑语义类型（进协议，各平台映射为 IME 能力/限制）。

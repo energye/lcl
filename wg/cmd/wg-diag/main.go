@@ -46,6 +46,7 @@ func main() {
 		idleF     = flag.Bool("idle", false, "1000 节点静止 0 帧（C14 门禁）")
 		keysF     = flag.Bool("keyselftest", false, "14 项文本/按键分离断言（C28；中文上屏）")
 		formF     = flag.Bool("formtest", false, "7 项表单页 demo 门禁（零 lcl / 中文上屏 / Tab / Tooltip）")
+		textProbe = flag.String("textprobe", "", "逐字形掩版诊断（三级回退）；空串=内置样例")
 		migF      = flag.Bool("migrationtest", false, "7 项示例迁移门禁（三场景出帧 / compat / 零 lcl）")
 		showCtr   = flag.Bool("contracts", false, "打印契约表")
 		headless  = flag.Bool("headless", false, "无窗口确定性出帧")
@@ -424,6 +425,21 @@ func main() {
 		if err != nil || !res.OK() {
 			fmt.Fprintln(os.Stderr, "formtest 门禁未通过（M3 表单页 demo）")
 			exit = 1
+		}
+	}
+
+	{
+		tpSet := false
+		flag.Visit(func(f *flag.Flag) {
+			if f.Name == "textprobe" {
+				tpSet = true
+			}
+		})
+		if tpSet {
+			ran = true
+			if diag.TextProbe(*textProbe) != 0 {
+				exit = 1
+			}
 		}
 	}
 

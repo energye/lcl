@@ -8,6 +8,7 @@ import (
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/scene"
 	"github.com/energye/lcl/wg/text"
+	"github.com/energye/lcl/wg/textinput"
 	"github.com/energye/lcl/wg/theme"
 	"github.com/energye/lcl/wg/ui"
 )
@@ -56,6 +57,8 @@ type Input struct {
 	Placeholder string
 	Value       string
 	Multiline   bool
+	// Password 启用密码语义：平台后端禁用 IME，显示由调用方掩码。
+	Password    bool
 	Disabled    bool
 	Variant     InputVariant
 	Status      InputStatus
@@ -112,6 +115,17 @@ func NewInput(placeholder string) *Input {
 func (w *Input) Editor() *input.TextEditor {
 	w.ensureEditor()
 	return w.editor
+}
+
+// inputType 返回给平台的输入类型。
+func (w *Input) inputType() textinput.InputType {
+	if w.Password {
+		return textinput.InputPassword
+	}
+	if w.Multiline {
+		return textinput.InputMultiline
+	}
+	return textinput.InputText
 }
 
 // Composing 报告当前是否处于 IME 组合态（组合串未提交）。
@@ -548,12 +562,14 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 			return ctx.Focus != nil && ctx.Focus.HandleKey(ev)
 		},
 		Focus: func(ev *input.FocusEvent) bool {
-			if ev.Kind == input.FocusIn {
-				if ctx.SetTextEditor != nil {
-					ctx.SetTextEditor(e)
+			if ctx.TextInput != nil {
+				client := input.TextInputClientOf(e)
+				if ev.Kind == input.FocusIn {
+					ctx.TextInput.Focus(client, w.inputType())
+				} else {
+					ctx.TextInput.Blur(client)
+					ctx.TextInput.SetCaret(w, nil, geom.Rect{})
 				}
-			} else if ctx.SetTextEditor != nil {
-				ctx.SetTextEditor(nil)
 			}
 			w.MarkDirty() // 焦点框变化需要重绘
 			return true
@@ -568,8 +584,8 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 			// 首次点击即绑定文本编辑器（IME）：不能只靠 FocusIn 回调——
 			// 真实窗里聚焦触发的重建与 FocusIn 时序存在错位，首次点击可能
 			// 只聚焦未绑定编辑器，表现为"点一次不能输入、要再点一次"。
-			if ctx.SetTextEditor != nil {
-				ctx.SetTextEditor(e)
+			if ctx.TextInput != nil {
+				ctx.TextInput.Focus(input.TextInputClientOf(e), w.inputType())
 			}
 			// 点击定位光标：仅当 root==输入框本体（无 addon/字数行）时
 			// ev.Pos 才相对输入框；多行暂不支持按行定位。

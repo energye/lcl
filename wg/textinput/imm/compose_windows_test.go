@@ -4,6 +4,7 @@ package imm
 
 import (
 	"testing"
+	"time"
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/textinput"
@@ -91,9 +92,7 @@ func newBinding(t *testing.T) *binding {
 }
 
 func feedUpdate(b *binding, text string) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.updateLocked(text, runeLen(text))
+	b.update(text)
 }
 
 func TestComposeCommitSequence(t *testing.T) {
@@ -109,17 +108,24 @@ func TestComposeCommitSequence(t *testing.T) {
 	if c.v.Text != "nihao" {
 		t.Fatalf("text = %q", c.v.Text)
 	}
-	b.mu.Lock()
-	b.commitLocked("你好")
-	b.mu.Unlock()
-	if c.v.Text != "你好" || !c.v.Composing.IsEmpty() {
-		t.Fatalf("commit text=%q composing=%v", c.v.Text, c.v.Composing)
+	// 结果串只观测：撤掉预编辑，不插入文本（上屏由系统 WM_CHAR 落定，
+	// 与 canvas_ime 基线一致；自己提交会与补发字符叠加成"你好你好"）。
+	b.result("你好")
+	if c.v.Text != "" || !c.v.Composing.IsEmpty() {
+		t.Fatalf("result 后预编辑应撤掉且不插入文本: text=%q composing=%v", c.v.Text, c.v.Composing)
 	}
-	if !b.takeCommitChar('你') || !b.takeCommitChar('好') {
-		t.Fatal("补发抑制队列未命中")
+	c.InsertText("你好") // 模拟系统补发的 WM_CHAR
+	if c.v.Text != "你好" {
+		t.Fatalf("字符上屏后 text=%q", c.v.Text)
 	}
-	if b.takeCommitChar('x') {
-		t.Fatal("空队列不应命中")
+	// 重复的结果串不得再产生任何文本（Win7 可能同会话重发）。
+	b.result("你好")
+	if c.v.Text != "你好" {
+		t.Fatalf("重复 result 污染文本: %q", c.v.Text)
+	}
+	b.end()
+	if c.v.Text != "你好" {
+		t.Fatalf("end 后 text=%q", c.v.Text)
 	}
 }
 
@@ -158,5 +164,55 @@ func TestPasswordIgnoresComposition(t *testing.T) {
 	feedUpdate(b, "ni")
 	if !c.v.Composing.IsEmpty() {
 		t.Fatal("密码框不应产生组合")
+	}
+}
+
+// reentrantClient 在组合/提交回调里模拟容器行为：Client 编辑会同步触发
+// 会话 SetCaret（Win7 死锁栈的真实成因）。
+type reentrantClient struct {
+	*testClient
+	onCompose func()
+	onCommit  func()
+}
+
+func (c *reentrantClient) SetComposingRegion(r textinput.TextRange, s string, style textinput.CompositionStyle) {
+	c.testClient.SetComposingRegion(r, s, style)
+	if c.onCompose != nil {
+		c.onCompose()
+	}
+}
+
+func (c *reentrantClient) CancelComposing() {
+	c.testClient.CancelComposing()
+	if c.onCommit != nil {
+		c.onCommit()
+	}
+}
+
+// TestSetCaretReentrantDuringComposition 守住 Win7 死锁回归：组合回调内
+// 重入 SetCaret 不得自死锁（binding 不得跨 Client 调用持锁）。
+func TestSetCaretReentrantDuringComposition(t *testing.T) {
+	b := newBinding(t)
+	rc := &reentrantClient{testClient: newTestClient("", 0)}
+	rc.onCompose = func() { b.SetCaret(geom.RectXYWH(0, 0, 2, 16)) }
+	rc.onCommit = func() { b.SetCaret(geom.RectXYWH(8, 0, 2, 16)) }
+	b.Focus(rc, textinput.InputText)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		b.start()
+		b.update("ni")
+		b.update("nihao")
+		b.result("你好") // 撤预编辑（CancelComposing 回调内重入 SetCaret）
+		rc.InsertText("你好")
+		b.end()
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("组合回调内重入 SetCaret 死锁")
+	}
+	if rc.v.Text != "你好" || !rc.v.Composing.IsEmpty() {
+		t.Fatalf("文本=%q composing=%v", rc.v.Text, rc.v.Composing)
 	}
 }

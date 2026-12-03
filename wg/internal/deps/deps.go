@@ -137,7 +137,7 @@ var rules = map[string]ruleSet{
 	// widgets 需要 text 排版文本标签（Label/Input 的占位符与选区几何），
 	// 以及 overlay 的浮层入口（Tooltip/Popover）；render 用于 CustomPaintNode
 	// 录制图形（Spin/图表），与 ui 层同级放行；不得碰 GDI 句柄。
-	"widgets": {allow: set("geom", "input", "overlay", "render", "scene", "text", "theme", "ui")},
+	"widgets": {allow: set("geom", "input", "overlay", "render", "scene", "text", "textinput", "theme", "ui")},
 	// widgets/chart 与 widgets 同级：图表也是组件，只多一层数据映射。
 	// input 用于图表指针悬停交互（BarChart/PieChart 的 hover 高亮/取值提示）。
 	"widgets/chart": {allow: set("geom", "input", "render", "scene", "text", "theme", "ui")},
@@ -162,7 +162,7 @@ var rules = map[string]ruleSet{
 		// 因此放行 internal/deps（同模块的静态分析工具，无运行时副作用）。
 		allow: set("geom", "frame", "raster", "raster/software", "raster/gdi", "raster/textdraw",
 			"host", "render", "scene", "composite",
-			"input", "overlay", "ui", "theme", "text", "internal/deps"),
+			"input", "overlay", "textinput", "ui", "theme", "text", "internal/deps"),
 	},
 	"internal":      {allowAll: true, allowUnsafe: true},
 	"internal/deps": {allowAll: true},

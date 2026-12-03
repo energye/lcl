@@ -10,6 +10,7 @@ import (
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/render"
 	"github.com/energye/lcl/wg/scene"
+	"github.com/energye/lcl/wg/textinput"
 )
 
 // ── --keyselftest（C28）─────────────────────────────────────────────
@@ -69,7 +70,9 @@ type keyRig struct {
 	disp   *input.Dispatcher
 	editor *input.TextEditor
 	keys   *input.TextKeyHandler
-	ime    *host.IMEBridge
+	tiSvc  *textinput.Service
+	tiFake *textinput.FakeMethod
+	tiSess *textinput.Session
 	acts   []input.Action
 }
 
@@ -109,7 +112,10 @@ func newKeyRig(multiline bool) *keyRig {
 	r.router = host.NewRouter(r.norm, r.sink)
 	r.editor = input.NewTextEditor(multiline)
 	r.keys = input.NewTextKeyHandler(r.editor)
-	r.ime = host.NewIMEBridge(r.editor)
+	r.tiFake = textinput.NewFakeMethod()
+	r.tiSvc = textinput.NewService(nil, r.tiFake)
+	r.tiSess, _ = r.tiSvc.Attach(1)
+	r.tiSess.Focus(input.TextInputClientOf(r.editor), textinput.InputText)
 	r.editor.OnAction = func(a input.Action) { r.acts = append(r.acts, a) }
 	r.disp.Set(btn, input.Handler{
 		Key: func(e *input.KeyEvent) bool { return r.keys.Handle(e) },
@@ -117,6 +123,9 @@ func newKeyRig(multiline bool) *keyRig {
 	})
 	return r
 }
+
+// fb 返回 fake 输入后端的窗口绑定（IME 用例注入组合/提交）。
+func (r *keyRig) fb() *textinput.FakeBinding { return r.tiFake.Binding(1) }
 
 func (r *keyRig) text(s string, ms int) *keyRig {
 	r.router.Handle(host.Message{Msg: kChar, WParam: uintptr([]rune(s)[0]), Time: kAt(ms)})
@@ -273,9 +282,8 @@ func caseKeyDeleteRune() (string, error) {
 func caseKeySelectAllReplace() (string, error) {
 	r := newKeyRig(false).text("a", 0).text("b", 16).mod(input.ModControl).key(kKeyDn, vkA, 32)
 	r.mod(0)
-	r.ime.Handle(host.IMFEvent{Kind: host.IMFStartComposition, Time: kAt(48)})
-	r.ime.Handle(host.IMFEvent{Kind: host.IMFUpdateComposition, Text: "hao", Time: kAt(64)})
-	r.ime.Handle(host.IMFEvent{Kind: host.IMFResult, Text: "好", Time: kAt(80)})
+	r.fb().Compose("hao")
+	r.fb().Commit("好")
 	got := fmt.Sprintf("text=%q", r.editor.Value().Text)
 	if r.editor.Value().Text != "好" {
 		return got, errors.New("全选后 IME 上屏未替换整段")
@@ -316,11 +324,9 @@ func caseKeyTabNoInsert() (string, error) {
 
 func caseKeyIMEChinese() (string, error) {
 	r := newKeyRig(false).text("你", 0)
-	r.ime.Handle(host.IMFEvent{Kind: host.IMFStartComposition, Time: kAt(16)})
-	r.ime.Handle(host.IMFEvent{Kind: host.IMFUpdateComposition, Text: "zhong", Cursor: 5, Time: kAt(32)})
+	r.fb().Compose("zhong")
 	mid := r.editor.Value().Text
-	r.ime.Handle(host.IMFEvent{Kind: host.IMFResult, Text: "中", Time: kAt(48)})
-	r.ime.Handle(host.IMFEvent{Kind: host.IMFEndComposition, Time: kAt(64)})
+	r.fb().Commit("中")
 	got := fmt.Sprintf("during=%q after=%q", mid, r.editor.Value().Text)
 	if mid != "你zhong" {
 		return got, errors.New("组合串未进入预编辑区")
@@ -333,10 +339,9 @@ func caseKeyIMEChinese() (string, error) {
 
 func caseKeyIMECancel() (string, error) {
 	r := newKeyRig(false).text("你", 0)
-	r.ime.Handle(host.IMFEvent{Kind: host.IMFStartComposition, Time: kAt(16)})
-	r.ime.Handle(host.IMFEvent{Kind: host.IMFUpdateComposition, Text: "zh", Cursor: 2, Time: kAt(32)})
-	r.ime.Handle(host.IMFEvent{Kind: host.IMFEndComposition, Time: kAt(48)})
-	got := fmt.Sprintf("text=%q cancels=%d", r.editor.Value().Text, r.ime.Stats().Cancels)
+	r.fb().Compose("zh")
+	r.tiSess.Blur()
+	got := fmt.Sprintf("text=%q", r.editor.Value().Text)
 	if r.editor.Value().Text != "你" {
 		return got, errors.New("取消组合后残留拼音")
 	}

@@ -8,6 +8,7 @@ import (
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/scene"
 	"github.com/energye/lcl/wg/text"
+	"github.com/energye/lcl/wg/textinput"
 	"github.com/energye/lcl/wg/ui"
 )
 
@@ -202,12 +203,13 @@ func (w *InputNumber) Build(ctx *ui.BuildContext) *scene.Node {
 			return ctx.Focus != nil && ctx.Focus.HandleKey(ev)
 		},
 		Focus: func(ev *input.FocusEvent) bool {
-			if ev.Kind == input.FocusIn {
-				if ctx.SetTextEditor != nil {
-					ctx.SetTextEditor(e)
+			if ctx.TextInput != nil {
+				client := input.TextInputClientOf(e)
+				if ev.Kind == input.FocusIn {
+					ctx.TextInput.Focus(client, textinput.InputNumber)
+				} else {
+					ctx.TextInput.Blur(client)
 				}
-			} else if ctx.SetTextEditor != nil {
-				ctx.SetTextEditor(nil)
 			}
 			w.MarkDirty()
 			return true

@@ -51,7 +51,7 @@ var demoMeta = doc.Meta{
 	API: []doc.APIRow{
 		{Name: "TextEditor.SetComposingRegion", Type: "func(start, end int, text string)", Desc: "组合串区间（rune 偏移）"},
 		{Name: "CommitComposingWith", Type: "func(result string)", Desc: "提交组合串并替换选区"},
-		{Name: "c.IME().Handle", Type: "host.IMFEvent", Desc: "平台 IME 事件入口（Start/Update/Result/End）"},
+		{Name: "input.TextInputClientOf", Type: "func(*TextEditor) textinput.Client", Desc: "编辑模型接入平台 IME 的公开适配"},
 		{Name: "CursorRect", Type: "func() geom.Rect", Desc: "候选框定位（当前为整个输入框矩形）"},
 	},
 }
