@@ -384,10 +384,20 @@ type Node struct {
 	// 因为录制流是一段），但如果脏区也按冒泡算，改一个 8px 方块就会得到
 	// 整屏脏区——局部重绘等于没做。DirtyRect 只认 selfDirty。
 	selfDirty bool
+	// damageRects 记录节点**移动前**旧位置的根空间矩形。
+	//
+	// DirtyRect/ContentDirtyRects 按当前 bounds 算脏区，paint-only 移动
+	// （SetOffsetPaint/SetStackPositionPaint/SetMarginPaint）若不记录旧
+	// 位置，旧像素不会被重画——输入框插入符跨行移动留残影的根因。
+	damageRects []geom.Rect
 	// onInvalidate 只在根节点上生效：子树任何层级变脏都会调到它。
 	onInvalidate func()
 	// layoutBoundary 表示本节点是布局边界：约束不变时其子树不重排。
 	layoutBoundary bool
+	// scrollPaintContent：滚动节点的内容可在纯滚动帧中重绘（行虚拟化列表）。
+	// 置位后 PureScrollDelta 允许其后代 selfDirty，由容器把它们的脏矩形
+	// 与新暴露条带一起重画。
+	scrollPaintContent bool
 	// laidOut 表示布局已算过；lastConstraints 是上次的输入，用于命中缓存。
 	laidOut         bool
 	lastConstraints Constraints
@@ -802,6 +812,7 @@ func (n *Node) ClearDirty() {
 	n.needsPaint = false
 	n.needsComposite = false
 	n.selfDirty = false
+	n.damageRects = n.damageRects[:0]
 }
 
 // ClearDirtyTree 递归清脏标记。
@@ -872,17 +883,23 @@ func (n *Node) AnyDirty() Dirty {
 // 布局脏的帧调用方应该整屏重画，不要用这个并集。
 func (n *Node) DirtyRect() geom.Rect {
 	var out geom.Rect
+	union := func(r geom.Rect) {
+		if r.IsEmpty() {
+			return
+		}
+		if out.IsEmpty() {
+			out = r
+		} else {
+			out = out.Union(r)
+		}
+	}
 	var walk func(*Node)
 	walk = func(x *Node) {
 		if x.selfDirty {
-			r := x.BoundsInRoot()
-			if !r.IsEmpty() {
-				if out.IsEmpty() {
-					out = r
-				} else {
-					out = out.Union(r)
-				}
-			}
+			union(x.BoundsInRoot())
+		}
+		for _, dr := range x.damageRects {
+			union(dr)
 		}
 		for _, c := range x.children {
 			walk(c)
@@ -999,12 +1016,40 @@ func (n *Node) SetMargin(ins geom.Insets) *Node {
 	return n
 }
 
+// recordMoveDamage 在移动节点前抓拍旧位置的根空间矩形。
+//
+// 只服务于 paint-only 移动路径：这些路径不跑布局、不改树结构，帧末脏区
+// 是按节点**当前** bounds 收集的，旧位置若不显式记账就是永久残影。
+func (n *Node) recordMoveDamage() {
+	if !n.visible || !n.laidOut || n.size.W <= 0 || n.size.H <= 0 {
+		return
+	}
+	r := n.BoundsInRoot().RoundOut()
+	if r.IsEmpty() {
+		return
+	}
+	for _, old := range n.damageRects {
+		if old == r {
+			return
+		}
+	}
+	n.damageRects = append(n.damageRects, r)
+	if len(n.damageRects) > 16 {
+		u := n.damageRects[0]
+		for _, q := range n.damageRects[1:] {
+			u = u.Union(q)
+		}
+		n.damageRects = append(n.damageRects[:0], u)
+	}
+}
+
 // SetMarginPaint 设置外边距并只标绘制脏。
 //
 // 只用于父级尺寸固定、外距变化不影响兄弟布局的场景（输入框横向滚动）。
 // 调用方必须同时 SetOffsetPaint 把节点当前偏移改到位：没有布局趟，
 // margin 自己要等下一次布局才会转成 offset。
 func (n *Node) SetMarginPaint(ins geom.Insets) *Node {
+	n.recordMoveDamage()
 	n.margin = ins
 	n.MarkNeedsPaint()
 	return n
@@ -1015,6 +1060,7 @@ func (n *Node) SetMarginPaint(ins geom.Insets) *Node {
 // 布局器下一次运行仍会按 margin/position 重新定位；本方法只负责让
 // 当前帧的像素与命中测试立刻用上新位置（文本内滚动、光标移动）。
 func (n *Node) SetOffsetPaint(p geom.Point) *Node {
+	n.recordMoveDamage()
 	n.offset = p
 	n.MarkNeedsPaint()
 	return n
@@ -1025,6 +1071,7 @@ func (n *Node) SetOffsetPaint(p geom.Point) *Node {
 // 与 SetStackPosition 的差别只是不冒泡布局脏。适用条件：父级尺寸固定，
 // 本节点尺寸不参与父布局（光标条、被固定框包住的文本）。
 func (n *Node) SetStackPositionPaint(p geom.Point) *Node {
+	n.recordMoveDamage()
 	n.position = p
 	n.positioned = true
 	if n.parent != nil {
@@ -1136,6 +1183,12 @@ func (n *Node) SetRepaintBoundary(v bool) *Node {
 	return n
 }
 
+// SetScrollPaintContent 声明滚动内容允许在纯滚动帧中重绘（虚拟化列表）。
+func (n *Node) SetScrollPaintContent(v bool) *Node { n.scrollPaintContent = v; return n }
+
+// ScrollPaintContent 报告该声明。
+func (n *Node) ScrollPaintContent() bool { return n.scrollPaintContent }
+
 // SetLayoutBoundary 显式声明布局边界（约束不变时子树不重排）。
 func (n *Node) SetLayoutBoundary(v bool) *Node { n.layoutBoundary = v; return n }
 
@@ -1200,32 +1253,41 @@ func (n *Node) ScrollAxis() Axis { return n.axis }
 // 新暴露边条，而不整视口重画。任何布局脏、结构脏或其它节点变脏都返回
 // ok=false（退回全量重画，宁可不省也不能花屏）。
 func (n *Node) PureScrollDelta() (scroller *Node, delta int, ok bool) {
-	if n == nil || n.needsLayout {
+	if n == nil {
 		return nil, 0, false
 	}
 	var scrolls []*Node
+	var layoutDirty []*Node
 	var otherDirty bool
 	var walk func(*Node)
 	walk = func(x *Node) {
 		if otherDirty {
 			return
 		}
-		// 滚动条子树内的布局脏（滑块 SetStackPosition 挪位）不影响内容平移：
-		// 滑块本就是重画条带的一部分，不算"其它脏源"（否则滚轮滚动因滑块
-		// 布局脏被拒 blit → 整视口重画，app 滚动 26ms 的根源）。
+		// 滚动条子树内的布局脏（滑块挪位）属于重画条带自身，不算其它脏源。
 		if x.needsLayout && !x.underScrollBar() {
-			otherDirty = true
-			return
+			layoutDirty = append(layoutDirty, x)
 		}
 		if x.kind == KindScroll && x.hasRendered {
 			if d := x.scrollOffset - x.renderedScroll; d != 0 {
 				scrolls = append(scrolls, x)
 			}
 		}
-		// selfDirty 只允许出现在滚动节点或滚动条子树上；其余一律拒绝。
+		// selfDirty 只允许出现在滚动节点、滚动条子树，或声明了
+		// scrollPaintContent 的滚动内容里（虚拟化行列表：新暴露行在纯滚动
+		// 帧内重绘，容器把它们并入边条重画）。
 		if x.selfDirty && x.kind != KindScroll && !x.underScrollBar() {
-			otherDirty = true
-			return
+			allow := false
+			for p := x.parent; p != nil; p = p.parent {
+				if p.kind == KindScroll && p.hasRendered && p.scrollPaintContent {
+					allow = true
+					break
+				}
+			}
+			if !allow {
+				otherDirty = true
+				return
+			}
 		}
 		for _, c := range x.children {
 			walk(c)
@@ -1236,6 +1298,14 @@ func (n *Node) PureScrollDelta() (scroller *Node, delta int, ok bool) {
 		return nil, 0, false
 	}
 	s := scrolls[0]
+	// 布局脏只允许来自滚动节点自身及其祖先（Scroll 偏移是布局操作，
+	// 脏标记会沿父链冒泡；这些祖先只会原样摆放滚动节点，不影响像素平移）。
+	for _, ld := range layoutDirty {
+		if ld == s || isAncestorOf(ld, s) || (s.scrollPaintContent && isAncestorOf(s, ld)) {
+			continue
+		}
+		return nil, 0, false
+	}
 	d := s.scrollOffset - s.renderedScroll
 	di := int(d)
 	if di == 0 || float32(di) != d {
@@ -1291,12 +1361,13 @@ func (n *Node) SetText(spec TextSpec) *Node {
 // SetTextPaint 更新文本内容并只标绘制脏。
 //
 // 与 SetText 的差别：不冒泡布局脏。适用条件是"文本尺寸变化不影响父/兄弟
-// 布局"——输入框文本层（父框固定尺寸）、固定宽状态栏。调用方必须把父容器
-// 一并标脏：文本变短时旧字形要用父级底色覆盖，否则会留残影。
+// 布局"——输入框文本层（父框固定尺寸）、固定宽状态栏。变短时旧字形区域
+// 由抓拍的旧 bounds 覆盖（damageRects），调用方不必再把父容器标脏。
 func (n *Node) SetTextPaint(spec TextSpec) *Node {
 	if n.kind != KindText {
 		return n
 	}
+	n.recordMoveDamage()
 	s := spec
 	n.text = &s
 	if s.Layout != nil {
@@ -1407,4 +1478,69 @@ func (n *Node) VisibleInTree() bool {
 		}
 	}
 	return true
+}
+
+// isAncestorOf 报告 a 是否为 b 的祖先（含 a==b 的父判断由调用方处理）。
+func isAncestorOf(a, b *Node) bool {
+	for p := b.parent; p != nil; p = p.parent {
+		if p == a {
+			return true
+		}
+	}
+	return false
+}
+
+// ContentDirtyRects 返回滚动节点子树内 selfDirty 节点的根空间矩形
+// （供容器在纯滚动 blit 后把"内容增量"并入重画条带；仅 scrollPaintContent
+// 节点有意义）。
+func (n *Node) ContentDirtyRects() []geom.Rect {
+	var out []geom.Rect
+	var walk func(*Node)
+	walk = func(x *Node) {
+		if x.selfDirty && x.kind != KindScroll {
+			out = append(out, x.BoundsInRoot())
+		}
+		out = append(out, x.damageRects...)
+		for _, c := range x.children {
+			walk(c)
+		}
+	}
+	walk(n)
+	return out
+}
+
+// ScrollBarDirtyRect 返回滚动条子树内变脏节点的根空间矩形并集。
+//
+// 纯滚动 blit 帧用：滑块移动/悬停等滚动条**自身**的像素变化必须进入
+// 重画集合，但滚动视口本体由 blit 负责——不能像 DirtyRect 那样把
+// KindScroll 自身的脏算进来（那会把整个视口判脏，blit 等于没做）。
+func (n *Node) ScrollBarDirtyRect() geom.Rect {
+	var out geom.Rect
+	union := func(r geom.Rect) {
+		if r.IsEmpty() {
+			return
+		}
+		if out.IsEmpty() {
+			out = r
+		} else {
+			out = out.Union(r)
+		}
+	}
+	var walk func(x *Node, under bool)
+	walk = func(x *Node, under bool) {
+		under = under || x.scrollBar
+		if under {
+			if x.selfDirty {
+				union(x.BoundsInRoot())
+			}
+			for _, dr := range x.damageRects {
+				union(dr)
+			}
+		}
+		for _, c := range x.children {
+			walk(c, under)
+		}
+	}
+	walk(n, false)
+	return out
 }

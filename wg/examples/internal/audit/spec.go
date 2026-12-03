@@ -76,10 +76,12 @@ type SpecGiven struct {
 type SpecAction struct {
 	Click     *SpecClick `json:"click,omitempty"`
 	Hover     *SpecClick `json:"hover,omitempty"`
+	Drag      *SpecDrag  `json:"drag,omitempty"`
 	TypeText  string     `json:"typeText,omitempty"`
 	Key       string     `json:"key,omitempty"`
 	Wheel     *float32   `json:"wheel,omitempty"`
 	WheelAxis string     `json:"wheelAxis,omitempty"` // "x"=横向滚轮（Delta.X）
+	WheelAt   *SpecClick `json:"wheelAt,omitempty"`   // 滚轮注入位置（目标内 frac；默认固定点）
 	MoveOut   bool       `json:"moveOut,omitempty"`
 	Wait      int        `json:"wait,omitempty"` // 毫秒（Tooltip 悬停延迟等）
 	// Clear 清空目标输入框（click 聚焦+全选+Delete——Input 值跨 case
@@ -91,6 +93,15 @@ type SpecAction struct {
 type SpecClick struct {
 	Frac   []float32   `json:"frac,omitempty"`
 	Target *SpecTarget `json:"target,omitempty"`
+	// Count 是点击次数（2=双击选词、3=三击选行；默认 1）。
+	Count int `json:"count,omitempty"`
+}
+
+// SpecDrag 在目标锚内从 From 拖到 To（frac 相对目标 bounds）。
+type SpecDrag struct {
+	Target *SpecTarget `json:"target,omitempty"`
+	From   []float32   `json:"from,omitempty"`
+	To     []float32   `json:"to,omitempty"`
 }
 
 // SpecAssertion 是一条断言。
@@ -162,6 +173,7 @@ type specRunner struct {
 
 	start      *image.RGBA // case 起始帧（colorDelta / 往返对照）
 	startOff   float32     // case 起始页面滚动偏移
+	startInner float32     // case 起始"目标最近滚动祖先"偏移（innerScroll 断言）
 	caseBounds geom.Rect   // case target 的初始位置（点击改变文本后的回退锚）
 }
 
@@ -424,6 +436,68 @@ func (r *specRunner) stablePoint(t SpecTarget, frac []float32) (geom.Point, bool
 	return clickPoint(last, frac), true
 }
 
+// clickPointIntoView 返回可注入的点击点：点不在客户区时先滚动。
+//
+// ensureVisible 只要求目标与视口**相交**——满屏高控件（万行 TextArea）
+// 只露一条边就通过，但默认点击点（bounds 中心）可能远在视口外，注入被
+// 容器整体丢弃（droppedInput，textarea 满屏 demo 实证：中心 y≈1500 >
+// 视口 1069）。这里以实际注入点为口径继续滚动到可点击区。
+func (r *specRunner) clickPointIntoView(t SpecTarget, frac []float32) (geom.Point, bool) {
+	vh := r.c.Scene().Size().H
+	injectable := func(p geom.Point) bool { return p.Y >= 8 && p.Y <= vh-8 }
+	p, ok := r.stablePoint(t, frac)
+	if !ok {
+		return geom.Point{}, false
+	}
+	for i := 0; i < 40 && !injectable(p); i++ {
+		n, okN := r.locate(t)
+		if !okN {
+			return geom.Point{}, false
+		}
+		notch := float32(-3) // 负=向下滚（与 injectWheel 注释一致）
+		if p.Y < 8 {
+			notch = 3
+		}
+		x, y, okW := r.wheelPointFor(n)
+		if !okW {
+			return geom.Point{}, false
+		}
+		injectWheel(r.c, x, y, notch)
+		time.Sleep(170 * time.Millisecond)
+		p2, ok2 := r.stablePoint(t, frac)
+		if !ok2 {
+			return geom.Point{}, false
+		}
+		if p2 == p && !injectable(p2) {
+			return geom.Point{}, false // 滚到边界/滚轮被吞，点仍不可达
+		}
+		p = p2
+	}
+	return p, injectable(p)
+}
+
+// wheelPointFor 选一个能让页面滚动的滚轮注入点：尽量贴着目标外沿
+// （上/下 6px），命中链不得包含目标子树——满屏 TextArea 会吞掉落在
+// 自己身上的滚轮，页面就停住了。
+func (r *specRunner) wheelPointFor(avoid *scene.Node) (float32, float32, bool) {
+	vw, vh := r.c.Scene().Size().W, r.c.Scene().Size().H
+	x := vw - 44
+	b := avoid.BoundsInRoot()
+	try := func(y float32) bool {
+		if y < 30 || y > vh-30 {
+			return false
+		}
+		path := input.HitTest(r.c.Scene(), geom.Pt(x, y))
+		return !path.Empty() && !path.Contains(avoid)
+	}
+	for _, y := range []float32{b.Min.Y - 6, b.Max.Y + 6, 60, vh - 60, vh * 0.5} {
+		if try(y) {
+			return x, y, true
+		}
+	}
+	return 0, 0, false
+}
+
 // hoverTarget 注入合成悬停并校验悬停链命中目标；失效时重新定位重试。
 func (r *specRunner) hoverTarget(t SpecTarget, frac []float32) bool {
 	for attempt := 0; attempt < 3; attempt++ {
@@ -580,6 +654,12 @@ func (r *specRunner) runCase(cs SpecCase) {
 	}
 	r.start = grab(r.c)
 	r.startOff = r.scrollOffset()
+	r.startInner = 0
+	if cs.Target != nil {
+		if n, ok := r.locate(*cs.Target); ok {
+			r.startInner = r.nodeScrollOffset(n)
+		}
+	}
 
 	// 操作。
 	for _, act := range cs.When {
@@ -629,21 +709,22 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 				n, ok = r.locate(*t)
 			}
 		}
-		if !ok || !r.inViewport(n) {
-			// 长页多卡：操作序列中途的目标可能滚出视口（case 锚只保证
-			// 首目标可见）。先滚入再定位，滚不进才算失败。
+		if !ok {
+			r.add(caseName, "操作", false, "click 目标不存在："+targetDesc(t))
+			return false
+		}
+		if !r.inViewport(n) {
+			// 长页多卡：操作序列中途的目标可能整体在视口外。先滚入再定位。
 			if !r.ensureVisible(*t) {
 				r.add(caseName, "操作", false, "click 目标不可见："+targetDesc(t))
-				return false
-			}
-			n, ok = r.locate(*t)
-			if !ok {
-				r.add(caseName, "操作", false, "click 目标不存在："+targetDesc(t))
 				return false
 			}
 			// 滚动落定：ensureVisible 用注入滚轮，滚动有惯性/布局延迟，
 			// 立刻取 bounds 可能读到滚动前的旧坐标，点击落到邻居节点上
 			// （input filled 聚焦用例在高负载下点空、占比 0.000 实证）。
+			if n2, ok2 := r.locate(*t); ok2 {
+				n = n2
+			}
 			if !r.inViewport(n) {
 				time.Sleep(200 * time.Millisecond)
 				if n2, ok2 := r.locate(*t); ok2 {
@@ -651,15 +732,64 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 				}
 			}
 		}
-		p, ok := r.stablePoint(*t, a.Click.Frac)
+		// 节点与视口相交不代表点击点可注入：超高控件（满屏 TextArea）
+		// 只露一条边时中心点可能在视口外。以实际注入点为口径滚动。
+		p, ok := r.clickPointIntoView(*t, a.Click.Frac)
 		if !ok {
-			r.add(caseName, "操作", false, "click 目标消失："+targetDesc(t))
+			r.add(caseName, "操作", false, "click 目标点不可达："+targetDesc(t))
 			return false
 		}
-		injectDown(r.c, p.X, p.Y)
-		time.Sleep(60 * time.Millisecond)
-		injectUp(r.c, p.X, p.Y)
+		injectClick(r.c, p.X, p.Y, a.Click.Count)
 		// 点击重建落帧等待（高负载下采样读到旧帧——见 settleFrames 注释）。
+		settleFrames(r.c, 600*time.Millisecond)
+		time.Sleep(120 * time.Millisecond)
+	case a.Drag != nil:
+		t := def
+		if a.Drag.Target != nil {
+			t = a.Drag.Target
+		}
+		if t == nil {
+			r.add(caseName, "操作", false, "drag 缺少目标")
+			return false
+		}
+		if _, ok := r.locate(*t); !ok {
+			deadline := time.Now().Add(2 * time.Second)
+			for time.Now().Before(deadline) {
+				settleFrames(r.c, 300*time.Millisecond)
+				time.Sleep(60 * time.Millisecond)
+				if _, ok = r.locate(*t); ok {
+					break
+				}
+			}
+		}
+		if n, ok := r.locate(*t); !ok {
+			r.add(caseName, "操作", false, "drag 目标不存在："+targetDesc(t))
+			return false
+		} else if !r.inViewport(n) && !r.ensureVisible(*t) {
+			r.add(caseName, "操作", false, "drag 目标不可见："+targetDesc(t))
+			return false
+		}
+		p0, ok := r.clickPointIntoView(*t, a.Drag.From)
+		if !ok {
+			r.add(caseName, "操作", false, "drag 起点不可达："+targetDesc(t))
+			return false
+		}
+		n, ok := r.locate(*t)
+		if !ok {
+			r.add(caseName, "操作", false, "drag 目标消失："+targetDesc(t))
+			return false
+		}
+		p1 := clickPoint(n.BoundsInRoot(), a.Drag.To)
+		injectDown(r.c, p0.X, p0.Y)
+		time.Sleep(40 * time.Millisecond)
+		for k := 1; k <= 3; k++ {
+			f := float32(k) / 4
+			pm := geom.Pt(p0.X+(p1.X-p0.X)*f, p0.Y+(p1.Y-p0.Y)*f)
+			r.c.PushEvent(&input.PointerEvent{Kind: input.PointerMove, Pointer: input.MousePointer,
+				Device: input.DeviceMouse, Buttons: input.ButtonLeft, Pos: pm, PosRoot: pm, Time: time.Now()})
+			time.Sleep(20 * time.Millisecond)
+		}
+		injectUp(r.c, p1.X, p1.Y)
 		settleFrames(r.c, 600*time.Millisecond)
 		time.Sleep(120 * time.Millisecond)
 	case a.Hover != nil:
@@ -762,6 +892,23 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 				Delta: geom.Pt(*a.Wheel, 0),
 				Time:  time.Now(),
 			})
+		} else if a.WheelAt != nil {
+			// 指定位置滚动：内层滚动控件（TextArea）要落在控件视口内，
+			// 否则固定点可能落在页面背景上（滚的是页面）。
+			t := def
+			if a.WheelAt.Target != nil {
+				t = a.WheelAt.Target
+			}
+			if t == nil {
+				r.add(caseName, "操作", false, "wheelAt 缺少目标")
+				return false
+			}
+			p, ok := r.clickPointIntoView(*t, a.WheelAt.Frac)
+			if !ok {
+				r.add(caseName, "操作", false, "wheelAt 目标点不可达："+targetDesc(t))
+				return false
+			}
+			injectWheelAt(r.c, p.X, p.Y, *a.Wheel)
 		} else {
 			injectWheel(r.c, 1035, 400, *a.Wheel)
 		}
@@ -799,6 +946,14 @@ func keyCodeOf(name string) (input.KeyCode, bool) {
 		return input.CodeUp, true
 	case "down":
 		return input.CodeDown, true
+	case "home":
+		return input.CodeHome, true
+	case "end":
+		return input.CodeEnd, true
+	case "pageup":
+		return input.CodePageUp, true
+	case "pagedown":
+		return input.CodePageDown, true
 	}
 	return input.CodeUnknown, false
 }
@@ -924,6 +1079,24 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 			detail = fmt.Sprintf("滚动偏移变化 %.0f，期望 <=%.0f", got, *as.MinDelta)
 		}
 		r.add(caseName, "scroll", pass, detail)
+	case "innerScroll":
+		n, ok := r.locate(*target)
+		if !ok {
+			r.add(caseName, "innerScroll", false, "目标不存在："+targetDesc(target))
+			return
+		}
+		got := r.nodeScrollOffset(n) - r.startInner
+		pass := true
+		detail := fmt.Sprintf("内层滚动偏移变化 %.0f", got)
+		if as.MinDelta != nil {
+			if *as.MinDelta >= 0 {
+				pass = got >= *as.MinDelta
+			} else {
+				pass = got <= *as.MinDelta
+			}
+			detail = fmt.Sprintf("内层滚动偏移变化 %.0f，期望 >=%.0f", got, *as.MinDelta)
+		}
+		r.add(caseName, "innerScroll", pass, detail)
 	case "borderWidth":
 		img := grab(r.c)
 		rect := r.sampleRect(target, as.Frac)
@@ -1637,6 +1810,30 @@ func (r *specRunner) scrollOffset() float32 {
 		return true
 	})
 	return off
+}
+
+// nodeScrollOffset 返回控件"内层滚动"偏移：优先目标子树内的滚动视口
+// （TextArea 等虚拟化控件的行视口），没有则退到最近滚动祖先（页面）。
+//
+// 页面滚动与控件内滚动是两层语义：text 断言会被行缓存节点误导，
+// innerScroll 用偏移变化给出数值证据。
+func (r *specRunner) nodeScrollOffset(n *scene.Node) float32 {
+	var inner *scene.Node
+	n.Walk(func(x *scene.Node) bool {
+		if x.Kind() == scene.KindScroll {
+			inner = x
+		}
+		return true
+	})
+	if inner != nil {
+		return inner.ScrollOffset()
+	}
+	for x := n.Parent(); x != nil; x = x.Parent() {
+		if x.Kind() == scene.KindScroll {
+			return x.ScrollOffset()
+		}
+	}
+	return 0
 }
 
 // sampleRect 计算元素内采样区域（frac 为该元素内的相对矩形，默认整元素）。

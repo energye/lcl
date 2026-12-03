@@ -15,11 +15,11 @@ import (
 //   - 平台连接由 wg/textinput 的 Client/Method 承担（本包只提供
 //     TextInputClientOf 适配）；TextEditor 不再持有平台对象。
 //
-// 偏移单位统一用 **rune**，不是 UTF-16 码元、也不是字节：
-//   - 字节偏移在中文/emoji 上会把一个字符切成两半（切出无效 UTF-8）；
-//   - UTF-16 偏移在 Go 里每一步都要转换，容易漏。
-//   Windows IME 给的是 UTF-16 码元，转换集中在 host/ime_*.go 一处，
-//   上层永远只见 rune 偏移。
+// 偏移单位统一用 **rune**，不是 UTF-16 码元、也不是字节。
+//
+// 存储（M3）：内部走 `TextBuffer`（间隙缓冲 + 行首索引），编辑不做全量
+// `[]rune(text)` 复制；`EditingValue.Text` 是**按需物化**的快照缓存——
+// 大文本（万行级）逐键不承担 O(n) 转换，视口布局按行取文本（TextArea）。
 
 // TextRange 是文本区间（rune 偏移，Start ≤ End）。
 type TextRange struct {
@@ -174,20 +174,52 @@ type EditStats struct {
 	Pastes     int
 }
 
+// editEntry 是一条可逆编辑（补丁式撤销：只为改动区间存前后 rune，
+// 大文本不按整值快照，撤销栈内存与 O(编辑量) 成正比）。
+//
+// 正向（Redo）：删除 [start, start+len(delF)) 后插入 insF；
+// 反向（Undo）：删除 [start, start+len(insF)) 后插入 delB。
+// 普通编辑 delF==delB；IME 提交时 delF=预编辑串、delB=组合开始前被替换的内容。
+type editEntry struct {
+	start       int32
+	delF, delB  []rune
+	insF        []rune
+	selF, compF TextRange
+	selB, compB TextRange
+}
+
+// compSession 记录一次组合会话开始前的状态（提交时生成一条撤销项）。
+type compSession struct {
+	on      bool
+	start   int32
+	removed []rune
+	sel0    TextRange
+	comp0   TextRange
+}
+
 // TextEditor 是可编辑文本的模型，同时实现 TextInputClient。
 //
 // 为什么模型与控件分离：同一个编辑模型要服务输入框、密码框、富文本的
 // 纯文本模式、以及表格内联编辑。把它写进控件里这些场景各要一份，
 // 而"光标在哪、选区多大、组合串到哪"的规则必须处处一致。
 type TextEditor struct {
-	value     EditingValue
+	buf       *TextBuffer
 	multiline bool
 
-	undo []EditingValue
-	redo []EditingValue
+	sel  TextRange
+	comp TextRange
+
+	// 物化缓存：Text 只在需要快照/查询时构建一次，编辑使其失效。
+	cache      string
+	cacheValid bool
+
+	undo []editEntry
+	redo []editEntry
+
+	session compSession
 
 	// anchor/focus 是"扩展选择"的两端：anchor 在普通光标移动/点击时
-	// 重置，Shift+移动只动 focus；value.Selection 恒为两者的归一化区间、
+	// 重置，Shift+移动只动 focus；sel 恒为两者的归一化区间、
 	// 光标方向由 focus 表达（方向影响后续 Shift 的行为）。
 	anchor int32
 	focus  int32
@@ -197,6 +229,9 @@ type TextEditor struct {
 
 	// OnChanged 在每次编辑后调用（含组合串变化）。
 	OnChanged func(EditingValue)
+	// onChangeLite 是低成本变更钩子（不物化全文）：大文本控件（TextArea）
+	// 视口刷新走它；OnChanged 非 nil 时仍会收到完整快照。
+	onChangeLite func()
 	// OnAction 在语义动作发生时调用。
 	OnAction func(Action)
 	// CursorRect 由控件提供（控件局部 DIP）。预留能力：桌面 Windows 后端
@@ -208,28 +243,47 @@ type TextEditor struct {
 
 // NewTextEditor 创建编辑模型。
 func NewTextEditor(multiline bool) *TextEditor {
-	return &TextEditor{multiline: multiline}
+	return &TextEditor{buf: NewTextBuffer(""), multiline: multiline}
 }
 
 // Multiline 表示是否多行。
 func (e *TextEditor) Multiline() bool { return e.multiline }
 
-// Value 返回当前编辑状态。
-func (e *TextEditor) Value() EditingValue { return e.value }
+// Selection/Composing 返回当前选区/组合区间（不物化全文，视口刷新热路径用）。
+func (e *TextEditor) Selection() TextRange { return e.sel }
+func (e *TextEditor) Composing() TextRange { return e.comp }
+
+// Value 返回当前编辑状态（按需物化全文）。
+func (e *TextEditor) Value() EditingValue {
+	if !e.cacheValid {
+		e.cache = e.buf.String()
+		e.cacheValid = true
+	}
+	return EditingValue{Text: e.cache, Selection: e.sel, Composing: e.comp}
+}
 
 // Stats 返回统计。
 func (e *TextEditor) Stats() EditStats { return e.stats }
 
+// invalidate 使物化缓存失效（每次文本变化后调用）。
+func (e *TextEditor) invalidate() { e.cacheValid = false }
+
+// SetChangeLite 设置低成本变更钩子（nil 取消；与 OnChanged 并存）。
+func (e *TextEditor) SetChangeLite(fn func()) { e.onChangeLite = fn }
+
 // changed 通知外部。
 func (e *TextEditor) changed() {
+	if e.onChangeLite != nil {
+		e.onChangeLite()
+	}
 	if e.OnChanged != nil {
-		e.OnChanged(e.value)
+		e.OnChanged(e.Value())
 	}
 }
 
-// pushUndo 记录撤销点；任何新编辑都会丢弃重做栈（标准编辑语义）。
-func (e *TextEditor) pushUndo() {
-	e.undo = append(e.undo, e.value)
+// pushEntry 记录撤销项并清空重做栈（标准编辑语义）。
+func (e *TextEditor) pushEntry(en editEntry) {
+	e.undo = append(e.undo, en)
 	if len(e.undo) > 64 {
 		e.undo = e.undo[1:]
 	}
@@ -241,15 +295,20 @@ func (e *TextEditor) Undo() bool {
 	if len(e.undo) == 0 {
 		return false
 	}
-	cur := e.value
-	e.value = e.undo[len(e.undo)-1]
+	en := e.undo[len(e.undo)-1]
 	e.undo = e.undo[:len(e.undo)-1]
-	e.redo = append(e.redo, cur)
+	// 反向：删 insF、插 delB。
+	e.buf.Delete(en.start, en.start+int32(len(en.insF)))
+	e.buf.Insert(en.start, en.delB)
+	e.sel, e.comp = en.selB, en.compB
+	e.session = compSession{}
+	e.anchor, e.focus = e.sel.End, e.sel.End
+	e.redo = append(e.redo, en)
 	if len(e.redo) > 64 {
 		e.redo = e.redo[1:]
 	}
 	e.stats.Undos++
-	e.anchor, e.focus = e.value.Selection.End, e.value.Selection.End
+	e.invalidate()
 	e.changed()
 	return true
 }
@@ -259,15 +318,20 @@ func (e *TextEditor) Redo() bool {
 	if len(e.redo) == 0 {
 		return false
 	}
-	cur := e.value
-	e.value = e.redo[len(e.redo)-1]
+	en := e.redo[len(e.redo)-1]
 	e.redo = e.redo[:len(e.redo)-1]
-	e.undo = append(e.undo, cur)
+	// 正向：删 delF、插 insF。
+	e.buf.Delete(en.start, en.start+int32(len(en.delF)))
+	e.buf.Insert(en.start, en.insF)
+	e.sel, e.comp = en.selF, en.compF
+	e.session = compSession{}
+	e.anchor, e.focus = e.sel.End, e.sel.End
+	e.undo = append(e.undo, en)
 	if len(e.undo) > 64 {
 		e.undo = e.undo[1:]
 	}
 	e.stats.Redos++
-	e.anchor, e.focus = e.value.Selection.End, e.value.Selection.End
+	e.invalidate()
 	e.changed()
 	return true
 }
@@ -276,11 +340,42 @@ func (e *TextEditor) Redo() bool {
 
 // SetValue 外部赋值（受控输入/初始化）。会清空撤销/重做栈。
 func (e *TextEditor) SetValue(v EditingValue) {
-	e.value = v.normalize()
+	v = v.normalize()
+	e.buf = NewTextBuffer(v.Text)
+	e.sel, e.comp = v.Selection, v.Composing
+	e.cache, e.cacheValid = v.Text, true
+	e.session = compSession{}
 	e.undo = e.undo[:0]
 	e.redo = e.redo[:0]
-	e.anchor, e.focus = e.value.Selection.End, e.value.Selection.End
+	e.anchor, e.focus = e.sel.End, e.sel.End
 	e.changed()
+}
+
+// Truncate 把文本截到前 n 个 rune（MaxLength 溢出用）。
+//
+// 与 SetValue 的区别：不重置选区到行首、不走撤销栈与变更回调——
+// 由控件在编辑回调内独占处理（SetValue 会把光标拉回 0，继续键入变成
+// 倒序插入的实证）。返回是否发生了截断。
+func (e *TextEditor) Truncate(n int32) bool {
+	total := e.buf.Len()
+	if n < 0 {
+		n = 0
+	}
+	if n >= total {
+		return false
+	}
+	e.buf.Delete(n, total)
+	e.sel = e.sel.Clamp(n)
+	e.comp = e.comp.Clamp(n)
+	if e.anchor > n {
+		e.anchor = n
+	}
+	if e.focus > n {
+		e.focus = n
+	}
+	e.session = compSession{}
+	e.invalidate()
+	return true
 }
 
 // SetSelection 设置选区（光标）。
@@ -288,8 +383,8 @@ func (e *TextEditor) SetValue(v EditingValue) {
 // 非空区间按"从 Start 扩到 End"表达（anchor=Start、focus=End）；
 // 点击/键盘普通移动用 RangeAt 重置两端。
 func (e *TextEditor) SetSelection(r TextRange) {
-	r = r.Clamp(e.value.Len())
-	e.value.Selection = r
+	r = r.Clamp(e.buf.Len())
+	e.sel = r
 	if r.IsEmpty() {
 		e.anchor, e.focus = r.Start, r.Start
 	} else {
@@ -301,16 +396,16 @@ func (e *TextEditor) SetSelection(r TextRange) {
 
 // SelectAll 全选。
 func (e *TextEditor) SelectAll() {
-	e.SetSelection(RangeOf(0, e.value.Len()))
+	e.SetSelection(RangeOf(0, e.buf.Len()))
 }
 
 // MoveCursor 移动光标（delta 为 rune 数，clamp 到文本范围）。
 func (e *TextEditor) MoveCursor(delta int32) {
-	c := e.value.Cursor() + delta
+	c := e.sel.End + delta
 	if c < 0 {
 		c = 0
 	}
-	if n := e.value.Len(); c > n {
+	if n := e.buf.Len(); c > n {
 		c = n
 	}
 	e.SetSelection(RangeAt(c))
@@ -320,7 +415,7 @@ func (e *TextEditor) MoveCursor(delta int32) {
 
 // ExtendTo 把选择焦点移到 pos，anchor 保持——Shift+移动、拖选走这条。
 func (e *TextEditor) ExtendTo(pos int32) {
-	n := e.value.Len()
+	n := e.buf.Len()
 	if pos < 0 {
 		pos = 0
 	}
@@ -328,7 +423,7 @@ func (e *TextEditor) ExtendTo(pos int32) {
 		pos = n
 	}
 	e.focus = pos
-	e.value.Selection = RangeOf(e.anchor, e.focus)
+	e.sel = RangeOf(e.anchor, e.focus)
 	e.stats.Selections++
 	e.changed()
 }
@@ -338,21 +433,28 @@ func (e *TextEditor) ExtendCursor(delta int32) { e.ExtendTo(e.focus + delta) }
 
 // ExtendWord 把焦点按词移动（anchor 不动）。
 func (e *TextEditor) ExtendWord(dir int32) {
-	e.ExtendTo(wordBoundary([]rune(e.value.Text), e.focus, dir))
+	start, runes := e.lineRunesAt(e.focus)
+	e.ExtendTo(start + wordBoundary(runes, e.focus-start, dir))
 }
 
 // ExtendHome/ExtendEnd 把焦点扩到文本首/尾。
 func (e *TextEditor) ExtendHome() { e.ExtendTo(0) }
-func (e *TextEditor) ExtendEnd()  { e.ExtendTo(e.value.Len()) }
+func (e *TextEditor) ExtendEnd()  { e.ExtendTo(e.buf.Len()) }
 
 // Anchor 返回扩展选择的固定端（诊断/测试用）。
 func (e *TextEditor) Anchor() int32 { return e.anchor }
 
 // FocusPosition 返回选择焦点（插入符所在端）。
 //
-// 方向回折的选择（focus < anchor）与 Selection.End 不同：编辑器绘制插入符
+// 方向回折的选择（focus < anchor）与 sel.End 不同：编辑器绘制插入符
 // 与上报 IME 光标都必须用焦点端，否则反向选择时光标画在错误一端。
 func (e *TextEditor) FocusPosition() int32 { return e.focus }
+
+// lineRunesAt 返回 off 所在行的行首偏移与该行 runes（词边界不跨行）。
+func (e *TextEditor) lineRunesAt(off int32) (int32, []rune) {
+	line := e.buf.LineOf(off)
+	return e.buf.LineStart(line), e.buf.LineRunes(line)
+}
 
 // wordBoundary 返回从 c 出发按 dir 跨一个词的落点。
 //
@@ -383,6 +485,29 @@ func wordBoundary(runes []rune, c int32, dir int32) int32 {
 	return c
 }
 
+// ── 大文本访问（TextArea 视口布局用）────────────────────────────────
+
+// Len 返回文本 rune 数。
+func (e *TextEditor) Len() int32 { return e.buf.Len() }
+
+// Slice 返回 [r0, r1) 文本。
+func (e *TextEditor) Slice(r0, r1 int32) string { return e.buf.Slice(r0, r1) }
+
+// LineCount 返回行数。
+func (e *TextEditor) LineCount() int32 { return e.buf.LineCount() }
+
+// LineOf 返回偏移所在行号。
+func (e *TextEditor) LineOf(off int32) int32 { return e.buf.LineOf(off) }
+
+// LineStart/LineEnd 返回行首/行尾（不含换行符）偏移。
+func (e *TextEditor) LineStart(line int32) int32 { return e.buf.LineStart(line) }
+func (e *TextEditor) LineEnd(line int32) int32   { return e.buf.LineEnd(line) }
+
+// LineText 返回行文本。
+func (e *TextEditor) LineText(line int32) string {
+	return e.buf.Slice(e.buf.LineStart(line), e.buf.LineEnd(line))
+}
+
 // ── 剪贴板命令（L2 编排，L0 服务由宿主注入）──────────────────────────
 
 func (e *TextEditor) clip() Clipboard {
@@ -395,11 +520,11 @@ func (e *TextEditor) clip() Clipboard {
 // Copy 复制选区文本到剪贴板；无选区或无剪贴板返回 false。
 func (e *TextEditor) Copy() bool {
 	c := e.clip()
-	sel := e.value.Selection.Clamp(e.value.Len())
+	sel := e.sel.Clamp(e.buf.Len())
 	if c == nil || sel.IsEmpty() {
 		return false
 	}
-	c.WriteText(string([]rune(e.value.Text)[sel.Start:sel.End]))
+	c.WriteText(e.buf.Slice(sel.Start, sel.End))
 	e.stats.Copies++
 	return true
 }
@@ -407,11 +532,11 @@ func (e *TextEditor) Copy() bool {
 // Cut 剪切选区（复制 + 删除，可撤销）。
 func (e *TextEditor) Cut() bool {
 	c := e.clip()
-	sel := e.value.Selection.Clamp(e.value.Len())
+	sel := e.sel.Clamp(e.buf.Len())
 	if c == nil || sel.IsEmpty() {
 		return false
 	}
-	c.WriteText(string([]rune(e.value.Text)[sel.Start:sel.End]))
+	c.WriteText(e.buf.Slice(sel.Start, sel.End))
 	e.replaceSelection("")
 	e.stats.Cuts++
 	return true
@@ -439,55 +564,45 @@ func (e *TextEditor) Paste() bool {
 
 // SelectWordAt 选中 pos 所在的连续非空白串（双击选词；空白处选中连续空白）。
 func (e *TextEditor) SelectWordAt(pos int32) {
-	runes := []rune(e.value.Text)
+	lineStart, runes := e.lineRunesAt(pos)
 	n := int32(len(runes))
 	if n == 0 {
-		e.SetSelection(RangeAt(0))
+		e.SetSelection(RangeAt(lineStart))
 		return
 	}
 	if pos < 0 {
 		pos = 0
 	}
-	if pos >= n {
-		pos = n - 1
+	if pos >= e.buf.Len() {
+		pos = e.buf.Len() - 1
 	}
-	space := isSpace(runes[pos])
-	start, end := pos, pos+1
+	c := pos - lineStart
+	if c < 0 {
+		c = 0
+	}
+	if c >= n {
+		c = n - 1
+	}
+	space := isSpace(runes[c])
+	start, end := c, c+1
 	for start > 0 && isSpace(runes[start-1]) == space {
 		start--
 	}
 	for end < n && isSpace(runes[end]) == space {
 		end++
 	}
-	e.SetSelection(RangeOf(start, end))
+	e.SetSelection(RangeOf(lineStart+start, lineStart+end))
 }
 
 // SelectLineAt 选中 pos 所在的整行（不含换行符；三击选行走这条）。
 func (e *TextEditor) SelectLineAt(pos int32) {
-	runes := []rune(e.value.Text)
-	n := int32(len(runes))
-	if n == 0 {
-		e.SetSelection(RangeAt(0))
+	line := e.buf.LineOf(pos)
+	s, en := e.buf.LineStart(line), e.buf.LineEnd(line)
+	if en <= s { // 空行：光标定位
+		e.SetSelection(RangeAt(s))
 		return
 	}
-	if pos < 0 {
-		pos = 0
-	}
-	if pos >= n {
-		pos = n - 1
-	}
-	start, end := pos, pos
-	for start > 0 && runes[start-1] != '\n' {
-		start--
-	}
-	for end < n && runes[end] != '\n' {
-		end++
-	}
-	if start == end { // 空行：光标定位
-		e.SetSelection(RangeAt(start))
-		return
-	}
-	e.SetSelection(RangeOf(start, end))
+	e.SetSelection(RangeOf(s, en))
 }
 
 // ── TextInputClient ─────────────────────────────────────────────────
@@ -505,25 +620,26 @@ func (e *TextEditor) InsertText(s string) {
 		e.stats.Dropped++
 		return
 	}
-	e.pushUndo()
 	// 组合串未提交时先落定：否则把新字符插到组合区间里，IME 会再送一次
 	// 组合串，表现为"打的字重复一遍"。
-	if !e.value.Composing.IsEmpty() {
-		e.value.Composing = TextRange{}
+	if !e.comp.IsEmpty() {
+		e.comp = TextRange{}
+		e.session = compSession{}
 		e.stats.Commits++
 	}
-	runes := []rune(e.value.Text)
-	sel := e.value.Selection.Clamp(int32(len(runes)))
+	sel := e.sel.Clamp(e.buf.Len())
+	del := []rune(e.buf.Slice(sel.Start, sel.End))
 	ins := []rune(s)
-	out := make([]rune, 0, len(runes)+len(ins))
-	out = append(out, runes[:sel.Start]...)
-	out = append(out, ins...)
-	out = append(out, runes[sel.End:]...)
-	e.value.Text = string(out)
+	selB, compB := e.sel, e.comp
+	e.buf.Delete(sel.Start, sel.End)
+	e.buf.Insert(sel.Start, ins)
 	c := sel.Start + int32(len(ins))
-	e.value.Selection = RangeAt(c)
+	e.sel = RangeAt(c)
 	e.anchor, e.focus = c, c
 	e.stats.Inserts++
+	e.pushEntry(editEntry{start: sel.Start, delF: del, delB: del, insF: ins,
+		selF: e.sel, compF: e.comp, selB: selB, compB: compB})
+	e.invalidate()
 	e.changed()
 }
 
@@ -562,45 +678,48 @@ func (e *TextEditor) DeleteForward() { e.deleteSpan(1) }
 
 // deleteSpan 实现前/后删除。delta = -1 向前，+1 向后。
 func (e *TextEditor) deleteSpan(delta int32) {
-	if !e.value.Selection.IsEmpty() {
+	if !e.sel.IsEmpty() {
 		e.replaceSelection("")
 		return
 	}
-	c := e.value.Cursor()
-	n := e.value.Len()
+	c := e.sel.End
+	n := e.buf.Len()
 	target := c + delta
 	if target < 0 || target > n || target == c {
 		return
 	}
-	e.pushUndo()
-	runes := []rune(e.value.Text)
-	out := make([]rune, 0, len(runes)-1)
-	out = append(out, runes[:min32(c, target)]...)
-	out = append(out, runes[min32(c, target)+1:]...)
-	e.value.Text = string(out)
-	e.value.Selection = RangeAt(min32(c, target))
-	e.anchor, e.focus = min32(c, target), min32(c, target)
-	e.value.Composing = TextRange{}
+	s := min32(c, target)
+	del := []rune(e.buf.Slice(s, s+1))
+	selB, compB := e.sel, e.comp
+	e.buf.Delete(s, s+1)
+	e.sel = RangeAt(s)
+	e.anchor, e.focus = s, s
+	e.comp = TextRange{}
+	e.session = compSession{}
 	e.stats.Deletes++
+	e.pushEntry(editEntry{start: s, delF: del, delB: del,
+		selF: e.sel, compF: e.comp, selB: selB, compB: compB})
+	e.invalidate()
 	e.changed()
 }
 
 // replaceSelection 用 s 替换当前选区。
 func (e *TextEditor) replaceSelection(s string) {
-	e.pushUndo()
-	runes := []rune(e.value.Text)
-	sel := e.value.Selection.Clamp(int32(len(runes)))
+	sel := e.sel.Clamp(e.buf.Len())
+	del := []rune(e.buf.Slice(sel.Start, sel.End))
 	ins := []rune(s)
-	out := make([]rune, 0, len(runes)+len(ins))
-	out = append(out, runes[:sel.Start]...)
-	out = append(out, ins...)
-	out = append(out, runes[sel.End:]...)
-	e.value.Text = string(out)
+	selB, compB := e.sel, e.comp
+	e.buf.Delete(sel.Start, sel.End)
+	e.buf.Insert(sel.Start, ins)
 	c := sel.Start + int32(len(ins))
-	e.value.Selection = RangeAt(c)
+	e.sel = RangeAt(c)
 	e.anchor, e.focus = c, c
-	e.value.Composing = TextRange{}
+	e.comp = TextRange{}
+	e.session = compSession{}
 	e.stats.Deletes++
+	e.pushEntry(editEntry{start: sel.Start, delF: del, delB: del, insF: ins,
+		selF: e.sel, compF: e.comp, selB: selB, compB: compB})
+	e.invalidate()
 	e.changed()
 }
 
@@ -608,15 +727,15 @@ func (e *TextEditor) replaceSelection(s string) {
 //
 // IME 每敲一个字母都会重送整个组合串（拼音 "zhong" 的中间态是 "z"、"zh"…），
 // 所以语义是"替换上一次的组合区间"，不是"追加"。
-// 与上次完全相同的重送（光标/候选变化时 IME 会重复发）是 no-op：
-// 不推撤销点、不通知重建——组合期每键 2–3 条消息里常有重复。
+// 与上次完全相同的重送（光标/候选变化时 IME 会重复发）是 no-op。
+// 组合期间**不推撤销项**（预编辑是瞬态）；提交时生成一条（见 CommitComposingWith）。
 func (e *TextEditor) SetComposingRegion(start, end int32, text string) {
-	runes := []rune(e.value.Text)
-	r := RangeOf(start, end).Clamp(int32(len(runes)))
+	total := e.buf.Len()
+	r := RangeOf(start, end).Clamp(total)
 
 	// 组合串要替换的是"上一次的组合区间"，与传入区间合并：
 	// 有些 IME 只给当前词的范围，链式输入时旧组合串会残留。
-	if old := e.value.Composing; !old.IsEmpty() && old.Clamp(int32(len(runes))) != r {
+	if old := e.comp; !old.IsEmpty() && old.Clamp(total) != r {
 		if old.Start < r.Start {
 			r.Start = old.Start
 		}
@@ -627,31 +746,30 @@ func (e *TextEditor) SetComposingRegion(start, end int32, text string) {
 
 	ins := []rune(text)
 	c := r.Start + int32(len(ins))
-	if e.value.Composing == RangeOf(r.Start, c) &&
-		e.value.Selection == RangeAt(c) &&
-		string(runes[r.Start:r.End]) == text {
+	if e.comp == RangeOf(r.Start, c) && e.sel == RangeAt(c) && e.buf.Slice(r.Start, r.End) == text {
 		return
 	}
-
-	e.pushUndo()
-	out := make([]rune, 0, len(runes)+len(ins))
-	out = append(out, runes[:r.Start]...)
-	out = append(out, ins...)
-	out = append(out, runes[r.End:]...)
-	e.value.Text = string(out)
-
-	e.value.Selection = RangeAt(c)
+	// 会话起点：首次进入组合时记录被替换的内容与选中状态（提交撤销用）。
+	if !e.session.on {
+		e.session = compSession{on: true, start: r.Start,
+			removed: []rune(e.buf.Slice(r.Start, r.End)), sel0: e.sel, comp0: e.comp}
+	}
+	e.buf.Delete(r.Start, r.End)
+	e.buf.Insert(r.Start, ins)
+	e.sel = RangeAt(c)
 	e.anchor, e.focus = c, c
-	e.value.Composing = RangeOf(r.Start, c)
+	e.comp = RangeOf(r.Start, c)
+	e.invalidate()
 	e.changed()
 }
 
 // CommitComposing 落定组合串（清空组合区间，文本保留）。
 func (e *TextEditor) CommitComposing() {
-	if e.value.Composing.IsEmpty() {
+	if e.comp.IsEmpty() {
 		return
 	}
-	e.value.Composing = TextRange{}
+	e.comp = TextRange{}
+	e.session = compSession{}
 	e.stats.Commits++
 	e.changed()
 }
@@ -661,37 +779,51 @@ func (e *TextEditor) CommitComposing() {
 // 为什么不是 "CommitComposing + InsertText"：组合串（拼音 "zhong"）是
 // **预编辑**，它只是临时占据文本位置；上屏时要用汉字"中"把它顶掉。
 // 分成两步做会得到 "zhong中"，用户看到的是自己的拼音被留在输入框里。
+//
+// 撤销语义：整次组合 = 一条撤销项（恢复到组合开始前的内容与选区）。
 func (e *TextEditor) CommitComposingWith(s string) {
-	r := e.value.Composing.Clamp(e.value.Len())
-	runes := []rune(e.value.Text)
+	r := e.comp.Clamp(e.buf.Len())
+	if r.IsEmpty() {
+		e.InsertText(s)
+		return
+	}
+	preedit := []rune(e.buf.Slice(r.Start, r.End))
 	ins := []rune(s)
-	out := make([]rune, 0, len(runes)-int(r.Len())+len(ins))
-	out = append(out, runes[:r.Start]...)
-	out = append(out, ins...)
-	out = append(out, runes[r.End:]...)
-	e.value.Text = string(out)
+	en := editEntry{start: r.Start, delF: preedit, delB: preedit, insF: ins}
+	en.selB, en.compB = e.sel, e.comp
+	if e.session.on && e.session.start == r.Start {
+		en.delB = e.session.removed
+		en.selB, en.compB = e.session.sel0, e.session.comp0
+	}
+	e.buf.Delete(r.Start, r.End)
+	e.buf.Insert(r.Start, ins)
 	c := r.Start + int32(len(ins))
-	e.value.Selection = RangeAt(c)
+	e.sel = RangeAt(c)
 	e.anchor, e.focus = c, c
-	e.value.Composing = TextRange{}
+	e.comp = TextRange{}
+	e.session = compSession{}
+	en.selF, en.compF = e.sel, e.comp
 	e.stats.Commits++
+	e.pushEntry(en)
+	e.invalidate()
 	e.changed()
 }
 
 // CancelComposing 取消组合串：把它从文本里删掉（Esc / IME 取消）。
+//
+// 组合开始时被替换的内容这里**不还原**：平台侧（如 IMM 的 replaced）
+// 自行决定是否回填，双层还原会重复插入。
 func (e *TextEditor) CancelComposing() {
-	r := e.value.Composing.Clamp(e.value.Len())
+	r := e.comp.Clamp(e.buf.Len())
 	if r.IsEmpty() {
 		return
 	}
-	e.value.Composing = TextRange{}
-	runes := []rune(e.value.Text)
-	out := make([]rune, 0, len(runes))
-	out = append(out, runes[:r.Start]...)
-	out = append(out, runes[r.End:]...)
-	e.value.Text = string(out)
-	e.value.Selection = RangeAt(r.Start)
+	e.comp = TextRange{}
+	e.session = compSession{}
+	e.buf.Delete(r.Start, r.End)
+	e.sel = RangeAt(r.Start)
 	e.anchor, e.focus = r.Start, r.Start
+	e.invalidate()
 	e.changed()
 }
 
@@ -700,11 +832,11 @@ func (e *TextEditor) CancelComposing() {
 // 平台会把"我们刚同步过去的选区"再回送一次，这类回声必须过滤：
 // 不过滤会与本地编辑互相覆盖，表现为光标乱跳（尤其是输入法组合期间）。
 func (e *TextEditor) SelectionChanged(r TextRange) {
-	r = r.Clamp(e.value.Len())
-	if r == e.value.Selection {
+	r = r.Clamp(e.buf.Len())
+	if r == e.sel {
 		return
 	}
-	e.value.Selection = r
+	e.sel = r
 	e.anchor, e.focus = r.End, r.End
 	e.changed()
 }

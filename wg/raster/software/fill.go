@@ -1,10 +1,12 @@
 package software
 
 import (
+	"math"
+	"sort"
+
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/raster"
 	"github.com/energye/lcl/wg/render"
-	"sort"
 )
 
 // coverage 使用 8 条子扫描线做垂直采样，水平方向用解析覆盖率。
@@ -181,10 +183,13 @@ func (f *filler) fill(dst *raster.Backing, clip geom.Rect, rule render.FillRule,
 	if box.IsEmpty() {
 		return
 	}
-	x0 := int(box.Min.X)
-	x1 := int(box.Max.X) + 1
-	y0 := int(box.Min.Y)
-	y1 := int(box.Max.Y) + 1
+	// 半开像素区间 [floor(Min), ceil(Max))：裁剪是半开语义，Max 恰好是
+	// 整数时（脏区/裁剪边界）不能再多画一列——否则每次增量重绘都会往
+	// 裁剪外沿叠一层 AA（静态边框在滚动帧里逐帧变深的实证）。
+	x0 := int(math.Floor(float64(box.Min.X)))
+	x1 := int(math.Ceil(float64(box.Max.X)))
+	y0 := int(math.Floor(float64(box.Min.Y)))
+	y1 := int(math.Ceil(float64(box.Max.Y)))
 	if x0 < 0 {
 		x0 = 0
 	}

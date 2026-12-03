@@ -27,14 +27,15 @@
   ],
   "probes": [
     "input-editing",
-    "ime-backend-select"
+    "ime-backend-select",
+    "textarea-10k"
   ],
   "evidence": {
     "probeReport": "wg/tasks/input-editing-foundation/probe-report.json",
-    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-f445237ea1073c205d0530371e3dbfcf93348029.json",
-    "verifiedTree": "b80b4f71e63c74a3d13f6f639fee7d12e7eb6338"
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-9481c6a2091a5b75954dfbd1448e4ca8c722b436.json",
+    "verifiedTree": "0bb020d0e12411ed88220095906018ea05c11201"
   },
   "createdAt": "2026-12-03T17:26:47.4550416+08:00",
-  "updatedAt": "2026-12-03T21:40:41.5560596+08:00",
-  "closedAt": "2026-12-03T21:40:41.5560596+08:00"
+  "updatedAt": "2026-12-04T04:44:58.0691185+08:00",
+  "closedAt": "2026-12-04T04:44:58.0691185+08:00"
 }

@@ -96,12 +96,45 @@ func (b *Scrollbar) syncThumb() {
 	if b.thumb == nil {
 		return
 	}
+	b.resizeThumb()
 	pos, _ := b.thumbGeometry()
 	if b.Axis == scene.Vertical {
 		b.thumb.SetStackPosition(geom.Pt(0, pos))
 	} else {
 		b.thumb.SetStackPosition(geom.Pt(pos, 0))
 	}
+}
+
+// resizeThumb 把滑块尺寸同步到当前比例（仅长度变了才走布局）。
+//
+// Build 时的 Max 可能为 0（控件先建、内容后填）：那时算出的滑块等于整条
+// 轨道；后续 Max/Viewport 更新必须同步长度，否则滑块比例永远是建时的
+// 快照（真窗"短内容也满高滑块"实证）。
+func (b *Scrollbar) resizeThumb() {
+	if b.thumb == nil {
+		return
+	}
+	_, length := b.thumbGeometry()
+	if length == b.thumbLen {
+		return
+	}
+	b.thumbLen = length
+	if b.Axis == scene.Vertical {
+		b.thumb.SetHeight(length)
+	} else {
+		b.thumb.SetWidth(length)
+	}
+}
+
+// UpdateExtent 同步内容量程并更新滑块（文本类控件内容增长/变化时用）。
+//
+// Max = 可滚动距离（内容 − 视口）；value 超出时被钳制。比例变化走布局
+// 重设滑块长度，纯位置变化走 paint-only（不阻断滚动 blit）。
+func (b *Scrollbar) UpdateExtent(max, viewport, value float32) {
+	b.Max = max
+	b.Viewport = viewport
+	b.resizeThumb()
+	b.SetValuePaint(value)
 }
 
 // syncThumbPaint 交互路径专用：滑块已布局过时只改 offset（标绘制脏，
@@ -118,6 +151,7 @@ func (b *Scrollbar) syncThumbPaint() {
 		b.syncThumb()
 		return
 	}
+	b.resizeThumb()
 	pos, _ := b.thumbGeometry()
 	o := geom.Point{}
 	if p := b.thumb.Parent(); p != nil {
@@ -171,6 +205,8 @@ func (b *Scrollbar) Build(ctx *ui.BuildContext) *scene.Node {
 	// 原生滚动条语义：可拖动但光标保持系统箭头（Win32 行为）；
 	// CursorArrow 为显式声明，阻断祖先光标并可被交互自检识别。
 	track.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "scrollbar", Cursor: scene.CursorArrow})
+	// 标记滚动条子树：纯滚动帧判定允许滑块位移不破坏 blit。
+	track.SetScrollBar(true)
 
 	thumb := scene.Box(scene.BoxSpec{
 		Fill:   scene.Solid(th.Color.TextFaint),

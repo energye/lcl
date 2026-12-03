@@ -1,0 +1,368 @@
+{
+  "id": "textarea",
+  "structure": {
+    "apiRows": 6,
+    "sections": [
+      "多行输入：聚焦与换行",
+      "万行文档：虚拟化滚动"
+    ]
+  },
+  "sections": [
+    {
+      "name": "多行输入：聚焦与换行",
+      "cases": [
+        {
+          "name": "点击聚焦并键入（Enter 换行）",
+          "target": {
+            "label": "textarea",
+            "index": 0
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "textarea",
+                "index": 0
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "typeText": "hello"
+            },
+            {
+              "key": "enter"
+            },
+            {
+              "typeText": "world"
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists"
+            },
+            {
+              "kind": "text",
+              "text": "world"
+            }
+          ]
+        },
+        {
+          "name": "上下键导航不改变文本",
+          "target": {
+            "label": "textarea",
+            "index": 0
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "key": "up"
+            },
+            {
+              "key": "down"
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "world"
+            }
+          ]
+        },
+        {
+          "name": "跨行分别键入不丢失",
+          "target": {
+            "label": "textarea",
+            "index": 0
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "textarea",
+                "index": 0
+              }
+            },
+            {
+              "click": {
+                "frac": [
+                  0.5,
+                  0.1
+                ]
+              }
+            },
+            {
+              "typeText": "A"
+            },
+            {
+              "key": "enter"
+            },
+            {
+              "typeText": "B"
+            },
+            {
+              "click": {
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            },
+            {
+              "typeText": "C"
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists"
+            },
+            {
+              "kind": "text",
+              "text": "A"
+            },
+            {
+              "kind": "text",
+              "text": "C"
+            }
+          ]
+        },
+        {
+          "name": "全选替换为单字",
+          "target": {
+            "label": "textarea",
+            "index": 0
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "textarea",
+                "index": 0
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "typeText": "R"
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "R"
+            },
+            {
+              "kind": "text",
+              "text": "world",
+              "notContains": true
+            }
+          ]
+        },
+        {
+          "name": "双击选词并替换",
+          "target": {
+            "label": "textarea",
+            "index": 0
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "textarea",
+                "index": 0
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "typeText": "hello world"
+            },
+            {
+              "click": {
+                "frac": [
+                  0.03,
+                  0.12
+                ],
+                "count": 2
+              }
+            },
+            {
+              "typeText": "W"
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "W"
+            },
+            {
+              "kind": "text",
+              "text": "hello",
+              "notContains": true
+            }
+          ]
+        },
+        {
+          "name": "拖选跨行并替换",
+          "target": {
+            "label": "textarea",
+            "index": 0
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "textarea",
+                "index": 0
+              }
+            },
+            {
+              "click": {
+                "frac": [
+                  0.02,
+                  0.12
+                ]
+              }
+            },
+            {
+              "typeText": "AAA"
+            },
+            {
+              "key": "enter"
+            },
+            {
+              "typeText": "BBB"
+            },
+            {
+              "drag": {
+                "from": [
+                  0.02,
+                  0.1
+                ],
+                "to": [
+                  0.06,
+                  0.26
+                ]
+              }
+            },
+            {
+              "typeText": "D"
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "D"
+            },
+            {
+              "kind": "text",
+              "text": "AAA",
+              "notContains": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "万行文档：虚拟化滚动",
+      "cases": [
+        {
+          "name": "万行文档可聚焦并键入",
+          "target": {
+            "label": "textarea",
+            "index": 1
+          },
+          "when": [
+            {
+              "click": {
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            },
+            {
+              "typeText": "Z"
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists"
+            },
+            {
+              "kind": "text",
+              "text": "Z"
+            }
+          ]
+        },
+        {
+          "name": "滚轮滚动后内容仍在",
+          "target": {
+            "label": "textarea",
+            "index": 1
+          },
+          "when": [
+            {
+              "click": {
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            },
+            {
+              "wheel": -3,
+              "wheelAt": {
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists"
+            },
+            {
+              "kind": "innerScroll",
+              "minDelta": 20
+            }
+          ]
+        },
+        {
+          "name": "键盘翻页深滚动",
+          "target": {
+            "label": "textarea",
+            "index": 1
+          },
+          "when": [
+            {
+              "click": {
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            },
+            {
+              "key": "pagedown"
+            },
+            {
+              "key": "pagedown"
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists"
+            },
+            {
+              "kind": "innerScroll",
+              "minDelta": 100
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

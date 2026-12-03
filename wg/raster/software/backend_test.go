@@ -362,3 +362,22 @@ func TestClipPathRestoresOnRestore(t *testing.T) {
 		t.Fatalf("Restore 后蒙版未清除: alpha=%d", a)
 	}
 }
+
+// TestFillPathRespectsHalfOpenClip 路径填充在整数裁剪边界不得越界 1px。
+//
+// 曾经的实现在与裁剪求交后对 Max 做 int()+1：裁剪边恰好是整数时多画
+// 一列/一行，增量重绘每帧往裁剪外沿叠一层 AA（滚动帧中静态圆角边框
+// 逐帧变深的实证）。裁剪是半开语义，写入必须停在 [Min,Max)。
+func TestFillPathRespectsHalfOpenClip(t *testing.T) {
+	b := newDst(30, 30)
+	dl := rec(func(c *render.Recorder) {
+		c.Save()
+		c.ClipRect(geom.RectXYWH(0, 0, 10, 30))
+		c.FillRRect(geom.RectXYWH(0, 5, 20, 10), 4, render.Fill(geom.RGBA(255, 0, 0)))
+		c.Restore()
+	})
+	draw(dl, b)
+	if got := raster.AlphaBounds(b); got.Max.X > 10 {
+		t.Fatalf("裁剪越界: alpha 包围盒 %v（应在 x<10）", got)
+	}
+}

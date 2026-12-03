@@ -56,6 +56,11 @@ type Report struct {
 // injectWheel 注入滚轮：notch>0 向上（远离用户），<0 向下。
 // 与 host.Normalizer 的换算一致：一格 120 → WheelStep DIP，向下为正 Y。
 func injectWheel(c *wg.Container, x, y, notch float32) {
+	injectWheelAt(c, x, y, notch)
+}
+
+// injectWheelAt 在指定位置注入滚轮（内层滚动控件的 wheelAt 用）。
+func injectWheelAt(c *wg.Container, x, y, notch float32) {
 	c.PushEvent(&input.WheelEvent{
 		Pos:   geom.Pt(x, y),
 		Delta: geom.Pt(0, -notch*host.WheelStep),
@@ -79,6 +84,23 @@ func injectUp(c *wg.Container, x, y float32) bool {
 	return c.PushEvent(&input.PointerEvent{
 		Kind: input.PointerUp, Pointer: input.MousePointer, Device: input.DeviceMouse,
 		Pos: p, PosRoot: p, Time: time.Now(),
+	})
+}
+
+// injectClick 注入一次点击（count=2/3 用于双击选词/三击选行）。
+func injectClick(c *wg.Container, x, y float32, count int) {
+	if count <= 0 {
+		count = 1
+	}
+	p := geom.Pt(x, y)
+	c.PushEvent(&input.PointerEvent{
+		Kind: input.PointerDown, Pointer: input.MousePointer, Device: input.DeviceMouse,
+		Buttons: input.ButtonLeft, ClickCount: count, Pos: p, PosRoot: p, Time: time.Now(),
+	})
+	time.Sleep(60 * time.Millisecond)
+	c.PushEvent(&input.PointerEvent{
+		Kind: input.PointerUp, Pointer: input.MousePointer, Device: input.DeviceMouse,
+		Pos: p, PosRoot: p, Buttons: input.ButtonLeft, Time: time.Now(),
 	})
 }
 

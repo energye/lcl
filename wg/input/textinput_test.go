@@ -4,9 +4,9 @@ import (
 	"testing"
 )
 
-// TestSetComposingRegionDedupesRepeat 锁定组合串重送去重：
-// IME 在光标/候选变化时会重发同一组合串，编辑器不应再推撤销点或通知
-// 重建（组合期每键 2–3 条 WM_IME_COMPOSITION，重复是纯开销）。
+// TestSetComposingRegionDedupesRepeat 锁定组合串重送去重与撤销语义：
+// 重发同一组合串 no-op（不通知/不重建）；组合期**不入撤销栈**（预编辑是
+// 瞬态），提交时生成一条可撤销项（回到组合开始前的文本与选区）。
 func TestSetComposingRegionDedupesRepeat(t *testing.T) {
 	e := NewTextEditor(false)
 	notify := 0
@@ -20,10 +20,9 @@ func TestSetComposingRegionDedupesRepeat(t *testing.T) {
 	if v := e.Value(); v.Composing != RangeOf(0, 2) {
 		t.Fatalf("组合区间 = %+v", v.Composing)
 	}
-	// 撤销栈同样不应被 no-op 污染：一次撤销要回到空文本。
-	e.Undo()
-	if v := e.Value(); v.Text != "" {
-		t.Fatalf("撤销后文本 = %q，期望空（no-op 不应压撤销点）", v.Text)
+	// 组合期不入撤销栈：此时 Undo 应无事可做。
+	if e.Undo() {
+		t.Fatal("组合期不应产生撤销项")
 	}
 
 	// 组合串变化仍必须通知。
@@ -35,5 +34,20 @@ func TestSetComposingRegionDedupesRepeat(t *testing.T) {
 	}
 	if v := e.Value(); v.Text != "zh" || v.Composing != RangeOf(0, 2) {
 		t.Fatalf("组合态 text=%q composing=%+v", v.Text, v.Composing)
+	}
+
+	// 提交 = 一条撤销项：撤销回到组合开始前（空文本、无组合）。
+	e.CommitComposingWith("中")
+	if v := e.Value(); v.Text != "中" || !v.Composing.IsEmpty() {
+		t.Fatalf("提交后 text=%q composing=%+v", v.Text, v.Composing)
+	}
+	if !e.Undo() {
+		t.Fatal("提交应留下撤销项")
+	}
+	if v := e.Value(); v.Text != "" || !v.Composing.IsEmpty() {
+		t.Fatalf("撤销提交后 text=%q composing=%+v", v.Text, v.Composing)
+	}
+	if !e.Redo() || e.Value().Text != "中" {
+		t.Fatalf("重做提交后 text=%q", e.Value().Text)
 	}
 }

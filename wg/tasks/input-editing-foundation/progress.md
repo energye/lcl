@@ -74,3 +74,97 @@
 - 任务：`input-editing-foundation` 已按流程 reopen（CLOSED→IMPLEMENTED），
   提交轮重新 verify→门禁→close。
 - 边界：多行按行定位/跨行选区 → M3 TextArea；canvas-editor 交互沿用其自绘。
+
+## M3 万行 TextArea（2026-12-03，未提交）
+
+- **M3a 存储/撤销内核**：`input.TextBuffer`（rune 间隙缓冲+行首索引，编辑增量
+  维护；`TestTextBufferRandomized` 800 步交叉校验、行边界、10k 量级守卫）；
+  `TextEditor` 整体迁到缓冲：`EditingValue.Text` 按需物化缓存、撤销改补丁式
+  （`editEntry{start,delF,delB,insF}`；组合期不入栈、**提交=一条撤销项**，
+  `TestSetComposingRegionDedupesRepeat` 按新语义更新）。
+- **M3b TextArea**：行高统一、总高=行数×行高；只布局视口行（行池=可见+2）；
+  纯滚动只做绘制位移（不取文本/不查排版）；行级 TextSpec 子区间画选区/组合
+  下划线；点击/拖选跨行、双击选词、三击选行；Up/Down 列保持、PageUp/Down、
+  Home/End 行内语义（Ctrl 文档首尾、Shift 扩选）；滚轮+Scrollbar（视口滚动
+  不拽回光标）；MaxLength；IME 锚点/插入符沿用既有管线；`SetChangeLite`
+  避免每键物化全文（GC 尖峰根因）。
+- **M3c 样板/门禁**：`wg/examples/textarea`（spec 两节 4 case，selfcheck 与
+  audit failed=0；满屏时演示区铺满视口）；README 登记（示例窗 109→110）；
+  §6A 探针 `textarea-10k` **满屏 1900×1000×10000 行**：mount 19–22ms、
+  逐键 P95≈1ms（avg 0.4–0.56ms）、稳态滚动 P95 3–10ms、中段跳转≈1ms、
+  IME 组合 P95<1ms、行池峰值 334（上限 600），连跑 3 次 PASS。
+  引擎配套：`scene.SetScrollPaintContent`/`ContentDirtyRects`（滚动内容
+  自身绘制脏允许 blit 并按行并入条带）、`PureScrollDelta` 重写、容器 blit
+  门禁去 needLayout 阻断、空 overlay 不再每帧 Relayout、Scrollbar 轨道
+  标 ScrollBar；`TestProbeScrollFrame` 回归 P95≈1.0ms 不变。
+  审计器配套：满屏高控件暴露 `ensureVisible` 只要求相交导致中心点击点
+  在视口外（注入被丢弃），新增 `clickPointIntoView`（按实际注入点滚动，
+  滚轮点避开目标子树防被 TextArea 吞掉）；textarea/input/ime/canvas-editor
+  审计回归 failed=0。
+- 边界：折行（wrap 虚拟化）未做；AutoSize 不适用大文本；全选一次性整
+  视口重高亮 36–48ms（阈值 60ms，选区图层化列后续议题）；只读态归 M4。
+
+## M3 真窗视觉缺陷修复（2026-12-04，未提交）
+
+真窗最大化实测暴露四类问题，全部源码定位并修复（覆盖台账第 175 轮）：
+
+1. **灰色块 = 被拉满的滚动条轨道**：`view`/轨道是 Stack 绝对定位子节点，
+   默认被父内容区紧约束拉满 → `SetPositionKeepSize(true)`（轨道保持 8×
+   innerH，视口保持 innerW×innerH；滚动 blit 也不再搬越界像素）。
+2. **滚动条量程/可见性**：`Max` 传了内容总高（应=内容−视口）；短内容不
+   隐藏；Build 时 Max=0 算出的滑块长度之后不再更新 → `UpdateExtent` 同步
+   长度（仅比例变化走布局），无溢出隐藏轨道。
+3. **插入符跨行残影**：引擎脏区只按节点**当前** bounds 收集，paint-only
+   移动（SetOffsetPaint/SetStackPositionPaint/SetMarginPaint）与
+   SetTextPaint 缩字不记旧位置 → `damageRects` 记旧 bounds 并入
+   DirtyRect/ContentDirtyRects；blit 帧并入 `ScrollBarDirtyRect` 重画滑块。
+4. **滚过 70+ 行文本切半**：除视口被拉满外，软件路径填充在裁剪求交后
+   `int(Max)+1` 越出半开裁剪 1px，增量重绘每帧往裁剪外沿叠 AA（静态圆角
+   边框逐帧变深）→ floor/ceil 半开像素区间（`TestFillPathRespectsHalfOpenClip`）。
+   另加 `damageBleed`（脏矩形外扩 1px）保证 AA 边界完整覆盖。
+5. **样板越界**：`examples/textarea` 宽度按舞台内宽声明（版心−64），
+   避免被布局钳制后控件内部（按 Width 绝对定位）越界。
+
+回归（新增门禁）：
+- `TestTextAreaScrollBlitPixelEqual`：万行+聚焦，40 下/10 回/跳转再滚，
+  每帧与"关 blit 全量重画"逐像素对照，单通道容差 ≤2/255（AA 边界取整）。
+- `TestTextAreaCaretAndEditNoGhost`：跨行光标、键入/退格、Shift 选区后
+  与整屏重绘 oracle 对照，无残影。
+- `TestTextAreaScrollbarExtent`、`TestTextAreaDeepScrollLines`（深滚动/跳转
+  后可见行逐行文本=文档对应行）、`TestFillPathRespectsHalfOpenClip`。
+- `TestTextAreaOverlayScrollPixelEqual`：跨行选区与 IME 组合下划线随滚动
+  blit 搬运，逐帧与全量重绘一致。
+
+## M3 全场景矩阵（2026-12-04，未提交）
+
+控件级场景矩阵（新增 `textarea_scenarios_test.go`）：
+- 编辑命令：跨行退格合并/Delete、撤销重做（补丁撤销跨行合并）、全选+键入
+  替换、选区替换、剪切/粘贴，每步校验行缓存节点与模型同步。
+- 导航：顶部 Up 不动、Down 列保持、PageUp/PageDown、Ctrl+Home/End、
+  行内 Home/End、Shift+End 扩展（anchor 不动）。
+- 指针：双击选词（英文/CJK 连续串/空白）、三击选行、点击超宽行尾落行尾、
+  深滚动（90 行后）点击第 3 屏行 = 文档 top+2 行且文本逐行正确。
+- 滚动：顶部/底部 clamp、方向翻转、拖动滑块到中段、轨道翻页、滚动条
+  操作不改编辑器光标/选区。
+- 编辑渲染：编辑自动把光标滚入视口、滚轮不拽回光标、键入后滚回、
+  placeholder 显示/消失/恢复、Disabled 不响应。
+- MaxLength（键入/粘贴截断保留前 N 字）、5 万行挂载 <800ms、底部跳转
+  键入 10 字 <300ms、行池 ≤700。
+
+矩阵抓出并修复的真实缺陷：
+1. **深滚动后点击落错行**：TextArea 先聚焦再换算落点，FocusIn 的 refresh
+   会先把视口拽回旧光标行 → 落点先于聚焦、按当前 scrollLine 换算。
+2. **末行不可达**：底部钳制 `total−rowsVisible`（rowsVisible=ceil+1 预取，
+   多算一行）→ 按像素量程 `ceil((内容高−视口)/行高)`。
+3. **MaxLength 截断重置光标**：溢出用 `SetValue` 截断把光标拉回行首，
+   继续键入变倒序（"abcdefgh"→"hgabc"）→ `TextEditor.Truncate` 截尾并
+   保留光标/选区。
+
+真实窗审计扩展（examples/internal/audit）：
+- 动作：`click.count`（双击/三击）、`drag`（跨行拖选）、`wheelAt`
+  （控件内滚轮注入；固定注入点在满屏 TextArea 外会滚到页面）。
+- 断言：`innerScroll`（目标子树内滚动视口偏移变化——text 断言会被
+  行缓存节点误导，无法证明"滚进去了"）。
+- `wg/examples/textarea` spec 增至 7 case（跨行键入、全选替换、双击选词、
+  拖选替换、万行键入、滚轮 innerScroll、翻页 innerScroll），真窗
+  `--audit` failed=0。

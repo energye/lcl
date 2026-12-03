@@ -1537,8 +1537,9 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 		if needLayout {
 			// 布局落定后节点位置变化，指针下的命中可能改变：重放悬停链。
 			c.hoverStale.Store(true)
-			if c.ov != nil {
-				c.ov.Relayout() // 布局变了，锚点跟着走
+			if c.ov != nil && c.ov.Count() > 0 {
+				c.ov.Relayout() // 布局变了，锚点跟着走（空浮层没有锚点，跳过——
+				// 否则滚动引起的布局会把空浮层根标脏，纯滚动 blit 被拒）
 			}
 		}
 	}
@@ -1555,7 +1556,7 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 		c.comp.Invalidate(root.Damage())
 	case sceneDirty.Any():
 		if r := c.scene.DirtyRect(); !r.IsEmpty() {
-			c.comp.Invalidate(r)
+			c.comp.Invalidate(damageBleed(r))
 		} else {
 			c.comp.InvalidateAll()
 		}
@@ -1571,12 +1572,27 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	//   - 本帧是纯滚动（PureScrollDelta），无布局/结构/其它节点变脏；
 	//   - 合成矩阵是 1:1 轴对齐（无 DPI 缩放），blit 像素量与设备像素一致；
 	//   - 滚动节点在根空间无旋转/缩放（FrameInRoot 轴对齐）。
-	if dirty && c.paint == nil && c.scene != nil && !root.StructureDirty() && !needLayout && !c.disableScrollBlit {
+	// 注意：Scroll 偏移本身走布局（把子内容整体上移），因此 needLayout 不能
+	// 作为否决条件——纯滚动与否由 PureScrollDelta 判定（它独立拒绝滚动条
+	// 子树之外的任何布局/绘制脏源）。
+	if dirty && c.paint == nil && c.scene != nil && !root.StructureDirty() && !c.disableScrollBlit {
 		if sc, delta, ok := c.scene.PureScrollDelta(); ok {
 			if vp, ok2 := c.scrollBlit(c.comp.Backing(), sc, delta); ok2 {
 				c.comp.Damage().Clear()
 				for _, rc := range vp {
-					c.comp.Invalidate(rc)
+					c.comp.Invalidate(damageBleed(rc))
+				}
+				// 虚拟化滚动内容：新暴露行等在纯滚动帧内已重绘，把它们的
+				// 脏矩形并入重画集合（声明式，见 Node.SetScrollPaintContent）。
+				if sc.ScrollPaintContent() {
+					for _, rc := range sc.ContentDirtyRects() {
+						c.comp.Invalidate(damageBleed(rc))
+					}
+				}
+				// 滚动条子树自身（滑块位移/悬停）也必须重画：blit 只搬
+				// 视口内容，滑块像素不跟着走。
+				if rc := c.scene.ScrollBarDirtyRect(); !rc.IsEmpty() {
+					c.comp.Invalidate(damageBleed(rc))
 				}
 			}
 		}
@@ -1686,6 +1702,13 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 // "被条盖住的内容"也一起搬了，而条自身位置变了——所以条带必须整块重画，
 // 且重画带要覆盖**条的整列（行）直到视口边缘**：条右边/下边那几像素
 // 内容被 blit 搬动过，不能留旧值，也不能漏画。
+// damageBleed 把场景脏矩形外扩 1px 再交给合成器。
+//
+// 增量重绘按矩形裁剪回放；AA/圆角/描边的覆盖会跨出几何边界，边界像素
+// 若只画"半份覆盖"，blit 搬运后与全量重绘差 1–2 级色阶（文字/插入符
+// AA 边界实证）。外扩 1px 让边界像素按完整覆盖绘制。
+func damageBleed(r geom.Rect) geom.Rect { return r.Expand(1) }
+
 func (c *Container) scrollBlit(dst *raster.Backing, sc *scene.Node, delta int) ([]geom.Rect, bool) {
 	if dst == nil || sc == nil {
 		return nil, false

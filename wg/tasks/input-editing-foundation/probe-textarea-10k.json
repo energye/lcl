@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "taskId": "input-editing-foundation",
+  "probeId": "textarea-10k",
+  "covers": [
+    "wg/widgets/textarea.go",
+    "wg/input/textbuffer.go",
+    "wg/input/textinput.go",
+    "wg/examples/textarea/main.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "-count=1",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeTextArea10k$"
+  ],
+  "timeout": 300000000000
+}
