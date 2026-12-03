@@ -90,6 +90,9 @@ type Input struct {
 
 	editor *input.TextEditor
 	keys   *input.TextKeyHandler
+	// dragSel 表示正在拖选（PointerDown 到 Up/Cancel 之间，捕获路径持续
+	// 送 Move 扩展选择焦点）。
+	dragSel bool
 
 	// 呈现缓存：编辑时只更新 Text 节点与光标节点（SetText/SetStackPosition），
 	// **不整页重建**——每次按键全树 Build 是输入延迟/连发卡顿的主因。
@@ -354,7 +357,7 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	})
 	t := scene.Text(scene.TextSpec{
 		Src: src, Layout: layout, Color: color,
-		SelectionColor: th.Color.Primary,
+		SelectionColor: th.Color.Primary.WithAlpha(0x40),
 		SelStart:       v.Selection.Start, SelEnd: v.Selection.End,
 		ComposingStart: v.Composing.Start, ComposingEnd: v.Composing.End,
 		// 重排元数据必须与本次排版一致：缺 LayoutFont 时场景会用零值字体
@@ -476,7 +479,7 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 			// 只重绘不重排：父框尺寸固定，文本变宽/变窄不该触发整页布局。
 			w.textNode.SetTextPaint(scene.TextSpec{
 				Src: src2, Layout: lay, Color: color2,
-				SelectionColor: th.Color.Primary,
+				SelectionColor: th.Color.Primary.WithAlpha(0x40),
 				SelStart:       vv.Selection.Start, SelEnd: vv.Selection.End,
 				ComposingStart: vv.Composing.Start, ComposingEnd: vv.Composing.End,
 				MaxWidth: innerW, LayoutFont: font, LayoutW: innerW,
@@ -523,6 +526,9 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 	}
 
+	// 选区交互只在"root==输入框本体"时启用（addon/count 下 ev.Pos 不是
+	// 文本局部坐标；多行按行定位属 TextArea 项目）。
+	selEnabled := !w.Multiline && w.AddonBefore == nil && w.AddonAfter == nil && !w.Count
 	h := input.Handler{
 		Enter: func(*input.PointerEvent) {
 			// 幂等：无条件置 hover 并刷视觉。不靠 w.hover 守卫——门禁串行/
@@ -576,7 +582,27 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 			return true
 		},
 		Pointer: func(ev *input.PointerEvent) bool {
-			if w.Disabled || !ev.Down() {
+			if w.Disabled {
+				return false
+			}
+			// 拖选：按下后捕获路径会持续把 Move/Up 送到这里（Dispatcher 在
+			// PointerDown 时自动捕获目标路径），x 换算后扩展选择焦点。
+			switch ev.Kind {
+			case input.PointerMove:
+				if w.dragSel && selEnabled {
+					lx := ev.Pos.X - textX + w.scrollX
+					e.ExtendTo(int32(caretFromX(e.Value().Text, lx, font)))
+					return true
+				}
+				return false
+			case input.PointerUp, input.PointerCancel:
+				if w.dragSel {
+					w.dragSel = false
+					return true
+				}
+				return false
+			}
+			if !ev.Down() {
 				return false
 			}
 			if ctx.Focus != nil && w.focus != nil {
@@ -588,11 +614,25 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 			if ctx.TextInput != nil {
 				ctx.TextInput.Focus(input.TextInputClientOf(e), w.inputType())
 			}
-			// 点击定位光标：仅当 root==输入框本体（无 addon/字数行）时
-			// ev.Pos 才相对输入框；多行暂不支持按行定位。
-			if !w.Multiline && w.AddonBefore == nil && w.AddonAfter == nil && !w.Count {
+			// 点击定位光标/选择：仅当 root==输入框本体（无 addon/字数行）时
+			// ev.Pos 才相对输入框。单击=落点；双击=选词；三击=选行；
+			// 按下后进入拖选（Move 扩展选择焦点，点空白处单击即清选区）。
+			if selEnabled {
 				lx := ev.Pos.X - textX + w.scrollX
-				e.SetSelection(input.RangeAt(int32(caretFromX(e.Value().Text, lx, font))))
+				pos := int32(caretFromX(e.Value().Text, lx, font))
+				switch {
+				case ev.ClickCount >= 3:
+					e.SelectLineAt(pos)
+					w.dragSel = true
+				case ev.ClickCount == 2:
+					e.SelectWordAt(pos)
+					w.dragSel = true
+				default:
+					e.SetSelection(input.RangeAt(pos))
+					w.dragSel = true
+				}
+			} else {
+				w.dragSel = false
 			}
 			return true
 		},

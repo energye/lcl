@@ -116,6 +116,7 @@ func (p *shapedParagraph) lineGlyphs(start, end int) []Glyph {
 		}
 		g := pg.glyph
 		g.X = pg.xAbs - shift
+		g.Cluster = int32(pg.cluster - start)
 		out = append(out, g)
 	}
 	return out

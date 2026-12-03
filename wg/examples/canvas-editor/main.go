@@ -132,7 +132,7 @@ func (w *canvasEditor) Build(ctx *ui.BuildContext) *scene.Node {
 	lay := text.LayoutText(src, font, text.Options{MaxWidth: innerW, MaxLines: 1, Ellipsis: "…"})
 	tn := scene.Text(scene.TextSpec{
 		Src: src, Layout: lay, Color: color,
-		SelectionColor: th.Color.Primary,
+		SelectionColor: th.Color.Primary.WithAlpha(0x40),
 		SelStart:       v.Selection.Start, SelEnd: v.Selection.End,
 		ComposingStart: v.Composing.Start, ComposingEnd: v.Composing.End,
 		MaxWidth: innerW, LayoutFont: font, LayoutW: innerW,
@@ -196,7 +196,7 @@ func (w *canvasEditor) Build(ctx *ui.BuildContext) *scene.Node {
 		lay2 := text.LayoutText(src2, font, text.Options{MaxWidth: innerW, MaxLines: 1, Ellipsis: "…"})
 		w.text.SetTextPaint(scene.TextSpec{
 			Src: src2, Layout: lay2, Color: color2,
-			SelectionColor: th.Color.Primary,
+			SelectionColor: th.Color.Primary.WithAlpha(0x40),
 			SelStart:       vv.Selection.Start, SelEnd: vv.Selection.End,
 			ComposingStart: vv.Composing.Start, ComposingEnd: vv.Composing.End,
 			MaxWidth: innerW, LayoutFont: font, LayoutW: innerW,

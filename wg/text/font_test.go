@@ -196,3 +196,20 @@ func TestShapingDeterministic(t *testing.T) {
 		}
 	}
 }
+
+// TestGlyphCluster 断言字形携带行内 rune 簇位（选区/下划线换算用）。
+func TestGlyphCluster(t *testing.T) {
+	lay := LayoutText("你ab", DefaultFont(14), Options{})
+	if lay.Empty() {
+		t.Fatal("无排版结果")
+	}
+	gl := lay.Lines[0].Glyphs
+	if len(gl) != 3 {
+		t.Fatalf("字形数 %d", len(gl))
+	}
+	for i, want := range []int32{0, 1, 2} {
+		if gl[i].Cluster != want {
+			t.Fatalf("glyph[%d].Cluster=%d want %d", i, gl[i].Cluster, want)
+		}
+	}
+}

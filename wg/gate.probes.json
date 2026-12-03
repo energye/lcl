@@ -430,6 +430,7 @@
         "wg/raster/software/stroke.go",
         "wg/scene/layout.go",
         "wg/scene/node.go",
+        "wg/scene/paint.go",
         "wg/widgets/basic.go",
         "wg/widgets/scrollbar.go"
       ],

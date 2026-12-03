@@ -120,6 +120,9 @@ type Glyph struct {
 	X       float32
 	Y       float32
 	Advance float32
+	// Cluster 是字形所属整形簇的**行内 rune 起点**（选区/组合下划线
+	// 按 rune 区间取 x 用；合字簇取簇起点）。
+	Cluster int32
 }
 
 // Line 是一行排版结果。

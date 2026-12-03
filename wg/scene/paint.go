@@ -5,6 +5,7 @@ import (
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/render"
+	"github.com/energye/lcl/wg/text"
 )
 
 // Record 把整棵子树录进 Canvas（只录制，不碰像素）。
@@ -217,12 +218,101 @@ func (n *Node) recordBox(c render.Canvas) {
 	}
 }
 
+// recordText 录制文字本体 + 选区高亮 + 组合串下划线。
+//
+// 顺序：选区矩形在文字之前（文字盖在高亮上）、下划线在文字之后（1px 压在
+// 笔画下沿）。rune 区间到 x 的换算用字形簇的**行内 rune 位**
+// （text.Glyph.Cluster）：折行/合字簇取簇起点，单行输入即逐字推进。
+// 行起点按 Layout.Lines 与 Src 并行对齐（折行无换行符、空行对应单个 '\n'）。
 func (n *Node) recordText(c render.Canvas) {
 	t := n.text
 	if t == nil || t.Layout == nil {
 		return
 	}
-	c.DrawText(t.Layout, geom.Pt(0, 0), t.Color)
+	lay := t.Layout
+	size := lay.Font.Size
+	if !(size > 0) {
+		size = 14
+	}
+	hasSel := t.SelEnd > t.SelStart && t.SelectionColor.A > 0
+	hasComp := t.ComposingEnd > t.ComposingStart
+	type seg struct {
+		line   int
+		x0, x1 float32
+	}
+	var under []seg
+	if hasSel || hasComp {
+		src := []rune(t.Src)
+		pos := int32(0)
+		for i := range lay.Lines {
+			line := &lay.Lines[i]
+			// 段落换行：折行行的行首不会先遇到 '\n'。
+			if int(pos) < len(src) && src[pos] == '\n' {
+				pos++
+			}
+			start := pos
+			nRunes := int32(len([]rune(line.Text)))
+			pos += nRunes
+			if hasSel {
+				s, e := max32(t.SelStart, start), min32(t.SelEnd, start+nRunes)
+				if e > s {
+					x0, x1 := lineRuneX(line, s-start), lineRuneX(line, e-start)
+					if x1 > x0 {
+						y := line.Baseline - size
+						c.FillRect(geom.RectXYWH(x0, y, x1-x0, size*1.25), render.Fill(t.SelectionColor))
+					}
+				}
+			}
+			if hasComp {
+				s, e := max32(t.ComposingStart, start), min32(t.ComposingEnd, start+nRunes)
+				if e > s {
+					x0, x1 := lineRuneX(line, s-start), lineRuneX(line, e-start)
+					if x1 > x0 {
+						under = append(under, seg{line: i, x0: x0, x1: x1})
+					}
+				}
+			}
+		}
+	}
+	c.DrawText(lay, geom.Pt(0, 0), t.Color)
+	if len(under) > 0 {
+		th := size * 0.07
+		if th < 1 {
+			th = 1
+		}
+		for _, u := range under {
+			line := &lay.Lines[u.line]
+			y := line.Baseline + size*0.12
+			c.FillRect(geom.RectXYWH(u.x0, y, u.x1-u.x0, th), render.Fill(t.Color))
+		}
+	}
+}
+
+// lineRuneX 返回行内 rune 位 idx 的 x（簇起点对齐；越界取行宽）。
+func lineRuneX(line *text.Line, idx int32) float32 {
+	if idx <= 0 {
+		return 0
+	}
+	for _, g := range line.Glyphs {
+		if g.Cluster >= idx {
+			return g.X
+		}
+	}
+	return line.Width
+}
+
+func max32(a, b int32) int32 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func min32(a, b int32) int32 {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 func (n *Node) recordPath(c render.Canvas) {

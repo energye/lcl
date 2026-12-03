@@ -204,3 +204,70 @@ func TestSliderDragChangesValue(t *testing.T) {
 		t.Fatalf("拖动后 = %v 回调 = %d", s.Value, changed)
 	}
 }
+
+// dragAt 在 y 行内从 x0 拖到 x1（选择交互用）。
+func (r *controlRig) dragAt(x0, x1, y float32) {
+	t := time.Now()
+	down := &input.PointerEvent{Kind: input.PointerDown, Pointer: input.MousePointer, Buttons: input.ButtonLeft,
+		ClickCount: 1, Pos: geom.Pt(x0, y), PosRoot: geom.Pt(x0, y), Time: t}
+	m1 := &input.PointerEvent{Kind: input.PointerMove, Pointer: input.MousePointer, Buttons: input.ButtonLeft,
+		Pos: geom.Pt((x0+x1)/2, y), PosRoot: geom.Pt((x0+x1)/2, y), Time: t.Add(16 * time.Millisecond)}
+	m2 := &input.PointerEvent{Kind: input.PointerMove, Pointer: input.MousePointer, Buttons: input.ButtonLeft,
+		Pos: geom.Pt(x1, y), PosRoot: geom.Pt(x1, y), Time: t.Add(32 * time.Millisecond)}
+	up := &input.PointerEvent{Kind: input.PointerUp, Pointer: input.MousePointer,
+		Pos: geom.Pt(x1, y), PosRoot: geom.Pt(x1, y), Time: t.Add(48 * time.Millisecond)}
+	r.disp.Pointer(down)
+	r.disp.Pointer(m1)
+	r.disp.Pointer(m2)
+	r.disp.Pointer(up)
+}
+
+// clickCount 注入一次带连击计数的单击（双击/三击语义）。
+func (r *controlRig) clickCount(cc int, x, y float32) {
+	t := time.Now()
+	p := geom.Pt(x, y)
+	r.disp.Pointer(&input.PointerEvent{Kind: input.PointerDown, Pointer: input.MousePointer, Buttons: input.ButtonLeft,
+		ClickCount: cc, Pos: p, PosRoot: p, Time: t})
+	r.disp.Pointer(&input.PointerEvent{Kind: input.PointerUp, Pointer: input.MousePointer,
+		Pos: p, PosRoot: p, Time: t.Add(16 * time.Millisecond)})
+}
+
+func selectedText(e *input.TextEditor) string {
+	v := e.Value()
+	r := v.Selection.Clamp(v.Len())
+	return string([]rune(v.Text)[r.Start:r.End])
+}
+
+func TestInputDragSelects(t *testing.T) {
+	r := newControlRig()
+	in := NewInput("")
+	in.Value = "hello world"
+	r.mount(in)
+	e := in.Editor()
+	r.dragAt(13, 70, 12)
+	sel := e.Value().Selection
+	if sel.IsEmpty() || sel.Start > 1 || sel.End < 6 {
+		t.Fatalf("拖选区间 %v", sel)
+	}
+}
+
+func TestInputDoubleTripleClickSelect(t *testing.T) {
+	r := newControlRig()
+	in := NewInput("")
+	in.Value = "hello world"
+	r.mount(in)
+	e := in.Editor()
+	r.clickCount(2, 70, 12)
+	if got := selectedText(e); got != "world" {
+		t.Fatalf("双击选词=%q", got)
+	}
+	r.clickCount(3, 70, 12)
+	if got := selectedText(e); got != "hello world" {
+		t.Fatalf("三击选行=%q", got)
+	}
+	// 单击空白（文本右侧）清掉选区。
+	r.clickCount(1, 190, 12)
+	if !e.Value().Selection.IsEmpty() {
+		t.Fatalf("单击应清选区: %v", e.Value().Selection)
+	}
+}

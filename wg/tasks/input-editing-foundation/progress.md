@@ -57,3 +57,20 @@
   `procIsClipboardFormatAvailable`；`IntentAction` 注释与 `ui.Shortcuts`
   用法示例对齐实际类型名。无行为变化；build/vet/checkdeps/全量单测/交叉
   编译复跑全绿。
+
+## M2 选区渲染接线 + 单行选区交互（2026-12-03，未提交）
+
+- `text.Glyph.Cluster`：行内 rune 簇位（折行/合字取簇起点），供按 rune 区间
+  取 x；`TestGlyphCluster`。
+- `scene/paint.go:recordText`：消费 `TextSpec.SelStart/SelEnd/SelectionColor`
+  （高亮录在文字前）与 `ComposingStart/ComposingEnd`（1px 下划线录在文字后）；
+  行起点按 `Layout.Lines`×`Src` 并行对齐（折行无 `\n`、空行对应单个 `\n`）；
+  `TestTextSelectionAndComposingPaint`（指令顺序/颜色/几何/空区间零填充）。
+- 控件：Input 按下进拖选（捕获路径 Move→`ExtendTo`，方向回折跟焦点端）、
+  双击选词（CJK 连续非空白）、三击选行、单击落点清选区；addon/count 结构
+  不启用（`selEnabled`）；选区色 `Primary.WithAlpha(0x40)`（widgets 与
+  canvas-editor）；`TestInputDragSelects`、`TestInputDoubleTripleClickSelect`。
+- 探针：scroll-blit covers 增 `wg/scene/paint.go`。
+- 任务：`input-editing-foundation` 已按流程 reopen（CLOSED→IMPLEMENTED），
+  提交轮重新 verify→门禁→close。
+- 边界：多行按行定位/跨行选区 → M3 TextArea；canvas-editor 交互沿用其自绘。

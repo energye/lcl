@@ -163,10 +163,9 @@ type TextSpec struct {
 	Src    string
 	Layout *text.Layout
 	Color  geom.Color
-	// Composing 是 IME 预编辑区（rune 区间）；[0,0) 表示无。
-	// 预留：渲染层（recordText）尚未消费——待选区/预编辑下划线接线。
+	// Composing 是 IME 预编辑区（rune 区间）；[0,0) 表示无。recordText 画下划线。
 	ComposingStart, ComposingEnd int32
-	// Selection 是选区（rune 区间）与选区色。预留：同上，尚未绘制。
+	// Selection 是选区（rune 区间）与选区色。recordText 在其后、文字前画高亮。
 	SelStart, SelEnd int32
 	SelectionColor   geom.Color
 	// MaxWidth/MaxLines/Ellipsis 参与重新排版（Resize 或主题变化时用）。
