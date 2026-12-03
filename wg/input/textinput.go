@@ -186,7 +186,8 @@ type TextEditor struct {
 	OnChanged func(EditingValue)
 	// OnAction 在语义动作发生时调用。
 	OnAction func(Action)
-	// CursorRect 由控件提供，用于把光标矩形交给平台（候选框定位）。
+	// CursorRect 由控件提供（控件局部 DIP）。预留能力：桌面 Windows 后端
+	// 当前不读取，候选定位走容器锚点 → Session.SetCaret。
 	CursorRect func(EditingValue) geom.Rect
 
 	stats EditStats

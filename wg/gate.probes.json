@@ -12,6 +12,7 @@
   ],
   "probes": [
     {
+      "id": "ime-backend-select",
       "covers": [
         "wg/host/winver_windows.go",
         "wg/host/winver_other.go",
@@ -28,10 +29,10 @@
         "^TestAtLeastWindows10$",
         "-count=1"
       ],
-      "id": "ime-backend-select",
       "timeout": 120000000000
     },
     {
+      "id": "drawer-default-width",
       "covers": [
         "wg/widgets/feedback.go"
       ],
@@ -45,10 +46,10 @@
         "^TestProbeDrawerDefaultWidth$",
         "-count=1"
       ],
-      "id": "drawer-default-width",
       "timeout": 120000000000
     },
     {
+      "id": "font-size-align",
       "covers": [
         "wg/widgets/table.go",
         "wg/widgets/display.go",
@@ -85,10 +86,10 @@
         "^TestProbeFontSizeAlign$",
         "-count=1"
       ],
-      "id": "font-size-align",
       "timeout": 120000000000
     },
     {
+      "id": "gate-task-reopen",
       "covers": [
         "wg/internal/gate/task.go",
         "wg/cmd/wg-gate/taskcmd.go"
@@ -101,10 +102,10 @@
         "^TestReopenTask$",
         "-count=1"
       ],
-      "id": "gate-task-reopen",
       "timeout": 120000000000
     },
     {
+      "id": "datepicker-showtime",
       "covers": [
         "wg/widgets/datepicker.go"
       ],
@@ -118,10 +119,10 @@
         "^TestProbeDatePicker(ShowTime|RangeShowTime)$",
         "-count=1"
       ],
-      "id": "datepicker-showtime",
       "timeout": 120000000000
     },
     {
+      "id": "timepicker-disabledtime",
       "covers": [
         "wg/widgets/timepicker.go"
       ],
@@ -135,10 +136,10 @@
         "^TestProbeTimePicker(DisabledTime|FormatColumns)$",
         "-count=1"
       ],
-      "id": "timepicker-disabledtime",
       "timeout": 120000000000
     },
     {
+      "id": "timepicker-rangepicker",
       "covers": [
         "wg/widgets/timerange.go",
         "wg/widgets/timepicker.go"
@@ -153,10 +154,10 @@
         "^TestProbeTimeRangePicker$",
         "-count=1"
       ],
-      "id": "timepicker-rangepicker",
       "timeout": 120000000000
     },
     {
+      "id": "inputnumber-precision",
       "covers": [
         "wg/widgets/inputnumber.go"
       ],
@@ -170,10 +171,10 @@
         "^TestProbeInputNumberPrecision$",
         "-count=1"
       ],
-      "id": "inputnumber-precision",
       "timeout": 120000000000
     },
     {
+      "id": "input-autosize",
       "covers": [
         "wg/widgets/input.go"
       ],
@@ -187,10 +188,10 @@
         "^TestProbeInputAutoSize$",
         "-count=1"
       ],
-      "id": "input-autosize",
       "timeout": 120000000000
     },
     {
+      "id": "typography-copyable",
       "covers": [
         "wg/widgets/typography_copyable.go",
         "wg/widgets/typography.go"
@@ -205,10 +206,10 @@
         "^TestProbeCopyableText$",
         "-count=1"
       ],
-      "id": "typography-copyable",
       "timeout": 120000000000
     },
     {
+      "id": "image-preview-toolbar",
       "covers": [
         "wg/widgets/image.go"
       ],
@@ -222,10 +223,10 @@
         "^TestProbeImagePreviewToolbar$",
         "-count=1"
       ],
-      "id": "image-preview-toolbar",
       "timeout": 120000000000
     },
     {
+      "id": "typography-editable",
       "covers": [
         "wg/widgets/typography_editable.go"
       ],
@@ -239,10 +240,10 @@
         "^TestProbeEditableText$",
         "-count=1"
       ],
-      "id": "typography-editable",
       "timeout": 120000000000
     },
     {
+      "id": "typography-ellipsis",
       "covers": [
         "wg/widgets/typography_ellipsis.go"
       ],
@@ -256,10 +257,10 @@
         "^TestProbeEllipsisText$",
         "-count=1"
       ],
-      "id": "typography-ellipsis",
       "timeout": 120000000000
     },
     {
+      "id": "carousel-arrows-fade",
       "covers": [
         "wg/widgets/carousel.go"
       ],
@@ -273,10 +274,10 @@
         "^TestProbeCarouselArrowsFade$",
         "-count=1"
       ],
-      "id": "carousel-arrows-fade",
       "timeout": 120000000000
     },
     {
+      "id": "grid-responsive",
       "covers": [
         "wg/widgets/grid.go"
       ],
@@ -290,10 +291,10 @@
         "^TestProbeGridResponsive$",
         "-count=1"
       ],
-      "id": "grid-responsive",
       "timeout": 120000000000
     },
     {
+      "id": "skeleton-elements",
       "covers": [
         "wg/widgets/skeleton_elements.go"
       ],
@@ -307,10 +308,10 @@
         "^TestProbeSkeletonElements$",
         "-count=1"
       ],
-      "id": "skeleton-elements",
       "timeout": 120000000000
     },
     {
+      "id": "progress-railcolor",
       "covers": [
         "wg/widgets/progress.go"
       ],
@@ -324,10 +325,10 @@
         "^TestProbeProgressRailColor$",
         "-count=1"
       ],
-      "id": "progress-railcolor",
       "timeout": 120000000000
     },
     {
+      "id": "watermark-multiline",
       "covers": [
         "wg/widgets/watermark.go"
       ],
@@ -341,10 +342,10 @@
         "^TestProbeWatermarkMultiline$",
         "-count=1"
       ],
-      "id": "watermark-multiline",
       "timeout": 120000000000
     },
     {
+      "id": "image-preview-group",
       "covers": [
         "wg/widgets/imagegroup.go"
       ],
@@ -358,10 +359,10 @@
         "^TestProbeImageGroup$",
         "-count=1"
       ],
-      "id": "image-preview-group",
       "timeout": 120000000000
     },
     {
+      "id": "form-layout",
       "covers": [
         "wg/widgets/tree.go"
       ],
@@ -375,10 +376,10 @@
         "^TestProbeFormLayout$",
         "-count=1"
       ],
-      "id": "form-layout",
       "timeout": 120000000000
     },
     {
+      "id": "form-list",
       "covers": [
         "wg/widgets/formlist.go"
       ],
@@ -392,10 +393,10 @@
         "^TestProbeFormList$",
         "-count=1"
       ],
-      "id": "form-list",
       "timeout": 120000000000
     },
     {
+      "id": "ledger-audit-erratum",
       "covers": [
         "wg/widgets/display.go"
       ],
@@ -409,10 +410,10 @@
         "^TestProbeLedgerErratum$",
         "-count=1"
       ],
-      "id": "ledger-audit-erratum",
       "timeout": 120000000000
     },
     {
+      "id": "scroll-blit",
       "covers": [
         "wg/container.go",
         "wg/composite/compositor.go",
@@ -438,10 +439,10 @@
         "^TestProbeScrollFrame$",
         "-count=1"
       ],
-      "id": "scroll-blit",
       "timeout": 120000000000
     },
     {
+      "id": "menu-performance",
       "covers": [
         "wg/widgets/menu.go"
       ],
@@ -455,10 +456,10 @@
         "^TestProbeMenuPerformance$",
         "-count=1"
       ],
-      "id": "menu-performance",
       "timeout": 120000000000
     },
     {
+      "id": "component-interactions",
       "covers": [
         "wg/widgets/chart/chart.go",
         "wg/widgets/colorpicker.go",
@@ -477,10 +478,10 @@
         "^TestProbeComponentInteractions$",
         "-count=1"
       ],
-      "id": "component-interactions",
       "timeout": 120000000000
     },
     {
+      "id": "fill-solid-run",
       "covers": [
         "wg/raster/software/fill.go"
       ],
@@ -494,10 +495,10 @@
         "^TestProbeFillSolidRun$",
         "-count=1"
       ],
-      "id": "fill-solid-run",
       "timeout": 120000000000
     },
     {
+      "id": "mentions-panel",
       "covers": [
         "wg/widgets/mentions.go"
       ],
@@ -511,10 +512,10 @@
         "^TestProbeMentionsPanel$",
         "-count=1"
       ],
-      "id": "mentions-panel",
       "timeout": 120000000000
     },
     {
+      "id": "text-cache",
       "covers": [
         "wg/raster/textdraw/painter.go",
         "wg/raster/textdraw/provider.go",
@@ -538,10 +539,10 @@
         "^TestProbeTextCache$",
         "-count=1"
       ],
-      "id": "text-cache",
       "timeout": 120000000000
     },
     {
+      "id": "text-glyph-clip",
       "covers": [
         "wg/render/recorder.go",
         "wg/text/font.go",
@@ -559,10 +560,10 @@
         "^TestProbeTextGlyphClip$",
         "-count=1"
       ],
-      "id": "text-glyph-clip",
       "timeout": 120000000000
     },
     {
+      "id": "text-white-cache",
       "covers": [
         "wg/text/font.go",
         "wg/text/shape.go",
@@ -579,10 +580,10 @@
         "^TestProbeTextWhiteCache$",
         "-count=1"
       ],
-      "id": "text-white-cache",
       "timeout": 120000000000
     },
     {
+      "id": "cursor-wiring",
       "covers": [
         "wg/container.go",
         "wg/input/dispatch.go",
@@ -598,10 +599,10 @@
         "^TestProbeCursorWiring$",
         "-count=1"
       ],
-      "id": "cursor-wiring",
       "timeout": 120000000000
     },
     {
+      "id": "cursor-semantics",
       "covers": [
         "wg/host/bind.go",
         "wg/host/wndproc.go",
@@ -631,10 +632,10 @@
         "^TestProbeCursor",
         "-count=1"
       ],
-      "id": "cursor-semantics",
       "timeout": 120000000000
     },
     {
+      "id": "text-engine",
       "covers": [
         "wg/text/font.go",
         "wg/text/resolve.go",
@@ -669,8 +670,23 @@
         "^TestProbeTextEngine$",
         "-count=1"
       ],
-      "id": "text-engine",
       "timeout": 120000000000
+    },
+    {
+      "id": "ime-contracts",
+      "covers": [
+        "wg/textinput/",
+        "wg/container_textinput_windows.go",
+        "wg/host/textinput_windows.go",
+        "wg/host/winver_windows.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "./wg/textinput/..."
+      ],
+      "timeout": 180000000000
     }
   ]
 }

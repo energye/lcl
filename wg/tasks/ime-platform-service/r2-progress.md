@@ -208,6 +208,30 @@
   回退到其它字体，一行混排。修复：`text` 默认回退链在 Segoe 前加入
   `Microsoft YaHei` / `微软雅黑` 别名，保证命中雅黑本体（自带拉丁字形）。
 
+## 2026-12-03 收尾轮：IMM 密码禁用 + 冷态 A/B 配方 + 任务台账
+
+- **IMM 密码禁用（契约修复）**：`imm.binding.Focus` 对 `InputPassword`
+  调 `ImmAssociateContext(hwnd, 0)` 摘除输入法上下文，记录旧 HIMC；
+  切回普通类型/`Blur`/`Detach` 用旧句柄还原（`imeOff/savedHimc`）。
+  此前只忽略组合串——Win7 原生 IME 仍会吞键并以中文上屏。回归用例
+  `TestSensitiveDisablesIME`（摘除一次、重复聚焦不重复、失焦还原）；
+  canvas-editor 密码段审计（TSF 与 `WG_TEXTINPUT=imm`）failed=0。
+- **冷态首键 A/B 配方（数据 BLOCKED-ON-SESSION）**：launcher 与
+  multi-window 新增 `WG_NO_PREWARM=1` 关闭启动期预激活（同二进制 A/B）。
+  步骤：① 全新登录会话（一次 ActivateProfile 会预热整个会话，重启本机被
+  用户排除）；② 构建一次二进制；③ fresh logon 后**第一个**试次设
+  `WG_NO_PREWARM=1` 跑 `harness run -keys "n,i,h,a,o"`（冷态基线，预期
+  首键 0.39–0.51s）；④ 正常试次（默认预激活，预期 4–8ms）；⑤ 记录
+  `WG_TEXTINPUT_TRACE` 的首个 `store_set`/`get_text_ext` 时间戳。
+  当前会话已被预热，冷态数据不可得——状态阻塞于环境，不阻塞功能。
+- **任务台账（形式闭环）**：新建反馈任务 `ime-win7-win10-fixes`
+  （human-feedback，SPEC_RED），regression 状态 PASS（修复摘要入
+  actual），探针注册 `ime-contracts`（`go test ./wg/textinput/...`）并
+  关联 `text-cache`、`ime-backend-select`，`task verify` 见 probe-report。
+  `close` 需当前 staged 树门禁 PASS（按命令纪律等授权后执行）。
+- 遗留：多行文本/范围选择并入 TextArea 虚拟化项目（见 04 §B7.4 第 7 项
+  与 05 Q12）。
+
 ## 下一步实验（按序）
 
 1. 模式确定：测试前用 Shift 把 IME 切到中文并验证（可通过连续两进程：进程 A shift，

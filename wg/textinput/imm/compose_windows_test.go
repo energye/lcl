@@ -216,3 +216,43 @@ func TestSetCaretReentrantDuringComposition(t *testing.T) {
 		t.Fatalf("文本=%q composing=%v", rc.v.Text, rc.v.Composing)
 	}
 }
+
+// TestSensitiveDisablesIME 守住契约：密码聚焦摘除窗口 HIMC
+// （ImmAssociateContext(hwnd,0)），失焦还原旧 HIMC；普通聚焦不重复调用。
+func TestSensitiveDisablesIME(t *testing.T) {
+	b := newBinding(t)
+	var assoc [][2]uintptr
+	oldFn := assocIME
+	assocIME = func(hwnd, himc uintptr) uintptr {
+		assoc = append(assoc, [2]uintptr{hwnd, himc})
+		if himc == 0 {
+			return 0xABC // 模拟旧 HIMC
+		}
+		return 0
+	}
+	defer func() { assocIME = oldFn }()
+
+	c := newTestClient("", 0)
+	if err := b.Focus(c, textinput.InputPassword); err != nil {
+		t.Fatal(err)
+	}
+	if len(assoc) != 1 || assoc[0][1] != 0 {
+		t.Fatalf("密码聚焦应摘除 IME 上下文: %v", assoc)
+	}
+	if err := b.Focus(c, textinput.InputPassword); err != nil {
+		t.Fatal(err)
+	}
+	if len(assoc) != 1 {
+		t.Fatalf("重复密码聚焦不应重复摘除: %v", assoc)
+	}
+	b.Blur()
+	if len(assoc) != 2 || assoc[1][1] != 0xABC {
+		t.Fatalf("失焦应恢复旧 HIMC: %v", assoc)
+	}
+	if err := b.Focus(c, textinput.InputText); err != nil {
+		t.Fatal(err)
+	}
+	if len(assoc) != 2 {
+		t.Fatalf("普通聚焦无需关联调用: %v", assoc)
+	}
+}

@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "id": "ime-win7-win10-fixes",
+  "title": "ime-win7-win10-fixes",
+  "component": "Input/IME",
+  "state": "CLOSED",
+  "source": {
+    "type": "human-feedback",
+    "id": "ime-win7-win10-fixes"
+  },
+  "requirements": [
+    "候选框始终贴合输入光标正下方并随窗口移动/DPI 变化/跨屏跟随；上屏文本恰好一份；密码框禁用输入法（不组合、直通）；全行微软雅黑且无缺字；不崩溃",
+    "TSF GetTextExt 按契约返回屏幕坐标（client 光标经 ClientToScreen 换算），编辑回调同步推送光标（不得等帧尾）",
+    "Win7/8.x 默认 IMM32 后端、Win10+ 默认 TSF（Start/Attach 失败自动回退）；WG_TEXTINPUT=imm|tsf 可强制",
+    "IMM 绑定锁不得跨 Client 调用持有（组合回调重入 SetCaret 不得死锁）；IMM 上屏对齐 canvas_ime：结果串只观测、文本由系统 WM_CHAR 落定",
+    "密码（InputPassword）在 TSF/IMM 两后端均禁用 IME：TSF 不聚焦文档，IMM ImmAssociateContext(hwnd,0) 摘除上下文、失焦还原",
+    "Win7 缺字用掩版三级回退（ClearType→ALIASED→轮廓）；默认字体族解析必须命中雅黑（含本地化别名），同一行不得混排字体",
+    "审计合成事件必须搬回 UI 线程分发（输入法后端 UI 线程亲和）"
+  ],
+  "specs": [
+    "wg/examples/ime/spec.json",
+    "wg/examples/canvas-editor/spec.json",
+    "wg/examples/input/spec.json"
+  ],
+  "probes": [
+    "ime-contracts",
+    "text-cache",
+    "ime-backend-select"
+  ],
+  "evidence": {
+    "regression": "wg/tasks/ime-win7-win10-fixes/regression.json",
+    "probeReport": "wg/tasks/ime-win7-win10-fixes/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-54c3a7a7b1fea8932762e562eebd48b3d3d6a782.json",
+    "verifiedTree": "57dcec4cf4b062f472d0367371fa52dfddd8ad9a"
+  },
+  "createdAt": "2026-12-03T16:10:18.1622089+08:00",
+  "updatedAt": "2026-12-03T17:08:56.4130427+08:00",
+  "closedAt": "2026-12-03T17:08:56.4130427+08:00"
+}

@@ -184,5 +184,11 @@
     "component": "Input/IME",
     "state": "NEW",
     "updatedAt": "2026-12-02T19:15:18.5037017+08:00"
+  },
+  {
+    "taskId": "ime-win7-win10-fixes",
+    "component": "Input/IME",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-03T17:08:56.4182519+08:00"
   }
 ]

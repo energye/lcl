@@ -238,6 +238,7 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 			w.OnSubmit(w.Value)
 		}
 	}
+	// 预留能力占位：桌面后端不读取整框矩形（候选定位走锚点→Session.SetCaret）。
 	e.CursorRect = func(input.EditingValue) geom.Rect {
 		return geom.RectXYWH(0, 0, w.Width, w.Height)
 	}

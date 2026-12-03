@@ -139,7 +139,11 @@ func realWindow(meta doc.Meta, o options) int {
 	// 输入法预激活必须发生在首个窗口创建之前（R0 时机契约，见
 	// docs/wg-engine/04-UI-INTERACTION.md §B7.2）：把微软拼音 TIP 的
 	// 懒加载成本从首键前移到启动期。失败只退回系统懒加载，不阻塞窗口。
-	if err := textinput.Prewarm(); err != nil {
+	// WG_NO_PREWARM=1 关掉预激活——只用于冷态首键 A/B（同二进制对照；
+	// 冷态数据需在全新登录会话采集，见任务 r2-progress 的复测配方）。
+	if os.Getenv("WG_NO_PREWARM") != "" {
+		fmt.Fprintln(os.Stderr, "输入法预激活已禁用（WG_NO_PREWARM，A/B 用）")
+	} else if err := textinput.Prewarm(); err != nil {
 		fmt.Fprintln(os.Stderr, "输入法预激活跳过:", err)
 	}
 	lcl.Init()

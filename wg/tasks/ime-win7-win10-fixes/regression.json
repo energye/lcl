@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "taskId": "ime-win7-win10-fixes",
+  "caseName": "反馈回归：ime-win7-win10-fixes",
+  "component": "Input/IME",
+  "expected": "候选框始终贴合输入光标正下方并随窗口移动/DPI 变化/跨屏跟随；上屏文本恰好一份；密码框禁用输入法（不组合、直通）；全行微软雅黑且无缺字；不崩溃",
+  "actual": "修复后（用户双机实测通过）：TSF GetTextExt 返回屏幕坐标（trace 983,647=client 83,376+origin 900,271，组合期单调 991→1019）；编辑回调同步推光标；Win7/8.x 走 IMM、Win10+ TSF+failover；IMM 绑定锁不跨 Client（回归用例 TestSetCaretReentrantDuringComposition）、结果串只观测 WM_CHAR 上屏（单测覆盖重复结果串）；密码 IMM ImmAssociateContext(hwnd,0)/失焦还原（TestSensitiveDisablesIME），TSF 不聚焦文档；掩版三级回退（TestOutlineFallback 10/10）；雅黑别名；审计 PushEvent 经 InvokeSync 搬回 UI 线程（input 审计 8 连跑全绿）",
+  "status": "PASS"
+}

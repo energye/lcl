@@ -24,7 +24,11 @@ type Client interface {
 	CancelComposing()
 	// PerformAction 处理语义动作。
 	PerformAction(a Action)
-	// CursorRect 返回光标矩形（DIP，窗口客户区坐标），供候选窗定位。
+	// CursorRect 返回光标矩形（DIP，控件局部坐标），供候选窗定位。
+	//
+	// 预留能力：桌面 Windows 后端当前不读取——候选定位走容器锚点管线
+	// （BuildContext.TextInput.SetCaret → Session.SetCaret）。逐字矩形与
+	// 移动端候选定位接入时启用。
 	CursorRect() geom.Rect
 }
 

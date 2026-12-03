@@ -77,8 +77,9 @@ func main() {
 			})
 		})
 	}
-	// 输入法预激活（首窗创建前；审计/自检不预热，避免污染会话状态）。
-	if !auditMode {
+	// 输入法预激活（首窗创建前；审计/自检不预热，避免污染会话状态；
+	// WG_NO_PREWARM=1 供冷态首键 A/B 关闭预激活）。
+	if !auditMode && os.Getenv("WG_NO_PREWARM") == "" {
 		if err := textinput.Prewarm(); err != nil {
 			fmt.Fprintln(os.Stderr, "输入法预激活跳过:", err)
 		}

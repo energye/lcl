@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "taskId": "ime-win7-win10-fixes",
+  "treeHash": "57dcec4cf4b062f472d0367371fa52dfddd8ad9a",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "ime-contracts",
+      "status": "PASS",
+      "durationMs": 3928,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\ime-win7-win10-fixes\\logs\\57dcec4cf4b062f472d0367371fa52dfddd8ad9a\\probe_ime-contracts.log"
+    },
+    {
+      "probeId": "text-cache",
+      "status": "PASS",
+      "durationMs": 6229,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\ime-win7-win10-fixes\\logs\\57dcec4cf4b062f472d0367371fa52dfddd8ad9a\\probe_text-cache.log"
+    },
+    {
+      "probeId": "ime-backend-select",
+      "status": "PASS",
+      "durationMs": 5287,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\ime-win7-win10-fixes\\logs\\57dcec4cf4b062f472d0367371fa52dfddd8ad9a\\probe_ime-backend-select.log"
+    }
+  ]
+}

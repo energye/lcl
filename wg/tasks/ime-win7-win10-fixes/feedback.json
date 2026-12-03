@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "ime-win7-win10-fixes",
+  "component": "Input/IME",
+  "severity": "high",
+  "steps": [
+    "Win10：input 示例逐页点击输入框输入拼音，观察候选框位置",
+    "Win10：组合输入过程中拖动窗口、缩放、跨显示器",
+    "Win7 VM：中文输入法输入 nihao 后上屏",
+    "Win7 VM：密码输入框输入（IME 应被禁用）",
+    "Win7 VM：拖动窗口到其它显示器",
+    "Win7 VM：观察默认字体与缺字"
+  ],
+  "expected": "候选框始终贴合输入光标正下方并随窗口移动/DPI 变化/跨屏跟随；上屏文本恰好一份；密码框禁用输入法（不组合、直通）；全行微软雅黑且无缺字；不崩溃",
+  "actual": "修复前：Win10 候选逐键左右跳、部分示例候选随机贴边到文本框上方/屏幕左侧；Win7 候选落屏幕底部、nihao→你好你好、中文输入直接死锁崩溃（all goroutines asleep）、部分文字混用其它字体且缺字；IMM 路径密码框未禁用 IME",
+  "reviewer": ""
+}

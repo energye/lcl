@@ -45,7 +45,15 @@ var (
 	procImmGetCompositionStringW = imm32.NewProc("ImmGetCompositionStringW")
 	procImmSetCompositionWindow  = imm32.NewProc("ImmSetCompositionWindow")
 	procImmSetCandidateWindow    = imm32.NewProc("ImmSetCandidateWindow")
+	procImmAssociateContext      = imm32.NewProc("ImmAssociateContext")
 )
+
+// assocIME 关联/摘除窗口的输入法上下文（测试可替换）。
+// ImmAssociateContext(hwnd, 0) 返回旧 HIMC；传回旧值即恢复。
+var assocIME = func(hwnd, himc uintptr) uintptr {
+	r, _, _ := procImmAssociateContext.Call(hwnd, himc)
+	return r
+}
 
 type point struct{ X, Y int32 }
 
@@ -191,6 +199,11 @@ type binding struct {
 	caretOK  bool
 	lastPx   geom.Rect
 	lastPxOK bool
+
+	// 密码（敏感类型）IME 禁用状态：imeOff 时已把窗口 HIMC 摘除，
+	// savedHimc 是摘除前的旧句柄（恢复用）。
+	imeOff    bool
+	savedHimc uintptr
 }
 
 type compState struct {
@@ -209,11 +222,20 @@ func (b *binding) snapshot() (textinput.Client, textinput.InputType) {
 }
 
 // Focus 实现 textinput.Binding。
+//
+// 密码等敏感类型按契约禁用 IME：ImmAssociateContext(hwnd,0) 摘除输入法
+// 上下文（按键直通引擎、不再组合/弹候选）；切回普通类型或失焦时还原
+// 旧 HIMC。仅忽略组合串是不够的——Win7 原生 IME 仍会吞键并以中文上屏。
 func (b *binding) Focus(c textinput.Client, t textinput.InputType) error {
 	b.mu.Lock()
 	b.client, b.typ = c, t
 	b.comp = compState{}
 	b.mu.Unlock()
+	if t.Sensitive() {
+		b.imeDisable()
+	} else {
+		b.imeRestore()
+	}
 	return nil
 }
 
@@ -222,6 +244,36 @@ func (b *binding) Blur() {
 	b.mu.Lock()
 	b.comp = compState{}
 	b.mu.Unlock()
+	b.imeRestore()
+}
+
+// imeDisable 摘除窗口输入法上下文（敏感类型聚焦）。
+func (b *binding) imeDisable() {
+	b.mu.Lock()
+	if b.imeOff {
+		b.mu.Unlock()
+		return
+	}
+	b.imeOff = true
+	b.mu.Unlock()
+	prev := assocIME(b.winID, 0)
+	b.mu.Lock()
+	b.savedHimc = prev
+	b.mu.Unlock()
+	tracef("sensitive ime_off prev=%x", prev)
+}
+
+// imeRestore 还原输入法上下文（敏感类型离开时）。
+func (b *binding) imeRestore() {
+	b.mu.Lock()
+	off, saved := b.imeOff, b.savedHimc
+	b.imeOff, b.savedHimc = false, 0
+	b.mu.Unlock()
+	if !off {
+		return
+	}
+	assocIME(b.winID, saved)
+	tracef("ime_restore himc=%x", saved)
 }
 
 // SetCaret 实现 textinput.Binding（DIP → 像素后摆位）。
@@ -239,6 +291,7 @@ func (b *binding) Detach() {
 	b.client = nil
 	b.comp = compState{}
 	b.mu.Unlock()
+	b.imeRestore()
 }
 
 // ── 组合状态机（与 canvas_ime 语义一致；回调外调 Client） ─────────────

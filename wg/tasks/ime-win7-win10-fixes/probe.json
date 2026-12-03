@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "taskId": "ime-win7-win10-fixes",
+  "probeId": "ime-contracts",
+  "covers": [
+    "wg/textinput/",
+    "wg/container_textinput_windows.go",
+    "wg/host/textinput_windows.go",
+    "wg/host/winver_windows.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-count=1",
+    "./wg/textinput/..."
+  ],
+  "timeout": 180000000000
+}
