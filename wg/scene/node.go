@@ -1492,6 +1492,89 @@ func (n *Node) BoundsInRoot() geom.Rect {
 	return n.FrameInRoot().MapRect(geom.RectXYWH(0, 0, n.size.W, n.size.H))
 }
 
+// NeedsLayer 报告节点自身是否会触发离屏合成层。判定与
+// composite.reasonOf 保持一致（两侧同改；composite 侧以本函数为前置）。
+func (n *Node) NeedsLayer() bool {
+	if e := n.effect; e != nil && (e.BlurSigma > 0 || e.GlowRadius > 0 || e.Shadow != nil) {
+		return true
+	}
+	if bs := n.box; bs != nil && bs.Shadow != nil && bs.Shadow.Blur > 0 && bs.Shadow.Color.A > 0 {
+		return true
+	}
+	if n.kind == KindSurface {
+		return true
+	}
+	if n.opacity < 1 {
+		return true
+	}
+	if n.clip != nil && (n.clip.Path != nil || n.clip.Radius > 0) {
+		return true
+	}
+	if n.repaintBoundary {
+		return true
+	}
+	return false
+}
+
+// LayerInTree 报告节点自身或祖先是否会开离屏合成层。
+//
+// 纯滚动 blit 直接改写根合成缓冲；而离屏层内容有自己的栅格化/缓存语义
+// （层内像素不属于根缓冲的搬运对象）。存在层祖先时必须放弃 blit，
+// 退回整有效视口重绘——正确性优先，代价只落在这一组合上。
+func (n *Node) LayerInTree() bool {
+	for x := n; x != nil; x = x.parent {
+		if x.NeedsLayer() {
+			return true
+		}
+	}
+	return false
+}
+
+// AncestorClipRectInRoot 返回**祖先链**（不含自身）裁剪在根空间的交集；
+// 第二返回值为 false 表示祖先链上没有任何裁剪。
+//
+// 滚动条是滚动视口的兄弟节点（视口右外侧），它只受祖先视口（页面视口）
+// 约束，不受滚动视口自身矩形约束。
+func (n *Node) AncestorClipRectInRoot() (geom.Rect, bool) {
+	var r geom.Rect
+	ok := false
+	for x := n.parent; x != nil; x = x.Parent() {
+		switch {
+		case x.kind == KindScroll:
+			if !ok {
+				r, ok = x.BoundsInRoot(), true
+			} else {
+				r = r.Intersect(x.BoundsInRoot())
+			}
+		case x.clip != nil && x.clip.Path == nil && x.clip.Radius == 0:
+			cr := x.clip.Rect
+			if cr.IsEmpty() {
+				cr = geom.RectXYWH(0, 0, x.size.W, x.size.H)
+			}
+			if !ok {
+				r, ok = x.FrameInRoot().MapRect(cr), true
+			} else {
+				r = r.Intersect(x.FrameInRoot().MapRect(cr))
+			}
+		}
+	}
+	return r, ok
+}
+
+// ClipRectInRoot 返回节点在根空间的**有效裁剪矩形**：自身视口与祖先链上
+// 所有裁剪（Scroll 视口 / 矩形 Clip 节点）的交集。
+//
+// 滚动 blit 必须以它为界：祖先视口之外（例如页面视口把文本区下半截切在
+// 屏幕外）既不在绘制回放里，也不该被 blit 搬运/清屏——否则清出的白色
+// 条带会随滚动逐帧上移，形成真窗“空白槽/细条/行距翻倍”残影。
+func (n *Node) ClipRectInRoot() geom.Rect {
+	r := n.BoundsInRoot()
+	if anc, ok := n.AncestorClipRectInRoot(); ok {
+		r = r.Intersect(anc)
+	}
+	return r
+}
+
 // VisibleInTree 表示节点自身与所有祖先都可见。
 func (n *Node) VisibleInTree() bool {
 	for x := n; x != nil; x = x.Parent() {

@@ -435,8 +435,13 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 		hitLabel := "nil"
 		hasHandler := false
 		hitMismatch := false
+		// 禁用态以**点击时命中节点**的当前状态为准：前面的元素点击可能
+		// 改变本元素的可用态（如 Transfer 勾选后箭头启用/禁用），枚举
+		// 快照会过期（真窗 flake 根因）。
+		curDisabled := el.disabled
 		if t := input.HitTest(c.Scene(), geom.Pt(cx, cy)).Target(); t != nil {
 			hitLabel = t.HitSpec().Label
+			curDisabled = t.HitSpec().Disabled
 			if d := c.Dispatcher(); d != nil {
 				_, hasHandler = d.Handler(t)
 			}
@@ -478,7 +483,7 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 		ok := changed || pressedRatio > 0.02
 
 		checkName := "点击反馈"
-		if el.disabled {
+		if curDisabled {
 			checkName = "禁用态"
 			ok = !changed && pressedRatio <= 0.02 // 禁用不应有任何反馈
 		}
@@ -493,7 +498,7 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 					focusOK = focusLabel == "input"
 				}
 			}
-			if el.disabled {
+			if curDisabled {
 				ok = !focusOK
 			} else {
 				ok = focusOK
@@ -503,7 +508,7 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 			if !ok {
 				rep.Failed++
 			}
-			if el.disabled {
+			if curDisabled {
 				injectEsc(c)
 				time.Sleep(130 * time.Millisecond)
 				return
@@ -527,7 +532,7 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 		case "segment", "tab", "radio", "page", "slider":
 			// 点击已选中项（或滑块值已等于点击位置）无区域变化属正常：
 			// 换位置/邻居再验。滑块换到 10% 处——值必然不同于先前的中心点。
-			if !ok && !el.disabled {
+			if !ok && !curDisabled {
 				retryTarget := func(px, py float32, target geom.Rect) bool {
 					before2 := grab(c)
 					injectDown(c, px, py)
@@ -572,7 +577,7 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 		}
 		// 兜底：按住期间主线程重建会让手势偶发丢失（真窗竞态，同一窗多次
 		// 运行结果会波动）。完整分步再点一次，取两次的 OR。
-		if !ok && !el.disabled && el.label != "input" {
+		if !ok && !curDisabled && el.label != "input" {
 			before2 := grab(c)
 			injectDown(c, cx, cy)
 			time.Sleep(60 * time.Millisecond)

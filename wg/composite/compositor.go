@@ -115,6 +115,14 @@ type Compositor struct {
 	frame    int
 	lastSize geom.Size
 
+	// presentRegion 是本帧"已改写像素但不需要重绘"的呈现扩展区。
+	//
+	// 典型来源：纯滚动 blit 直接在 dst 上搬运已呈现像素——这些像素变了，
+	// 但既不在 damage 里（无需清屏/回放），也不在屏幕/中间帧副本里。
+	// Presenter 的转换与上屏按 LastPresented 的外包执行，必须把 blit 区
+	// 并进来，否则"搬运"只发生在合成缓冲，屏幕上仍是旧帧（滚动残影）。
+	presentRegion Region
+
 	// cache 是层离屏缓存（C7：只有合成器持有它）。
 	cache   *RasterCache
 	cacheOn bool
@@ -195,6 +203,7 @@ func (c *Compositor) Resize(w, h int) error {
 	c.lastSize = geom.Sz(float32(w), float32(h))
 	c.damage.Clear()
 	c.damage.Add(dst.Bounds())
+	c.presentRegion.Clear()
 	c.last.Clear()
 	// 尺寸变了，所有离屏层的落点与尺寸都变了：缓存必须整体作废。
 	if c.cache != nil {
@@ -209,6 +218,15 @@ func (c *Compositor) Invalidate(r geom.Rect) {
 		return
 	}
 	c.damage.Add(r.Intersect(c.dst.Bounds()))
+}
+
+// ExtendPresent 把 r 并入本帧呈现区：只扩展 Presenter 的转换/上屏外包，
+// 不参与清屏与指令回放（调用方保证该区像素已由 blit 等操作直接写入）。
+func (c *Compositor) ExtendPresent(r geom.Rect) {
+	if r.IsEmpty() || c.dst == nil {
+		return
+	}
+	c.presentRegion.Add(r.Intersect(c.dst.Bounds()))
 }
 
 // InvalidateAll 标记整屏。
@@ -384,13 +402,19 @@ func (c *Compositor) endFrame(st *Stats, began time.Time, presented bool) {
 		if st.TextDuration == 0 {
 			st.TextDuration = c.st.textTime
 		}
-		// 4) 提交：记录本帧区域后清空 damage（一次提交，C13）
+		// 4) 提交：记录本帧区域后清空 damage（一次提交，C13）。
+		// 呈现外包 = 重绘 damage ∪ 呈现扩展区（blit 直接改写的像素）。
 		c.last.Clear()
 		c.last.AddRegion(&c.damage)
+		c.last.AddRegion(&c.presentRegion)
+		c.presentRegion.Clear()
 		st.DamageArea = c.damage.Area()
 		st.DamageRects = c.damage.Len()
 		st.Presented = true
 		c.damage.Clear()
+	} else {
+		// 无提交帧：呈现扩展区没有对应像素提交，直接作废。
+		c.presentRegion.Clear()
 	}
 	st.Duration = time.Since(began)
 	c.frame++

@@ -307,6 +307,11 @@ func (b *builder) walk(n *scene.Node) uint64 {
 // 这样做的理由：把 opacity 与 clip 拆成两层会让离屏嵌套，
 // 而它们作用在同一个内容上，一层就能同时表达，没有拆的必要。
 func (b *builder) reasonOf(n *scene.Node) Reason {
+	// 与 scene.NeedsLayer 同口径（双侧同改）：先判"是否会开层"，
+	// 再归因到具体 Reason（只影响统计，不影响开层与否）。
+	if !n.NeedsLayer() {
+		return ReasonNone
+	}
 	// 组滤镜：模糊/发光/组阴影需要离屏卷积，必须开层。
 	if e := n.Effect(); e != nil && (e.BlurSigma > 0 || e.GlowRadius > 0 || e.Shadow != nil) {
 		return ReasonFilter

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "id": "textarea-horizontal-scroll",
+  "title": "TextArea 长行横向滚动与光标水平跟随",
+  "component": "wg/widgets",
+  "state": "NEW",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "像素级水平偏移：每行只排版可视窗口（起始 rune+行内偏移），不物化整行",
+    "水平滚动条（量程=最长行宽−视口宽，惰性跟踪）+ 横向滚轮/WM_MOUSEHWHEEL + Shift+滚轮",
+    "输入/方向/Home/End/点击/上下移动时插入符水平滚入视口；命中测试/选区/IME 锚点按水平偏移换算",
+    "回归：真窗 spec/几何断言 + 长行探针性能不退化"
+  ],
+  "specs": null,
+  "probes": null,
+  "evidence": {},
+  "createdAt": "2026-12-05T00:45:42.1517603+08:00",
+  "updatedAt": "2026-12-05T00:45:42.1528774+08:00"
+}

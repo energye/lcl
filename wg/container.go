@@ -1577,7 +1577,9 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	// 子树之外的任何布局/绘制脏源）。
 	if dirty && c.paint == nil && c.scene != nil && !root.StructureDirty() && !c.disableScrollBlit {
 		if sc, delta, ok := c.scene.PureScrollDelta(); ok {
-			view := sc.FrameInRoot().MapRect(geom.RectXYWH(0, 0, sc.Size().W, sc.Size().H))
+			// 有效视口 = 滚动节点自身矩形 ∩ 祖先裁剪（页面视口等）。
+			// 祖先裁剪之外的像素既不在绘制回放里，也绝不能参与 blit/清屏。
+			view := sc.ClipRectInRoot()
 			// 位移 ≥ 视口尺寸时没有可复用的像素：跳过搬运，整视口一次重画。
 			// （大块拷贝 + 条带与逐行脏矩形叠加会让同一文本被回放多次。）
 			big := false
@@ -1586,10 +1588,19 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 			} else {
 				big = delta <= -int(view.W()+0.5) || delta >= int(view.W()+0.5)
 			}
-			if big {
+			if sc.LayerInTree() {
+				// 层内的滚动内容由各自离屏缓冲栅格化/缓存，根缓冲上的
+				// blit 语义不成立：退回整有效视口重绘（正确性优先）。
+				c.comp.Damage().Clear()
+				c.comp.Invalidate(damageBleed(view))
+			} else if big {
 				c.comp.Damage().Clear()
 				c.comp.Invalidate(damageBleed(view))
 			} else if vp, ok2 := c.scrollBlit(c.comp.Backing(), sc, delta); ok2 {
+				// blit 直接改写了已呈现像素：整块视口必须进入呈现区
+				// （Presenter 按外包转换/上屏），否则框外的上沿条带
+				// 只改在合成缓冲里，屏幕保留旧帧（滚动残影）。
+				c.comp.ExtendPresent(view)
 				c.comp.Damage().Clear()
 				for _, rc := range vp {
 					c.comp.Invalidate(damageBleed(rc))
@@ -1616,9 +1627,15 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 				}
 			}
 			// 滚动条子树自身（滑块位移/悬停）也必须重画：blit 只搬
-			// 视口内容，滑块像素不跟着走。
+			// 视口内容，滑块像素不跟着走。条是视口的兄弟节点，只受
+			// 祖先视口（页面视口）约束——不能裁到滚动视口自身矩形。
 			if rc := c.scene.ScrollBarDirtyRect(); !rc.IsEmpty() {
-				c.comp.Invalidate(damageBleed(rc))
+				if anc, ok := sc.AncestorClipRectInRoot(); ok {
+					rc = rc.Intersect(anc)
+				}
+				if !rc.IsEmpty() {
+					c.comp.Invalidate(damageBleed(rc))
+				}
 			}
 		}
 	}
@@ -1742,7 +1759,9 @@ func (c *Container) scrollBlit(dst *raster.Backing, sc *scene.Node, delta int) (
 	if !m.IsAxisAligned() || m.ScaleFactor() != 1 {
 		return nil, false
 	}
-	view := m.MapRect(geom.RectXYWH(0, 0, sc.Size().W, sc.Size().H))
+	// 有效视口：与祖先裁剪求交（页面视口等）。祖先裁剪之外没有绘制
+	// 回放，blit/清屏越界就是白色条带残影的根源。
+	view := sc.ClipRectInRoot()
 	x0 := int(view.Min.X + 0.5)
 	y0 := int(view.Min.Y + 0.5)
 	x1 := int(view.Max.X + 0.5)

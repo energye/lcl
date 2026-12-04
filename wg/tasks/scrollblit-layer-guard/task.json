@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "id": "scrollblit-layer-guard",
+  "title": "纯滚动 blit 层祖先门禁",
+  "component": "wg/scrollblit",
+  "state": "NEW",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "滚动节点自身或祖先会开离屏合成层（opacity\u003c1、圆角/路径 Clip、滤镜、Surface、RepaintBoundary）时禁止 blit，退回整有效视口重绘",
+    "回归：层祖先下滚轮帧与禁用 blit 逐字节一致，damage 覆盖有效视口"
+  ],
+  "specs": null,
+  "probes": null,
+  "evidence": {},
+  "createdAt": "2026-12-05T00:45:39.6312406+08:00",
+  "updatedAt": "2026-12-05T00:45:39.6312406+08:00"
+}
