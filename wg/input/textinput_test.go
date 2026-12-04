@@ -1,6 +1,7 @@
 package input
 
 import (
+	"fmt"
 	"testing"
 )
 
@@ -79,5 +80,128 @@ func TestComposingClausesLifecycle(t *testing.T) {
 	}
 	if e.Value().Text != "好" {
 		t.Fatalf("提交结果 %q", e.Value().Text)
+	}
+}
+
+// TestEditListenerNotifications 应用侧编辑上报：变更区间与 UTF-16 单位数
+// 正确；平台编辑期抑制；仅选区变化时 ch=nil。
+func TestEditListenerNotifications(t *testing.T) {
+	e := NewTextEditor(true)
+	var events []string
+	e.SetEditListener(func(ch *EditChange, ss, se int32) {
+		if ch == nil {
+			events = append(events, fmt.Sprintf("sel %d..%d", ss, se))
+			return
+		}
+		events = append(events, fmt.Sprintf("edit %d old=%d+%d new=%d+%d sel=%d..%d",
+			ch.Start, ch.OldEnd-ch.Start, ch.OldUnits, ch.NewEnd-ch.Start, ch.NewUnits, ss, se))
+	})
+	e.InsertText("a中")
+	e.InsertText("𝄞") // 增补平面：2 个 UTF-16 码元
+	e.SetSelection(RangeOf(0, 1))
+	e.DeleteBackward()
+	// 平台编辑不重复上报。
+	e.BeginPlatformEdit()
+	e.InsertText("x")
+	e.EndPlatformEdit()
+	if len(events) != 4 {
+		t.Fatalf("事件数 %d: %v", len(events), events)
+	}
+	if events[0] != "edit 0 old=0+0 new=2+2 sel=2..2" {
+		t.Fatalf("插入事件 %q", events[0])
+	}
+	if events[1] != "edit 2 old=0+0 new=1+2 sel=3..3" {
+		t.Fatalf("增补平面事件 %q", events[1])
+	}
+	if events[2] != "sel 0..1" {
+		t.Fatalf("选区事件 %q", events[2])
+	}
+	if events[3] != "edit 0 old=1+1 new=0+0 sel=0..0" {
+		t.Fatalf("删除事件 %q", events[3])
+	}
+	if e.Value().Text != "x中𝄞" {
+		t.Fatalf("平台编辑结果 %q", e.Value().Text)
+	}
+}
+
+// TestCompositionOwnsEditingCommands 组合期编辑权归输入法：粘贴/剪切/
+// 撤销/重做/回删/截断/应用侧插入全部拒绝；平台编辑放行；提交正常。
+func TestCompositionOwnsEditingCommands(t *testing.T) {
+	e := NewTextEditor(true)
+	e.InsertText("abc")
+	e.Clipboard = NewMemoryClipboard()
+	e.Clipboard.WriteText("zz")
+	e.SetComposingRegion(3, 3, "ni")
+	if e.Composing().IsEmpty() {
+		t.Fatal("组合未开始")
+	}
+	if e.Paste() {
+		t.Fatal("组合期粘贴应被拒绝")
+	}
+	e.SetSelection(RangeOf(0, 1))
+	if e.Cut() {
+		t.Fatal("组合期剪切应被拒绝")
+	}
+	if e.Undo() || e.Redo() {
+		t.Fatal("组合期撤销/重做应被拒绝")
+	}
+	if e.Truncate(1) {
+		t.Fatal("组合期截断应被拒绝")
+	}
+	e.DeleteBackward()
+	e.InsertText("x")
+	if got := e.Value().Text; got != "abcni" {
+		t.Fatalf("组合期模型被改动: %q", got)
+	}
+	if e.Composing().IsEmpty() {
+		t.Fatal("组合区间被清掉")
+	}
+	// 平台编辑（TIP 经 TextStore 写入）放行并提交。
+	e.BeginPlatformEdit()
+	e.CommitComposingWith("你")
+	e.EndPlatformEdit()
+	if got := e.Value().Text; got != "abc你" {
+		t.Fatalf("提交结果 %q", got)
+	}
+	// 组合结束后应用侧编辑恢复。
+	e.InsertText("!")
+	if got := e.Value().Text; got != "abc你!" {
+		t.Fatalf("提交后编辑失败: %q", got)
+	}
+}
+
+// TestMaxLenModel MaxLength 在模型层统一执行：应用插入、替换、IME 提交
+// 都按剩余额度截断（平台提交长度与模型一致）。
+func TestMaxLenModel(t *testing.T) {
+	e := NewTextEditor(false)
+	e.MaxLen = 5
+	e.InsertText("abcdefgh")
+	if got := e.Value().Text; got != "abcde" {
+		t.Fatalf("插入截断 %q", got)
+	}
+	e.Clipboard = NewMemoryClipboard()
+	e.Clipboard.WriteText("XY")
+	if e.Paste() {
+		t.Fatal("超限粘贴应被拒绝")
+	}
+	if got := e.Value().Text; got != "abcde" {
+		t.Fatalf("拒绝后文本 %q", got)
+	}
+	e.SetSelection(RangeOf(0, 5))
+	e.InsertText("0123456789")
+	if got := e.Value().Text; got != "01234" {
+		t.Fatalf("替换截断 %q", got)
+	}
+	// IME 提交超限：预编辑可超出，提交按剩余额度截断。
+	e.SetValue(EditingValue{Text: "abc"})
+	e.SetComposingRegion(3, 3, "你好世界你好")
+	if got := e.Value().Text; got != "abc你好世界你好" {
+		t.Fatalf("预编辑不应被截断: %q", got)
+	}
+	e.BeginPlatformEdit()
+	e.CommitComposingWith("你好世界你好")
+	e.EndPlatformEdit()
+	if got := e.Value().Text; got != "abc你好" {
+		t.Fatalf("提交截断 %q", got)
 	}
 }

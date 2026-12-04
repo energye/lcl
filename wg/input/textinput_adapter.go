@@ -32,17 +32,31 @@ func (a TextInputClient) Value() textinput.EditValue {
 }
 
 // InsertText 实现 textinput.Client。
-func (a TextInputClient) InsertText(s string) { a.E.InsertText(s) }
+func (a TextInputClient) InsertText(s string) {
+	a.E.BeginPlatformEdit()
+	defer a.E.EndPlatformEdit()
+	a.E.InsertText(s)
+}
 
 // DeleteBackward 实现 textinput.Client。
-func (a TextInputClient) DeleteBackward() { a.E.DeleteBackward() }
+func (a TextInputClient) DeleteBackward() {
+	a.E.BeginPlatformEdit()
+	defer a.E.EndPlatformEdit()
+	a.E.DeleteBackward()
+}
 
 // DeleteForward 实现 textinput.Client。
-func (a TextInputClient) DeleteForward() { a.E.DeleteForward() }
+func (a TextInputClient) DeleteForward() {
+	a.E.BeginPlatformEdit()
+	defer a.E.EndPlatformEdit()
+	a.E.DeleteForward()
+}
 
 // SetComposingRegion 实现 textinput.Client：组合分段样式映射为编辑器
 // 绝对区间（TSF display attribute 的接线点）。
 func (a TextInputClient) SetComposingRegion(r textinput.TextRange, text string, style textinput.CompositionStyle) {
+	a.E.BeginPlatformEdit()
+	defer a.E.EndPlatformEdit()
 	if len(style.Clauses) == 0 {
 		a.E.SetComposingRegion(r.Start, r.End, text)
 		return
@@ -70,6 +84,8 @@ func compClauseKind(k textinput.ClauseKind) CompClauseKind {
 
 // CommitComposing 实现 textinput.Client。
 func (a TextInputClient) CommitComposing(result string) {
+	a.E.BeginPlatformEdit()
+	defer a.E.EndPlatformEdit()
 	if a.E.Value().Composing.IsEmpty() {
 		a.E.InsertText(result)
 		return
@@ -78,7 +94,11 @@ func (a TextInputClient) CommitComposing(result string) {
 }
 
 // CancelComposing 实现 textinput.Client。
-func (a TextInputClient) CancelComposing() { a.E.CancelComposing() }
+func (a TextInputClient) CancelComposing() {
+	a.E.BeginPlatformEdit()
+	defer a.E.EndPlatformEdit()
+	a.E.CancelComposing()
+}
 
 // PerformAction 实现 textinput.Client。
 func (a TextInputClient) PerformAction(act textinput.Action) {
@@ -87,6 +107,8 @@ func (a TextInputClient) PerformAction(act textinput.Action) {
 
 // SetSelection 实现 textinput.SelectionSetter（可选能力）。
 func (a TextInputClient) SetSelection(r textinput.TextRange) {
+	a.E.BeginPlatformEdit()
+	defer a.E.EndPlatformEdit()
 	a.E.SetSelection(RangeOf(r.Start, r.End))
 }
 
@@ -96,6 +118,14 @@ func (a TextInputClient) CursorRect() geom.Rect {
 		return geom.ZeroRect
 	}
 	return a.E.CursorRect(a.E.Value())
+}
+
+// PointToACP 实现 textinput.PointToACPProvider。
+func (a TextInputClient) PointToACP(x, y float32) (int32, bool) {
+	if a.E.HitTestACP == nil {
+		return 0, false
+	}
+	return a.E.HitTestACP(geom.Pt(x, y))
 }
 
 // SurroundingText 实现 textinput.SurroundingTextProvider（可选能力）：
@@ -144,3 +174,57 @@ func textinputAction(a textinput.Action) Action {
 		return ActionNone
 	}
 }
+
+// SelectionState 实现 textinput.SelectionProvider（只读选区/组合，
+// 大文档不物化全文）。
+func (a TextInputClient) SelectionState() (textinput.TextRange, textinput.TextRange) {
+	sel, comp := a.E.Selection(), a.E.Composing()
+	return textinput.RangeOf(sel.Start, sel.End), textinput.RangeOf(comp.Start, comp.End)
+}
+
+// RuneLen 实现 textinput.TextWindowProvider。
+func (a TextInputClient) RuneLen() int32 { return a.E.Len() }
+
+// SliceRunes 实现 textinput.TextWindowProvider。
+func (a TextInputClient) SliceRunes(start, end int32) string { return a.E.SliceRunes(start, end) }
+
+// ACPLen 实现 textinput.ACPTextProvider。
+func (a TextInputClient) ACPLen() int32 { return a.E.ACPLen() }
+
+// SliceACP 实现 textinput.ACPTextProvider。
+func (a TextInputClient) SliceACP(start, end int32) string { return a.E.SliceACP(start, end) }
+
+// ACPOfRune 实现 textinput.ACPTextProvider。
+func (a TextInputClient) ACPOfRune(r int32) int32 { return a.E.ACPOfRune(r) }
+
+// RuneOfACP 实现 textinput.ACPTextProvider。
+func (a TextInputClient) RuneOfACP(acp int32) int32 { return a.E.RuneOfACP(acp) }
+
+// ReadOnly 实现 textinput.ReadOnlyState。
+func (a TextInputClient) ReadOnly() bool { return a.E.ReadOnly }
+
+var (
+	_ textinput.ReadOnlyState      = TextInputClient{}
+	_ textinput.PointToACPProvider = TextInputClient{}
+	_ textinput.SelectionProvider  = TextInputClient{}
+	_ textinput.TextWindowProvider = TextInputClient{}
+	_ textinput.ACPTextProvider    = TextInputClient{}
+)
+
+// SetEditListener 实现 textinput.EditListenerProvider。
+func (a TextInputClient) SetEditListener(fn func(*textinput.EditChange, int32, int32)) {
+	if fn == nil {
+		a.E.SetEditListener(nil)
+		return
+	}
+	a.E.SetEditListener(func(ch *EditChange, ss, se int32) {
+		if ch == nil {
+			fn(nil, ss, se)
+			return
+		}
+		fn(&textinput.EditChange{Start: ch.Start, OldEnd: ch.OldEnd, NewEnd: ch.NewEnd,
+			OldUnits: ch.OldUnits, NewUnits: ch.NewUnits}, ss, se)
+	})
+}
+
+var _ textinput.EditListenerProvider = TextInputClient{}

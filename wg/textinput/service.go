@@ -141,6 +141,17 @@ func (s *Service) HandleMessageAfterDefault(winID uintptr, msg uint32, wParam, l
 	}
 }
 
+// Composing 报告窗口当前是否处于 IME 组合（宿主按键路由用）。
+func (s *Service) Composing(winID uintptr) bool {
+	s.mu.Lock()
+	m := s.method
+	s.mu.Unlock()
+	if h, ok := m.(CompositionState); ok {
+		return h.Composing(winID)
+	}
+	return false
+}
+
 // TakeCommitChar 尝试吞掉一个系统补发的 WM_CHAR 码元。
 func (s *Service) TakeCommitChar(winID uintptr, code uint16) bool {
 	s.mu.Lock()

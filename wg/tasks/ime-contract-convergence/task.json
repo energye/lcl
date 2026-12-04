@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "id": "ime-contract-convergence",
+  "title": "输入模块契约补全与 IME 无关收敛（真实输入法驱动）",
+  "component": "Input",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "P0-1 失焦/失活结束组合：TSF/IMM Blur 前提交当前预编辑（共用 helper + 单测），不残留组合串/下划线",
+    "P0-2 组合期外部编辑拒绝：Paste/Cut/Undo/Redo/Truncate/应用侧 InsertText 在组合并被 IME 拥有时拒绝；右键菜单项同步禁用；平台编辑放行",
+    "P0-3 TSF 组合中插入符变化推送 OnLayoutChange（SetCaret 去抖），组合中滚动/自动滚屏候选跟随",
+    "P0-4 host WM_CHAR 代理对拼接（增补平面/emoji 不再损坏）+ 单测",
+    "P0-5 TSF 提交结果字符抑制（CommitCharSuppressor 实现，按提交 UTF-16 串吞掉补发 WM_CHAR；新按键清理）+ 队列单测",
+    "P1-6 host 组合期按键路由上移：输入服务暴露 Composing(winID)，Binder 组合中不向控件派发按键/快捷键；控件级组合门收敛",
+    "P1-7 多行换行改走字符管线（WM_CHAR \\r→\\n 归一，KeyDown Enter 不插文本）；同步更新 widget 测试与 audit 的 Enter 注入",
+    "P1-8 GetACPFromPoint 按屏幕坐标换算真实 ACP（client 提供点映射能力，Input/TextArea 接线）",
+    "P2-13 通知重入防护与压力验证；P2-14 fake/单测补齐（编辑通知、失焦提交、组合期拒绝、结果去重）",
+    "真实输入法回归：微软拼音（TSF）复测首次/连续 Enter、失焦切换、组合期粘贴；IMM 对照；记录日志证据"
+  ],
+  "specs": [
+    "wg/examples/input/spec.json"
+  ],
+  "probes": [
+    "ime-contract-probe"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/ime-contract-convergence/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-ebfa407c00c8b3bfeaad78b5c5c97a8af76f35d4.json",
+    "verifiedTree": "b3405af4499ec7274752ee5625d8263c61cd1b40"
+  },
+  "createdAt": "2026-12-04T13:16:29.5783012+08:00",
+  "updatedAt": "2026-12-04T19:02:38.4033985+08:00",
+  "closedAt": "2026-12-04T19:02:38.4033985+08:00"
+}

@@ -140,10 +140,11 @@ func (m *textContextMenu) setHover(r *textMenuRow, th *theme.Data, on bool) {
 func textMenuItems(e *input.TextEditor, readOnly bool) []TextMenuItem {
 	hasSel := !e.Selection().IsEmpty()
 	editable := !readOnly
+	busy := !e.Composing().IsEmpty() // 组合期编辑权归输入法：编辑项禁用
 	return []TextMenuItem{
-		{Key: "cut", Label: "剪切", Enabled: editable && hasSel, Action: func() { e.Cut() }},
+		{Key: "cut", Label: "剪切", Enabled: editable && hasSel && !busy, Action: func() { e.Cut() }},
 		{Key: "copy", Label: "复制", Enabled: hasSel, Action: func() { e.Copy() }},
-		{Key: "paste", Label: "粘贴", Enabled: editable && e.CanPaste(), Action: func() { e.Paste() }},
+		{Key: "paste", Label: "粘贴", Enabled: editable && !busy && e.CanPaste(), Action: func() { e.Paste() }},
 		{Key: "select-all", Label: "全选", Enabled: true, Action: func() { e.SelectAll() }},
 	}
 }

@@ -192,3 +192,28 @@
   failed=0；textarea `--audit` failed=0。
 - 边界：菜单项暂无键盘导航/快捷键标注（浮层 Tab 可达性后续）；TSF 分段
   上报与联想查询未接（不阻塞）。
+
+## M4 真窗缺陷修复（2026-12-04，未提交）
+
+1. **输入法组合期卡死**：组合未上屏时按 Enter，应用层把它当换行——本地清
+   组合串插文本，而 IMM/TSF 仍处组合状态，候选窗卡死、按键/点选全无效，
+   改窗口大小触发重同步才恢复。修复：组合期**普通键归输入法**
+   （TextKeyHandler + Input/TextArea 前置门；Ctrl/Alt 组合仍归编辑层）。
+   测试：`TestIMECompositionOwnsPlainKeys`（组合保持、提交后 Enter 正常）。
+2. **长行渲染/性能**：每行数千~上万字符时，超宽行 bounds 与多个滚动脏矩形
+   笛卡尔积导致同段文本被反复回放（拖滑块 107ms/帧）。修复：可视前缀排版
+   （倍增+二分测量；模型/导航按整行、行尾插入符钉右缘）、textdraw 轴对齐
+   字形二分区间回放、内容脏矩形合并并裁视口、位移≥视口时放弃 blit。
+   修后：万字符行滚轮≈2ms、拖滑块≈7ms；满屏探针 longWheelP95≈4ms、
+   慢拖 P95≈12ms、甩滑块一次性 max≈39ms（80ms 边界）。
+3. **TSF 大文档交互全失效**：TSF store 每次 GetText/选区/替换都把全文
+   `[]rune`+UTF-16 物化（1350 万字符 demo 直接卡死 UI 线程；IMM 对照正常）。
+   修复：新增 Selection/TextWindow/ACP 可选能力，TextBuffer 行级 ACP 索引
+   增量维护（随机化交叉校验）；TSF 全部文本读取窗口化；重参 trace 先查
+   traceEnabled。修后默认 TSF 下 `textarea --audit` failed=0（pages=9）。
+4. **数据与门禁**：demo2 改 3000 行 × 每行约 4500 字（≈1350 万字符）；
+   §6A 探针新增长行阶段（滚轮/慢拖/甩滑块）；新增永久测试
+   `TestTextAreaLongLineScrollPixelEqual`、`...ThumbDragPixelEqual`、
+   `TestTextAreaVisiblePrefix`、`TestTextBufferACPIndex`；README 同步。
+- 边界：无水平滚动（超宽行只排版可视前缀）；甩滑块每事件≥一屏时为整视口
+  重画（一次性大帧）；输入法卡死修复需在真机（Win10/Win7 输入法）复测。

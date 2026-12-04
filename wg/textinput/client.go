@@ -46,3 +46,53 @@ type SelectionSetter interface {
 type CharacterBoundsProvider interface {
 	CharacterBounds(r TextRange) (rect geom.Rect, ok bool)
 }
+
+// SelectionProvider 是可选能力：只读选区/组合区间。
+// 大文档下平台适配层取选区不应物化全文（Value().Text 是 O(n)）。
+type SelectionProvider interface {
+	SelectionState() (selection, composing TextRange)
+}
+
+// TextWindowProvider 是可选能力：按 rune 区间取文本。
+// 供平台适配层做大文档窗口读取/组合串提交（避免一次性物化全文）。
+type TextWindowProvider interface {
+	RuneLen() int32
+	SliceRunes(start, end int32) string
+}
+
+// ACPTextProvider 是可选能力：ACP（UTF-16 码元）窗口读取与换算。
+//
+// TSF 的 ITextStoreACP 全部以 ACP（UTF-16 码元偏移）交互；1300 万字符级
+// 文档在每次 GetText/SetSelection 上物化全文会直接卡死 UI 线程。实现方
+// 应维护行级 ACP 索引，按需扫描单行完成换算。
+type ACPTextProvider interface {
+	ACPLen() int32
+	SliceACP(start, end int32) string
+	ACPOfRune(runeIndex int32) int32
+	RuneOfACP(acp int32) int32
+}
+
+// EditChange 是一次应用侧文本变更（rune 偏移 + UTF-16 单位数）。
+// 平台适配层（TSF）据此推送 ITextStoreACPSink::OnTextChange，保持
+// 输入法内部文本流与真实文本一致（缺失会导致组合在首个请求后卡死）。
+type EditChange struct {
+	Start, OldEnd, NewEnd int32 // rune 区间（OldEnd 可超新文长度）
+	OldUnits, NewUnits    int32 // 被删/插入内容的 UTF-16 码元数
+}
+
+// ReadOnlyState 可选能力：只读状态（TSF GetStatus 静态标志，TIP 不应写入组合）。
+type ReadOnlyState interface {
+	ReadOnly() bool
+}
+
+// PointToACPProvider 是可选能力：客户区 DIP 坐标 → rune 偏移
+// （ITextStoreACP::GetACPFromPoint 的真实映射；点击定位/组合内重定位用）。
+type PointToACPProvider interface {
+	PointToACP(x, y float32) (runeIndex int32, ok bool)
+}
+
+// EditListenerProvider 是可选能力：应用侧编辑/选区变化通知。
+// fn 的 ch 为 nil 表示仅选区变化。
+type EditListenerProvider interface {
+	SetEditListener(fn func(ch *EditChange, selStart, selEnd int32))
+}

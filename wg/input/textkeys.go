@@ -43,6 +43,17 @@ func (h *TextKeyHandler) Handle(ev *KeyEvent) bool {
 	if ev.Kind == KeyUp {
 		return true
 	}
+	// 组合期间**普通**按键属于输入法：Enter 上屏/选词、Backspace 改拼音、
+	// 方向键选候选、Tab/空格上屏、Esc 取消。应用层若在这里消费（把 Enter
+	// 当换行、Esc 当 Done），会先本地清组合串再插入文本，而 IMM/TSF 仍处
+	// 于组合状态——候选窗可见但按键/点选全部失效，直到布局变化（改窗口
+	// 大小触发重同步）才恢复（真窗"输入法卡死"实证）。
+	//
+	// Ctrl/Alt 组合不属于输入法（Ctrl+A/C/V/Z 与按词移动仍归编辑/快捷键
+	// 层；输入法在这些组合下不接管）。
+	if !ev.Mods.Has(ModControl) && !ev.Mods.Has(ModAlt) && !h.editor.Composing().IsEmpty() {
+		return false
+	}
 	if ev.Text != "" {
 		// 归一化层已过滤控制字符；这里再过一遍编辑模型（多行策略），
 		// 让"直接构造 KeyEvent"的调用方也无法把 \r 塞进单行框。
@@ -119,6 +130,11 @@ func (h *TextKeyHandler) Handle(ev *KeyEvent) bool {
 		}
 		return true
 	case CodeEnter:
+		if h.editor.Multiline() {
+			// 多行换行由字符管线落定（WM_CHAR 的回车归一为换行）：
+			// KeyDown 不再插文本，避免与输入法处理同一按键双轨。
+			return true
+		}
 		// 单行框的 PerformAction 会把 Newline 降级成 Done（不插换行）。
 		h.action(ActionNewline, ev)
 		return true

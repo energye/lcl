@@ -57,6 +57,12 @@ type PostMessageHandler interface {
 	HandleMessageAfterDefault(winID uintptr, msg uint32, wParam, lParam uintptr)
 }
 
+// CompositionState 由能报告 IME 组合状态的后端实现：组合期间宿主不向
+// 控件/快捷键派发按键（按键归输入法；成熟框架的统一规则）。
+type CompositionState interface {
+	Composing(winID uintptr) bool
+}
+
 // CommitCharSuppressor 由"自行写入结果串"的后端实现，用于抑制系统随后
 // 补发的 WM_CHAR 码元（否则二次上屏）。
 //

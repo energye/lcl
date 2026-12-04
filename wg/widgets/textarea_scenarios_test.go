@@ -358,8 +358,11 @@ func TestTextAreaAutoCaretPlaceholder(t *testing.T) {
 
 // TestTextAreaMaxLengthAnd50k MaxLength 截断（键入/粘贴）、5 万行压力。
 func TestTextAreaMaxLengthAnd50k(t *testing.T) {
-	r, ta := mountTA(t, "")
-	ta.MaxLength = 5
+	r := newControlRig()
+	ta := NewTextArea("")
+	ta.Width, ta.Height = 360, 160
+	ta.MaxLength = 5 // 配置在 Build 前（MaxLen 进模型）
+	r.mount(ta)
 	r.click(ta.padX+1, ta.padY+ta.lineH*0.5)
 	for _, ch := range "abcdefgh" {
 		r.disp.Key(&input.KeyEvent{Kind: input.KeyDown, Text: string(ch)})

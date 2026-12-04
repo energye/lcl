@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 )
 
 func refStarts(r []rune) []int32 {
@@ -144,5 +145,64 @@ func TestTextBufferLargeDocSanity(t *testing.T) {
 	}
 	if d := time.Since(begin); d > 50*time.Millisecond {
 		t.Fatalf("200 次取行耗时 %v", d)
+	}
+}
+
+// TestTextBufferACPIndex 随机编辑下 ACP 行索引与 UTF-16 参考实现交叉校验：
+// ACPLen/SliceACP/ACPOfRune/RuneOfACP（含增补平面 2 码元 rune）。
+func TestTextBufferACPIndex(t *testing.T) {
+	rng := rand.New(rand.NewSource(7))
+	alphabet := []rune{'a', 'b', '中', '\n', '𝄞'}
+	b := NewTextBuffer("")
+	ref := []rune{}
+	check := func(step int) {
+		want := utf16.Encode(ref)
+		if got := b.ACPLen(); got != int32(len(want)) {
+			t.Fatalf("step %d ACPLen=%d want %d", step, got, len(want))
+		}
+		for i := 0; i <= len(ref); i++ {
+			exp := int32(len(utf16.Encode(ref[:i])))
+			if got := b.ACPOfRune(int32(i)); got != exp {
+				t.Fatalf("step %d ACPOfRune(%d)=%d want %d", step, i, got, exp)
+			}
+		}
+		for a := 0; a <= len(want); a++ {
+			exp := 0
+			u := 0
+			for exp < len(ref) {
+				nx := u + len(utf16.Encode([]rune{ref[exp]}))
+				if nx > a {
+					break
+				}
+				u = nx
+				exp++
+			}
+			if got := b.RuneOfACP(int32(a)); got != int32(exp) {
+				t.Fatalf("step %d RuneOfACP(%d)=%d want %d", step, a, got, exp)
+			}
+			if got := b.SliceACP(0, int32(a)); got != string(ref[:exp]) {
+				t.Fatalf("step %d SliceACP(0,%d)=%q want %q", step, a, got, string(ref[:exp]))
+			}
+		}
+	}
+	for step := 0; step < 300; step++ {
+		if len(ref) == 0 || rng.Intn(2) == 0 {
+			off := rng.Intn(len(ref) + 1)
+			n := rng.Intn(6)
+			ins := make([]rune, n)
+			for i := range ins {
+				ins[i] = alphabet[rng.Intn(len(alphabet))]
+			}
+			ref = append(ref[:off], append(ins, ref[off:]...)...)
+			b.Insert(int32(off), ins)
+		} else {
+			r0 := rng.Intn(len(ref))
+			r1 := r0 + rng.Intn(len(ref)-r0+1)
+			ref = append(ref[:r0], ref[r1:]...)
+			b.Delete(int32(r0), int32(r1))
+		}
+		if step%10 == 0 || step == 299 {
+			check(step)
+		}
 	}
 }

@@ -195,3 +195,19 @@ func TestInputTypeMapping(t *testing.T) {
 		t.Fatalf("密码应优先: %v", got)
 	}
 }
+
+// TestInputHitTestACPMap 单行输入的点映射。
+func TestInputHitTestACPMap(t *testing.T) {
+	r := newControlRig()
+	in := NewInput("")
+	in.Width, in.Height = 260, 32
+	n := r.mount(in)
+	b := n.BoundsInRoot()
+	off, ok := in.Editor().HitTestACP(geom.Pt(b.Min.X+40, b.Min.Y+16))
+	if !ok || off < 0 {
+		t.Fatalf("输入框点映射 %d %v", off, ok)
+	}
+	if _, ok := in.Editor().HitTestACP(geom.Pt(b.Min.X-10, b.Min.Y)); ok {
+		t.Fatal("框外点不应命中")
+	}
+}

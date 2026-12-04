@@ -778,6 +778,19 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 		node.SetBox(spec)
 		node.MarkNeedsPaint()
 	})
+	if w.Disabled {
+		e.HitTestACP = nil
+	} else {
+		e.HitTestACP = func(p geom.Point) (int32, bool) {
+			b := n.BoundsInRoot()
+			lp := geom.Pt(p.X-b.Min.X, p.Y-b.Min.Y)
+			if lp.X < 0 || lp.Y < 0 || lp.X > b.W() || lp.Y > b.H() {
+				return 0, false
+			}
+			lx := lp.X - textX + w.scrollX
+			return int32(caretFromX(e.Value().Text, lx, font)), true
+		}
+	}
 	w.attach(ctx, n, h, !w.Disabled)
 	return root
 }

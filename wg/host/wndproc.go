@@ -2,6 +2,7 @@ package host
 
 import (
 	"time"
+	"unicode/utf16"
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/input"
@@ -140,6 +141,10 @@ type Router struct {
 	// OnDPI 在 DPI 变化时调用。
 	OnDPI func(dpi DPI)
 
+	// pendingHigh 缓冲 WM_CHAR 的高代理单元：Windows 以 UTF-16 码元
+	// 逐个投递，增补平面字符（emoji 等）必须拼回一个 rune。
+	pendingHigh uint16
+
 	stats RouterStats
 }
 
@@ -239,6 +244,15 @@ func (r *Router) emit(evs ...input.Event) {
 	}
 }
 
+// flushPendingHigh 清掉未配对的高代理（以替换符落定）。
+func (r *Router) flushPendingHigh() bool {
+	if r.pendingHigh == 0 {
+		return false
+	}
+	r.pendingHigh = 0
+	return true
+}
+
 // decode 把消息解码成 0–2 条原始事件。
 func (r *Router) decode(m Message) []RawEvent {
 	// 坐标：lParam 低/高 16 位是有符号的客户区坐标。
@@ -282,17 +296,43 @@ func (r *Router) decode(m Message) []RawEvent {
 
 	case wmKeyDown, wmSysKeyDown:
 		vk := uint16(m.WParam)
-		return []RawEvent{{
+		var out []RawEvent
+		if r.flushPendingHigh() {
+			out = append(out, RawEvent{Kind: RawChar, Text: "�", Mods: r.mods, Time: t})
+		}
+		out = append(out, RawEvent{
 			Kind: RawKeyDown, Key: VKToCode(vk),
 			Repeat: m.LParam&(1<<30) != 0, Mods: r.mods, Time: t,
-		}}
+		})
+		return out
 
 	case wmKeyUp, wmSysKeyUp:
 		return []RawEvent{{Kind: RawKeyUp, Key: VKToCode(uint16(m.WParam)), Mods: r.mods, Time: t}}
 
 	case wmChar, wmSysChar:
-		ch := rune(uint16(m.WParam))
-		return []RawEvent{{Kind: RawChar, Text: string(ch), Mods: r.mods, Time: t}}
+		u := uint16(m.WParam)
+		switch {
+		case u >= 0xD800 && u <= 0xDBFF: // 高代理：先缓冲
+			var out []RawEvent
+			if r.flushPendingHigh() {
+				out = append(out, RawEvent{Kind: RawChar, Text: "�", Mods: r.mods, Time: t})
+			}
+			r.pendingHigh = u
+			return out
+		case u >= 0xDC00 && u <= 0xDFFF: // 低代理：与高代理拼成增补平面 rune
+			if h := r.pendingHigh; h != 0 {
+				r.pendingHigh = 0
+				ch := utf16.DecodeRune(rune(h), rune(u))
+				return []RawEvent{{Kind: RawChar, Text: string(ch), Mods: r.mods, Time: t}}
+			}
+			return []RawEvent{{Kind: RawChar, Text: "�", Mods: r.mods, Time: t}}
+		default:
+			var out []RawEvent
+			if r.flushPendingHigh() {
+				out = append(out, RawEvent{Kind: RawChar, Text: "�", Mods: r.mods, Time: t})
+			}
+			return append(out, RawEvent{Kind: RawChar, Text: string(rune(u)), Mods: r.mods, Time: t})
+		}
 
 	case wmDpiChanged:
 		r.stats.DPI++

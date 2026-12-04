@@ -19,16 +19,18 @@ import (
 type tsfStore struct {
 	vtbl *storeVtbl
 
-	refs      int32
-	winID     uintptr
-	host      textinput.Host
-	client    textinput.Client
-	sink      uintptr // ITextStoreACPSink
-	locked    bool
-	composing bool
-	caret     geom.Rect // DIP
-	caretOK   bool
-	comp      *compSink // 组合 sink（框架在 CreateContext 后会 QI）
+	refs        int32
+	winID       uintptr
+	method      *Method
+	host        textinput.Host
+	client      textinput.Client
+	sink        uintptr // ITextStoreACPSink
+	locked      bool
+	composing   bool
+	caret       geom.Rect // DIP
+	caretOK     bool
+	comp        *compSink // 组合 sink（框架在 CreateContext 后会 QI）
+	notifyDepth int
 }
 
 // storeVtbl 必须与 msctf.h ITextStoreACP 方法顺序严格一致（29 项）。
@@ -105,6 +107,65 @@ func (s *tsfStore) value() textinput.EditValue {
 	return s.client.Value()
 }
 
+// selState 只取选区/组合区间：大文档取选区不得物化全文。
+func (s *tsfStore) selState() (textinput.TextRange, textinput.TextRange) {
+	if p, ok := s.client.(textinput.SelectionProvider); ok {
+		return p.SelectionState()
+	}
+	v := s.value()
+	return v.Selection, v.Composing
+}
+
+// acpLenW 返回全文 ACP 长度（窗口能力优先）。
+func (s *tsfStore) acpLenW() int32 {
+	if p, ok := s.client.(textinput.ACPTextProvider); ok {
+		return p.ACPLen()
+	}
+	return acpLen(s.value().Text)
+}
+
+// sliceACPW 返回 ACP 区间文本（窗口能力优先）。
+func (s *tsfStore) sliceACPW(st, en int32) string {
+	if p, ok := s.client.(textinput.ACPTextProvider); ok {
+		return p.SliceACP(st, en)
+	}
+	units := utf16.Encode([]rune(s.value().Text))
+	total := int32(len(units))
+	if st < 0 {
+		st = 0
+	}
+	if en > total {
+		en = total
+	}
+	if en <= st {
+		return ""
+	}
+	return string(utf16.Decode(units[st:en]))
+}
+
+// runeLenW 返回全文 rune 数（窗口能力优先）。
+func (s *tsfStore) runeLenW() int32 {
+	if p, ok := s.client.(textinput.TextWindowProvider); ok {
+		return p.RuneLen()
+	}
+	return runeLen(s.value().Text)
+}
+
+// acpToRuneW / runeToACPW 做 ACP↔rune 换算（窗口能力优先，按行扫描）。
+func (s *tsfStore) acpToRuneW(acp int32) int32 {
+	if p, ok := s.client.(textinput.ACPTextProvider); ok {
+		return p.RuneOfACP(acp)
+	}
+	return acpToRune(s.value().Text, acp)
+}
+
+func (s *tsfStore) runeToACPW(runeIdx int32) int32 {
+	if p, ok := s.client.(textinput.ACPTextProvider); ok {
+		return p.ACPOfRune(runeIdx)
+	}
+	return runeToACP(s.value().Text, runeIdx)
+}
+
 // ── IUnknown ────────────────────────────────────────────────────────
 
 func storeQI(this, riid, ppv uintptr) uintptr {
@@ -171,6 +232,7 @@ func storeUnadviseSink(this, punk uintptr) uintptr {
 
 func storeRequestLock(this, flags, phr uintptr) uintptr {
 	s := storeOf(this)
+	tracef("lock_req flags=%x locked=%v", flags, s.locked)
 	if s.sink == 0 {
 		writeHR(phr, hrEFail)
 		return hrEFail
@@ -191,15 +253,20 @@ func storeRequestLock(this, flags, phr uintptr) uintptr {
 
 func storeGetStatus(this, pdcs uintptr) uintptr {
 	if pdcs != 0 {
+		s := storeOf(this)
 		st := (*tsStatus)(ptrFromUintptr(pdcs))
 		st.DwDynamicFlags, st.DwStaticFlags = 0, 0
+		if s.client != nil {
+			if ro, ok := s.client.(textinput.ReadOnlyState); ok && ro.ReadOnly() {
+				st.DwStaticFlags = 0x00000002 // TS_SD_READONLY
+			}
+		}
 	}
 	return hrSOK
 }
 
 func storeQueryInsert(this, start, end, cch, pstart, pend uintptr) uintptr {
-	v := storeOf(this).value()
-	total := acpLen(v.Text)
+	total := storeOf(this).acpLenW()
 	s, e := int32(uint32(start)), int32(uint32(end))
 	if s < 0 || s > total || e < s || e > total {
 		return hrEInvalidArg
@@ -213,10 +280,12 @@ func storeGetSelection(this, index, count, psel, pfetched uintptr) uintptr {
 	if psel == 0 || count == 0 {
 		return hrEInvalidArg
 	}
-	v := storeOf(this).value()
+	s := storeOf(this)
+	selRange, _ := s.selState()
+	tracef("get_sel rune=%d..%d", selRange.Start, selRange.End)
 	sel := (*tsSelectionACP)(ptrFromUintptr(psel))
-	sel.AcpStart = runeToACP(v.Text, v.Selection.Start)
-	sel.AcpEnd = runeToACP(v.Text, v.Selection.End)
+	sel.AcpStart = s.runeToACPW(selRange.Start)
+	sel.AcpEnd = s.runeToACPW(selRange.End)
 	sel.Style.Ase = 0
 	writeU32(pfetched, 1)
 	return hrSOK
@@ -230,9 +299,8 @@ func storeSetSelection(this, count, psel uintptr) uintptr {
 	if s.client == nil {
 		return hrEFail
 	}
-	v := s.client.Value()
 	sel := (*tsSelectionACP)(ptrFromUintptr(psel))
-	r := textinput.RangeOf(acpToRune(v.Text, sel.AcpStart), acpToRune(v.Text, sel.AcpEnd))
+	r := textinput.RangeOf(s.acpToRuneW(sel.AcpStart), s.acpToRuneW(sel.AcpEnd))
 	if setter, ok := s.client.(textinput.SelectionSetter); ok {
 		setter.SetSelection(r)
 	}
@@ -243,8 +311,7 @@ func storeSetSelection(this, count, psel uintptr) uintptr {
 
 func storeGetText(this, start, end, pch, cchReq, pcch, prun, runReq, prunRet, pnext uintptr) uintptr {
 	s := storeOf(this)
-	units := utf16.Encode([]rune(s.value().Text))
-	total := int32(len(units))
+	total := s.acpLenW()
 	st, en := int32(uint32(start)), int32(uint32(end))
 	if st < 0 {
 		st = 0
@@ -262,9 +329,19 @@ func storeGetText(this, start, end, pch, cchReq, pcch, prun, runReq, prunRet, pn
 	if n > int32(uint32(cchReq)) {
 		n = int32(uint32(cchReq))
 	}
+	if traceReady() {
+		tracef("get_text %d..%d req=%d n=%d", st, en, int32(uint32(cchReq)), n)
+	}
 	if n > 0 && pch != 0 {
+		// 只取请求窗口（大文档绝不能 Encode(全文)：1300 万字符级文档
+		// 每次 GetText 物化全文会卡死 UI 线程——长行 demo 在 TSF 后端
+		// 全部交互失效的实证）。
+		units := utf16.Encode([]rune(s.sliceACPW(st, st+n)))
+		if m := int32(len(units)); m < n {
+			n = m
+		}
 		dst := unsafe.Slice((*uint16)(ptrFromUintptr(pch)), n)
-		copy(dst, units[st:st+n])
+		copy(dst, units[:n])
 	}
 	writeU32(pcch, uint32(n))
 	if prun != 0 && runReq > 0 && prunRet != 0 {
@@ -289,7 +366,9 @@ func storeSetText(this, flags, start, end, pch, cch, pchange uintptr) uintptr {
 		ch.AcpStart, ch.AcpOldEnd, ch.AcpNewEnd = st, en, newEnd
 	}
 	s.notifyText(st, en, newEnd)
-	tracef("store_set %d %d %q -> %q", st, en, text, s.value().Text)
+	if traceReady() {
+		tracef("store_set %d %d %q -> %q", st, en, text, s.value().Text)
+	}
 	return hrSOK
 }
 
@@ -299,15 +378,14 @@ func storeInsertTextAtSelection(this, flags, pch, cch, pstart, pend, pchange uin
 		return hrEFail
 	}
 	text := utf16Slice(pch, int32(uint32(cch)))
-	v := s.client.Value()
-	sel := v.Selection.Clamp(v.Len())
+	sel, _ := s.selState()
+	sel = sel.Clamp(s.runeLenW())
 	if s.composing {
 		s.client.SetComposingRegion(sel, text, textinput.UnderlineStyle)
 	} else {
 		s.client.InsertText(text)
 	}
-	nv := s.client.Value()
-	acpStart := runeToACP(nv.Text, sel.Start)
+	acpStart := s.runeToACPW(sel.Start)
 	acpEnd := acpStart + int32(len(utf16.Encode([]rune(text))))
 	writeInt32(pstart, acpStart)
 	writeInt32(pend, acpEnd)
@@ -316,7 +394,7 @@ func storeInsertTextAtSelection(this, flags, pch, cch, pstart, pend, pchange uin
 		ch.AcpStart, ch.AcpOldEnd, ch.AcpNewEnd = acpStart, acpStart, acpEnd
 	}
 	s.notifyText(acpStart, acpStart, acpEnd)
-	tracef("store_insert %q -> %q", text, nv.Text)
+	tracef("store_insert %q", text)
 	return hrSOK
 }
 
@@ -325,16 +403,17 @@ func (s *tsfStore) replaceACP(start, end int32, text string, composing bool) (ne
 	if s.client == nil {
 		return start, false
 	}
-	v := s.client.Value()
-	rs := acpToRune(v.Text, start)
-	re := acpToRune(v.Text, end)
-	r := textinput.RangeOf(rs, re).Clamp(v.Len())
+	rs := s.acpToRuneW(start)
+	re := s.acpToRuneW(end)
+	r := textinput.RangeOf(rs, re).Clamp(s.runeLenW())
 	s.client.SetComposingRegion(r, text, textinput.UnderlineStyle)
 	if !composing {
 		s.client.CommitComposing(text)
+		// 提交可能被模型层按 MaxLen 截断：ACP 终点取真实光标位置。
+		sel, _ := s.selState()
+		return s.runeToACPW(sel.End), true
 	}
-	nv := s.client.Value()
-	return runeToACP(nv.Text, r.Start+runeLen(text)), true
+	return s.runeToACPW(r.Start + runeLen(text)), true
 }
 
 func (s *tsfStore) notifyText(start, oldEnd, newEnd int32) {
@@ -344,6 +423,39 @@ func (s *tsfStore) notifyText(start, oldEnd, newEnd int32) {
 	ch := tsTextChange{AcpStart: start, AcpOldEnd: oldEnd, AcpNewEnd: newEnd}
 	comCall(s.sink, 3, 0, uintptr(unsafe.Pointer(&ch)))
 	comCall(s.sink, 4)
+}
+
+// armCommitChars 布置提交结果抑制：TIP 若同时补发 WM_CHAR，宿主按
+// UTF-16 码元吞掉，避免重复上屏。
+func (s *tsfStore) armCommitChars(txt string) {
+	if s.method != nil && txt != "" {
+		s.method.ArmSuppress(s.winID, txt)
+	}
+}
+
+// notifyAppEdit 把应用侧编辑/选区变化推给 TIP（文本流一致性契约）。
+// ch 为 nil 表示仅选区变化；ACP 旧/新长度来自编辑器记录的 UTF-16 单位数。
+func (s *tsfStore) notifyAppEdit(ch *textinput.EditChange, selStart, selEnd int32) {
+	if s.sink == 0 || s.client == nil {
+		return
+	}
+	// 重入防护：通知期间 TIP 若反向触发应用侧编辑（病理场景），跳过
+	// 嵌套通知防止递归爆栈；选区类回调走平台编辑抑制，不会到这里。
+	if s.notifyDepth > 0 {
+		tracef("app_edit reentry skipped")
+		return
+	}
+	s.notifyDepth++
+	defer func() { s.notifyDepth-- }()
+	if ch != nil {
+		a := s.runeToACPW(ch.Start)
+		tc := tsTextChange{AcpStart: a, AcpOldEnd: a + ch.OldUnits, AcpNewEnd: a + ch.NewUnits}
+		tracef("app_edit acp=%d..%d->%d sel=%d..%d", tc.AcpStart, tc.AcpOldEnd, tc.AcpNewEnd, selStart, selEnd)
+		comCall(s.sink, 3, 0, uintptr(unsafe.Pointer(&tc))) // OnTextChange
+	} else {
+		tracef("app_sel %d..%d", selStart, selEnd)
+	}
+	comCall(s.sink, 4) // OnSelectionChange
 }
 
 // ── 其余方法 ────────────────────────────────────────────────────────
@@ -385,7 +497,7 @@ func storeRetrieveRequestedAttrs(this, count, pavals, pfetched uintptr) uintptr 
 }
 
 func storeGetEndACP(this, pacp uintptr) uintptr {
-	writeInt32(pacp, acpLen(storeOf(this).value().Text))
+	writeInt32(pacp, storeOf(this).acpLenW())
 	return hrSOK
 }
 
@@ -394,9 +506,29 @@ func storeGetActiveView(this, pvc uintptr) uintptr {
 	return hrSOK
 }
 
+// storeGetACPFromPoint 把屏幕坐标点换算成真实 ACP（点击定位/组合内重定位）。
+// 优先走客户端点映射能力；无映射时退回当前光标。
 func storeGetACPFromPoint(this, vc, ppt, flags, pacp uintptr) uintptr {
-	v := storeOf(this).value()
-	writeInt32(pacp, runeToACP(v.Text, v.Selection.End))
+	s := storeOf(this)
+	sel, _ := s.selState()
+	run := sel.End
+	if ppt != 0 && s.client != nil {
+		pt := (*point)(ptrFromUintptr(ppt))
+		cp := point{X: pt.X, Y: pt.Y}
+		procScreenToClient.Call(s.winID, uintptr(unsafe.Pointer(&cp)))
+		scale := float32(1)
+		if s.host != nil && s.winID != 0 {
+			if v := s.host.Scale(s.winID); v > 0 {
+				scale = v
+			}
+		}
+		if p, ok := s.client.(textinput.PointToACPProvider); ok {
+			if r, ok2 := p.PointToACP(float32(cp.X)/scale, float32(cp.Y)/scale); ok2 {
+				run = r
+			}
+		}
+	}
+	writeInt32(pacp, s.runeToACPW(run))
 	return hrSOK
 }
 

@@ -1,6 +1,7 @@
 package input
 
 import (
+	"github.com/energye/lcl/wg/geom"
 	"testing"
 
 	"github.com/energye/lcl/wg/textinput"
@@ -89,5 +90,21 @@ func TestAdapterSurroundingText(t *testing.T) {
 	// caret=选区末端 160 → 窗口 [60,260)，选区相对 [90,100)。
 	if sel.Start != 90 || sel.End != 100 {
 		t.Fatalf("相对选区 %v，期望 90..100", sel)
+	}
+}
+
+// TestAdapterPointToACP 点映射能力：控件安装回调时换算，未安装返回 false。
+func TestAdapterPointToACP(t *testing.T) {
+	e := NewTextEditor(true)
+	c := TextInputClientOf(e).(textinput.PointToACPProvider)
+	if _, ok := c.PointToACP(10, 10); ok {
+		t.Fatal("未安装映射不应成功")
+	}
+	e.HitTestACP = func(p geom.Point) (int32, bool) { return int32(p.X), p.X >= 0 }
+	if got, ok := c.PointToACP(7, 9); !ok || got != 7 {
+		t.Fatalf("映射结果 %d %v", got, ok)
+	}
+	if _, ok := c.PointToACP(-1, 0); ok {
+		t.Fatal("负坐标应按控件回调拒绝")
 	}
 }

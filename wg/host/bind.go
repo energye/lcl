@@ -258,6 +258,7 @@ func (b *Binder) Uninstall() {
 // WndProc 是接管后的窗口过程。
 //
 // 导出是为了让宿主自己做消息循环时也能直接调（例如嵌到别的框架里）。
+
 func (b *Binder) WndProc(msg *types.TLMessage) {
 	if msg == nil || b.form == nil {
 		return
@@ -320,7 +321,16 @@ func (b *Binder) WndProc(msg *types.TLMessage) {
 		}
 	}
 
-	consumed := b.router.Handle(m)
+	consumed := false
+	if b.tiSvc != nil &&
+		(m.Msg == wmKeyDown || m.Msg == wmSysKeyDown || m.Msg == wmKeyUp || m.Msg == wmSysKeyUp) &&
+		b.tiSvc.Composing(b.hwnd) {
+		// 组合期按键归输入法：不向控件/快捷键派发（消息仍经
+		// TranslateMessage 送入 TIP）。控件层组合门是该规则的防御副本。
+		consumed = true
+	} else {
+		consumed = b.router.Handle(m)
+	}
 
 	// WM_PAINT：Router 只请求一帧并吞掉消息（不让 LCL 画背景）。
 	// 真正的像素提交在这里完成 —— 把上一帧缓存的 Backing 贴到窗口 DC。

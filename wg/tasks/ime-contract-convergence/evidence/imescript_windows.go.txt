@@ -1,0 +1,161 @@
+//go:build windows
+
+package launcher
+
+// 进程内真实 IME 场景驱动（临时诊断，验证后删除）：
+// WG_IME_SCRIPT=paste|blur|enterfirst 时，在自身窗口置前后用 SendInput
+// 向系统注入真实键盘/鼠标事件（走 TranslateMessage→TIP→TextStore 全链路）。
+
+import (
+	"fmt"
+	"os"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+var (
+	u32b       = syscall.NewLazyDLL("user32.dll")
+	procSendIn = u32b.NewProc("SendInput")
+	procMapVK  = u32b.NewProc("MapVirtualKeyW")
+	procSetCur = u32b.NewProc("SetCursorPos")
+	procSetFG  = u32b.NewProc("SetForegroundWindow")
+)
+
+type kbdIn struct {
+	vk, scan uint16
+	flags    uint32
+	time     uint32
+	extra    uintptr
+}
+
+type mouseIn struct {
+	dx, dy int32
+	data   uint32
+	flags  uint32
+	time   uint32
+	extra  uintptr
+}
+
+type anyIn struct {
+	typ uint32
+	_   uint32
+	u   [32]byte
+}
+
+func sendVK(vk uint16, up bool) {
+	scan, _, _ := procMapVK.Call(uintptr(vk), 0)
+	var in anyIn
+	in.typ = 1
+	k := (*kbdIn)(unsafe.Pointer(&in.u[0]))
+	k.vk, k.scan = vk, uint16(scan)
+	if up {
+		k.flags = 0x0002
+	}
+	procSendIn.Call(1, uintptr(unsafe.Pointer(&in)), unsafe.Sizeof(in))
+}
+
+func tapVK(vk uint16) {
+	sendVK(vk, false)
+	time.Sleep(40 * time.Millisecond)
+	sendVK(vk, true)
+	time.Sleep(60 * time.Millisecond)
+}
+
+func typeText(s string) {
+	for _, r := range s {
+		if r >= 'a' && r <= 'z' {
+			tapVK(uint16('A' + (r - 'a')))
+			time.Sleep(110 * time.Millisecond)
+		}
+	}
+}
+
+func clickScreen(x, y int32) {
+	procSetCur.Call(uintptr(x), uintptr(y))
+	time.Sleep(80 * time.Millisecond)
+	var in anyIn
+	in.typ = 0
+	m := (*mouseIn)(unsafe.Pointer(&in.u[0]))
+	m.flags = 0x0002
+	procSendIn.Call(1, uintptr(unsafe.Pointer(&in)), unsafe.Sizeof(in))
+	time.Sleep(50 * time.Millisecond)
+	m.flags = 0x0004
+	procSendIn.Call(1, uintptr(unsafe.Pointer(&in)), unsafe.Sizeof(in))
+}
+
+type imeScript struct {
+	path, name string
+	markF      *os.File
+}
+
+func (s *imeScript) mark(v string) {
+	line := fmt.Sprintf("%d %s %s\n", time.Now().UnixMicro(), s.name, v)
+	if s.markF != nil {
+		fmt.Fprint(s.markF, line)
+	}
+}
+
+// runIMEScript 在目标点已导出、窗口已置前后执行场景（自身的真实按键）。
+func runIMEScript(hwnd uintptr, script, markPath string, sx, sy int32) {
+	_ = os.MkdirAll(".shots/imeprobe", 0o755)
+	s := &imeScript{name: script}
+	if markPath != "" {
+		if f, err := os.OpenFile(markPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o666); err == nil {
+			s.markF = f
+		}
+	}
+	// 保持前台（本进程自己拥有前台，SetForegroundWindow 稳定生效）。
+	stop := make(chan struct{})
+	go func() {
+		t := time.NewTicker(250 * time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				procSetFG.Call(hwnd)
+			}
+		}
+	}()
+	defer close(stop)
+	time.Sleep(800 * time.Millisecond)
+	clickScreen(sx, sy)
+	time.Sleep(600 * time.Millisecond)
+	s.mark("begin")
+	switch script {
+	case "enterfirst":
+		tapVK(0x0D)
+		time.Sleep(900 * time.Millisecond)
+		s.mark("enter")
+		tapVK(0x10) // Shift → 中文（配合 WG_TSF_FORCE_NATIVE 亦兜底）
+		time.Sleep(450 * time.Millisecond)
+		typeText("nihao")
+		time.Sleep(1200 * time.Millisecond)
+	case "paste":
+		typeText("nihao")
+		time.Sleep(900 * time.Millisecond)
+		sendVK(0x11, false)
+		time.Sleep(40 * time.Millisecond)
+		tapVK(uint16('V'))
+		sendVK(0x11, true)
+		time.Sleep(700 * time.Millisecond)
+		s.mark("paste")
+		tapVK(0x20)
+		time.Sleep(600 * time.Millisecond)
+		typeText("ni")
+		time.Sleep(1000 * time.Millisecond)
+	case "blur":
+		typeText("nihao")
+		time.Sleep(900 * time.Millisecond)
+		clickScreen(sx, sy+115)
+		time.Sleep(700 * time.Millisecond)
+		s.mark("blur")
+		clickScreen(sx, sy)
+		time.Sleep(500 * time.Millisecond)
+		typeText("ni")
+		time.Sleep(1000 * time.Millisecond)
+	}
+	s.mark("done")
+}

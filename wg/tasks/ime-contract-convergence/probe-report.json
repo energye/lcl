@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "ime-contract-convergence",
+  "treeHash": "b3405af4499ec7274752ee5625d8263c61cd1b40",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "ime-contract-probe",
+      "status": "PASS",
+      "durationMs": 4753,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\ime-contract-convergence\\logs\\b3405af4499ec7274752ee5625d8263c61cd1b40\\probe_ime-contract-probe.log"
+    }
+  ]
+}

@@ -734,6 +734,55 @@
         "^TestProbeTextArea10k$"
       ],
       "timeout": 300000000000
+    },
+    {
+      "id": "input-host-contracts",
+      "covers": [
+        "wg/host/bind.go",
+        "wg/host/raw.go",
+        "wg/host/wndproc.go",
+        "wg/textinput/method.go",
+        "wg/textinput/service.go",
+        "wg/textinput/client.go",
+        "wg/textinput/composition.go",
+        "wg/textinput/suppress.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "./wg/host",
+        "./wg/textinput",
+        "-run",
+        "^(TestWmCharSurrogatePairing|TestPrintableAllowsCRLF|TestSuppressQueue|TestCommitCompositionIfAny)$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
+    },
+    {
+      "id": "ime-contract-probe",
+      "covers": [
+        "wg/host/bind.go",
+        "wg/host/raw.go",
+        "wg/host/wndproc.go",
+        "wg/textinput/method.go",
+        "wg/textinput/service.go",
+        "wg/textinput/client.go",
+        "wg/textinput/composition.go",
+        "wg/textinput/suppress.go",
+        "wg/input/textinput.go",
+        "wg/input/textkeys.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "./wg/host",
+        "./wg/input",
+        "./wg/textinput",
+        "-run",
+        "^(TestWmCharSurrogatePairing|TestPrintableAllowsCRLF|TestSuppressQueue|TestCommitCompositionIfAny|TestEditListenerNotifications|TestCompositionOwnsEditingCommands|TestMaxLenModel)$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
     }
   ]
 }

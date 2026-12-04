@@ -46,6 +46,8 @@ type Method struct {
 	tm          uintptr // ITfThreadMgr
 	clientID    uint32
 	bindings    map[uintptr]*binding
+	supMu       sync.Mutex
+	sup         map[uintptr]*textinput.SuppressQueue
 	started     bool
 	deactivated bool
 }
@@ -54,7 +56,42 @@ type Method struct {
 func New() textinput.Method { return NewMethod() }
 
 // NewMethod 返回具体类型（诊断/测试用）。
-func NewMethod() *Method { return &Method{bindings: map[uintptr]*binding{}} }
+func NewMethod() *Method {
+	return &Method{bindings: map[uintptr]*binding{}, sup: map[uintptr]*textinput.SuppressQueue{}}
+}
+
+// Composing 实现 textinput.CompositionState。
+func (m *Method) Composing(winID uintptr) bool {
+	m.mu.Lock()
+	b := m.bindings[winID]
+	m.mu.Unlock()
+	return b != nil && b.store.composing
+}
+
+// supQueue 返回指定窗口的提交字符抑制队列。
+func (m *Method) supQueue(win uintptr) *textinput.SuppressQueue {
+	m.supMu.Lock()
+	defer m.supMu.Unlock()
+	q := m.sup[win]
+	if q == nil {
+		q = &textinput.SuppressQueue{}
+		m.sup[win] = q
+	}
+	return q
+}
+
+// ArmSuppress 布置提交结果抑制（compOnEnd 提交后调用）。
+func (m *Method) ArmSuppress(win uintptr, result string) {
+	m.supQueue(win).Arm(result)
+}
+
+// TakeCommitChar 实现 textinput.CommitCharSuppressor。
+func (m *Method) TakeCommitChar(win uintptr, code uint16) bool {
+	return m.supQueue(win).Take(code)
+}
+
+// ClearSuppressed 实现 textinput.CommitCharSuppressor（新按键到达时清空）。
+func (m *Method) ClearSuppressed(win uintptr) { m.supQueue(win).Clear() }
 
 // Start 初始化线程级 TSF 状态。
 func (m *Method) Start(host textinput.Host) error {
@@ -124,6 +161,7 @@ func (m *Method) Attach(winID uintptr) (textinput.Binding, error) {
 		return nil, fmt.Errorf("tsf: CreateDocumentMgr 0x%X", uint32(hr))
 	}
 	st := newStore(winID, m.host)
+	st.method = m
 	sink := newCompSink(st)
 	st.comp = sink
 	var ctx uintptr
@@ -233,6 +271,14 @@ func (b *binding) Focus(c textinput.Client, t textinput.InputType) error {
 	tracef("tsf_focus sensitive=%v", t.Sensitive())
 	b.store.client = c
 	b.store.composing = false
+	if lp, ok := c.(textinput.EditListenerProvider); ok && !t.Sensitive() {
+		// 应用侧编辑/选区变化 → ITextStoreACPSink::OnTextChange/OnSelectionChange。
+		// 缺失会让 TIP 的文本流与真实文本错位：首次组合只出第一个字母就卡死，
+		// 重新聚焦（重新关联文档）才恢复（真实微软拼音实测）。
+		lp.SetEditListener(func(ch *textinput.EditChange, ss, se int32) {
+			b.store.notifyAppEdit(ch, ss, se)
+		})
+	}
 	if t.Sensitive() {
 		// 密码：不聚焦文档 → IME 不参与，按键走引擎直通。
 		comCall(b.m.tm, 8, 0)
@@ -281,6 +327,11 @@ func (b *binding) associate() {
 // 写进已失焦的编辑器（旧桥是提交，新契约是取消）。
 func (b *binding) Blur() {
 	tracef("tsf_blur")
+	// 失焦/失活提交当前预编辑（Windows EDIT 语义），不让组合串残留到其它控件。
+	textinput.CommitCompositionIfAny(b.store.client)
+	if lp, ok := b.store.client.(textinput.EditListenerProvider); ok {
+		lp.SetEditListener(nil)
+	}
 	b.store.client = nil
 	b.store.composing = false
 	if b.m.tm != 0 {
@@ -290,7 +341,16 @@ func (b *binding) Blur() {
 
 // SetCaret 实现 textinput.Binding（DIP；GetTextExt 时换算）。
 func (b *binding) SetCaret(r geom.Rect) {
+	prev, had := b.store.caret, b.store.caretOK
 	b.store.caret, b.store.caretOK = r, true
+	// 组合进行中插入符移动（滚动/自动滚屏/换行）：通知 TIP 重新查询
+	// GetTextExt，候选/组合窗跟随（TSF 不感知应用侧滚动）。
+	if had && b.store.composing {
+		dx, dy := r.Min.X-prev.Min.X, r.Min.Y-prev.Min.Y
+		if dx*dx+dy*dy >= 1 {
+			b.notifyLayoutChange()
+		}
+	}
 }
 
 // Detach 实现 textinput.Binding。
@@ -325,7 +385,9 @@ var (
 	traceFile *os.File
 )
 
-func tracef(format string, args ...any) {
+// traceReady 初始化并报告诊断是否开启。重参数日志点必须先查它——
+// tracef 的实参会先求值（s.value().Text 在 1300 万字符文档上是全文物化）。
+func traceReady() bool {
 	traceOnce.Do(func() {
 		p := os.Getenv("WG_TEXTINPUT_TRACE")
 		if p == "" {
@@ -336,7 +398,11 @@ func tracef(format string, args ...any) {
 			traceFile = f
 		}
 	})
-	if traceFile == nil {
+	return traceFile != nil
+}
+
+func tracef(format string, args ...any) {
+	if !traceReady() {
 		return
 	}
 	fmt.Fprintf(traceFile, "%d ", time.Now().UnixMicro())

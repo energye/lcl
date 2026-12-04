@@ -253,3 +253,106 @@ func TestTextAreaDeepScrollLines(t *testing.T) {
 	}
 	check()
 }
+
+// TestTextAreaVisiblePrefix 长行只排版可视前缀：节点文本短于模型、
+// 行尾插入符钉在可视右缘、点击映射与导航仍按整行。
+func TestTextAreaVisiblePrefix(t *testing.T) {
+	line := strings.Repeat("长行内容abcdef中文;", 200) // ≈2000 字符
+	r, ta := mountTA(t, line+"\nshort")
+	r.click(ta.padX+1, ta.padY+ta.lineH*0.5)
+	n0 := ta.nodes[0]
+	if n0 == nil || n0.Text() == nil {
+		t.Fatal("长行无缓存节点")
+	}
+	shown := len([]rune(n0.Text().Src))
+	if shown == 0 || shown >= len([]rune(line)) {
+		t.Fatalf("长行应只排版可视前缀: shown=%d total=%d", shown, len([]rune(line)))
+	}
+	// 前缀宽度不超过视口。
+	if w := textWidth(n0.Text().Src, shown, ta.font); w > ta.innerW {
+		t.Fatalf("前缀宽 %.1f 超过视口 %.1f", w, ta.innerW)
+	}
+	// 行尾（End）导航仍按整行模型，插入符钳到可视右缘。
+	r.disp.Key(&input.KeyEvent{Kind: input.KeyDown, Code: input.CodeEnd})
+	if got := ta.Editor().FocusPosition(); got != ta.Editor().LineEnd(0) {
+		t.Fatalf("End 应到整行行尾: %d vs %d", got, ta.Editor().LineEnd(0))
+	}
+	if ta.caret == nil || !ta.caret.Visible() {
+		t.Fatal("插入符应可见")
+	}
+	cb := ta.caret.BoundsInRoot()
+	view := ta.view.BoundsInRoot()
+	if cb.Max.X > view.Max.X+1 {
+		t.Fatalf("行尾插入符越出视口: caret=%v view=%v", cb, view)
+	}
+	// 点击视口右缘仍映射到前缀内的列（不越界）。
+	r.click(ta.padX+ta.innerW-2, ta.padY+ta.lineH*0.5)
+	if got := ta.Editor().FocusPosition(); got > ta.Editor().LineStart(0)+int32(shown) {
+		t.Fatalf("点击右缘映射到前缀外: %d > %d", got, shown)
+	}
+}
+
+// TestIMECompositionOwnsPlainKeys 组合期间普通键归输入法：Enter 不换行、
+// Backspace/方向/Tab/字符不改模型，组合串保持；Ctrl 组合仍可用；
+// 提交后 Enter 恢复正常换行。
+func TestIMECompositionOwnsPlainKeys(t *testing.T) {
+	r, ta := mountTA(t, "")
+	r.click(ta.padX+1, ta.padY+ta.lineH*0.5)
+	e := ta.Editor()
+	e.SetComposingRegion(0, 0, "nihao")
+	plain := []input.KeyCode{input.CodeEnter, input.CodeBackspace, input.CodeDown,
+		input.CodeTab, input.CodeHome}
+	for _, k := range plain {
+		r.disp.Key(&input.KeyEvent{Kind: input.KeyDown, Code: k})
+	}
+	r.disp.Key(&input.KeyEvent{Kind: input.KeyDown, Text: "x"})
+	if got := e.Value().Text; got != "nihao" {
+		t.Fatalf("组合期普通键改动了模型: %q", got)
+	}
+	if e.Composing().IsEmpty() {
+		t.Fatal("组合串被清掉（应与 IME 状态保持一致）")
+	}
+	// Ctrl+A 仍归应用层。
+	r.disp.Key(&input.KeyEvent{Kind: input.KeyDown, Code: input.CodeA, Mods: input.ModControl})
+	if e.Selection().Len() != 5 {
+		t.Fatalf("组合期 Ctrl+A 失效: %v", e.Selection())
+	}
+	// 提交后 Enter 正常换行（换行走字符管线：KeyDown + WM_CHAR 回车）。
+	e.SetSelection(input.RangeAt(0))
+	e.CommitComposingWith("你好")
+	r.disp.Key(&input.KeyEvent{Kind: input.KeyDown, Code: input.CodeEnter})
+	r.disp.Key(&input.KeyEvent{Kind: input.KeyDown, Text: "\r"})
+	if got := e.Value().Text; got != "你好\n" {
+		t.Fatalf("提交后 Enter 未换行: %q", got)
+	}
+
+	// 单行 Input 同语义。
+	ri := newControlRig()
+	in := NewInput("")
+	in.Width, in.Height = 260, 32
+	ri.mount(in)
+	ei := in.Editor()
+	ri.click(10, 16)
+	ei.SetComposingRegion(0, 0, "nihao")
+	ri.disp.Key(&input.KeyEvent{Kind: input.KeyDown, Code: input.CodeEnter})
+	ri.disp.Key(&input.KeyEvent{Kind: input.KeyDown, Code: input.CodeBackspace})
+	ri.disp.Key(&input.KeyEvent{Kind: input.KeyDown, Text: "x"})
+	if got := ei.Value().Text; got != "nihao" || ei.Composing().IsEmpty() {
+		t.Fatalf("Input 组合期被普通键改动: %q comp=%v", got, ei.Composing())
+	}
+}
+
+// TestEditorHitTestACPMap 控件为客户区点 → rune 偏移提供真实映射
+// （TSF GetACPFromPoint 用）。
+func TestEditorHitTestACPMap(t *testing.T) {
+	_, ta := mountTA(t, "first\nsecond\nthird")
+	b := ta.rootNode.BoundsInRoot()
+	p := geom.Pt(b.Min.X+ta.padX+1, b.Min.Y+ta.padY+ta.lineH*1.5)
+	off, ok := ta.Editor().HitTestACP(p)
+	if !ok || ta.Editor().LineOf(off) != 1 {
+		t.Fatalf("第二行映射 %d %v", off, ok)
+	}
+	if _, ok := ta.Editor().HitTestACP(geom.Pt(b.Min.X-50, b.Min.Y-50)); ok {
+		t.Fatal("框外点不应命中")
+	}
+}

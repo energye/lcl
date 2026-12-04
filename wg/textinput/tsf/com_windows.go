@@ -66,6 +66,7 @@ var (
 	procCoCreateInstance = ole32.NewProc("CoCreateInstance")
 	procGetClientRect    = user32.NewProc("GetClientRect")
 	procClientToScreen   = user32.NewProc("ClientToScreen")
+	procScreenToClient   = user32.NewProc("ScreenToClient")
 )
 
 // ptrFromUintptr 把 COM 对象地址包成 unsafe.Pointer（避免 vet 误报）。

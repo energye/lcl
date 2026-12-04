@@ -112,11 +112,6 @@ func (w *TextArea) ensureEditor() {
 // onLiteEdited 是编辑后的低成本回调：默认不物化全文（视口只按行取文本）；
 // 仅当外部订阅了 OnChanged 时才生成完整快照并同步 Value。
 func (w *TextArea) onLiteEdited() {
-	if w.MaxLength > 0 && int(w.editor.Len()) > w.MaxLength {
-		// 截尾而不是 SetValue：SetValue 会把光标重置到行首，继续打字
-		// 变成倒序插入（"abcdefgh"→"hgabc" 实证）。
-		w.editor.Truncate(int32(w.MaxLength))
-	}
 	if w.OnChanged != nil {
 		w.Value = w.editor.Value().Text
 		w.OnChanged(w.Value)
@@ -128,6 +123,7 @@ func (w *TextArea) onLiteEdited() {
 func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 	w.ensureEditor()
 	w.editor.ReadOnly = w.ReadOnly
+	w.editor.MaxLen = int32(w.MaxLength)
 	// Value 是**初值/受控输入**：只在首次 Build 应用；编辑后以编辑器为事实源。
 	if !w.applied && w.Value != "" && w.editor.Len() == 0 {
 		w.editor.SetValue(input.EditingValue{Text: w.Value})
@@ -212,6 +208,18 @@ func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 	w.paintLines(true)
 	if w.reqFrame != nil {
 		w.reqFrame()
+	}
+	if w.Disabled {
+		w.editor.HitTestACP = nil
+	} else {
+		w.editor.HitTestACP = func(p geom.Point) (int32, bool) {
+			b := root.BoundsInRoot()
+			lp := geom.Pt(p.X-b.Min.X, p.Y-b.Min.Y)
+			if lp.X < w.padX || lp.Y < w.padY || lp.X > w.padX+w.innerW || lp.Y > w.padY+w.innerH {
+				return 0, false
+			}
+			return w.offsetAt(lp), true
+		}
 	}
 	w.attach(ctx, root, input.Handler{
 		Pointer: w.onPointer,
@@ -337,8 +345,10 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 	}
 	for line := w.scrollLine; line <= last; line++ {
 		node := w.ensureLineNode(line)
-		src := w.editor.LineText(line)
-		ls, le := w.editor.LineStart(line), w.editor.LineEnd(line)
+		src := visiblePrefix(w.editor.LineText(line), w.innerW-2, w.font)
+		ls := w.editor.LineStart(line)
+		nrun := int32(len([]rune(src)))
+		le := ls + nrun // 节点只覆盖可视前缀；区间按前缀裁剪
 		news, newe := sub(selC, ls, le)
 		cs, ce := sub(compC, ls, le)
 		selR, compR := input.TextRange{Start: news, End: newe}, input.TextRange{Start: cs, End: ce}
@@ -378,7 +388,12 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 			node.SetVisible(true)
 			continue
 		}
-		lay := text.LayoutText(src, w.font, text.Options{})
+		var lay *text.Layout
+		if prev := node.Text(); prev != nil && prev.Src == src && prev.Layout != nil {
+			lay = prev.Layout // Src 未变（仅选区/组合/分段变）：复用排版
+		} else {
+			lay = text.LayoutText(src, w.font, text.Options{})
+		}
 		node.SetTextPaint(scene.TextSpec{Src: src, Layout: lay, Color: th.Color.Text, SelectionColor: selColor,
 			SelStart: news, SelEnd: newe, ComposingStart: cs, ComposingEnd: ce,
 			ComposingClauses: lc})
@@ -407,6 +422,10 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 	lineStart := w.editor.LineStart(caretLine)
 	lineTxt := w.editor.LineText(caretLine)
 	caretX := textWidth(lineTxt, int(focus-lineStart), w.font)
+	if w.innerW > 0 && caretX > w.innerW-3 {
+		// 无水平滚动：行尾（及前缀外）插入符钉在可视右缘。
+		caretX = w.innerW - 3
+	}
 	focused := w.focus != nil && w.focus.Focused()
 	w.caret.SetVisible(focused && !w.Disabled)
 	if focused {
@@ -446,6 +465,37 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 			w.imeReporter(w, nil, geom.Rect{})
 		}
 	}
+}
+
+// visiblePrefix 返回一行中能放进视口宽度的前缀（无水平滚动：超宽行只
+// 排版可视前缀，模型与导航仍按整行）。倍增+二分测量，代价 ≈ O(前缀)
+// 而不是整行 shaping——万字符行长行拖滑块时的决定性成本项。
+func visiblePrefix(s string, maxW float32, font text.Font) string {
+	rs := []rune(s)
+	n := len(rs)
+	if n == 0 || maxW <= 0 {
+		return s
+	}
+	lo, hi := 0, 16
+	for hi < n && text.Measure(string(rs[:hi]), font).W <= maxW {
+		lo = hi
+		hi *= 2
+	}
+	if hi > n {
+		hi = n
+	}
+	if text.Measure(string(rs[:hi]), font).W <= maxW {
+		return s
+	}
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		if text.Measure(string(rs[:mid]), font).W <= maxW {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return string(rs[:lo])
 }
 
 // TopLine 返回顶部可见行号（诊断/测试用）。
@@ -573,6 +623,12 @@ func (w *TextArea) offsetAt(p geom.Point) int32 {
 // onKey 先处理多行导航（上下/翻页/行首尾），其余交给 TextKeyHandler。
 func (w *TextArea) onKey(ev *input.KeyEvent) bool {
 	if w.Disabled {
+		return false
+	}
+	// 组合期间普通编辑键归输入法（Enter 上屏/Tab 空格选词/方向键选候选）：
+	// 不能让 navKey 先移动光标、也不能让焦点导航接管 Tab。
+	if ev.Kind != input.KeyUp && !ev.Mods.Has(input.ModControl) && !ev.Mods.Has(input.ModAlt) &&
+		!w.editor.Composing().IsEmpty() {
 		return false
 	}
 	if ev.Kind != input.KeyUp && w.navKey(ev) {

@@ -140,6 +140,17 @@ func (m *Method) scale(winID uintptr) float32 {
 }
 
 // HandleMessage 实现 textinput.MessageHandler（返回 false：IME 消息必须继续给 DefWindowProc）。
+// Composing 实现 textinput.CompositionState。
+func (m *Method) Composing(winID uintptr) bool {
+	b := m.binding(winID)
+	if b == nil {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.comp.active
+}
+
 func (m *Method) HandleMessage(winID uintptr, msg uint32, wParam, lParam uintptr) bool {
 	b := m.binding(winID)
 	if b == nil {
@@ -241,6 +252,10 @@ func (b *binding) Focus(c textinput.Client, t textinput.InputType) error {
 
 // Blur 实现 textinput.Binding（取消，不提交；组合串由 Service 负责取消）。
 func (b *binding) Blur() {
+	// 失焦/失活先提交当前预编辑（与 TSF 同一语义）。
+	if c, _ := b.snapshot(); c != nil {
+		textinput.CommitCompositionIfAny(c)
+	}
 	b.mu.Lock()
 	b.comp = compState{}
 	b.mu.Unlock()

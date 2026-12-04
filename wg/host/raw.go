@@ -368,7 +368,13 @@ func printable(s string, mods input.Modifiers) bool {
 		return false
 	}
 	for _, r := range s {
-		if r < 0x20 || r == 0x7f {
+		// 回车(13)/换行(10) 必须放行：WM_CHAR 的 Enter 是 13，多行换行
+		// 走字符管线（单行由编辑模型过滤；多行归一为 10）。
+		// 其余控制字符（含 Tab=9）不作为文本输入。
+		if r < 0x20 && r != 13 && r != 10 {
+			return false
+		}
+		if r == 0x7f {
 			return false
 		}
 	}

@@ -234,12 +234,15 @@ func caseKeyEnterTabCode() (string, error) {
 
 func caseKeyControlChars() (string, error) {
 	r := newKeyRig(false)
-	for _, s := range []rune{'\b', '\t', '\r', '\x01', '\x7f'} {
+	for _, s := range []rune{'\b', '\t', '\x01', '\x7f'} {
 		r.router.Handle(host.Message{Msg: kChar, WParam: uintptr(s), Time: kAt(0)})
 	}
-	got := fmt.Sprintf("dropped=%d text=%q", r.norm.Stats().Dropped, r.editor.Value().Text)
-	if r.norm.Stats().Dropped != 5 || r.editor.Value().Text != "" {
-		return got, errors.New("控制字符进入了文本")
+	// 换行（CR）是文本管线输入：单行由编辑模型过滤，但事件必须到达。
+	r.router.Handle(host.Message{Msg: kChar, WParam: uintptr('\r'), Time: kAt(0)})
+	events := len(r.sink.keys)
+	got := fmt.Sprintf("dropped=%d text=%q crlfEvents=%d", r.norm.Stats().Dropped, r.editor.Value().Text, events)
+	if r.norm.Stats().Dropped != 4 || r.editor.Value().Text != "" || events != 1 {
+		return got, errors.New("控制字符过滤或换行管线不符")
 	}
 	return got, nil
 }
@@ -295,14 +298,16 @@ func caseKeyEnterModes() (string, error) {
 	single := newKeyRig(false)
 	single.keys.Handle(&input.KeyEvent{Code: input.CodeEnter})
 	multi := newKeyRig(true)
+	// 真实平台：KeyDown 归 IME/焦点层，换行走 WM_CHAR 回车（字符管线）。
 	multi.keys.Handle(&input.KeyEvent{Code: input.CodeEnter})
+	multi.keys.Handle(&input.KeyEvent{Text: "\r"})
 	got := fmt.Sprintf("single=%q multi=%q acts=%v/%v",
 		single.editor.Value().Text, multi.editor.Value().Text, single.acts, multi.acts)
 	if single.editor.Value().Text != "" || len(single.acts) != 1 || single.acts[0] != input.ActionDone {
 		return got, errors.New("单行 Enter 应提交，不插换行")
 	}
-	// 多行 Enter 走编辑模型的换行分支（不产生语义动作回调），这是刻意的：
-	// 换行是文本编辑，不该顺带触发"提交表单"。
+	// 多行换行是文本编辑（字符管线落定），不产生语义动作回调——刻意：
+	// 换行不该顺带触发"提交表单"。
 	if multi.editor.Value().Text != "\n" || len(multi.acts) != 0 {
 		return got, errors.New("多行 Enter 应只换行，不提交")
 	}

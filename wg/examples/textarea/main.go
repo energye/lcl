@@ -30,12 +30,19 @@ var (
 	bigText string
 )
 
-// bigDoc 造 10000 行文档（只在样例初始化时生成一次）。
+// bigDoc 造**长行**压测文档（只在样例初始化时生成一次）：3000 行，
+// 每行约 4500 字（≈1350 万字符）。长行是滚动增量重绘/排版的压力源：
+// 控件只排版可视前缀，模型仍保留整行。
 func bigDoc() string {
 	bigOnce.Do(func() {
+		const perLine = 4500
+		unit := "长行文本虚拟化布局abcdefg0123456789;"
+		body := strings.Repeat(unit, perLine/len([]rune(unit)))
 		var sb strings.Builder
-		for i := 0; i < 10000; i++ {
-			fmt.Fprintf(&sb, "第 %05d 行：虚拟化布局，仅视口行参与排版与重绘\n", i+1)
+		for i := 0; i < 3000; i++ {
+			fmt.Fprintf(&sb, "第 %05d 行：", i+1)
+			sb.WriteString(body)
+			sb.WriteByte('\n')
 		}
 		bigText = sb.String()
 	})
@@ -66,7 +73,7 @@ var demoMeta = doc.Meta{
 	ID: "textarea", Title: "多行文本编辑（万行虚拟化）", Group: doc.GroupInput,
 	What: []string{
 		"行高统一、内容总高=行数×行高；只布局视口行（行节点池=可见行+2 预取）",
-		"万行文档逐键/滚动只更新视口行，不整页重建、不做全量 shaping",
+		"长行/万行文档逐键/滚动只更新视口行与可视前缀，不整页重建、不做全量 shaping",
 		"跨行选区/导航：Up/Down/PageUp/PageDown、Home/End（行内）、Shift 扩选、双击选词、三击选行",
 		"IME 组合与候选锚点复用既有管线；组合串下划线按行渲染",
 	},
@@ -82,7 +89,7 @@ var demoMeta = doc.Meta{
 			col.Add(taSmall.Build(ctx))
 			return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 		}},
-		{Title: "万行文档：虚拟化滚动", Note: "满屏 10000 行；滚轮/滚动条/光标导航只排版视口行", Build: func(ctx *ui.BuildContext) ui.Widget {
+		{Title: "长行文档：千万字符级虚拟化滚动", Note: "3000 行 × 每行约 4500 字（≈1350 万字符）；滚轮/滚动条/光标导航只排版可视前缀", Build: func(ctx *ui.BuildContext) ui.Widget {
 			vp := ctx.ViewportSize()
 			w := stageWidth(ctx)
 			h := vp.H - 24
@@ -90,7 +97,7 @@ var demoMeta = doc.Meta{
 				h = 160 + 28
 			}
 			col := scene.Flex(scene.Vertical, 8)
-			col.Add(widgets.Label{Text: "满屏 10000 行：逐键与滚动只更新视口行（满屏 §6A 探针：1900×1000 视口）", Size: 12}.Build(ctx))
+			col.Add(widgets.Label{Text: "3000 行 × 每行约 4500 字：滚动只排版可视前缀（§6A 探针另含 10000 行短行场景）", Size: 12}.Build(ctx))
 			taBig.Width, taBig.Height = w, h-28
 			col.Add(taBig.Build(ctx))
 			return doc.Node(func(*ui.BuildContext) *scene.Node { return col })

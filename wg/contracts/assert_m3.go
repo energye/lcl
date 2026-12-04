@@ -19,21 +19,31 @@ import (
 // 串线的表现极其顽固：退格会变成方块、Ctrl+A 会往输入框插 'a'、
 // 中文上屏会留下拼音。这些都不能靠"看起来对了"验收，必须逐字断言。
 
-// ── C28 文本与按键分离，控制字符不进 Text ────────────────────────
+// ── C28 文本与按键分离，换行外控制字符不进 Text ───────────────────
 
 func assertTextKeySeparation() error {
 	norm := host.NewNormalizer(host.NewDPI(1))
 	t0 := m2Clock(0)
 
 	// ① 控制字符走 WM_CHAR 时必须被归一化层丢掉。
-	for _, s := range []string{"\b", "\t", "\r", "\x01", "\x7f"} {
+	for _, s := range []string{"\b", "\t", "\x01", "\x7f"} {
 		evs := norm.Normalize(host.RawEvent{Kind: host.RawChar, Text: s, Time: t0})
 		if len(evs) != 0 {
 			return fmt.Errorf("控制字符 %q 进入了 Text 事件", s)
 		}
 	}
-	if norm.Stats().Dropped != 5 {
-		return fmt.Errorf("丢弃计数 = %d，应为 5", norm.Stats().Dropped)
+	if norm.Stats().Dropped != 4 {
+		return fmt.Errorf("丢弃计数 = %d，应为 4", norm.Stats().Dropped)
+	}
+	// ①b 换行是文本管线输入（WM_CHAR Enter=CR）：单/多行由编辑模型过滤。
+	for _, s := range []string{"\r", "\n"} {
+		evs := norm.Normalize(host.RawEvent{Kind: host.RawChar, Text: s, Time: t0})
+		if len(evs) != 1 {
+			return fmt.Errorf("换行 %q 未进入 Text 事件", s)
+		}
+		if ke, ok := evs[0].(*input.KeyEvent); !ok || ke.Text != s {
+			return fmt.Errorf("换行 %q 的 Text 内容错误", s)
+		}
 	}
 
 	// ② 带 Ctrl/Alt 的字母同理：Ctrl+A 是快捷键，不是文本 'a'。
@@ -108,6 +118,16 @@ func assertTextKeySeparation() error {
 	}
 	if len(acts) != 2 || acts[0] != input.ActionDone || acts[1] != input.ActionNext {
 		return fmt.Errorf("语义动作 = %v，应为 [done next]", acts)
+	}
+	// ⑦b 多行：KeyDown 不插文本，平台的 WM_CHAR 回车落为换行且不触发动作。
+	e3 := input.NewTextEditor(true)
+	kh3 := input.NewTextKeyHandler(e3)
+	var acts3 []input.Action
+	e3.OnAction = func(a input.Action) { acts3 = append(acts3, a) }
+	kh3.Handle(&input.KeyEvent{Code: input.CodeEnter})
+	kh3.Handle(&input.KeyEvent{Text: "\r"})
+	if e3.Value().Text != "\n" || len(acts3) != 0 {
+		return fmt.Errorf("多行回车未走字符管线: text=%q acts=%v", e3.Value().Text, acts3)
 	}
 
 	// ⑧ 中文上屏：组合串必须被汉字顶掉，且不残留拼音。

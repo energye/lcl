@@ -64,7 +64,7 @@ go run ./wg/examples/<id> --audit  # 真窗审计（报告在 .shots/audit/<id>/
 | [image](./image) | Image 图片 | 预览、多图切换与加载失败占位 |
 | [ime](./ime) | IME 组合与选区 | 输入法组合串替换选区 |
 | [canvas-editor](./canvas-editor) | 自绘文本输入 | 非 Input 的自绘编辑器：BuildContext.TextInput + textinput.Client 公开契约接入 |
-| [textarea](./textarea) | 多行文本编辑 | TextArea：行高统一、只布局视口行（万行文档）、跨行选择/导航/滚动 |
+| [textarea](./textarea) | 多行文本编辑 | TextArea：行高统一、只布局视口行与可视前缀（万行/千万字符长行）、跨行选择/导航/滚动 |
 | [input](./input) | Input 输入框 | variant、status、前后缀、计数与多行自适应 |
 | [input-number](./input-number) | InputNumber 数字输入框 | 步进、精度与键盘调整 |
 | [keyboard](./keyboard) | 键盘事件 | 按键事件的 Kind/Code/Mods 回显 |

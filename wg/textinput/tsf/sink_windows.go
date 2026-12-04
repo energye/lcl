@@ -5,6 +5,8 @@ package tsf
 import (
 	"sync/atomic"
 	"syscall"
+
+	"github.com/energye/lcl/wg/textinput"
 )
 
 // compSink 是 Go 实现的 ITfContextOwnerCompositionSink（经 ITfSource 挂到上下文）。
@@ -84,10 +86,20 @@ func compOnEnd(this, view uintptr) uintptr {
 	cs := compOf(this)
 	cs.store.composing = false
 	if c := cs.store.client; c != nil {
-		if v := c.Value(); !v.Composing.IsEmpty() {
-			c.CommitComposing(v.ComposingText())
+		if _, comp := cs.store.selState(); !comp.IsEmpty() {
+			// 组合串文本只取窗口（大文档不物化全文）。
+			var txt string
+			if w, ok := c.(textinput.TextWindowProvider); ok {
+				txt = w.SliceRunes(comp.Start, comp.End)
+			} else {
+				txt = c.Value().ComposingText()
+			}
+			c.CommitComposing(txt)
+			cs.store.armCommitChars(txt)
 		}
 	}
-	tracef("comp_end %q", cs.store.value().Text)
+	if traceReady() {
+		tracef("comp_end %q", cs.store.value().Text)
+	}
 	return hrSOK
 }

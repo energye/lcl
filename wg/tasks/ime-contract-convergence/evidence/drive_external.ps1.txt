@@ -1,0 +1,75 @@
+param([int]$X, [int]$Y, [string]$Title, [string]$Scenario = "paste")
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class WgIme5 {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, uint extra);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, uint extra);
+}
+"@
+$proc = Get-Process | Where-Object { $_.MainWindowTitle -eq $Title } | Select-Object -First 1
+if (-not $proc) { Write-Output "PROC_NOT_FOUND"; exit 2 }
+$hwnd = [IntPtr]$proc.MainWindowHandle
+$ws = New-Object -ComObject WScript.Shell
+function Ensure-Foreground {
+  for ($i = 0; $i -lt 15; $i++) {
+    if ([WgIme5]::GetForegroundWindow() -eq $hwnd) { return $true }
+    [void]$ws.AppActivate($proc.Id)
+    Start-Sleep -Milliseconds 120
+    if ([WgIme5]::GetForegroundWindow() -eq $hwnd) { return $true }
+    $fg = [WgIme5]::GetForegroundWindow()
+    $fgThread = [WgIme5]::GetWindowThreadProcessId($fg, [IntPtr]::Zero)
+    [WgIme5]::AttachThreadInput([WgIme5]::GetCurrentThreadId(), $fgThread, $true) | Out-Null
+    [WgIme5]::ShowWindow($hwnd, 9) | Out-Null
+    [WgIme5]::SetForegroundWindow($hwnd) | Out-Null
+    [WgIme5]::AttachThreadInput([WgIme5]::GetCurrentThreadId(), $fgThread, $false) | Out-Null
+    Start-Sleep -Milliseconds 150
+  }
+  return ([WgIme5]::GetForegroundWindow() -eq $hwnd)
+}
+function Check-Focus { if ([WgIme5]::GetForegroundWindow() -ne $hwnd) { Write-Output "FOCUS_LOST_ABORT"; exit 3 } }
+function Tap([byte]$vk) {
+  Check-Focus
+  [WgIme5]::keybd_event($vk, 0, 0, 0); Start-Sleep -Milliseconds 45
+  [WgIme5]::keybd_event($vk, 0, 2, 0); Start-Sleep -Milliseconds 75
+}
+function Click-At([int]$cx, [int]$cy) {
+  Check-Focus
+  [WgIme5]::SetCursorPos($cx, $cy) | Out-Null
+  Start-Sleep -Milliseconds 120
+  [WgIme5]::mouse_event(0x0002,0,0,0,0); Start-Sleep -Milliseconds 60
+  [WgIme5]::mouse_event(0x0004,0,0,0,0)
+  Start-Sleep -Milliseconds 650
+}
+function Type-Str([string]$s) {
+  foreach ($c in $s.ToCharArray()) { Tap ([byte][char]([string]$c).ToUpper()) ; Start-Sleep -Milliseconds 120 }
+}
+if (-not (Ensure-Foreground)) { Write-Output "FOREGROUND_FAIL"; exit 2 }
+Click-At $X $Y
+switch ($Scenario) {
+  "paste" {
+    Type-Str "nihao"; Start-Sleep -Milliseconds 900
+    [WgIme5]::keybd_event(0x11,0,0,0); Start-Sleep -Milliseconds 40
+    Tap ([byte][char]'V')
+    [WgIme5]::keybd_event(0x11,0,2,0); Start-Sleep -Milliseconds 700
+    Write-Output "PASTE_SENT"
+    Tap 0x20; Start-Sleep -Milliseconds 600
+    Type-Str "ni"; Start-Sleep -Milliseconds 1000
+  }
+  "blur" {
+    Type-Str "nihao"; Start-Sleep -Milliseconds 900
+    Click-At $X ($Y + 115)
+    Write-Output "BLUR_CLICKED"
+    Click-At $X $Y
+    Type-Str "ni"; Start-Sleep -Milliseconds 1000
+  }
+  default { Write-Output "UNKNOWN_SCENARIO" }
+}
+Write-Output "PHASE_DONE"

@@ -321,7 +321,7 @@ func caseDoubleClick() (string, error) {
 
 func caseCharControlDropped() (string, error) {
 	r := newRig(1)
-	for _, ch := range []uintptr{0x0D, 0x01} {
+	for _, ch := range []uintptr{0x08, 0x01} {
 		m := host.Message{Msg: mChar, WParam: ch, Time: itAt(0)}
 		r.router.Handle(m)
 	}

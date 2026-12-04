@@ -889,6 +889,12 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 			return false
 		}
 		r.c.PushEvent(&input.KeyEvent{Kind: input.KeyDown, Code: code, Time: time.Now()})
+		if a.Key == "enter" {
+			// 真实平台 TranslateMessage 会把 Enter 变成 WM_CHAR '\r'
+			// （多行换行走字符管线；单行会被编辑模型过滤）。
+			time.Sleep(10 * time.Millisecond)
+			r.c.PushEvent(&input.KeyEvent{Kind: input.KeyDown, Text: "\r", Time: time.Now()})
+		}
 		time.Sleep(20 * time.Millisecond)
 	case a.Wheel != nil:
 		if a.WheelAxis == "x" {

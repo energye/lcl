@@ -229,11 +229,22 @@ type TextEditor struct {
 	// （键入、删除、剪切、粘贴、撤销重做、IME 组合）。平台 IME 绑定由
 	// 控件在只读态直接跳过（不拉起输入法）。
 	ReadOnly bool
+	// MaxLen > 0 限制总 rune 数（0 不限）。在模型层统一执行：应用侧插入
+	// 与 IME 提交都按剩余额度截断，平台（TSF）提交长度与模型保持一致。
+	MaxLen int32
 
 	sel  TextRange
 	comp TextRange
 	// clauses 是组合串的分段显示样式（绝对区间，随 comp 一起清理）。
 	clauses []CompClause
+	// HitTestACP 由控件在 Build 时安装：客户区 DIP 点 → rune 偏移
+	// （平台 GetACPFromPoint 用；未安装时适配器返回 false）。
+	HitTestACP func(p geom.Point) (int32, bool)
+
+	// editListener/待上报变更：平台适配层（TSF）据此同步 ITextStoreACPSink。
+	editListener func(*EditChange, int32, int32)
+	pendingEdit  *EditChange
+	platformEdit int
 
 	// 物化缓存：Text 只在需要快照/查询时构建一次，编辑使其失效。
 	cache      string
@@ -313,12 +324,86 @@ func (e *TextEditor) SetChangeLite(fn func()) { e.onChangeLite = fn }
 
 // changed 通知外部。
 func (e *TextEditor) changed() {
+	if e.editListener != nil && e.platformEdit == 0 {
+		ch := e.pendingEdit
+		e.pendingEdit = nil
+		e.editListener(ch, e.sel.Start, e.sel.End)
+	} else {
+		e.pendingEdit = nil
+	}
 	if e.onChangeLite != nil {
 		e.onChangeLite()
 	}
 	if e.OnChanged != nil {
 		e.OnChanged(e.Value())
 	}
+}
+
+// EditChange 是一次应用侧文本变更（rune 偏移 + UTF-16 码元长度）。
+type EditChange struct {
+	Start, OldEnd, NewEnd int32
+	OldUnits, NewUnits    int32
+}
+
+// clampIns 按 MaxLen 把一次插入截到剩余额度（removed 为将被替换区间）。
+func (e *TextEditor) clampIns(start, end int32, ins []rune) []rune {
+	if e.MaxLen <= 0 {
+		return ins
+	}
+	allowed := e.MaxLen - (e.buf.Len() - (end - start))
+	if allowed < 0 {
+		allowed = 0
+	}
+	if int32(len(ins)) > allowed {
+		ins = ins[:allowed]
+	}
+	return ins
+}
+
+// imeOwned 报告编辑权是否归输入法：组合进行中且本次编辑不是平台发起的。
+// 这类编辑（粘贴/剪切/撤销/重做/应用侧插入/回删/截断）必须拒绝——
+// 本地改文本而 TIP 仍处组合态会导致同类卡死（真实输入法实测）。
+func (e *TextEditor) imeOwned() bool { return !e.comp.IsEmpty() && e.platformEdit == 0 }
+
+// SetEditListener 安装应用侧编辑/选区监听（平台适配层用；nil 取消）。
+func (e *TextEditor) SetEditListener(fn func(*EditChange, int32, int32)) {
+	e.editListener = fn
+}
+
+// BeginPlatformEdit/EndPlatformEdit 标记"平台发起的编辑"（TIP 经
+// TextStore 写入）：这类变更由适配层自己发通知，监听器不重复上报。
+func (e *TextEditor) BeginPlatformEdit() { e.platformEdit++ }
+func (e *TextEditor) EndPlatformEdit() {
+	if e.platformEdit > 0 {
+		e.platformEdit--
+	}
+}
+
+func unitsOf(rs []rune) int32 {
+	n := int32(0)
+	for _, r := range rs {
+		n += u16RuneLen(r)
+	}
+	return n
+}
+
+// noteEdit 记录一次文本变更（供 changed() 上报；平台编辑期忽略）。
+func (e *TextEditor) noteEdit(start int32, removed, inserted []rune) {
+	if e.platformEdit > 0 {
+		return
+	}
+	e.pendingEdit = &EditChange{
+		Start: start, OldEnd: start + int32(len(removed)), NewEnd: start + int32(len(inserted)),
+		OldUnits: unitsOf(removed), NewUnits: unitsOf(inserted),
+	}
+}
+
+func (e *TextEditor) noteEditUnits(start, oldLen, newLen, oldUnits, newUnits int32) {
+	if e.platformEdit > 0 {
+		return
+	}
+	e.pendingEdit = &EditChange{Start: start, OldEnd: start + oldLen, NewEnd: start + newLen,
+		OldUnits: oldUnits, NewUnits: newUnits}
 }
 
 // pushEntry 记录撤销项并清空重做栈（标准编辑语义）。
@@ -332,12 +417,13 @@ func (e *TextEditor) pushEntry(en editEntry) {
 
 // Undo 回退一次编辑（可重做）。
 func (e *TextEditor) Undo() bool {
-	if e.ReadOnly || len(e.undo) == 0 {
+	if e.ReadOnly || e.imeOwned() || len(e.undo) == 0 {
 		return false
 	}
 	en := e.undo[len(e.undo)-1]
 	e.undo = e.undo[:len(e.undo)-1]
 	// 反向：删 insF、插 delB。
+	e.noteEdit(en.start, en.insF, en.delB)
 	e.buf.Delete(en.start, en.start+int32(len(en.insF)))
 	e.buf.Insert(en.start, en.delB)
 	e.sel, e.comp = en.selB, en.compB
@@ -356,12 +442,13 @@ func (e *TextEditor) Undo() bool {
 
 // Redo 重做一次被撤销的编辑。
 func (e *TextEditor) Redo() bool {
-	if e.ReadOnly || len(e.redo) == 0 {
+	if e.ReadOnly || e.imeOwned() || len(e.redo) == 0 {
 		return false
 	}
 	en := e.redo[len(e.redo)-1]
 	e.redo = e.redo[:len(e.redo)-1]
 	// 正向：删 delF、插 insF。
+	e.noteEdit(en.start, en.delF, en.insF)
 	e.buf.Delete(en.start, en.start+int32(len(en.delF)))
 	e.buf.Insert(en.start, en.insF)
 	e.sel, e.comp = en.selF, en.compF
@@ -383,7 +470,9 @@ func (e *TextEditor) Redo() bool {
 // SetValue 外部赋值（受控输入/初始化）。会清空撤销/重做栈。
 func (e *TextEditor) SetValue(v EditingValue) {
 	v = v.normalize()
+	oldLen, oldUnits := e.buf.Len(), e.buf.ACPLen()
 	e.buf = NewTextBuffer(v.Text)
+	e.noteEditUnits(0, oldLen, e.buf.Len(), oldUnits, e.buf.ACPLen())
 	e.sel, e.comp = v.Selection, v.Composing
 	e.clauses = nil
 	e.cache, e.cacheValid = v.Text, true
@@ -400,6 +489,9 @@ func (e *TextEditor) SetValue(v EditingValue) {
 // 由控件在编辑回调内独占处理（SetValue 会把光标拉回 0，继续键入变成
 // 倒序插入的实证）。返回是否发生了截断。
 func (e *TextEditor) Truncate(n int32) bool {
+	if e.imeOwned() {
+		return false // 组合期由 IME 拥有文本；截断推迟到提交后
+	}
 	total := e.buf.Len()
 	if n < 0 {
 		n = 0
@@ -407,6 +499,8 @@ func (e *TextEditor) Truncate(n int32) bool {
 	if n >= total {
 		return false
 	}
+	old := []rune(e.buf.Slice(n, total))
+	e.noteEdit(n, old, nil)
 	e.buf.Delete(n, total)
 	e.sel = e.sel.Clamp(n)
 	e.comp = e.comp.Clamp(n)
@@ -575,7 +669,7 @@ func (e *TextEditor) Copy() bool {
 
 // Cut 剪切选区（复制 + 删除，可撤销）。
 func (e *TextEditor) Cut() bool {
-	if e.ReadOnly {
+	if e.ReadOnly || e.imeOwned() {
 		return false
 	}
 	c := e.clip()
@@ -591,7 +685,7 @@ func (e *TextEditor) Cut() bool {
 
 // Paste 用剪贴板文本替换选区/插入光标处（可撤销；按编辑器单/多行过滤）。
 func (e *TextEditor) Paste() bool {
-	if e.ReadOnly {
+	if e.ReadOnly || e.imeOwned() {
 		return false
 	}
 	c := e.clip()
@@ -607,7 +701,9 @@ func (e *TextEditor) Paste() bool {
 		e.stats.Dropped++
 		return false
 	}
-	e.InsertText(text)
+	if !e.insertText(text) {
+		return false
+	}
 	e.stats.Pastes++
 	return true
 }
@@ -661,14 +757,17 @@ func (e *TextEditor) SelectLineAt(pos int32) {
 //
 // 控制字符在单行模式下被丢弃（多行只允许 \n）：IME 偶尔会送 \r\n，
 // 直接插进去会让"单行输入框里出现换行"这种诡异现象。
-func (e *TextEditor) InsertText(s string) {
-	if e.ReadOnly || s == "" {
-		return
+// InsertText 插入文本（替换选区）。返回是否真的发生了插入。
+func (e *TextEditor) InsertText(s string) { e.insertText(s) }
+
+func (e *TextEditor) insertText(s string) bool {
+	if e.ReadOnly || e.imeOwned() || s == "" {
+		return false
 	}
 	s = e.filter(s)
 	if s == "" {
 		e.stats.Dropped++
-		return
+		return false
 	}
 	// 组合串未提交时先落定：否则把新字符插到组合区间里，IME 会再送一次
 	// 组合串，表现为"打的字重复一遍"。
@@ -680,8 +779,13 @@ func (e *TextEditor) InsertText(s string) {
 	}
 	sel := e.sel.Clamp(e.buf.Len())
 	del := []rune(e.buf.Slice(sel.Start, sel.End))
-	ins := []rune(s)
+	ins := e.clampIns(sel.Start, sel.End, []rune(s))
+	if len(ins) == 0 && s != "" {
+		e.stats.Dropped++
+		return false
+	}
 	selB, compB := e.sel, e.comp
+	e.noteEdit(sel.Start, del, ins)
 	e.buf.Delete(sel.Start, sel.End)
 	e.buf.Insert(sel.Start, ins)
 	c := sel.Start + int32(len(ins))
@@ -692,6 +796,7 @@ func (e *TextEditor) InsertText(s string) {
 		selF: e.sel, compF: e.comp, selB: selB, compB: compB})
 	e.invalidate()
 	e.changed()
+	return true
 }
 
 // filter 过滤不可输入的字符。
@@ -703,10 +808,7 @@ func (e *TextEditor) filter(s string) string {
 			if !e.multiline {
 				continue
 			}
-			if r == '\r' {
-				continue // 统一成 \n
-			}
-			b.WriteRune(r)
+			b.WriteRune('\n') // 统一成 '\n'（WM_CHAR 的 Enter 是 '\r'）
 		case r == '\t':
 			if !e.multiline {
 				continue
@@ -729,7 +831,7 @@ func (e *TextEditor) DeleteForward() { e.deleteSpan(1) }
 
 // deleteSpan 实现前/后删除。delta = -1 向前，+1 向后。
 func (e *TextEditor) deleteSpan(delta int32) {
-	if e.ReadOnly {
+	if e.ReadOnly || e.imeOwned() {
 		return
 	}
 	if !e.sel.IsEmpty() {
@@ -745,6 +847,7 @@ func (e *TextEditor) deleteSpan(delta int32) {
 	s := min32(c, target)
 	del := []rune(e.buf.Slice(s, s+1))
 	selB, compB := e.sel, e.comp
+	e.noteEdit(s, del, nil)
 	e.buf.Delete(s, s+1)
 	e.sel = RangeAt(s)
 	e.anchor, e.focus = s, s
@@ -765,8 +868,13 @@ func (e *TextEditor) replaceSelection(s string) {
 	}
 	sel := e.sel.Clamp(e.buf.Len())
 	del := []rune(e.buf.Slice(sel.Start, sel.End))
-	ins := []rune(s)
+	ins := e.clampIns(sel.Start, sel.End, []rune(s))
+	if len(ins) == 0 && s != "" {
+		e.stats.Dropped++
+		return
+	}
 	selB, compB := e.sel, e.comp
+	e.noteEdit(sel.Start, del, ins)
 	e.buf.Delete(sel.Start, sel.End)
 	e.buf.Insert(sel.Start, ins)
 	c := sel.Start + int32(len(ins))
@@ -827,6 +935,8 @@ func (e *TextEditor) setComposingRegion(start, end int32, text string, clauses [
 		e.session = compSession{on: true, start: r.Start,
 			removed: []rune(e.buf.Slice(r.Start, r.End)), sel0: e.sel, comp0: e.comp}
 	}
+	oldSeg := []rune(e.buf.Slice(r.Start, r.End))
+	e.noteEdit(r.Start, oldSeg, ins)
 	e.buf.Delete(r.Start, r.End)
 	e.buf.Insert(r.Start, ins)
 	e.sel = RangeAt(c)
@@ -901,13 +1011,14 @@ func (e *TextEditor) CommitComposingWith(s string) {
 		return
 	}
 	preedit := []rune(e.buf.Slice(r.Start, r.End))
-	ins := []rune(s)
+	ins := e.clampIns(r.Start, r.End, []rune(s))
 	en := editEntry{start: r.Start, delF: preedit, delB: preedit, insF: ins}
 	en.selB, en.compB = e.sel, e.comp
 	if e.session.on && e.session.start == r.Start {
 		en.delB = e.session.removed
 		en.selB, en.compB = e.session.sel0, e.session.comp0
 	}
+	e.noteEdit(r.Start, preedit, ins)
 	e.buf.Delete(r.Start, r.End)
 	e.buf.Insert(r.Start, ins)
 	c := r.Start + int32(len(ins))
@@ -935,6 +1046,8 @@ func (e *TextEditor) CancelComposing() {
 	if r.IsEmpty() {
 		return
 	}
+	removed := []rune(e.buf.Slice(r.Start, r.End))
+	e.noteEdit(r.Start, removed, nil)
 	e.comp = TextRange{}
 	e.clauses = nil
 	e.session = compSession{}
@@ -988,3 +1101,20 @@ func min32(a, b int32) int32 {
 
 // RuneLen 返回 s 的 rune 数（供 host 做 UTF-16 换算的对照）。
 func RuneLen(s string) int32 { return int32(utf8.RuneCountInString(s)) }
+
+// ── 平台窗口读取（ACP/UTF-16 换算，大文档不物化全文）──────────────
+
+// ACPLen 返回全文 UTF-16 码元数。
+func (e *TextEditor) ACPLen() int32 { return e.buf.ACPLen() }
+
+// SliceACP 返回 ACP 区间文本。
+func (e *TextEditor) SliceACP(start, end int32) string { return e.buf.SliceACP(start, end) }
+
+// ACPOfRune 返回 rune 偏移处的 ACP。
+func (e *TextEditor) ACPOfRune(r int32) int32 { return e.buf.ACPOfRune(r) }
+
+// RuneOfACP 返回 ACP 处的 rune 偏移。
+func (e *TextEditor) RuneOfACP(a int32) int32 { return e.buf.RuneOfACP(a) }
+
+// SliceRunes 返回 rune 区间文本（平台窗口读取）。
+func (e *TextEditor) SliceRunes(r0, r1 int32) string { return e.buf.Slice(r0, r1) }

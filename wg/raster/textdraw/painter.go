@@ -10,6 +10,7 @@ package textdraw
 import (
 	"container/list"
 	"math"
+	"sort"
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/raster"
@@ -164,6 +165,7 @@ func (p *Painter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip ge
 		sb := base & 0xFF
 		pre := p.preblendFor(sr, sg, sb, sa)
 
+		axis := cmd.Matrix.A == 1 && cmd.Matrix.D == 1 && cmd.Matrix.B == 0 && cmd.Matrix.C == 0
 		for i, line := range l.Lines {
 			if len(line.Glyphs) == 0 && line.Text == "" {
 				continue
@@ -171,7 +173,17 @@ func (p *Painter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip ge
 			x0 := item.Origin.X + cmd.Matrix.A*l.LineX(i) + cmd.Matrix.C*line.Baseline
 			y0 := item.Origin.Y + cmd.Matrix.B*l.LineX(i) + cmd.Matrix.D*line.Baseline
 			drew := false
-			for _, g := range line.Glyphs {
+			// 轴对齐时只回放与脏区相交的字形：长行（数千字符）逐字形查缓存
+			// ×多个脏矩形是 O(行宽×脏矩形数) 的隐形大项（拖滑块 107ms 实证）。
+			gs := line.Glyphs
+			lo, hi := 0, len(gs)
+			if axis && len(gs) > 0 {
+				margin := sizePx
+				xLine := item.Origin.X + l.LineX(i)
+				lo = sort.Search(len(gs), func(k int) bool { return gs[k].X >= area.Min.X-xLine-margin })
+				hi = sort.Search(len(gs), func(k int) bool { return gs[k].X > area.Max.X-xLine+margin })
+			}
+			for _, g := range gs[lo:hi] {
 				if g.Face == nil {
 					continue
 				}
@@ -209,8 +221,27 @@ func (p *Painter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip ge
 					if scale <= 0 {
 						scale = 1
 					}
-					p.underline(dst, x0, y0, line.Width*scale, sizePx*scale, area, sr, sg, sb, sa)
-					drew = true
+					ux, uw := x0, line.Width*scale
+					if axis {
+						// 只画与脏区相交的那段（长行下划线整段遍历同为大项）。
+						if ux+uw < area.Min.X || ux > area.Max.X {
+							uw = 0
+						} else {
+							l := ux
+							if l < area.Min.X {
+								l = area.Min.X
+							}
+							rr := ux + uw
+							if rr > area.Max.X {
+								rr = area.Max.X
+							}
+							ux, uw = l, rr-l
+						}
+					}
+					if uw > 0 {
+						p.underline(dst, ux, y0, uw, sizePx*scale, area, sr, sg, sb, sa)
+						drew = true
+					}
 				}
 			}
 			if drew {

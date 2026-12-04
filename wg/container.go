@@ -1577,23 +1577,48 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	// 子树之外的任何布局/绘制脏源）。
 	if dirty && c.paint == nil && c.scene != nil && !root.StructureDirty() && !c.disableScrollBlit {
 		if sc, delta, ok := c.scene.PureScrollDelta(); ok {
-			if vp, ok2 := c.scrollBlit(c.comp.Backing(), sc, delta); ok2 {
+			view := sc.FrameInRoot().MapRect(geom.RectXYWH(0, 0, sc.Size().W, sc.Size().H))
+			// 位移 ≥ 视口尺寸时没有可复用的像素：跳过搬运，整视口一次重画。
+			// （大块拷贝 + 条带与逐行脏矩形叠加会让同一文本被回放多次。）
+			big := false
+			if sc.ScrollAxis() == scene.Vertical {
+				big = delta <= -int(view.H()+0.5) || delta >= int(view.H()+0.5)
+			} else {
+				big = delta <= -int(view.W()+0.5) || delta >= int(view.W()+0.5)
+			}
+			if big {
+				c.comp.Damage().Clear()
+				c.comp.Invalidate(damageBleed(view))
+			} else if vp, ok2 := c.scrollBlit(c.comp.Backing(), sc, delta); ok2 {
 				c.comp.Damage().Clear()
 				for _, rc := range vp {
 					c.comp.Invalidate(damageBleed(rc))
 				}
-				// 虚拟化滚动内容：新暴露行等在纯滚动帧内已重绘，把它们的
-				// 脏矩形并入重画集合（声明式，见 Node.SetScrollPaintContent）。
+				// 虚拟化滚动内容：新暴露行并入条带。逐行矩形对**超宽行**是
+				// 灾难（每条文本 op 与每个矩形都相交 → 回放次数≈行宽×矩形数）；
+				// 合并成一个矩形并裁到滚动视口（预取行在视口外，不该带光）。
 				if sc.ScrollPaintContent() {
+					var u geom.Rect
 					for _, rc := range sc.ContentDirtyRects() {
-						c.comp.Invalidate(damageBleed(rc))
+						rc = rc.Intersect(view)
+						if rc.IsEmpty() {
+							continue
+						}
+						if u.IsEmpty() {
+							u = rc
+						} else {
+							u = u.Union(rc)
+						}
+					}
+					if !u.IsEmpty() {
+						c.comp.Invalidate(damageBleed(u))
 					}
 				}
-				// 滚动条子树自身（滑块位移/悬停）也必须重画：blit 只搬
-				// 视口内容，滑块像素不跟着走。
-				if rc := c.scene.ScrollBarDirtyRect(); !rc.IsEmpty() {
-					c.comp.Invalidate(damageBleed(rc))
-				}
+			}
+			// 滚动条子树自身（滑块位移/悬停）也必须重画：blit 只搬
+			// 视口内容，滑块像素不跟着走。
+			if rc := c.scene.ScrollBarDirtyRect(); !rc.IsEmpty() {
+				c.comp.Invalidate(damageBleed(rc))
 			}
 		}
 	}
