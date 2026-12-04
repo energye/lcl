@@ -87,15 +87,20 @@ func injectUp(c *wg.Container, x, y float32) bool {
 	})
 }
 
-// injectClick 注入一次点击（count=2/3 用于双击选词/三击选行）。
+// injectClick 注入一次左键点击（count=2/3 用于双击选词/三击选行）。
 func injectClick(c *wg.Container, x, y float32, count int) {
+	injectClickBtn(c, x, y, count, input.ButtonLeft)
+}
+
+// injectClickBtn 注入一次点击（button 决定命中链路：右键菜单等）。
+func injectClickBtn(c *wg.Container, x, y float32, count int, button input.Buttons) {
 	if count <= 0 {
 		count = 1
 	}
 	p := geom.Pt(x, y)
 	c.PushEvent(&input.PointerEvent{
 		Kind: input.PointerDown, Pointer: input.MousePointer, Device: input.DeviceMouse,
-		Buttons: input.ButtonLeft, ClickCount: count, Pos: p, PosRoot: p, Time: time.Now(),
+		Buttons: button, ClickCount: count, Pos: p, PosRoot: p, Time: time.Now(),
 	})
 	time.Sleep(60 * time.Millisecond)
 	c.PushEvent(&input.PointerEvent{

@@ -80,3 +80,47 @@ func TestTextSelectionAndComposingPaint(t *testing.T) {
 		}
 	}
 }
+
+// TestComposingClausesPaint 组合分段下划线：未转换细线 / 已转换粗线 /
+// 目标段双线（TSF display attribute 的渲染表达）。
+func TestComposingClausesPaint(t *testing.T) {
+	const src = "nihao"
+	lay := text.LayoutText(src, text.DefaultFont(14), text.Options{})
+	color := geom.RGBA(0, 0, 0)
+	spec := TextSpec{
+		Src: src, Layout: lay, Color: color,
+		ComposingStart: 0, ComposingEnd: 5,
+		ComposingClauses: []TextClause{
+			{Start: 0, End: 2, Kind: TextClauseInput},
+			{Start: 2, End: 4, Kind: TextClauseConverted},
+			{Start: 4, End: 5, Kind: TextClauseTarget},
+		},
+	}
+	dl := recordTextNode(t, spec)
+	var rects []geom.Rect
+	for _, cmd := range dl.Commands() {
+		if cmd.Op != render.OpFillRect {
+			continue
+		}
+		p := dl.Paint(cmd.Paint)
+		if p == nil || p.Color != color {
+			continue
+		}
+		rects = append(rects, cmd.Rect)
+	}
+	// 输入段 1 条 + 转换段 1 条（粗） + 目标段 2 条（双线）= 4 条。
+	if len(rects) != 4 {
+		t.Fatalf("下划线填充 %d 条，期望 4", len(rects))
+	}
+	input, conv := rects[0], rects[1]
+	if conv.H() <= input.H() {
+		t.Fatalf("转换段应更粗: input=%v conv=%v", input, conv)
+	}
+	t1, t2 := rects[2], rects[3]
+	if t1.H() != t2.H() || t1.Min.X != t2.Min.X || t1.W() != t2.W() {
+		t.Fatalf("目标段应为同宽双线: %v %v", t1, t2)
+	}
+	if t2.Min.Y-t1.Max.Y < 1 {
+		t.Fatalf("目标段双线间距不足: %v %v", t1, t2)
+	}
+}

@@ -32,10 +32,10 @@
   ],
   "evidence": {
     "probeReport": "wg/tasks/input-editing-foundation/probe-report.json",
-    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-9481c6a2091a5b75954dfbd1448e4ca8c722b436.json",
-    "verifiedTree": "0bb020d0e12411ed88220095906018ea05c11201"
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-7e2bbe5165661d37d691ab28046113112607dc38.json",
+    "verifiedTree": "87aadbd954ee119f5e88ced879519f98078a572a"
   },
   "createdAt": "2026-12-03T17:26:47.4550416+08:00",
-  "updatedAt": "2026-12-04T04:44:58.0691185+08:00",
-  "closedAt": "2026-12-04T04:44:58.0691185+08:00"
+  "updatedAt": "2026-12-04T10:36:54.5312626+08:00",
+  "closedAt": "2026-12-04T10:36:54.5312626+08:00"
 }

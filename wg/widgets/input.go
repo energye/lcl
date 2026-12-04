@@ -57,8 +57,17 @@ type Input struct {
 	Placeholder string
 	Value       string
 	Multiline   bool
-	// Password 启用密码语义：平台后端禁用 IME，显示由调用方掩码。
-	Password    bool
+	// Password 启用密码语义：掩码显示 + 平台后端禁用 IME（InputPassword）。
+	Password bool
+	// VisibilityToggle 密码框显示眼睛图标切换明/暗文（antd Input.Password
+	// visibilityToggle；Password=false 时忽略）。切明仍保持密码输入语义
+	// （IME 保持禁用），与"仅视图显隐"对齐。
+	VisibilityToggle bool
+	// ReadOnly 只读：可聚焦/选择/复制/全选，不可编辑；不拉起 IME。
+	ReadOnly bool
+	// Type 显式输入语义（InputSearch/InputNumber/InputURL/InputEmail/
+	// InputTelephone），零值按 Password/Multiline 推导。
+	Type        textinput.InputType
 	Disabled    bool
 	Variant     InputVariant
 	Status      InputStatus
@@ -107,6 +116,10 @@ type Input struct {
 	refresh    func()
 	// scrollX 是单行输入的横向滚动量（保证光标可见）。
 	scrollX float32
+	// passwordVisible 是密码框当前是否明文显示（视图态，不进模型）。
+	passwordVisible bool
+	// menu 是右键上下文菜单（跨重建持有）。
+	menu textContextMenu
 }
 
 // NewInput 创建输入框。
@@ -128,7 +141,37 @@ func (w *Input) inputType() textinput.InputType {
 	if w.Multiline {
 		return textinput.InputMultiline
 	}
+	if w.Type != 0 {
+		return w.Type
+	}
 	return textinput.InputText
+}
+
+// displayText 是呈现文本：密码未明文时按 rune 数掩码（模型保留真实文本）。
+func (w *Input) displayText(s string) string {
+	if w.Password && !w.passwordVisible {
+		return strings.Repeat("•", runeLen(s))
+	}
+	return s
+}
+
+// sceneTextClauses 把组合分段映射为场景 TextSpec 分段。
+func sceneTextClauses(cs []input.CompClause) []scene.TextClause {
+	if len(cs) == 0 {
+		return nil
+	}
+	out := make([]scene.TextClause, 0, len(cs))
+	for _, c := range cs {
+		k := scene.TextClauseInput
+		switch c.Kind {
+		case input.CompClauseConverted:
+			k = scene.TextClauseConverted
+		case input.CompClauseTarget:
+			k = scene.TextClauseTarget
+		}
+		out = append(out, scene.TextClause{Start: c.Range.Start, End: c.Range.End, Kind: k})
+	}
+	return out
 }
 
 // Composing 报告当前是否处于 IME 组合态（组合串未提交）。
@@ -217,6 +260,7 @@ func (w *Input) statusBorder(th *theme.Data, hover bool, focused bool) (geom.Col
 func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	th := ctx.ThemeOr()
 	e := w.ensureEditor()
+	e.ReadOnly = w.ReadOnly
 	// 本帧结束前 refresh 不可指向旧节点（重建会替换整棵树）。
 	w.refresh = nil
 	w.textNode, w.caretNode, w.countNode = nil, nil, nil
@@ -264,13 +308,17 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	if w.Prefix != nil {
 		sideW += 18
 	}
-	showClear := w.AllowClear && w.Value != "" && !w.Disabled
+	showClear := w.AllowClear && w.Value != "" && !w.Disabled && !w.ReadOnly
 	sideSuffix := float32(0)
 	if w.Suffix != nil {
 		sideSuffix += 18
 	}
 	if showClear {
 		sideSuffix += 16
+	}
+	showPwd := w.Password && w.VisibilityToggle && !w.Disabled
+	if showPwd {
+		sideSuffix += 18
 	}
 	// status 反馈图标（antd status 图标：error 红 close-circle /
 	// warning 黄 warning-circle，右侧覆盖在 suffix 区前）。
@@ -325,7 +373,7 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	n.SetOpacity(1)
 
 	v := e.Value()
-	src := v.Text
+	src := w.displayText(v.Text)
 	color := th.Color.Text
 	if w.Disabled {
 		color = th.Color.BorderStrong
@@ -337,7 +385,7 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	font := text.DefaultFont(m.Font)
 	lineH := text.Measure("Ag", font).H
 	caretIdx := int(e.FocusPosition())
-	caretX := textWidth(v.Text, caretIdx, font)
+	caretX := textWidth(w.displayText(v.Text), caretIdx, font)
 	if !w.Multiline {
 		// 单行横向滚动：保证光标在可视区内。
 		if caretX-w.scrollX > innerW-2 {
@@ -360,6 +408,7 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 		SelectionColor: th.Color.Primary.WithAlpha(0x40),
 		SelStart:       v.Selection.Start, SelEnd: v.Selection.End,
 		ComposingStart: v.Composing.Start, ComposingEnd: v.Composing.End,
+		ComposingClauses: sceneTextClauses(v.ComposingClauses),
 		// 重排元数据必须与本次排版一致：缺 LayoutFont 时场景会用零值字体
 		// 重排（字号变大、基线偏移），真窗表现为"重建后文字右下偏移"。
 		MaxWidth: innerW, LayoutFont: font, LayoutW: innerW,
@@ -393,6 +442,30 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 		sn.SetPositionKeepSize(true)
 		sn.SetStackPosition(geom.Pt(sx, (height-sn.Bounds().H())/2))
 		n.Add(sn)
+		sx += 18
+	}
+	if showPwd {
+		iconName := "eye"
+		if !w.passwordVisible {
+			iconName = "eye-invisible"
+		}
+		eye := (&Icon{Name: iconName, Size: 14, Color: th.Color.TextFaint}).Build(ctx)
+		eye.SetPositionKeepSize(true)
+		eye.SetStackPosition(geom.Pt(sx, (height-14)/2))
+		eye.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "input-password-toggle", Cursor: scene.CursorPointer})
+		if ctx.Input != nil {
+			ctx.Input.Set(eye, input.Handler{
+				Pointer: func(ev *input.PointerEvent) bool {
+					if !ev.Down() {
+						return false
+					}
+					w.passwordVisible = !w.passwordVisible
+					w.MarkDirty()
+					return true
+				},
+			})
+		}
+		n.Add(eye)
 		sx += 18
 	}
 	if showClear {
@@ -445,7 +518,7 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	// IME 锚点：宿主布局后换算成客户区坐标（组合窗/候选窗定位）。
 	// 以 w 作为 owner：页面上其它未聚焦输入框的 nil 上报不会清掉这里。
 	if ctx.ReportIMECaret != nil {
-		if focused {
+		if focused && !w.ReadOnly {
 			ctx.ReportIMECaret(w, n, caretLocal)
 		} else {
 			ctx.ReportIMECaret(w, nil, geom.Rect{})
@@ -471,7 +544,7 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 				return
 			}
 			vv := e.Value()
-			src2, color2 := vv.Text, th.Color.Text
+			src2, color2 := w.displayText(vv.Text), th.Color.Text
 			if vv.Text == "" {
 				src2, color2 = w.Placeholder, th.Color.TextPlaceholder
 			}
@@ -482,9 +555,10 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 				SelectionColor: th.Color.Primary.WithAlpha(0x40),
 				SelStart:       vv.Selection.Start, SelEnd: vv.Selection.End,
 				ComposingStart: vv.Composing.Start, ComposingEnd: vv.Composing.End,
-				MaxWidth: innerW, LayoutFont: font, LayoutW: innerW,
+				ComposingClauses: sceneTextClauses(vv.ComposingClauses),
+				MaxWidth:         innerW, LayoutFont: font, LayoutW: innerW,
 			})
-			cx := textWidth(vv.Text, int(e.FocusPosition()), font)
+			cx := textWidth(w.displayText(vv.Text), int(e.FocusPosition()), font)
 			if cx-w.scrollX > innerW-2 {
 				w.scrollX = cx - (innerW - 2)
 			}
@@ -501,7 +575,7 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 			if w.caretNode != nil {
 				w.caretNode.SetStackPositionPaint(loc.Min)
 			}
-			if ctx.ReportIMECaret != nil {
+			if ctx.ReportIMECaret != nil && !w.ReadOnly {
 				ctx.ReportIMECaret(w, n, loc)
 			}
 			// 编辑/移动光标：恢复可见并重置闪烁相位。
@@ -569,7 +643,7 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 			return ctx.Focus != nil && ctx.Focus.HandleKey(ev)
 		},
 		Focus: func(ev *input.FocusEvent) bool {
-			if ctx.TextInput != nil {
+			if ctx.TextInput != nil && !w.ReadOnly {
 				client := input.TextInputClientOf(e)
 				if ev.Kind == input.FocusIn {
 					ctx.TextInput.Focus(client, w.inputType())
@@ -605,34 +679,41 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 			if !ev.Down() {
 				return false
 			}
+			right := ev.Buttons.Has(input.ButtonRight)
+			// 点击定位光标/选择：仅当 root==输入框本体（无 addon/字数行）时
+			// ev.Pos 才相对输入框。单击=落点；双击=选词；三击=选行；
+			// 右键=落点（选区内保留选区，随后弹菜单）。
+			if selEnabled {
+				lx := ev.Pos.X - textX + w.scrollX
+				pos := int32(caretFromX(e.Value().Text, lx, font))
+				if right {
+					selr := e.Selection()
+					if selr.IsEmpty() || pos < selr.Start || pos > selr.End {
+						e.SetSelection(input.RangeAt(pos))
+					}
+				} else {
+					switch {
+					case ev.ClickCount >= 3:
+						e.SelectLineAt(pos)
+					case ev.ClickCount == 2:
+						e.SelectWordAt(pos)
+					default:
+						e.SetSelection(input.RangeAt(pos))
+					}
+				}
+			}
+			w.dragSel = selEnabled && !right
 			if ctx.Focus != nil && w.focus != nil {
 				ctx.Focus.Focus(w.focus)
 			}
 			// 首次点击即绑定文本编辑器（IME）：不能只靠 FocusIn 回调——
 			// 真实窗里聚焦触发的重建与 FocusIn 时序存在错位，首次点击可能
 			// 只聚焦未绑定编辑器，表现为"点一次不能输入、要再点一次"。
-			if ctx.TextInput != nil {
+			if ctx.TextInput != nil && !w.ReadOnly {
 				ctx.TextInput.Focus(input.TextInputClientOf(e), w.inputType())
 			}
-			// 点击定位光标/选择：仅当 root==输入框本体（无 addon/字数行）时
-			// ev.Pos 才相对输入框。单击=落点；双击=选词；三击=选行；
-			// 按下后进入拖选（Move 扩展选择焦点，点空白处单击即清选区）。
-			if selEnabled {
-				lx := ev.Pos.X - textX + w.scrollX
-				pos := int32(caretFromX(e.Value().Text, lx, font))
-				switch {
-				case ev.ClickCount >= 3:
-					e.SelectLineAt(pos)
-					w.dragSel = true
-				case ev.ClickCount == 2:
-					e.SelectWordAt(pos)
-					w.dragSel = true
-				default:
-					e.SetSelection(input.RangeAt(pos))
-					w.dragSel = true
-				}
-			} else {
-				w.dragSel = false
+			if right {
+				w.menu.Open(ctx, ev.PosRoot, textMenuItems(e, w.ReadOnly))
 			}
 			return true
 		},

@@ -95,6 +95,8 @@ type SpecClick struct {
 	Target *SpecTarget `json:"target,omitempty"`
 	// Count 是点击次数（2=双击选词、3=三击选行；默认 1）。
 	Count int `json:"count,omitempty"`
+	// Button 是点击键（"right"=右键，默认左键）。
+	Button string `json:"button,omitempty"`
 }
 
 // SpecDrag 在目标锚内从 From 拖到 To（frac 相对目标 bounds）。
@@ -739,7 +741,11 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 			r.add(caseName, "操作", false, "click 目标点不可达："+targetDesc(t))
 			return false
 		}
-		injectClick(r.c, p.X, p.Y, a.Click.Count)
+		btn := input.ButtonLeft
+		if a.Click.Button == "right" {
+			btn = input.ButtonRight
+		}
+		injectClickBtn(r.c, p.X, p.Y, a.Click.Count, btn)
 		// 点击重建落帧等待（高负载下采样读到旧帧——见 settleFrames 注释）。
 		settleFrames(r.c, 600*time.Millisecond)
 		time.Sleep(120 * time.Millisecond)

@@ -31,6 +31,8 @@ type TextArea struct {
 	Placeholder string
 	Value       string
 	Disabled    bool
+	// ReadOnly 只读：可聚焦/选择/复制/全选，不可编辑；不拉起 IME。
+	ReadOnly bool
 	// Width/Height 是控件尺寸（DIP）；0 用默认（480×160）。
 	Width, Height float32
 	// LineHeight 覆盖行高；0 = 字号 × 1.5。
@@ -62,6 +64,7 @@ type TextArea struct {
 	nodes    map[int32]*scene.Node // 行缓存
 	nSel     map[int32]input.TextRange
 	nComp    map[int32]input.TextRange
+	nClauses map[int32][]scene.TextClause
 	caret    *scene.Node
 	bg       *scene.Node
 	sb       *scene.Node // 滚动条轨道（无溢出时隐藏）
@@ -70,6 +73,8 @@ type TextArea struct {
 
 	caretReporter func(any, *scene.Node)
 	imeReporter   func(any, *scene.Node, geom.Rect)
+	menu          textContextMenu
+	menuCtx       *ui.BuildContext
 	rootNode      *scene.Node
 	focusParent   *input.FocusManager
 	tiConnect     ui.TextInputConnector
@@ -122,6 +127,7 @@ func (w *TextArea) onLiteEdited() {
 // Build 实现 ui.Widget。
 func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 	w.ensureEditor()
+	w.editor.ReadOnly = w.ReadOnly
 	// Value 是**初值/受控输入**：只在首次 Build 应用；编辑后以编辑器为事实源。
 	if !w.applied && w.Value != "" && w.editor.Len() == 0 {
 		w.editor.SetValue(input.EditingValue{Text: w.Value})
@@ -167,6 +173,7 @@ func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 	w.nodes = make(map[int32]*scene.Node, w.rowsVisible+taKeepBelow+8)
 	w.nSel = make(map[int32]input.TextRange, w.rowsVisible+taKeepBelow+8)
 	w.nComp = make(map[int32]input.TextRange, w.rowsVisible+taKeepBelow+8)
+	w.nClauses = make(map[int32][]scene.TextClause, w.rowsVisible+taKeepBelow+8)
 	w.view = scene.Scroll(scene.Vertical, w.content).SetSize2(w.innerW, w.innerH)
 	// 绝对定位子节点默认被父内容区紧约束拉满（拖满整个文本框）：视口必须
 	// 保持 innerW×innerH，否则裁剪与滚动 blit 都按放大后的矩形算——内容
@@ -201,6 +208,7 @@ func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 	w.focusParent = ctx.Focus
 	w.th = th
 	w.tiConnect = ctx.TextInput
+	w.menuCtx = ctx
 	w.paintLines(true)
 	if w.reqFrame != nil {
 		w.reqFrame()
@@ -236,6 +244,7 @@ func (w *TextArea) ensureLineNode(line int32) *scene.Node {
 	w.nodes[line] = n
 	w.nSel[line] = input.TextRange{Start: -1} // 强制首次绘制
 	w.nComp[line] = input.TextRange{}
+	w.nClauses[line] = nil
 	return n
 }
 
@@ -251,6 +260,7 @@ func (w *TextArea) pruneCache() {
 			delete(w.nodes, line)
 			delete(w.nSel, line)
 			delete(w.nComp, line)
+			delete(w.nClauses, line)
 		}
 	}
 }
@@ -295,6 +305,7 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 
 	sel := w.editor.Selection()
 	comp := w.editor.Composing()
+	compClauses := w.editor.ComposingClauses()
 	length := w.editor.Len()
 	selC := sel.Clamp(length)
 	compC := comp.Clamp(length)
@@ -336,17 +347,44 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 			node.SetTextPaint(scene.TextSpec{Src: w.Placeholder, Layout: lay, Color: th.Color.TextPlaceholder})
 			node.SetVisible(true)
 			w.nSel[line] = input.TextRange{Start: -1}
+			w.nClauses[line] = nil
 			continue
 		}
-		if node.Text() != nil && node.Text().Src == src && w.nSel[line] == selR && w.nComp[line] == compR {
+		var lc []scene.TextClause
+		if len(compClauses) > 0 {
+			for _, cl := range compClauses {
+				s, e := cl.Range.Start, cl.Range.End
+				if s < ls {
+					s = ls
+				}
+				if e > le {
+					e = le
+				}
+				if e <= s {
+					continue
+				}
+				k := scene.TextClauseInput
+				switch cl.Kind {
+				case input.CompClauseConverted:
+					k = scene.TextClauseConverted
+				case input.CompClauseTarget:
+					k = scene.TextClauseTarget
+				}
+				lc = append(lc, scene.TextClause{Start: s - ls, End: e - ls, Kind: k})
+			}
+		}
+		if node.Text() != nil && node.Text().Src == src && w.nSel[line] == selR &&
+			w.nComp[line] == compR && textClausesEqual(w.nClauses[line], lc) {
 			node.SetVisible(true)
 			continue
 		}
 		lay := text.LayoutText(src, w.font, text.Options{})
 		node.SetTextPaint(scene.TextSpec{Src: src, Layout: lay, Color: th.Color.Text, SelectionColor: selColor,
-			SelStart: news, SelEnd: newe, ComposingStart: cs, ComposingEnd: ce})
+			SelStart: news, SelEnd: newe, ComposingStart: cs, ComposingEnd: ce,
+			ComposingClauses: lc})
 		node.SetVisible(true)
 		w.nSel[line], w.nComp[line] = selR, compR
+		w.nClauses[line] = lc
 	}
 	if placeholder {
 		for line, n := range w.nodes {
@@ -401,7 +439,7 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 		}
 	}
 	if w.imeReporter != nil {
-		if focused && !w.Disabled {
+		if focused && !w.Disabled && !w.ReadOnly {
 			rect := geom.RectXYWH(w.padX+caretX, w.padY+float32(caretLine-w.scrollLine)*w.lineH+(w.lineH-w.font.Size)/2, 2, w.font.Size)
 			w.imeReporter(w, w.rootNode, rect)
 		} else {
@@ -421,7 +459,7 @@ func (w *TextArea) onFocus(ev *input.FocusEvent) bool {
 		return false
 	}
 	if ev.Kind == input.FocusIn {
-		if w.tiConnect != nil {
+		if w.tiConnect != nil && !w.ReadOnly {
 			w.tiConnect.Focus(input.TextInputClientOf(w.editor), textinput.InputMultiline)
 		}
 	} else {
@@ -482,22 +520,34 @@ func (w *TextArea) onPointer(ev *input.PointerEvent) bool {
 	// 光标滚入视口（滑动看文档时焦点事件会先把视口拽回旧光标行），
 	// 先聚焦再换算会点到"滚动前的行号"（深滚动点击落错行的实证）。
 	off := w.offsetAt(ev.Pos)
-	switch {
-	case ev.ClickCount >= 3:
-		w.editor.SelectLineAt(off)
-		w.dragSel = true
-	case ev.ClickCount == 2:
-		w.editor.SelectWordAt(off)
-		w.dragSel = true
-	default:
-		w.editor.SetSelection(input.RangeAt(off))
-		w.dragSel = true
+	right := ev.Buttons.Has(input.ButtonRight)
+	if right {
+		// 右键：选区内保留选区，否则光标落到点击位置（随后弹菜单）。
+		selr := w.editor.Selection()
+		if selr.IsEmpty() || off < selr.Start || off > selr.End {
+			w.editor.SetSelection(input.RangeAt(off))
+		}
+	} else {
+		switch {
+		case ev.ClickCount >= 3:
+			w.editor.SelectLineAt(off)
+			w.dragSel = true
+		case ev.ClickCount == 2:
+			w.editor.SelectWordAt(off)
+			w.dragSel = true
+		default:
+			w.editor.SetSelection(input.RangeAt(off))
+			w.dragSel = true
+		}
 	}
 	if w.focus != nil && w.focusParent != nil {
 		w.focusParent.Focus(w.focus)
 	}
-	if w.tiConnect != nil {
+	if w.tiConnect != nil && !w.ReadOnly {
 		w.tiConnect.Focus(input.TextInputClientOf(w.editor), textinput.InputMultiline)
+	}
+	if right {
+		w.menu.Open(w.menuCtx, ev.PosRoot, textMenuItems(w.editor, w.ReadOnly))
 	}
 	return true
 }

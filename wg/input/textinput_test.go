@@ -51,3 +51,33 @@ func TestSetComposingRegionDedupesRepeat(t *testing.T) {
 		t.Fatalf("重做提交后 text=%q", e.Value().Text)
 	}
 }
+
+// TestComposingClausesLifecycle 组合分段：样式随组合更新/提交清理，
+// 同文同样式重送是 no-op。
+func TestComposingClausesLifecycle(t *testing.T) {
+	e := NewTextEditor(false)
+	e.InsertText("xy")
+	clauses := []CompClause{
+		{Range: TextRange{Start: 0, End: 1}, Kind: CompClauseConverted},
+		{Range: TextRange{Start: 1, End: 2}, Kind: CompClauseTarget},
+	}
+	e.SetComposingRegionStyled(0, 2, "ab", clauses)
+	got := e.ComposingClauses()
+	if len(got) != 2 || got[0].Kind != CompClauseConverted || got[1].Kind != CompClauseTarget {
+		t.Fatalf("分段未保存: %+v", got)
+	}
+	// 同文同样式重送：no-op（不产生编辑）。
+	before := e.Value().Text
+	e.SetComposingRegionStyled(0, 2, "ab", clauses)
+	if e.Value().Text != before {
+		t.Fatalf("重送改变了文本: %q", e.Value().Text)
+	}
+	// 提交清理分段。
+	e.CommitComposingWith("好")
+	if len(e.ComposingClauses()) != 0 {
+		t.Fatalf("提交后分段未清理: %+v", e.ComposingClauses())
+	}
+	if e.Value().Text != "好" {
+		t.Fatalf("提交结果 %q", e.Value().Text)
+	}
+}

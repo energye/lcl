@@ -138,6 +138,12 @@ const (
 	InputSearch
 	// InputNumber 数字输入。
 	InputNumber
+	// InputURL 网址输入（平台映射 URL 键盘/联想）。
+	InputURL
+	// InputEmail 邮箱输入（平台映射邮件键盘）。
+	InputEmail
+	// InputTelephone 电话输入（平台映射电话键盘）。
+	InputTelephone
 )
 
 // Multiline 表示允许多行。
@@ -182,13 +188,34 @@ func (a Action) String() string {
 	}
 }
 
+// ClauseKind 是组合分段的显示语义（TSF display attribute 的归一化）。
+type ClauseKind uint8
+
+const (
+	// ClauseInput 未转换段（细下划线）。
+	ClauseInput ClauseKind = iota
+	// ClauseConverted 已转换段（粗下划线）。
+	ClauseConverted
+	// ClauseTarget 当前目标段（双下划线）。
+	ClauseTarget
+)
+
+// CompositionClause 是组合串内的一个显示分段。
+//
+// Range 是**相对组合区间起点**的 rune 区间；简单控件忽略即可，
+// 富输入法（日语 clause/中文分段转换）用。
+type CompositionClause struct {
+	Range TextRange
+	Kind  ClauseKind
+}
+
 // CompositionStyle 是组合串的显示样式（TSF display attribute 的归一化）。
 //
-// Clauses 是组合区间内的分段边界（相对组合区间起点，rune 偏移）；
-// 简单控件忽略即可，富输入法（日语 clause/中文分段）用。
+// Clauses 为空时按整段默认下划线处理；非空时按分段语义绘制
+// （未转换细线 / 已转换粗线 / 目标双线）。
 type CompositionStyle struct {
 	Underline bool
-	Clauses   []TextRange
+	Clauses   []CompositionClause
 }
 
 // UnderlineStyle 是默认组合样式（下划线）。

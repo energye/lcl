@@ -36,6 +36,11 @@ var (
 	addoned    = widgets.NewInput("example.com 前缀")
 	counted    = widgets.NewInput("看右下角字数")
 	autoSizeIn = widgets.NewInput("多行自动增高：输入换行试试")
+	// 密码 / 只读 / 右键菜单（M4）。自定义命中标签：密码与只读不参与
+	// 普通 input 枚举，spec 用稳定标签定位。
+	passIn = widgets.NewInput("输入密码试试")
+	roIn   = widgets.NewInput("")
+	menuIn = widgets.NewInput("右键试试：剪切/复制/粘贴/全选")
 )
 
 func init() {
@@ -78,6 +83,14 @@ func init() {
 	prefixed.Prefix = &widgets.Icon{Name: "search", Size: 14}
 	suffixed.Width = 300
 	suffixed.Suffix = &widgets.Icon{Name: "info-circle", Size: 14}
+
+	passIn.Width, passIn.Password, passIn.VisibilityToggle = 260, true, true
+	passIn.HitLabel = "input-password"
+	roIn.Width, roIn.ReadOnly = 420, true
+	roIn.Value = "只读内容不可修改"
+	roIn.HitLabel = "input-readonly"
+	menuIn.Width = 420
+	menuIn.HitLabel = "input-menu"
 	addoned.Width = 300
 	addoned.AddonAfter = doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 		return (&widgets.Label{Text: ".com", Size: 13, Color: ctx.ThemeOr().Color.TextMuted}).Build(ctx)
@@ -122,6 +135,9 @@ func main() {
 			{Title: "文本编辑按键", Note: "编辑键统一处理；Enter/Tab 是语义动作不进入文本", Build: func(ctx *ui.BuildContext) ui.Widget {
 				return edit
 			}},
+			{Title: "密码、只读与右键菜单", Note: "密码掩码+眼睛切换明文；只读可选中/复制不可编辑；右键弹出剪切/复制/粘贴/全选", Build: func(ctx *ui.BuildContext) ui.Widget {
+				return widgets.Column{Gap: 8, Children: []ui.Widget{passIn, roIn, menuIn}}
+			}},
 		},
 		API: []doc.APIRow{
 			{Name: "NewInput", Type: "func(placeholder string) *Input", Desc: "构造"},
@@ -137,6 +153,9 @@ func main() {
 			{Name: "AutoSize/MinRows/MaxRows", Type: "bool / int / int", Desc: "多行高度随内容自适应 + 行数范围"},
 			{Name: "Multiline/MaxLines2", Type: "bool / int", Desc: "多行模式与最大行数"},
 			{Name: "Disabled", Type: "bool", Default: "false", Desc: "禁用态（antd disabled 专色）"},
+			{Name: "Password/VisibilityToggle", Type: "bool / bool", Desc: "密码掩码 + 眼睛图标切换明文（IME 保持禁用）"},
+			{Name: "ReadOnly", Type: "bool", Default: "false", Desc: "只读：可选中/复制，不可编辑；不拉起 IME"},
+			{Name: "Type", Type: "textinput.InputType", Desc: "输入语义（Search/Number/URL/Email/Telephone）"},
 			{Name: "OnChanged/OnSubmit", Type: "func(string)", Desc: "变化 / Enter 提交"},
 			{Name: "Editor/FocusNode", Type: "取模型", Desc: "编辑器与焦点节点"},
 		},

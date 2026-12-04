@@ -1,29 +1,29 @@
 {
   "version": 1,
   "taskId": "input-editing-foundation",
-  "treeHash": "0bb020d0e12411ed88220095906018ea05c11201",
+  "treeHash": "87aadbd954ee119f5e88ced879519f98078a572a",
   "status": "PASS",
   "results": [
     {
       "probeId": "input-editing",
       "status": "PASS",
-      "durationMs": 13443,
+      "durationMs": 10584,
       "detail": "exit 0",
-      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\input-editing-foundation\\logs\\0bb020d0e12411ed88220095906018ea05c11201\\probe_input-editing.log"
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\input-editing-foundation\\logs\\87aadbd954ee119f5e88ced879519f98078a572a\\probe_input-editing.log"
     },
     {
       "probeId": "ime-backend-select",
       "status": "PASS",
-      "durationMs": 5298,
+      "durationMs": 5265,
       "detail": "exit 0",
-      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\input-editing-foundation\\logs\\0bb020d0e12411ed88220095906018ea05c11201\\probe_ime-backend-select.log"
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\input-editing-foundation\\logs\\87aadbd954ee119f5e88ced879519f98078a572a\\probe_ime-backend-select.log"
     },
     {
       "probeId": "textarea-10k",
       "status": "PASS",
-      "durationMs": 6369,
+      "durationMs": 6681,
       "detail": "exit 0",
-      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\input-editing-foundation\\logs\\0bb020d0e12411ed88220095906018ea05c11201\\probe_textarea-10k.log"
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\input-editing-foundation\\logs\\87aadbd954ee119f5e88ced879519f98078a572a\\probe_textarea-10k.log"
     }
   ]
 }

@@ -168,3 +168,27 @@
 - `wg/examples/textarea` spec 增至 7 case（跨行键入、全选替换、双击选词、
   拖选替换、万行键入、滚轮 innerScroll、翻页 innerScroll），真窗
   `--audit` failed=0。
+
+## M4 密码/只读/右键菜单/InputType/组合分段（2026-12-04，未提交）
+
+- **密码**：`Input.Password` 视图层掩码（模型真实文本，rune 数 `•`，
+  光标/选区同列）；`VisibilityToggle` 眼睛切换明文（仍 `InputPassword`，
+  IME 保持禁用）；IMM/TSF 敏感语义沿用。
+- **只读**：`TextEditor.ReadOnly` 模型级守卫（键入/删除/剪切/粘贴/
+  撤销重做/IME 组合全拒），控件传导；只读不绑 IME/不报候选锚点；
+  选择/复制/全选/导航保留；Input+TextArea。
+- **右键菜单**：`textContextMenu`（PointAnchor 定位、外点/Esc 关闭、
+  hover 行底）四项按选区/可编辑/剪贴板事实启用；右键先按落点更新光标
+  （不破坏选区内点击）；两控件共用。
+- **InputType**：`Input.Type`（Search/Number/URL/Email/Telephone）+
+  Password/Multiline 优先推导 → `TextInput.Focus`；`textinput` 新增
+  URL/Email/Telephone 常量。
+- **组合分段 + 周边文本**：`CompositionClause{Input/Converted/Target}`
+  贯通 契约→编辑器（绝对区间、重送去重、提交清理）→渲染（细/粗/双线，
+  跨行裁剪）；`SurroundingTextProvider` ±100 rune 窗口。TSF display
+  attributes 上报与联想查询登记 04 §B7.4 #14/#15 边界。
+- 场景/门禁：`input_m4_test.go` 5 组矩阵 + scene/input 单测；input 窗
+  spec 增至 12 pages（密码掩码/眼睛/只读/右键/菜单剪切），`--audit`
+  failed=0；textarea `--audit` failed=0。
+- 边界：菜单项暂无键盘导航/快捷键标注（浮层 Tab 可达性后续）；TSF 分段
+  上报与联想查询未接（不阻塞）。

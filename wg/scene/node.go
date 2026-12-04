@@ -157,6 +157,25 @@ type ShadowSpec struct {
 	Color  geom.Color
 }
 
+// TextClauseKind 是组合分段显示语义（input.CompClauseKind 的场景镜像，
+// 避免 scene 反向依赖编辑内核）。
+type TextClauseKind uint8
+
+const (
+	// TextClauseInput 未转换段（细下划线）。
+	TextClauseInput TextClauseKind = iota
+	// TextClauseConverted 已转换段（粗下划线）。
+	TextClauseConverted
+	// TextClauseTarget 当前目标段（双下划线）。
+	TextClauseTarget
+)
+
+// TextClause 是组合串内的一个显示分段（绝对 rune 区间）。
+type TextClause struct {
+	Start, End int32
+	Kind       TextClauseKind
+}
+
 // TextSpec 是 KindText 的绘制描述。
 type TextSpec struct {
 	// Src 是原始文本（重排时需要）。
@@ -165,6 +184,9 @@ type TextSpec struct {
 	Color  geom.Color
 	// Composing 是 IME 预编辑区（rune 区间）；[0,0) 表示无。recordText 画下划线。
 	ComposingStart, ComposingEnd int32
+	// ComposingClauses 是组合串内的显示分段（绝对 rune 区间，空=整段
+	// 默认下划线）：未转换细线 / 已转换粗线 / 目标双线。
+	ComposingClauses []TextClause
 	// Selection 是选区（rune 区间）与选区色。recordText 在其后、文字前画高亮。
 	SelStart, SelEnd int32
 	SelectionColor   geom.Color

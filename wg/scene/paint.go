@@ -239,6 +239,7 @@ func (n *Node) recordText(c render.Canvas) {
 	type seg struct {
 		line   int
 		x0, x1 float32
+		kind   TextClauseKind
 	}
 	var under []seg
 	if hasSel || hasComp {
@@ -264,12 +265,23 @@ func (n *Node) recordText(c render.Canvas) {
 				}
 			}
 			if hasComp {
-				s, e := max32(t.ComposingStart, start), min32(t.ComposingEnd, start+nRunes)
-				if e > s {
+				addSeg := func(s, e int32, kind TextClauseKind) {
+					s, e = max32(s, start), min32(e, start+nRunes)
+					s, e = max32(s, t.ComposingStart), min32(e, t.ComposingEnd)
+					if e <= s {
+						return
+					}
 					x0, x1 := lineRuneX(line, s-start), lineRuneX(line, e-start)
 					if x1 > x0 {
-						under = append(under, seg{line: i, x0: x0, x1: x1})
+						under = append(under, seg{line: i, x0: x0, x1: x1, kind: kind})
 					}
+				}
+				if len(t.ComposingClauses) > 0 {
+					for _, cl := range t.ComposingClauses {
+						addSeg(cl.Start, cl.End, cl.Kind)
+					}
+				} else {
+					addSeg(t.ComposingStart, t.ComposingEnd, TextClauseInput)
 				}
 			}
 		}
@@ -283,7 +295,15 @@ func (n *Node) recordText(c render.Canvas) {
 		for _, u := range under {
 			line := &lay.Lines[u.line]
 			y := line.Baseline + size*0.12
-			c.FillRect(geom.RectXYWH(u.x0, y, u.x1-u.x0, th), render.Fill(t.Color))
+			switch u.kind {
+			case TextClauseConverted:
+				c.FillRect(geom.RectXYWH(u.x0, y, u.x1-u.x0, th*2), render.Fill(t.Color))
+			case TextClauseTarget:
+				c.FillRect(geom.RectXYWH(u.x0, y, u.x1-u.x0, th), render.Fill(t.Color))
+				c.FillRect(geom.RectXYWH(u.x0, y+th+2, u.x1-u.x0, th), render.Fill(t.Color))
+			default:
+				c.FillRect(geom.RectXYWH(u.x0, y, u.x1-u.x0, th), render.Fill(t.Color))
+			}
 		}
 	}
 }

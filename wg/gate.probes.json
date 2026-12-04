@@ -700,7 +700,9 @@
         "wg/widgets/input.go",
         "wg/ui/shortcut.go",
         "wg/host/clipboard_windows.go",
-        "wg/host/clipboard_other.go"
+        "wg/host/clipboard_other.go",
+        "wg/widgets/textmenu.go",
+        "wg/widgets/icon.go"
       ],
       "command": [
         "go",

@@ -120,6 +120,26 @@ type EditingValue struct {
 	Text      string
 	Selection TextRange
 	Composing TextRange
+	// ComposingClauses 是组合串内的显示分段（绝对 rune 区间，空=整段默认）。
+	ComposingClauses []CompClause
+}
+
+// CompClauseKind 是组合分段显示语义（与平台 CompositionStyle 对齐）。
+type CompClauseKind uint8
+
+const (
+	// CompClauseInput 未转换段（细下划线）。
+	CompClauseInput CompClauseKind = iota
+	// CompClauseConverted 已转换段（粗下划线）。
+	CompClauseConverted
+	// CompClauseTarget 当前目标段（双下划线）。
+	CompClauseTarget
+)
+
+// CompClause 是组合串内的一个显示分段（绝对 rune 区间）。
+type CompClause struct {
+	Range TextRange
+	Kind  CompClauseKind
 }
 
 // Cursor 返回光标位置。
@@ -205,9 +225,15 @@ type compSession struct {
 type TextEditor struct {
 	buf       *TextBuffer
 	multiline bool
+	// ReadOnly 只读：允许焦点/选择/导航/复制/全选，拒绝一切修改
+	// （键入、删除、剪切、粘贴、撤销重做、IME 组合）。平台 IME 绑定由
+	// 控件在只读态直接跳过（不拉起输入法）。
+	ReadOnly bool
 
 	sel  TextRange
 	comp TextRange
+	// clauses 是组合串的分段显示样式（绝对区间，随 comp 一起清理）。
+	clauses []CompClause
 
 	// 物化缓存：Text 只在需要快照/查询时构建一次，编辑使其失效。
 	cache      string
@@ -253,13 +279,27 @@ func (e *TextEditor) Multiline() bool { return e.multiline }
 func (e *TextEditor) Selection() TextRange { return e.sel }
 func (e *TextEditor) Composing() TextRange { return e.comp }
 
+// ComposingClauses 返回组合分段（绝对区间；空=整段默认下划线）。
+func (e *TextEditor) ComposingClauses() []CompClause { return e.clauses }
+
+// CanPaste 报告剪贴板是否有可粘贴文本（右键菜单启用态用）。
+func (e *TextEditor) CanPaste() bool {
+	c := e.clip()
+	if c == nil {
+		return false
+	}
+	t, ok := c.ReadText()
+	return ok && t != ""
+}
+
 // Value 返回当前编辑状态（按需物化全文）。
 func (e *TextEditor) Value() EditingValue {
 	if !e.cacheValid {
 		e.cache = e.buf.String()
 		e.cacheValid = true
 	}
-	return EditingValue{Text: e.cache, Selection: e.sel, Composing: e.comp}
+	return EditingValue{Text: e.cache, Selection: e.sel, Composing: e.comp,
+		ComposingClauses: e.clauses}
 }
 
 // Stats 返回统计。
@@ -292,7 +332,7 @@ func (e *TextEditor) pushEntry(en editEntry) {
 
 // Undo 回退一次编辑（可重做）。
 func (e *TextEditor) Undo() bool {
-	if len(e.undo) == 0 {
+	if e.ReadOnly || len(e.undo) == 0 {
 		return false
 	}
 	en := e.undo[len(e.undo)-1]
@@ -301,6 +341,7 @@ func (e *TextEditor) Undo() bool {
 	e.buf.Delete(en.start, en.start+int32(len(en.insF)))
 	e.buf.Insert(en.start, en.delB)
 	e.sel, e.comp = en.selB, en.compB
+	e.clauses = nil
 	e.session = compSession{}
 	e.anchor, e.focus = e.sel.End, e.sel.End
 	e.redo = append(e.redo, en)
@@ -315,7 +356,7 @@ func (e *TextEditor) Undo() bool {
 
 // Redo 重做一次被撤销的编辑。
 func (e *TextEditor) Redo() bool {
-	if len(e.redo) == 0 {
+	if e.ReadOnly || len(e.redo) == 0 {
 		return false
 	}
 	en := e.redo[len(e.redo)-1]
@@ -324,6 +365,7 @@ func (e *TextEditor) Redo() bool {
 	e.buf.Delete(en.start, en.start+int32(len(en.delF)))
 	e.buf.Insert(en.start, en.insF)
 	e.sel, e.comp = en.selF, en.compF
+	e.clauses = nil
 	e.session = compSession{}
 	e.anchor, e.focus = e.sel.End, e.sel.End
 	e.undo = append(e.undo, en)
@@ -343,6 +385,7 @@ func (e *TextEditor) SetValue(v EditingValue) {
 	v = v.normalize()
 	e.buf = NewTextBuffer(v.Text)
 	e.sel, e.comp = v.Selection, v.Composing
+	e.clauses = nil
 	e.cache, e.cacheValid = v.Text, true
 	e.session = compSession{}
 	e.undo = e.undo[:0]
@@ -367,6 +410,7 @@ func (e *TextEditor) Truncate(n int32) bool {
 	e.buf.Delete(n, total)
 	e.sel = e.sel.Clamp(n)
 	e.comp = e.comp.Clamp(n)
+	e.clauses = normalizeClauses(e.clauses, e.comp)
 	if e.anchor > n {
 		e.anchor = n
 	}
@@ -531,6 +575,9 @@ func (e *TextEditor) Copy() bool {
 
 // Cut 剪切选区（复制 + 删除，可撤销）。
 func (e *TextEditor) Cut() bool {
+	if e.ReadOnly {
+		return false
+	}
 	c := e.clip()
 	sel := e.sel.Clamp(e.buf.Len())
 	if c == nil || sel.IsEmpty() {
@@ -544,6 +591,9 @@ func (e *TextEditor) Cut() bool {
 
 // Paste 用剪贴板文本替换选区/插入光标处（可撤销；按编辑器单/多行过滤）。
 func (e *TextEditor) Paste() bool {
+	if e.ReadOnly {
+		return false
+	}
 	c := e.clip()
 	if c == nil {
 		return false
@@ -612,7 +662,7 @@ func (e *TextEditor) SelectLineAt(pos int32) {
 // 控制字符在单行模式下被丢弃（多行只允许 \n）：IME 偶尔会送 \r\n，
 // 直接插进去会让"单行输入框里出现换行"这种诡异现象。
 func (e *TextEditor) InsertText(s string) {
-	if s == "" {
+	if e.ReadOnly || s == "" {
 		return
 	}
 	s = e.filter(s)
@@ -624,6 +674,7 @@ func (e *TextEditor) InsertText(s string) {
 	// 组合串，表现为"打的字重复一遍"。
 	if !e.comp.IsEmpty() {
 		e.comp = TextRange{}
+		e.clauses = nil
 		e.session = compSession{}
 		e.stats.Commits++
 	}
@@ -678,6 +729,9 @@ func (e *TextEditor) DeleteForward() { e.deleteSpan(1) }
 
 // deleteSpan 实现前/后删除。delta = -1 向前，+1 向后。
 func (e *TextEditor) deleteSpan(delta int32) {
+	if e.ReadOnly {
+		return
+	}
 	if !e.sel.IsEmpty() {
 		e.replaceSelection("")
 		return
@@ -695,6 +749,7 @@ func (e *TextEditor) deleteSpan(delta int32) {
 	e.sel = RangeAt(s)
 	e.anchor, e.focus = s, s
 	e.comp = TextRange{}
+	e.clauses = nil
 	e.session = compSession{}
 	e.stats.Deletes++
 	e.pushEntry(editEntry{start: s, delF: del, delB: del,
@@ -705,6 +760,9 @@ func (e *TextEditor) deleteSpan(delta int32) {
 
 // replaceSelection 用 s 替换当前选区。
 func (e *TextEditor) replaceSelection(s string) {
+	if e.ReadOnly {
+		return
+	}
 	sel := e.sel.Clamp(e.buf.Len())
 	del := []rune(e.buf.Slice(sel.Start, sel.End))
 	ins := []rune(s)
@@ -715,6 +773,7 @@ func (e *TextEditor) replaceSelection(s string) {
 	e.sel = RangeAt(c)
 	e.anchor, e.focus = c, c
 	e.comp = TextRange{}
+	e.clauses = nil
 	e.session = compSession{}
 	e.stats.Deletes++
 	e.pushEntry(editEntry{start: sel.Start, delF: del, delB: del, insF: ins,
@@ -730,6 +789,19 @@ func (e *TextEditor) replaceSelection(s string) {
 // 与上次完全相同的重送（光标/候选变化时 IME 会重复发）是 no-op。
 // 组合期间**不推撤销项**（预编辑是瞬态）；提交时生成一条（见 CommitComposingWith）。
 func (e *TextEditor) SetComposingRegion(start, end int32, text string) {
+	e.setComposingRegion(start, end, text, nil)
+}
+
+// SetComposingRegionStyled 带分段样式的组合更新（clauses 为绝对 rune
+// 区间；nil/空 = 整段默认下划线）。平台 TSF display attribute 接线用。
+func (e *TextEditor) SetComposingRegionStyled(start, end int32, text string, clauses []CompClause) {
+	e.setComposingRegion(start, end, text, clauses)
+}
+
+func (e *TextEditor) setComposingRegion(start, end int32, text string, clauses []CompClause) {
+	if e.ReadOnly {
+		return
+	}
 	total := e.buf.Len()
 	r := RangeOf(start, end).Clamp(total)
 
@@ -746,7 +818,8 @@ func (e *TextEditor) SetComposingRegion(start, end int32, text string) {
 
 	ins := []rune(text)
 	c := r.Start + int32(len(ins))
-	if e.comp == RangeOf(r.Start, c) && e.sel == RangeAt(c) && e.buf.Slice(r.Start, r.End) == text {
+	if e.comp == RangeOf(r.Start, c) && e.sel == RangeAt(c) && e.buf.Slice(r.Start, r.End) == text &&
+		compClausesEqual(e.clauses, clauses) {
 		return
 	}
 	// 会话起点：首次进入组合时记录被替换的内容与选中状态（提交撤销用）。
@@ -759,8 +832,44 @@ func (e *TextEditor) SetComposingRegion(start, end int32, text string) {
 	e.sel = RangeAt(c)
 	e.anchor, e.focus = c, c
 	e.comp = RangeOf(r.Start, c)
+	e.clauses = normalizeClauses(clauses, e.comp)
 	e.invalidate()
 	e.changed()
+}
+
+// normalizeClauses 把分段钳进组合区间并丢弃空段/越界段。
+func normalizeClauses(in []CompClause, comp TextRange) []CompClause {
+	if len(in) == 0 || comp.IsEmpty() {
+		return nil
+	}
+	out := make([]CompClause, 0, len(in))
+	for _, c := range in {
+		r := c.Range.Clamp(comp.End)
+		if r.Start < comp.Start {
+			r.Start = comp.Start
+		}
+		if r.IsEmpty() {
+			continue
+		}
+		out = append(out, CompClause{Range: r, Kind: c.Kind})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// compClausesEqual 比较两段组合分段（顺序敏感）。
+func compClausesEqual(a, b []CompClause) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // CommitComposing 落定组合串（清空组合区间，文本保留）。
@@ -769,6 +878,7 @@ func (e *TextEditor) CommitComposing() {
 		return
 	}
 	e.comp = TextRange{}
+	e.clauses = nil
 	e.session = compSession{}
 	e.stats.Commits++
 	e.changed()
@@ -782,6 +892,9 @@ func (e *TextEditor) CommitComposing() {
 //
 // 撤销语义：整次组合 = 一条撤销项（恢复到组合开始前的内容与选区）。
 func (e *TextEditor) CommitComposingWith(s string) {
+	if e.ReadOnly {
+		return
+	}
 	r := e.comp.Clamp(e.buf.Len())
 	if r.IsEmpty() {
 		e.InsertText(s)
@@ -801,6 +914,7 @@ func (e *TextEditor) CommitComposingWith(s string) {
 	e.sel = RangeAt(c)
 	e.anchor, e.focus = c, c
 	e.comp = TextRange{}
+	e.clauses = nil
 	e.session = compSession{}
 	en.selF, en.compF = e.sel, e.comp
 	e.stats.Commits++
@@ -814,11 +928,15 @@ func (e *TextEditor) CommitComposingWith(s string) {
 // 组合开始时被替换的内容这里**不还原**：平台侧（如 IMM 的 replaced）
 // 自行决定是否回填，双层还原会重复插入。
 func (e *TextEditor) CancelComposing() {
+	if e.ReadOnly {
+		return
+	}
 	r := e.comp.Clamp(e.buf.Len())
 	if r.IsEmpty() {
 		return
 	}
 	e.comp = TextRange{}
+	e.clauses = nil
 	e.session = compSession{}
 	e.buf.Delete(r.Start, r.End)
 	e.sel = RangeAt(r.Start)

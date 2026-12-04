@@ -8,9 +8,10 @@
       "前后缀与清除",
       "addon 与 count",
       "多行自动增高",
-      "文本编辑按键"
+      "文本编辑按键",
+      "密码、只读与右键菜单"
     ],
-    "apiRows": 13,
+    "apiRows": 16,
     "minElements": 10
   },
   "sections": [
@@ -448,6 +449,211 @@
     {
       "name": "文本编辑按键",
       "cases": []
+    },
+    {
+      "name": "密码、只读与右键菜单",
+      "cases": [
+        {
+          "name": "密码掩码显示",
+          "target": {
+            "label": "input-password"
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "input-password"
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "typeText": "abc"
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "•••"
+            },
+            {
+              "kind": "text",
+              "text": "abc",
+              "notContains": true
+            }
+          ]
+        },
+        {
+          "name": "眼睛切换明文",
+          "target": {
+            "label": "input-password"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "input-password-toggle"
+                }
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "abc"
+            }
+          ]
+        },
+        {
+          "name": "只读不可编辑",
+          "target": {
+            "label": "input-readonly"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "typeText": "X"
+            },
+            {
+              "key": "backspace"
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "只读内容不可修改"
+            },
+            {
+              "kind": "text",
+              "text": "X",
+              "notContains": true
+            }
+          ]
+        },
+        {
+          "name": "右键菜单弹出（全选/剪切可用）",
+          "target": {
+            "label": "input-menu"
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "input-menu"
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "typeText": "world"
+            },
+            {
+              "drag": {
+                "from": [
+                  0.05,
+                  0.5
+                ],
+                "to": [
+                  0.6,
+                  0.5
+                ]
+              }
+            },
+            {
+              "click": {
+                "frac": [
+                  0.3,
+                  0.5
+                ],
+                "button": "right"
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "text",
+              "text": "剪切",
+              "target": {
+                "label": "text-menu-item",
+                "text": "剪切"
+              }
+            },
+            {
+              "kind": "text",
+              "text": "全选",
+              "target": {
+                "label": "text-menu-item",
+                "text": "全选"
+              }
+            }
+          ]
+        },
+        {
+          "name": "菜单剪切清空文本",
+          "target": {
+            "label": "input-menu"
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "input-menu"
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "typeText": "world"
+            },
+            {
+              "drag": {
+                "from": [
+                  0.05,
+                  0.5
+                ],
+                "to": [
+                  0.6,
+                  0.5
+                ]
+              }
+            },
+            {
+              "click": {
+                "frac": [
+                  0.3,
+                  0.5
+                ],
+                "button": "right"
+              }
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "text-menu-item",
+                  "text": "剪切"
+                }
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "world",
+              "notContains": true
+            },
+            {
+              "kind": "overlay",
+              "count": 0
+            }
+          ]
+        }
+      ]
     }
   ]
 }

@@ -44,3 +44,50 @@ func TestTextInputAdapterCancel(t *testing.T) {
 		t.Fatalf("取消后 text=%q composing=%v", v.Text, v.Composing)
 	}
 }
+
+// TestAdapterComposingClauses 平台样式分段（相对组合起点）映射为
+// 编辑器绝对区间。
+func TestAdapterComposingClauses(t *testing.T) {
+	e := NewTextEditor(false)
+	e.InsertText("xy")
+	c := TextInputClientOf(e)
+	c.SetComposingRegion(textinput.RangeOf(0, 0), "nihao", textinput.CompositionStyle{
+		Underline: true,
+		Clauses: []textinput.CompositionClause{
+			{Range: textinput.RangeOf(0, 2), Kind: textinput.ClauseConverted},
+			{Range: textinput.RangeOf(2, 5), Kind: textinput.ClauseTarget},
+		},
+	})
+	got := e.ComposingClauses()
+	if len(got) != 2 {
+		t.Fatalf("分段 %d 条", len(got))
+	}
+	if got[0].Range != RangeOf(0, 2) || got[0].Kind != CompClauseConverted {
+		t.Fatalf("段0 %+v", got[0])
+	}
+	if got[1].Range != RangeOf(2, 5) || got[1].Kind != CompClauseTarget {
+		t.Fatalf("段1 %+v", got[1])
+	}
+}
+
+// TestAdapterSurroundingText 可选能力：±100 rune 窗口与相对选区。
+func TestAdapterSurroundingText(t *testing.T) {
+	e := NewTextEditor(false)
+	var sb = make([]rune, 300)
+	for i := range sb {
+		sb[i] = 'a'
+	}
+	e.SetValue(EditingValue{Text: string(sb), Selection: RangeOf(150, 160)})
+	c := TextInputClientOf(e)
+	txt, sel, ok := c.(textinput.SurroundingTextProvider).SurroundingText()
+	if !ok {
+		t.Fatal("应提供 surrounding text")
+	}
+	if got := len([]rune(txt)); got != 200 {
+		t.Fatalf("窗口 rune 数 %d，期望 200", got)
+	}
+	// caret=选区末端 160 → 窗口 [60,260)，选区相对 [90,100)。
+	if sel.Start != 90 || sel.End != 100 {
+		t.Fatalf("相对选区 %v，期望 90..100", sel)
+	}
+}
