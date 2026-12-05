@@ -191,3 +191,25 @@ func approxf(a, b float32) bool {
 	}
 	return d <= 0.01
 }
+
+// TestScrollOffsetClampsToFixedContentGrowth 锁定：内容以固定尺寸增行
+// （SetSize2）后立即 SetScrollOffset（不等下一趟布局）必须按**新**量程
+// 钳制并立刻摆放内容。
+//
+// 真窗症状：编辑在帧前增行并把插入符滚到末尾，旧实现用布局缓存的旧
+// contentSize 钳制，偏移被旧量程截住且 lastOff 已记账——最后一行不可见，
+// 需再滚一次才出现。
+func TestScrollOffsetClampsToFixedContentGrowth(t *testing.T) {
+	content := Stack().SetSize2(50, 300)
+	s := Scroll(Vertical, content)
+	s.SetSize2(50, 100)
+	s.Layout(TightConstraints(geom.Sz(50, 100)))
+	content.SetSize2(50, 500) // 增行，尚未再次布局
+	s.SetScrollOffset(10000)
+	if got := s.ScrollOffset(); !approxf(got, 400) {
+		t.Fatalf("偏移应按新固定内容高 clamp 到 400，实际 %v", got)
+	}
+	if !approxf(content.Offset().Y, -400) {
+		t.Fatalf("内容应立刻上移 400，实际 %v", content.Offset().Y)
+	}
+}

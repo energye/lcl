@@ -26,12 +26,44 @@ type Scrollbar struct {
 	OnChange  func(v float32)
 
 	thumb    *scene.Node
+	track    *scene.Node
 	trackLen float32
 	thumbLen float32
 	thick    float32
 	dragging bool
 	dragPtr  float32
 	dragVal  float32
+}
+
+// ThicknessPx 返回实际使用的轨道厚度（Thickness 未配置时取默认值）。
+//
+// 宿主（如 TextArea）按需占位时必须用它，而不是抄常数：滚动条是
+// 可自定义组件，粗细变化后占位要跟着变。
+func (b *Scrollbar) ThicknessPx() float32 {
+	if b.Thickness > 0 {
+		return b.Thickness
+	}
+	return scrollbarThickness
+}
+
+// SetLength 更新轨道长度（视口尺寸随滚动条显隐变化时由宿主调用）。
+func (b *Scrollbar) SetLength(l float32) {
+	if b.Length == l && b.trackLen == l {
+		return
+	}
+	b.Length = l
+	b.trackLen = l
+	thick := b.ThicknessPx()
+	if b.track != nil {
+		if b.Axis == scene.Vertical {
+			b.track.SetSize2(thick, l)
+		} else {
+			b.track.SetSize2(l, thick)
+		}
+	}
+	if b.thumb != nil {
+		b.syncThumb()
+	}
 }
 
 const (
@@ -235,6 +267,7 @@ func (b *Scrollbar) Build(ctx *ui.BuildContext) *scene.Node {
 	thumb.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "scrollbar-thumb", Cursor: scene.CursorArrow})
 	track.Add(thumb)
 	b.thumb = thumb
+	b.track = track
 
 	axisOf := func(p geom.Point) float32 {
 		if vertical {

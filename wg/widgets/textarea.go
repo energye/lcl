@@ -41,12 +41,18 @@ type TextArea struct {
 	LineHeight float32
 	// MaxLength > 0 限制总 rune 数（超出截断尾部）。
 	MaxLength int
-	OnChanged func(string)
+	// VScrollbar/HScrollbar 纵/横滚动条显示策略（ScrollbarAuto 默认）。
+	VScrollbar ScrollbarVisibility
+	HScrollbar ScrollbarVisibility
+	// ScrollbarThickness 覆盖滚动条粗细（0=组件默认），占位与轨道同源。
+	ScrollbarThickness float32
+	OnChanged          func(string)
 
 	editor *input.TextEditor
 	keys   *input.TextKeyHandler
 
-	scrollLine int32 // 顶部可见行
+	scrollLine int32   // 顶部可见行（= scrollPx/行高 派生，驱动虚拟化池）
+	scrollPx   float32 // 视口纵向偏移（整像素；blit/量化契约）
 	hOff       float32
 	maxLineW   float32
 	dragSel    bool
@@ -75,8 +81,11 @@ type TextArea struct {
 	hRunes     map[int32][]rune
 	hCum       map[int32][]float32
 	nodeX      map[int32]float32
+	winSpan    map[int32][2]int32
 	hLineCount int32
 	hbarInit   bool
+	needV      bool
+	needH      bool
 	caret      *scene.Node
 	bg         *scene.Node
 	sb         *scene.Node // 垂直滚动条轨道（无溢出时隐藏）
@@ -100,9 +109,8 @@ const (
 	taKeepAbove  = 64
 	taKeepBelow  = 8
 	taCacheLimit = 600
-	// 水平滚动条占位（轨道 8 + 间隙 2）；始终保持，避免溢出出现/消失时
-	// 视口高度来回跳（成熟编辑器在溢出时才占位，这里以稳定性优先）。
-	taHBarSpace = 10
+	// 滚动条与内容之间的间隙 + 轨道外缘留白合计（仅在条显示时占位）。
+	taBarGap = 4
 	// 水平窗口左右保护像素：滚动窗口比视口多取一点，避免贴边字形被裁。
 	taHGuard = 24
 )
@@ -111,6 +119,18 @@ const (
 func NewTextArea(placeholder string) *TextArea {
 	return &TextArea{Placeholder: placeholder, Width: 480, Height: 160}
 }
+
+// ScrollbarVisibility 是滚动条显示策略。
+type ScrollbarVisibility uint8
+
+const (
+	// ScrollbarAuto 仅在内容溢出时显示（默认）；不显示时不占位。
+	ScrollbarAuto ScrollbarVisibility = iota
+	// ScrollbarAlways 始终显示并占位（无溢出时滑块占满轨道）。
+	ScrollbarAlways
+	// ScrollbarNever 不显示也不占位（滚轮/键盘照常滚动）。
+	ScrollbarNever
+)
 
 // Editor 返回编辑模型（诊断/测试用）。
 func (w *TextArea) Editor() *input.TextEditor {
@@ -162,8 +182,10 @@ func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 		w.lineH = w.font.Size * 1.5
 	}
 	w.padX, w.padY = 11, 6
-	w.innerW = w.Width - 2*w.padX - scrollbarThickness - 4
-	w.innerH = w.Height - 2*w.padY - taHBarSpace
+	// 视口初始按无滚动条铺满内边距；真实占位由 layoutMetrics 按
+	// 策略/溢出两趟收敛（滚动条尺寸取自组件配置，不写死常数）。
+	w.innerW = w.Width - 2*w.padX
+	w.innerH = w.Height - 2*w.padY
 	if w.innerW < 16 {
 		w.innerW = 16
 	}
@@ -193,7 +215,13 @@ func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 	w.hRunes = make(map[int32][]rune, w.rowsVisible+taKeepBelow+8)
 	w.hCum = make(map[int32][]float32, w.rowsVisible+taKeepBelow+8)
 	w.nodeX = make(map[int32]float32, w.rowsVisible+taKeepBelow+8)
+	w.winSpan = make(map[int32][2]int32, w.rowsVisible+taKeepBelow+8)
 	w.hLineCount = w.editor.LineCount()
+	// 每次 Build 都重建滚动条/视口节点：本次的首次绘制必须重新应用量程、
+	// 偏移与可见性（否则新节点默认 0 偏移/默认可见——空内容露出横向滑块、
+	// 重建后滚动位置丢失的真窗实证）。
+	w.hbarInit = false
+	w.lastOff = -1
 	w.view = scene.Scroll(scene.Vertical, w.content).SetSize2(w.innerW, w.innerH)
 	// 绝对定位子节点默认被父内容区紧约束拉满（拖满整个文本框）：视口必须
 	// 保持 innerW×innerH，否则裁剪与滚动 blit 都按放大后的矩形算——内容
@@ -208,21 +236,22 @@ func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 	w.caret.SetVisible(false)
 	w.content.Add(w.caret)
 
-	w.scroller = &Scrollbar{Axis: scene.Vertical, Length: w.innerH, Viewport: w.innerH}
+	w.scroller = &Scrollbar{Axis: scene.Vertical, Length: w.innerH, Viewport: w.innerH, Thickness: w.ScrollbarThickness}
 	w.scroller.OnChange = func(v float32) {
-		w.scrollLine = int32(math.Round(float64(v / w.lineH)))
+		// 滚动条拖动/翻页是像素语义：整像素收口以保留滚动 blit。
+		w.scrollPx = float32(math.Round(float64(v)))
 		w.paintLines(false)
 	}
 	sbNode := w.scroller.Build(ctx)
 	// 轨道同样必须保持 8×innerH：默认紧约束会把 8px 宽的轨道拉成整个
 	// 文本框大小的灰块（真窗"右侧灰色区域"实证）。
 	sbNode.SetPositionKeepSize(true)
-	sbNode.SetStackPosition(geom.Pt(w.Width-scrollbarThickness-2, 2))
+	sbNode.SetStackPosition(geom.Pt(w.Width-w.scroller.ThicknessPx()-2, 2))
 	root.Add(sbNode)
 	w.sb = sbNode
 
 	// 水平滚动条：量程 = 最长行宽 − 视口宽（最长行按已见行惰性跟踪）。
-	hsc := &Scrollbar{Axis: scene.Horizontal, Length: w.innerW, Viewport: w.innerW}
+	hsc := &Scrollbar{Axis: scene.Horizontal, Length: w.innerW, Viewport: w.innerW, Thickness: w.ScrollbarThickness}
 	hsc.OnChange = func(v float32) {
 		w.hOff = v
 		w.clampH()
@@ -311,6 +340,7 @@ func (w *TextArea) pruneCache() {
 			delete(w.hRunes, line)
 			delete(w.hCum, line)
 			delete(w.nodeX, line)
+			delete(w.winSpan, line)
 		}
 	}
 }
@@ -355,6 +385,7 @@ func (w *TextArea) invalidateH(ch *input.EditChange) {
 		w.hRunes = make(map[int32][]rune, w.rowsVisible+taKeepBelow+8)
 		w.hCum = make(map[int32][]float32, w.rowsVisible+taKeepBelow+8)
 		w.nodeX = make(map[int32]float32, w.rowsVisible+taKeepBelow+8)
+		w.winSpan = make(map[int32][2]int32, w.rowsVisible+taKeepBelow+8)
 		w.hLineCount = w.editor.LineCount()
 		return
 	}
@@ -369,12 +400,15 @@ func (w *TextArea) invalidateH(ch *input.EditChange) {
 	for line := lo; line <= hi; line++ {
 		delete(w.hRunes, line)
 		delete(w.hCum, line)
+		delete(w.winSpan, line)
 	}
 }
 
 // visibleLast 返回视口+预取的末行（与 paintLines 的绘制范围一致）。
 func (w *TextArea) visibleLast() int32 {
-	last := w.scrollLine + w.rowsVisible + taKeepBelow
+	// 底部可见行 = floor((scrollPx+innerH)/行高)，再留预取余量。
+	bottom := int32(math.Floor(float64((w.scrollPx + w.innerH) / w.lineH)))
+	last := bottom + taKeepBelow
 	if last > w.editor.LineCount()-1 {
 		last = w.editor.LineCount() - 1
 	}
@@ -424,6 +458,110 @@ func (w *TextArea) moveH(d float32) {
 	}
 }
 
+// layoutMetrics 按滚动条策略与内容溢出决定视口尺寸与条占位。
+//
+// 尺寸一律取自滚动条组件自身配置（ThicknessPx），不在文本框里抄常数；
+// 纵横两轴互相影响（右条出现缩短可用宽→可能触发底条，底条出现缩短
+// 可用高→可能触发右条），用两趟迭代收敛。返回视口尺寸是否变化。
+func (w *TextArea) layoutMetrics(total int32) bool {
+	baseW := w.Width - 2*w.padX
+	baseH := w.Height - 2*w.padY
+	barT, hT := w.barThickness(), w.barThickness()
+	if w.scroller != nil {
+		barT = w.scroller.ThicknessPx()
+	}
+	if w.hscroller != nil {
+		hT = w.hscroller.ThicknessPx()
+	}
+	contentH := float32(total) * w.lineH
+	needV := w.VScrollbar == ScrollbarAlways
+	needH := w.HScrollbar == ScrollbarAlways
+	for pass := 0; pass < 2; pass++ {
+		vW := baseW
+		if needV {
+			vW -= barT + taBarGap
+		}
+		if w.HScrollbar == ScrollbarAuto {
+			needH = w.maxLineW > vW
+		}
+		vH := baseH
+		if needH {
+			vH -= hT + taBarGap
+		}
+		if w.VScrollbar == ScrollbarAuto {
+			needV = contentH > vH
+		}
+	}
+	if w.VScrollbar == ScrollbarNever {
+		needV = false
+	}
+	if w.HScrollbar == ScrollbarNever {
+		needH = false
+	}
+	nw, nh := baseW, baseH
+	if needV {
+		nw -= barT + taBarGap
+	}
+	if needH {
+		nh -= hT + taBarGap
+	}
+	if nw < 16 {
+		nw = 16
+	}
+	if nh < w.lineH {
+		nh = w.lineH
+	}
+	changed := nw != w.innerW || nh != w.innerH
+	w.needV, w.needH = needV, needH
+	if changed {
+		w.innerW, w.innerH = nw, nh
+		w.rowsVisible = int32(math.Ceil(float64(nh/w.lineH))) + 1
+		if w.content != nil {
+			w.content.SetSize2(nw, contentH)
+		}
+		if w.view != nil {
+			w.view.SetSize2(nw, nh)
+		}
+		if w.scroller != nil {
+			w.scroller.SetLength(nh)
+			maxS := contentH - nh
+			if maxS < 0 {
+				maxS = 0
+			}
+			w.scroller.UpdateExtent(maxS, nh, w.scrollPx)
+		}
+		if w.hscroller != nil {
+			w.hscroller.SetLength(nw)
+			maxSH := w.maxLineW - nw
+			if maxSH < 0 {
+				maxSH = 0
+			}
+			w.hscroller.UpdateExtent(maxSH, nw, w.hOff)
+			w.hbarInit = true
+		}
+		if w.hb != nil {
+			w.hb.SetStackPosition(geom.Pt(w.padX, w.padY+nh+2))
+		}
+		// 视口尺寸变了：偏移需按新量程重新应用。
+		w.lastOff = -1
+	}
+	if w.sb != nil {
+		w.sb.SetVisible(needV)
+	}
+	if w.hb != nil {
+		w.hb.SetVisible(needH)
+	}
+	return changed
+}
+
+// barThickness 返回配置的滚动条厚度（0=默认），供 Build 期占位与建条。
+func (w *TextArea) barThickness() float32 {
+	if w.ScrollbarThickness > 0 {
+		return w.ScrollbarThickness
+	}
+	return scrollbarThickness
+}
+
 // paintLines 刷新行缓存、插入符、IME 锚点与滚动（不重建）。
 func (w *TextArea) paintLines(ensureCaret bool) {
 	if w.view == nil {
@@ -434,19 +572,25 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 		th = theme.Default()
 	}
 	total := w.editor.LineCount()
-	rows := w.rowsVisible
-	// 底部钳制按**像素量程**：maxTop×lineH ≤ 内容高−视口高。
-	// 用 total−rows 会出现"rowsVisible 比实际可见行多算"（ceil+1 预取）
-	// 导致末尾 1–2 行永远滚不到（真窗"最后一行无法完整显示"实证）。
-	maxTop := int32(math.Ceil(float64(float32(total)*w.lineH-w.innerH) / float64(w.lineH)))
-	if maxTop < 0 {
-		maxTop = 0
+	// 预扫当前可见行（构建逐字宽度），让"最长行宽"参与滚动条占位判定；
+	// 随后两趟收敛：右条出现会缩宽、底条出现会缩高，互相影响。
+	for line := w.scrollLine; line <= w.visibleLast(); line++ {
+		w.hLine(line)
 	}
-	if w.scrollLine > maxTop {
-		w.scrollLine = maxTop
+	w.layoutMetrics(total)
+	// 纵向偏移是**像素级**（成熟编辑器语义）：行号只是虚拟化池窗口派生量。
+	// 行对齐的 scrollLine 会在文档末尾留下半行被裁（末行永远看不全），
+	// 像素偏移允许偏移停在 contentH−innerH，末行完整可见。整像素保证
+	// PureScrollDelta/量化契约（blit 仍生效）。
+	maxScrollPx := float32(total)*w.lineH - w.innerH
+	if maxScrollPx < 0 {
+		maxScrollPx = 0
 	}
-	if w.scrollLine < 0 {
-		w.scrollLine = 0
+	if w.scrollPx < 0 {
+		w.scrollPx = 0
+	}
+	if w.scrollPx > maxScrollPx {
+		w.scrollPx = maxScrollPx
 	}
 
 	focus := w.editor.FocusPosition()
@@ -454,12 +598,27 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 	// 插入符可见性：只有编辑/导航触发的刷新才把光标滚入视口；
 	// 滚轮/滚动条滚动视口不能把光标拽回来。
 	if ensureCaret {
-		if caretLine < w.scrollLine {
-			w.scrollLine = caretLine
+		// 按**像素几何**保证插入符整行可见（文档末尾由 maxScrollPx 收口，
+		// 末行仍可完整露出）。rowsVisible 含 ceil+1 预取行，用它判断会让
+		// 视口外的插入符"看似可见"而不滚动（多行回车后看不到最新内容的
+		// 真窗实证）。
+		top := w.scrollPx
+		cy := float32(caretLine) * w.lineH
+		if cy < top {
+			w.scrollPx = cy
+		} else if cy+w.lineH > top+w.innerH {
+			w.scrollPx = cy + w.lineH - w.innerH
 		}
-		if caretLine >= w.scrollLine+rows {
-			w.scrollLine = caretLine - rows + 1
+		if w.scrollPx > maxScrollPx {
+			w.scrollPx = maxScrollPx
 		}
+		if w.scrollPx < 0 {
+			w.scrollPx = 0
+		}
+	}
+	w.scrollLine = int32(math.Floor(float64(w.scrollPx / w.lineH)))
+	if w.scrollLine < 0 {
+		w.scrollLine = 0
 	}
 
 	sel := w.editor.Selection()
@@ -522,7 +681,7 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 	}
 
 	// 视口 + 向前预取：只建/改进入视口的行（水平方向只排版可视窗口）。
-	last := w.scrollLine + rows + taKeepBelow
+	last := w.visibleLast()
 	if last > total-1 {
 		last = total - 1
 	}
@@ -552,7 +711,6 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 		if end < start {
 			end = start
 		}
-		src := string(rs[start:end])
 		moveLine(line, node, cum[start]-w.hOff)
 		ls := w.editor.LineStart(line) + int32(start)
 		nrun := int32(end - start)
@@ -567,6 +725,7 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 			node.SetVisible(true)
 			w.nSel[line] = input.TextRange{Start: -1}
 			w.nClauses[line] = nil
+			delete(w.winSpan, line)
 			continue
 		}
 		var lc []scene.TextClause
@@ -592,11 +751,16 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 				lc = append(lc, scene.TextClause{Start: s - ls, End: e - ls, Kind: k})
 			}
 		}
-		if node.Text() != nil && node.Text().Src == src && w.nSel[line] == selR &&
-			w.nComp[line] == compR && textClausesEqual(w.nClauses[line], lc) {
+		// 窗口区间未变且节点已排版、选区/组合/分段一致：无需取子串与
+		// 逐行文本比较（稳态帧免去每行一次字符串分配与 O(n) 比较）。
+		span := [2]int32{int32(start), int32(end)}
+		if w.winSpan[line] == span && node.Text() != nil && node.Text().Layout != nil &&
+			w.nSel[line] == selR && w.nComp[line] == compR &&
+			textClausesEqual(w.nClauses[line], lc) {
 			node.SetVisible(true)
 			continue
 		}
+		src := string(rs[start:end])
 		var lay *text.Layout
 		if prev := node.Text(); prev != nil && prev.Src == src && prev.Layout != nil {
 			lay = prev.Layout // Src 未变（仅选区/组合/分段变）：复用排版
@@ -607,8 +771,13 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 			SelStart: news, SelEnd: newe, ComposingStart: cs, ComposingEnd: ce,
 			ComposingClauses: lc})
 		node.SetVisible(true)
+		w.winSpan[line] = span
 		w.nSel[line], w.nComp[line] = selR, compR
 		w.nClauses[line] = lc
+	}
+	// 新进入窗口的行可能更宽（触发底条）：收敛一次，变化则补一帧。
+	if w.layoutMetrics(total) && w.reqFrame != nil {
+		w.reqFrame()
 	}
 	if placeholder {
 		for line, n := range w.nodes {
@@ -622,7 +791,7 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 		w.contentLines = total
 		w.content.SetSize2(w.innerW, float32(total)*w.lineH)
 	}
-	if off := float32(w.scrollLine) * w.lineH; off != w.lastOff {
+	if off := w.scrollPx; off != w.lastOff {
 		w.lastOff = off
 		w.view.SetScrollOffset(off)
 	}
@@ -663,24 +832,27 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 		if maxScroll < 0 {
 			maxScroll = 0
 		}
-		w.scroller.UpdateExtent(maxScroll, w.innerH, float32(w.scrollLine)*w.lineH)
+		w.scroller.UpdateExtent(maxScroll, w.innerH, w.scrollPx)
 		if w.sb != nil {
-			w.sb.SetVisible(maxScroll > 0)
+			w.sb.SetVisible(w.needV)
 		}
 	}
 	// 水平条量程只在初始化或用户横向交互帧更新：编辑帧（ensureCaret）
 	// 里量程随逐字宽度微调，滑块长度随之微变会把"编辑行 + 底部条"并集
 	// 成整段重绘（逐键 10ms 实证）；hOff==0 时量程对显示无影响。
-	if w.hscroller != nil && (!w.hbarInit || !ensureCaret || w.hOff > 0) {
-		maxScrollH := w.maxLineW - w.innerW
-		if maxScrollH < 0 {
-			maxScrollH = 0
+	// 可见性策略每帧应用（SetVisible 自带去重，不产生额外脏）。
+	if w.hscroller != nil {
+		if !w.hbarInit || !ensureCaret || w.hOff > 0 {
+			maxScrollH := w.maxLineW - w.innerW
+			if maxScrollH < 0 {
+				maxScrollH = 0
+			}
+			w.hscroller.UpdateExtent(maxScrollH, w.innerW, w.hOff)
+			w.hbarInit = true
 		}
-		w.hscroller.UpdateExtent(maxScrollH, w.innerW, w.hOff)
 		if w.hb != nil {
-			w.hb.SetVisible(maxScrollH > 0)
+			w.hb.SetVisible(w.needH)
 		}
-		w.hbarInit = true
 	}
 	if w.caretReporter != nil && w.caret != nil {
 		if w.caret.Visible() {
@@ -691,7 +863,7 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 	}
 	if w.imeReporter != nil {
 		if focused && !w.Disabled && !w.ReadOnly {
-			rect := geom.RectXYWH(w.padX+caretX, w.padY+float32(caretLine-w.scrollLine)*w.lineH+(w.lineH-w.font.Size)/2, 2, w.font.Size)
+			rect := geom.RectXYWH(w.padX+caretX, w.padY+float32(caretLine)*w.lineH-w.scrollPx+(w.lineH-w.font.Size)/2, 2, w.font.Size)
 			w.imeReporter(w, w.rootNode, rect)
 		} else {
 			w.imeReporter(w, nil, geom.Rect{})
@@ -746,7 +918,7 @@ func (w *TextArea) onWheel(ev *input.WheelEvent) bool {
 			steps = -3
 		}
 	}
-	w.scrollLine += steps
+	w.scrollPx += float32(steps) * w.lineH
 	w.paintLines(false)
 	if w.reqFrame != nil {
 		w.reqFrame()
@@ -814,8 +986,8 @@ func (w *TextArea) onPointer(ev *input.PointerEvent) bool {
 
 // offsetAt 把控件局部坐标换算成文档 rune 偏移（行 = y/lineH，列 = 前缀宽）。
 func (w *TextArea) offsetAt(p geom.Point) int32 {
-	// 控件局部 y → 可见行号（Scroll 已把内容上移 scrollLine 行）。
-	line := w.scrollLine + int32((p.Y-w.padY)/w.lineH)
+	// 控件局部 y → 文档行号（像素偏移语义：行 = floor((scrollPx+局部y)/行高)）。
+	line := int32(math.Floor(float64((w.scrollPx + p.Y - w.padY) / w.lineH)))
 	if line < 0 {
 		line = 0
 	}

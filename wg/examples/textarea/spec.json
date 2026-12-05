@@ -331,6 +331,74 @@
           ]
         },
         {
+          "name": "多行回车自动下滚跟随光标",
+          "target": {
+            "label": "textarea",
+            "index": 0
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "textarea",
+                "index": 0
+              }
+            },
+            {
+              "click": {
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            },
+            {
+              "key": "enter"
+            },
+            {
+              "key": "enter"
+            },
+            {
+              "key": "enter"
+            },
+            {
+              "key": "enter"
+            },
+            {
+              "key": "enter"
+            },
+            {
+              "key": "enter"
+            },
+            {
+              "key": "enter"
+            },
+            {
+              "key": "enter"
+            },
+            {
+              "key": "enter"
+            },
+            {
+              "key": "enter"
+            },
+            {
+              "key": "enter"
+            },
+            {
+              "key": "enter"
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists"
+            },
+            {
+              "kind": "innerScroll",
+              "minDelta": 20
+            }
+          ]
+        },
+        {
           "name": "横向滚轮滚动长行",
           "target": {
             "label": "textarea",

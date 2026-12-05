@@ -228,8 +228,12 @@ func TestTextAreaScrollMatrix(t *testing.T) {
 	r, ta := mountTA(t, sb.String())
 	e := ta.Editor()
 	total := e.LineCount()
-	// 底部钳制按像素量程：maxTop×lineH ≤ 内容高−视口高（ceil）。
-	maxTop := int32(math.Ceil((float64(total)*float64(ta.lineH) - float64(ta.innerH)) / float64(ta.lineH)))
+	// 纵向为像素量程：偏移上限 = 内容高−视口高（末行可完整露出）。
+	maxScrollPx := float32(total)*ta.lineH - ta.innerH
+	if maxScrollPx < 0 {
+		maxScrollPx = 0
+	}
+	maxTop := int32(math.Floor(float64(maxScrollPx / ta.lineH)))
 	wheel := func(dy float32) {
 		r.disp.Wheel(&input.WheelEvent{Delta: geom.Pt(0, dy), Pos: geom.Pt(10, 10)})
 	}
@@ -242,16 +246,16 @@ func TestTextAreaScrollMatrix(t *testing.T) {
 	for i := 0; i < 120; i++ {
 		wheel(60)
 	}
-	if ta.TopLine() != maxTop {
-		t.Fatalf("底部 top=%d，期望 %d", ta.TopLine(), maxTop)
+	if ta.scrollPx != maxScrollPx {
+		t.Fatalf("底部 scrollPx=%v，期望 %v", ta.scrollPx, maxScrollPx)
 	}
 	if ta.scroller.Value != ta.scroller.Max {
 		t.Fatalf("底部滑块值 %v，Max %v", ta.scroller.Value, ta.scroller.Max)
 	}
-	// 方向翻转。
+	// 方向翻转（上翻 3 行像素量）。
 	wheel(-60)
-	if ta.TopLine() != maxTop-3 {
-		t.Fatalf("上翻 top=%d", ta.TopLine())
+	if want := maxScrollPx - 3*ta.lineH; ta.scrollPx != want {
+		t.Fatalf("上翻 scrollPx=%v，期望 %v", ta.scrollPx, want)
 	}
 
 	// 回到顶部，测试拖动滑块与点击轨道。

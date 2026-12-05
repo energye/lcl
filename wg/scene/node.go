@@ -1246,7 +1246,14 @@ func (n *Node) SetScrollOffset(v float32) *Node {
 	if n.kind != KindScroll {
 		return n
 	}
-	known := n.contentSize.W > 0 || n.contentSize.H > 0
+	ext := n.contentExtent()
+	// 量程"已知"按**滚动轴**判断：另一轴有固定尺寸不代表本轴内容已就绪
+	// （重建时子节点仅固定宽、高仍待布局，纵向偏移必须原样保留）。
+	axisExt := ext.H
+	if n.axis == Horizontal {
+		axisExt = ext.W
+	}
+	known := axisExt > 0
 	next := v
 	if known {
 		next = clampf(v, 0, n.maxScroll())
@@ -1365,13 +1372,38 @@ func (n *Node) underScrollBar() bool {
 // ContentSize 返回滚动内容尺寸。
 func (n *Node) ScrollContentSize() geom.Size { return n.contentSize }
 
+// contentExtent 返回滚动内容的最新尺寸：优先子节点的**固定尺寸**
+// （SetSize2 后立即可用，不等下一趟布局），未固定的轴退回布局缓存。
+//
+// 为什么需要：编辑在帧前把内容 SetSize2 增行后立刻 SetScrollOffset
+// （插入符滚入末尾），若仍按布局缓存的旧 contentSize 钳制，偏移会被
+// 旧量程截住、且 lastOff 已记账导致后续帧不再重设——表现为"最后一行
+// 不可见，需再滚一次才出现"（真窗实证）。
+func (n *Node) contentExtent() geom.Size {
+	if len(n.children) > 0 {
+		c := n.children[0]
+		w, h := c.fixedW, c.fixedH
+		if !math.IsNaN(float64(w)) || !math.IsNaN(float64(h)) {
+			if math.IsNaN(float64(w)) {
+				w = n.contentSize.W
+			}
+			if math.IsNaN(float64(h)) {
+				h = n.contentSize.H
+			}
+			return geom.Sz(w, h)
+		}
+	}
+	return n.contentSize
+}
+
 // maxScroll 返回可滚动距离（滚动轴）。
 func (n *Node) maxScroll() float32 {
 	var view, content float32
+	ext := n.contentExtent()
 	if n.axis == Horizontal {
-		view, content = n.size.W, n.contentSize.W
+		view, content = n.size.W, ext.W
 	} else {
-		view, content = n.size.H, n.contentSize.H
+		view, content = n.size.H, ext.H
 	}
 	if content <= view {
 		return 0
