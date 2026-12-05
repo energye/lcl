@@ -166,6 +166,45 @@ func TestTextAreaDragSelection(t *testing.T) {
 	}
 }
 
+// TestTextAreaDragAutoScrollPostsToUI 拖选自动滚动的重复步进只允许"投递到
+// UI 线程"：定时器线程直接改模型/场景会与 UI 线程并发读写节点表
+// （真窗 fatal: concurrent map read and map write，反馈 textarea-drag-autoscroll-race）。
+func TestTextAreaDragAutoScrollPostsToUI(t *testing.T) {
+	r := newControlRig()
+	posted := make(chan func(), 8)
+	r.ctx.PostUI = func(fn func()) { posted <- fn }
+	r.ctx.RequestFrame = func() {}
+	ta := NewTextArea("")
+	ta.Value = manyLines(60)
+	ta.Width, ta.Height = 360, 160
+	r.mount(ta)
+	e := ta.Editor()
+	ta.dragRepeat = time.Millisecond // 让重复定时器快速触发
+	taDown(r, geom.Pt(ta.padX+2, taLineY(ta, 0)), 1, 0)
+	below := geom.Pt(ta.padX+2, ta.padY+ta.innerH+40)
+	taMove(r, below) // 首次步进 + 启动停留重复
+	baseScroll, baseEnd := ta.scrollPx, e.Selection().End
+	select {
+	case fn := <-posted:
+		// 定时器线程只允许投递：回调执行前不得有任何状态变化。
+		if ta.scrollPx != baseScroll || e.Selection().End != baseEnd {
+			t.Fatalf("定时器线程直接改了状态（竞态根因）: scroll %v->%v end %d->%d",
+				baseScroll, ta.scrollPx, baseEnd, e.Selection().End)
+		}
+		fn() // 模拟 UI 线程执行投递的 tick
+		if ta.scrollPx <= baseScroll || e.Selection().End <= baseEnd {
+			t.Fatalf("投递的 tick 未步进: scroll %v end %d", ta.scrollPx, e.Selection().End)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("重复步进未投递到 UI 线程（定时器线程直接执行会崩溃）")
+	}
+	taUp(r, below)
+	ta.stopDragScroll()
+	if ta.dragTimer != nil {
+		t.Fatal("抬起后重复定时器未停止")
+	}
+}
+
 // TestTextAreaDragAutoScroll 拖选视口外自动滚动（GAP-DRAG-AUTOSCROLL）：
 // 每次越界移动步进一行/24px（帧/定时器驱动的重复同一入口），选区焦点
 // 投影到视口边缘；到量程夹紧；指针停在外侧时由 dragScrollTick 继续步进。

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "textarea-paste-shrink-residue",
+  "treeHash": "5cd094caaa80c0faaf4b47a901d011152ad9fde3",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "textarea-paste-shrink",
+      "status": "PASS",
+      "durationMs": 8282,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\textarea-paste-shrink-residue\\logs\\5cd094caaa80c0faaf4b47a901d011152ad9fde3\\probe_textarea-paste-shrink.log"
+    }
+  ]
+}

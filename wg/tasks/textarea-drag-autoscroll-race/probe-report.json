@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "textarea-drag-autoscroll-race",
+  "treeHash": "fe5e5075337d838326e944cb5509f4482398986c",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "textarea-drag-ui-post",
+      "status": "PASS",
+      "durationMs": 6315,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\textarea-drag-autoscroll-race\\logs\\fe5e5075337d838326e944cb5509f4482398986c\\probe_textarea-drag-ui-post.log"
+    }
+  ]
+}

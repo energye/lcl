@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "textarea-drag-autoscroll-race",
+  "title": "textarea-drag-autoscroll-race",
+  "component": "TextArea",
+  "state": "CLOSED",
+  "source": {
+    "type": "human-feedback",
+    "id": "textarea-drag-autoscroll-race"
+  },
+  "requirements": [
+    "任意场景下拖拽/选择文本都不崩溃"
+  ],
+  "specs": [
+    "wg/examples/textarea/spec.json"
+  ],
+  "probes": [
+    "textarea-drag-ui-post"
+  ],
+  "evidence": {
+    "regression": "wg/tasks/textarea-drag-autoscroll-race/regression.json",
+    "probeReport": "wg/tasks/textarea-drag-autoscroll-race/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-0678c35e6e4189cdb877864cb5426888bb663a16.json",
+    "verifiedTree": "fe5e5075337d838326e944cb5509f4482398986c"
+  },
+  "createdAt": "2026-12-06T00:51:00.9094328+08:00",
+  "updatedAt": "2026-12-06T02:40:23.2255495+08:00",
+  "closedAt": "2026-12-06T02:40:23.2255495+08:00"
+}

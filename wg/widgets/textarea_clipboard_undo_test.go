@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/input"
 )
 
@@ -130,6 +131,70 @@ func TestTextAreaClipboardMatrix(t *testing.T) {
 	taClipKeys(r, input.CodeV, input.ModControl)
 	if got := e.Value().Text; got != "😀中😀中" {
 		t.Fatalf("emoji 复制粘贴往返 %q", got)
+	}
+}
+
+// TestTextAreaPasteShrinkHidesStaleLines 全选多行后粘贴一行：模型缩短后，
+// 行数之外的缓存节点必须隐藏（真窗反馈 textarea-paste-shrink-residue：
+// 历史全选行视觉残留、不可编辑；拖拽选区后渲染/选区区域错乱）。
+func TestTextAreaPasteShrinkHidesStaleLines(t *testing.T) {
+	r, ta := mountTA(t, manyLines(13)) // 14 行，纵向溢出
+	e := ta.Editor()
+	e.Clipboard = input.NewMemoryClipboard()
+	long := strings.Repeat("粘贴长行abcdef0123456789;", 20) // 1 行长文本
+	e.Clipboard.WriteText(long)
+	focusTA(r, ta)
+	taClipKeys(r, input.CodeA, input.ModControl)
+	taClipKeys(r, input.CodeV, input.ModControl)
+	if e.LineCount() != 1 || e.Value().Text != long {
+		t.Fatalf("全选粘贴模型: lines=%d len=%d", e.LineCount(), e.Len())
+	}
+	total := e.LineCount()
+	// 新行数之外的缓存行不得可见（旧文本残留的直接判据）。
+	for line, n := range ta.nodes {
+		if line >= total && n.Visible() {
+			src := ""
+			if spec := n.Text(); spec != nil {
+				src = spec.Src
+			}
+			t.Fatalf("行 %d 超过新行数 %d 仍可见（残留旧文本 %q）", line, total, src)
+		}
+	}
+	// 可见节点的选区映射必须落在其显示文本内（拖拽选择不错位）。
+	e.SetSelection(input.RangeOf(0, 5))
+	for line, n := range ta.nodes {
+		if !n.Visible() || n.Text() == nil {
+			continue
+		}
+		spec := n.Text()
+		if spec.SelEnd > int32(len([]rune(spec.Src))) {
+			t.Fatalf("行 %d 选区映射越界: sel=[%d,%d) src=%d rune",
+				line, spec.SelStart, spec.SelEnd, len([]rune(spec.Src)))
+		}
+	}
+	// 拖拽选择：新文本内正反向拖选，选区内容与模型一致（先把横向滚回行首）。
+	taClipKeys(r, input.CodeHome, input.ModControl)
+	if ta.hOff != 0 {
+		t.Fatalf("Home 后横向应归零: %v", ta.hOff)
+	}
+	taDrag(r, geom.Pt(ta.padX+2, taLineY(ta, 0)), geom.Pt(ta.padX+120, taLineY(ta, 0)))
+	if got := selectedText(e); got == "" || !strings.HasPrefix(long, got) {
+		t.Fatalf("拖拽选择内容 %q 不在新文本内", got)
+	}
+	// 再粘贴回多行：能正确重新铺满可见行（隐藏节点可复用重画）。
+	clip2 := input.NewMemoryClipboard()
+	clip2.WriteText("L1\nL2\nL3")
+	e.Clipboard = clip2
+	e.SelectAll()
+	taClipKeys(r, input.CodeV, input.ModControl)
+	if e.LineCount() != 3 {
+		t.Fatalf("二次粘贴行数 %d", e.LineCount())
+	}
+	for line := int32(0); line < 3; line++ {
+		n := ta.nodes[line]
+		if n == nil || !n.Visible() || n.Text() == nil || n.Text().Src != e.LineText(line) {
+			t.Fatalf("二次粘贴行 %d 渲染错误", line)
+		}
 	}
 }
 

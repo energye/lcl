@@ -63,8 +63,11 @@ type TextArea struct {
 	dragMode   taDragMode
 	dragSpan   input.TextRange // 双击/三击按下时选中的初始词/行（拖动扩展的稳定端）
 	dragPos    geom.Point      // 拖选最后指针位置（控件局部；自动滚动复用）
-	dragTimer  *time.Timer     // 指针停在视口外时的重复步进（真实宿主）
+	dragTimer  *time.Timer     // 指针停在视口外时的重复步进（仅投递，不执行）
 	dragRepeat time.Duration   // 重复间隔（0=50ms；测试可调大停用）
+	// postUI 把回调投递到窗口 UI 线程（BuildContext.PostUI）；nil 表示
+	// headless（无 UI 线程），此时禁用停留重复，仅由事件同步驱动。
+	postUI func(func())
 	// 目标列记忆（D4）：连续 ↑/↓/Page 沿用上次目标 x；插入符被点击/编辑/
 	// 水平导航挪走后（当前位置 ≠ 上次纵向落点）自动按当前列重新取。
 	xGoal   float32
@@ -335,6 +338,7 @@ func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 	w.hb = hbNode
 
 	w.reqFrame = ctx.RequestFrame
+	w.postUI = ctx.PostUI
 	w.caretReporter = ctx.ReportCaret
 	w.imeReporter = ctx.ReportIMECaret
 	w.rootNode = root
@@ -1008,6 +1012,14 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 	}
 	w.pruneCache()
 	if total != w.contentLines {
+		// 文本缩短（如全选多行后粘贴少量行）：越过新行数的缓存节点必须
+		// 隐藏，否则旧行文本残留在视口（不可编辑），拖拽选区按模型坐标
+		// 绘制还会错位（真窗反馈 textarea-paste-shrink-residue）。
+		for line, n := range w.nodes {
+			if line >= total {
+				n.SetVisible(false)
+			}
+		}
 		w.contentLines = total
 		w.content.SetSize2(w.innerW, float32(total)*w.lineH)
 	}
@@ -1325,22 +1337,36 @@ func (w *TextArea) extendDragTo(off int32) {
 	}
 }
 
-// ensureDragScroll 启动"指针停在视口外"的重复步进（仅真实宿主：headless
-// 无帧泵时由移动事件驱动，保持确定性）。
+// ensureDragScroll 启动"指针停在视口外"的重复步进。
+//
+// 定时器 goroutine **只投递**：真正的模型/场景修改经 postUI 回到 UI 线程
+// 执行。跨线程直接 paintLines 会与 UI 线程的布局/绘制并发读写节点表
+// （真窗 fatal: concurrent map read and map write）。headless（postUI=nil）
+// 不做停留重复，只由移动事件同步驱动，保持测试确定性。
 func (w *TextArea) ensureDragScroll() {
-	if w.reqFrame == nil || w.dragTimer != nil {
+	if w.postUI == nil || w.dragTimer != nil {
 		return
 	}
 	d := w.dragRepeat
 	if d <= 0 {
 		d = 50 * time.Millisecond
 	}
-	w.dragTimer = time.AfterFunc(d, w.dragScrollTick)
+	post := w.postUI
+	var tm *time.Timer
+	tm = time.AfterFunc(d, func() {
+		post(func() {
+			if w.dragTimer != tm {
+				return // 已停止或换代（指针回到视口内/抬起/新一次拖选）
+			}
+			w.dragTimer = nil
+			w.dragScrollTick()
+		})
+	})
+	w.dragTimer = tm
 }
 
-// dragScrollTick 是重复步进的定时入口（测试可直接调用以驱动停留语义）。
+// dragScrollTick 是重复步进的执行入口（UI 线程；测试可直接调用以驱动停留语义）。
 func (w *TextArea) dragScrollTick() {
-	w.dragTimer = nil
 	if !w.dragSel {
 		return
 	}

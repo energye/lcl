@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "textarea-paste-shrink-residue",
+  "title": "textarea-paste-shrink-residue",
+  "component": "TextArea",
+  "state": "CLOSED",
+  "source": {
+    "type": "human-feedback",
+    "id": "textarea-paste-shrink-residue"
+  },
+  "requirements": [
+    "全选粘贴后只显示新文本；残留历史行消失；换行与可见行内容、选区渲染与模型一致"
+  ],
+  "specs": [
+    "wg/examples/textarea/spec.json"
+  ],
+  "probes": [
+    "textarea-paste-shrink"
+  ],
+  "evidence": {
+    "regression": "wg/tasks/textarea-paste-shrink-residue/regression.json",
+    "probeReport": "wg/tasks/textarea-paste-shrink-residue/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-720c5f5521b0a90b499a9910126eb6983c4facb7.json",
+    "verifiedTree": "5cd094caaa80c0faaf4b47a901d011152ad9fde3"
+  },
+  "createdAt": "2026-12-05T23:46:33.8584668+08:00",
+  "updatedAt": "2026-12-06T00:40:40.3927047+08:00",
+  "closedAt": "2026-12-06T00:40:40.3927047+08:00"
+}

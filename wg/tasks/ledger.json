@@ -220,5 +220,17 @@
     "component": "TextArea",
     "state": "CLOSED",
     "updatedAt": "2026-12-05T22:44:06.6244916+08:00"
+  },
+  {
+    "taskId": "textarea-paste-shrink-residue",
+    "component": "TextArea",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-06T00:40:40.3979918+08:00"
+  },
+  {
+    "taskId": "textarea-drag-autoscroll-race",
+    "component": "TextArea",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-06T02:40:23.2310119+08:00"
   }
 ]

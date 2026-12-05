@@ -432,6 +432,21 @@ func (c *Container) buildContext() *ui.BuildContext {
 		TextInput: containerTextInput{c: c},
 		// 插入符闪烁：输入控件上报光标节点，宿主负责 530ms 明暗切换。
 		ReportCaret: c.setCaretNode,
+		// 组件定时器（拖选自动滚动等）只能经 UI 线程改状态。
+		PostUI: c.postUI,
+	}
+}
+
+// postUI 把回调异步投递到窗口 UI 线程；headless（无窗口）时丢弃。
+//
+// 后台 goroutine（time.AfterFunc 定时器）直接改编辑模型/场景节点会与
+// UI 线程的布局/绘制并发（真窗 fatal: concurrent map read and map write）。
+func (c *Container) postUI(fn func()) {
+	if fn == nil {
+		return
+	}
+	if b := c.binderAtomic.Load(); b != nil {
+		b.InvokeAsync(fn)
 	}
 }
 

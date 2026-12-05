@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "taskId": "textarea-drag-autoscroll-race",
+  "probeId": "textarea-drag-ui-post",
+  "covers": [
+    "wg/widgets/textarea.go",
+    "wg/ui/widget.go",
+    "wg/container.go",
+    "wg/host/bind.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "./wg/widgets",
+    "-run",
+    "TestTextAreaDragAutoScrollPostsToUI",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

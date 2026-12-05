@@ -93,6 +93,12 @@ type BuildContext struct {
 	// owner 与当前登记者一致时才停止闪烁（语义同 ReportIMECaret）。
 	// 编辑/移动光标时重新上报同一节点会重置相位（刚敲完字不会立刻变暗）。
 	ReportCaret func(owner any, node *scene.Node)
+	// PostUI 把回调异步投递到窗口 UI 线程（组件定时器只能经它改状态）。
+	//
+	// 后台 goroutine 直接改模型/场景会与 UI 线程并发读写（真窗
+	// fatal: concurrent map read and map write）；nil 表示无 UI 线程的
+	// headless 环境，调用方应禁用定时器（状态只能由事件同步驱动）。
+	PostUI func(fn func())
 }
 
 // ViewportSize 返回视口尺寸（DIP）并登记"本组件依赖视口"。

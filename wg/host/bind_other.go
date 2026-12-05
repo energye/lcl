@@ -45,6 +45,13 @@ func (*Binder) InvokeSync(fn func()) {
 	}
 }
 
+// InvokeAsync 无消息循环/无独立 UI 线程，与 InvokeSync 一致内联执行。
+func (*Binder) InvokeAsync(fn func()) {
+	if fn != nil {
+		fn()
+	}
+}
+
 // SetCursor 无窗口，忽略。
 func (*Binder) SetCursor(scene.Cursor) {}
 

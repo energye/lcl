@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "taskId": "textarea-paste-shrink-residue",
+  "caseName": "反馈回归：textarea-paste-shrink-residue",
+  "component": "TextArea",
+  "expected": "全选粘贴后只显示新文本；残留历史行消失；换行与可见行内容、选区渲染与模型一致",
+  "actual": "粘贴后文本模型已替换为 1 行，但原 13 行历史内容视觉残留且不可编辑；继续拖拽选择后首个字符渲染与选区区域不正确；必现",
+  "status": "RED_REQUIRED"
+}

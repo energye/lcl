@@ -109,6 +109,25 @@ func (b *Binder) InvokeSync(fn func()) {
 	}
 }
 
+// InvokeAsync 把回调异步投递到 UI 线程（组件定时器等后台源用）。
+//
+// 窗口已销毁（PostMessage 失败）时**丢弃**回调而不是内联：异步调用方
+// 假设"在 UI 线程执行"，内联会在后台 goroutine 改模型/场景状态，正是
+// fatal: concurrent map read and map write 的同类根因。
+func (b *Binder) InvokeAsync(fn func()) {
+	if fn == nil {
+		return
+	}
+	if b.OnUIThread() {
+		fn()
+		return
+	}
+	b.invokeMu.Lock()
+	b.invokeQ = append(b.invokeQ, fn)
+	b.invokeMu.Unlock()
+	procPostMessage.Call(b.hwnd, wmRequestInvoke, 0, 0) // 失败随窗口回收丢弃
+}
+
 // drainInvoke 在 UI 线程排空待执行回调。
 func (b *Binder) drainInvoke() {
 	for {

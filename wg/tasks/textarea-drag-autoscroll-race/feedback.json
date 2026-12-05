@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "textarea-drag-autoscroll-race",
+  "component": "TextArea",
+  "severity": "P0",
+  "steps": [
+    "打开 go run ./wg/examples/textarea（长行文档，多行输入框出现滚动条）",
+    "用鼠标在文本上按住并反复多行拖拽选择（拖到视口边缘外触发自动滚动）",
+    "反复操作后进程崩溃"
+  ],
+  "expected": "任意场景下拖拽/选择文本都不崩溃",
+  "actual": "fatal error: concurrent map read and map write（goroutine 1746：time.goFunc → dragScrollTick → dragScrollStep → extendDragTo → ExtendTo → changed → onLiteEdited → refresh → paintLines 在定时器线程读写节点表，与 UI 线程并发）；必现",
+  "reviewer": "user",
+  "evidence": [
+    "用户真窗崩溃栈（wg/examples/textarea，长行文档多行拖选）"
+  ]
+}

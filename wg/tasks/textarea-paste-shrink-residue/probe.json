@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "taskId": "textarea-paste-shrink-residue",
+  "probeId": "textarea-paste-shrink",
+  "covers": [
+    "wg/widgets/textarea.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "./wg/widgets",
+    "-run",
+    "TestTextAreaPasteShrinkHidesStaleLines",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

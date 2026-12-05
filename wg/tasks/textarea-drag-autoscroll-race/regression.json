@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "taskId": "textarea-drag-autoscroll-race",
+  "caseName": "反馈回归：textarea-drag-autoscroll-race",
+  "component": "TextArea",
+  "expected": "任意场景下拖拽/选择文本都不崩溃",
+  "actual": "fatal error: concurrent map read and map write（goroutine 1746：time.goFunc → dragScrollTick → dragScrollStep → extendDragTo → ExtendTo → changed → onLiteEdited → refresh → paintLines 在定时器线程读写节点表，与 UI 线程并发）；必现",
+  "status": "RED_REQUIRED"
+}
