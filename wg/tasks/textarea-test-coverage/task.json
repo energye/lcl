@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "id": "textarea-test-coverage",
+  "title": "TextArea 自绘多行输入测试全覆盖",
+  "component": "TextArea",
+  "state": "NEW",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "建立 P0/P1/P2 功能覆盖矩阵，覆盖多行/自绘专属项，并标注已覆盖/部分/缺失/N/A",
+    "P0：编辑、导航、选区、剪贴板、撤销/重做、IME、多行语义、滚动与虚拟化",
+    "P1：自绘 caret/选区/组合几何、裁剪、DPI、主题、只读/禁用、右键菜单、受控 API、生命周期",
+    "P1：无障碍、平台集成、真实 IME 手工清单；缺失项明确记录，不伪造通过",
+    "P2：性能、压力、模糊、soak；缓存/内存/延迟有阈值",
+    "先测试后修复；仅对确认的规格违背做最小生产代码改动，并补回归用例",
+    "全量 go test/vet 绿，更新 progress.md 与覆盖矩阵，按 wg-gate 流程收口"
+  ],
+  "specs": [
+    "wg/examples/textarea/spec.json"
+  ],
+  "probes": null,
+  "evidence": {},
+  "createdAt": "2026-12-05T18:17:58.0845099+08:00",
+  "updatedAt": "2026-12-05T18:17:58.0851093+08:00"
+}

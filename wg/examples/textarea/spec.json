@@ -260,6 +260,249 @@
               "notContains": true
             }
           ]
+        },
+        {
+          "name": "粘贴 4500 字长行后横向跟随末尾",
+          "target": {
+            "label": "textarea",
+            "index": 0
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "textarea",
+                "index": 0
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "paste": {
+                "prefix": "第 00001 行：",
+                "unit": "长行文本虚拟化布局abcdefg0123456789;",
+                "repeat": 166,
+                "suffix": "尾标记END"
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "尾标记END"
+            },
+            {
+              "kind": "text",
+              "text": "第 00001 行：",
+              "notContains": true
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "scrollbar",
+                "index": 1
+              },
+              "frac": [
+                0.96,
+                0.2,
+                0.04,
+                0.6
+              ],
+              "expect": {
+                "token": "TextFaint"
+              },
+              "tol": 60
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "scrollbar",
+                "index": 1
+              },
+              "frac": [
+                0.96,
+                0.2,
+                0.04,
+                0.6
+              ],
+              "expect": {
+                "token": "TextFaint"
+              },
+              "minRatio": 0.5,
+              "tol": 16
+            }
+          ]
+        },
+        {
+          "name": "粘贴长行后可视中段回车：视口回到新行行首",
+          "target": {
+            "label": "textarea",
+            "index": 0
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "textarea",
+                "index": 0
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "paste": {
+                "prefix": "第 00001 行：",
+                "unit": "长行文本虚拟化布局abcdefg0123456789;",
+                "repeat": 166,
+                "suffix": "尾标记END"
+              }
+            },
+            {
+              "click": {
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            },
+            {
+              "key": "enter"
+            },
+            {
+              "typeText": "分裂标记SPLIT"
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "分裂标记SPLIT"
+            },
+            {
+              "kind": "text",
+              "text": "尾标记END"
+            }
+          ]
+        },
+        {
+          "name": "粘贴长行后 Home 视口回到行首",
+          "target": {
+            "label": "textarea",
+            "index": 0
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "textarea",
+                "index": 0
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "paste": {
+                "prefix": "第 00001 行：",
+                "unit": "长行文本虚拟化布局abcdefg0123456789;",
+                "repeat": 166,
+                "suffix": "尾标记END"
+              }
+            },
+            {
+              "key": "home"
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "第 00001 行："
+            }
+          ]
+        },
+        {
+          "name": "粘贴长行后 End 视口跟到行尾",
+          "target": {
+            "label": "textarea",
+            "index": 0
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "textarea",
+                "index": 0
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "paste": {
+                "prefix": "第 00001 行：",
+                "unit": "长行文本虚拟化布局abcdefg0123456789;",
+                "repeat": 166,
+                "suffix": "尾标记END"
+              }
+            },
+            {
+              "key": "end"
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "尾标记END"
+            },
+            {
+              "kind": "text",
+              "text": "第 00001 行：",
+              "notContains": true
+            }
+          ]
+        },
+        {
+          "name": "已有内容末尾粘贴长行：视口跟随末尾",
+          "target": {
+            "label": "textarea",
+            "index": 0
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "textarea",
+                "index": 0
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "typeText": "hello"
+            },
+            {
+              "key": "enter"
+            },
+            {
+              "typeText": "world"
+            },
+            {
+              "paste": {
+                "prefix": "第 00001 行：",
+                "unit": "长行文本虚拟化布局abcdefg0123456789;",
+                "repeat": 166,
+                "suffix": "尾标记END"
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "尾标记END"
+            },
+            {
+              "kind": "text",
+              "text": "第 00001 行：",
+              "notContains": true
+            }
+          ]
         }
       ]
     },

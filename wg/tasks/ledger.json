@@ -214,5 +214,11 @@
     "component": "wg/widgets",
     "state": "NEW",
     "updatedAt": "2026-12-05T00:45:42.2324798+08:00"
+  },
+  {
+    "taskId": "textarea-test-coverage",
+    "component": "TextArea",
+    "state": "NEW",
+    "updatedAt": "2026-12-05T18:17:58.2004412+08:00"
   }
 ]

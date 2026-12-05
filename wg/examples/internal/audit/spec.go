@@ -20,6 +20,7 @@ import (
 
 	"github.com/energye/lcl/wg"
 	"github.com/energye/lcl/wg/geom"
+	"github.com/energye/lcl/wg/host"
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/scene"
 	"github.com/energye/lcl/wg/theme"
@@ -87,6 +88,22 @@ type SpecAction struct {
 	// Clear 清空目标输入框（click 聚焦+全选+Delete——Input 值跨 case
 	// 残留的根治；多 case 复用同一表单时 typeText 是追加语义）。
 	Clear *SpecTarget `json:"clear,omitempty"`
+	// Paste 写剪贴板后发送 Ctrl+V（真实粘贴命令路径）。文本由
+	// Prefix+Unit×Repeat+Suffix 生成，避免在 spec 里内联数千字面量。
+	Paste *SpecPaste `json:"paste,omitempty"`
+}
+
+// SpecPaste 生成剪贴板文本并粘贴到当前焦点控件。
+type SpecPaste struct {
+	Prefix string `json:"prefix,omitempty"`
+	Unit   string `json:"unit,omitempty"`
+	Repeat int    `json:"repeat,omitempty"`
+	Suffix string `json:"suffix,omitempty"`
+}
+
+// Text 生成粘贴文本。
+func (p *SpecPaste) Text() string {
+	return p.Prefix + strings.Repeat(p.Unit, p.Repeat) + p.Suffix
 }
 
 // SpecClick 是点击/悬停位置（目标锚内的 frac，默认中心；Target 可覆盖锚）。
@@ -882,6 +899,20 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 		time.Sleep(40 * time.Millisecond)
 		r.c.PushEvent(&input.KeyEvent{Kind: input.KeyDown, Code: input.CodeDelete, Time: time.Now()})
 		time.Sleep(100 * time.Millisecond)
+	case a.Paste != nil:
+		s := a.Paste.Text()
+		if s == "" {
+			r.add(caseName, "操作", false, "paste 文本为空")
+			return false
+		}
+		host.NewClipboard().WriteText(s)
+		time.Sleep(40 * time.Millisecond)
+		r.c.PushEvent(&input.KeyEvent{Kind: input.KeyDown, Code: input.CodeV,
+			Mods: input.ModControl, Time: time.Now()})
+		time.Sleep(40 * time.Millisecond)
+		r.c.PushEvent(&input.KeyEvent{Kind: input.KeyUp, Code: input.CodeV,
+			Mods: input.ModControl, Time: time.Now()})
+		settleFrames(r.c, 400*time.Millisecond)
 	case a.Key != "":
 		code, ok := keyCodeOf(a.Key)
 		if !ok {

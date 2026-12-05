@@ -177,12 +177,14 @@ func (b *Scrollbar) UpdateExtent(max, viewport, value float32) {
 	b.SetValuePaint(value)
 }
 
-// syncThumbPaint 交互路径专用：滑块已布局过时只改 offset（标绘制脏，
+// syncThumbPaint 交互路径专用：滑块已布局过时只改**栈位置**（标绘制脏，
 // 不触发重排），让滚动帧只剩"blit + 条带重画"；未布局时退回布局路径，
 // 让尺寸/offset 由 placeStackLike 算定（否则首帧滑块位置错乱）。
 //
-// 拖动滑块/滚轮是高频操作；走 SetStackPosition 会 MarkNeedsLayout，让整页
-// 重排、并阻断滚动 blit（blit 要求无布局脏）——这是"滚动/拖滑块卡顿"的根源。
+// 必须用 SetStackPositionPaint 而不是裸 SetOffsetPaint：布局会按节点的
+// 栈位置重算 offset，只改 offset 的滑块会在下一次布局（如横条出现缩视口）
+// 被按旧位置（0）重算回去，表现为"Value 已到末尾、滑块却回弹到最左"
+//（真窗长行粘贴实证）。
 func (b *Scrollbar) syncThumbPaint() {
 	if b.thumb == nil {
 		return
@@ -193,14 +195,10 @@ func (b *Scrollbar) syncThumbPaint() {
 	}
 	b.resizeThumb()
 	pos, _ := b.thumbGeometry()
-	o := geom.Point{}
-	if p := b.thumb.Parent(); p != nil {
-		o = p.ContentOrigin()
-	}
 	if b.Axis == scene.Vertical {
-		b.thumb.SetOffsetPaint(geom.Pt(o.X, o.Y+pos))
+		b.thumb.SetStackPositionPaint(geom.Pt(0, pos))
 	} else {
-		b.thumb.SetOffsetPaint(geom.Pt(o.X+pos, o.Y))
+		b.thumb.SetStackPositionPaint(geom.Pt(pos, 0))
 	}
 }
 

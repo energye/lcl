@@ -162,3 +162,53 @@ func TestTextAreaLongLineThumbDragPixelEqual(t *testing.T) {
 	}
 	t.Logf("长行拖滑块: blitMax=%v noBlitMax=%v", maxDur(da), maxDur(db))
 }
+
+// TestTextAreaLongLineHScrollThenVScrollPixelEqual 先横向滚到中段，再纵向
+// 滚轮：滚动帧与全量重绘逐像素一致（横向窗口排版 × 纵向 blit 组合）。
+func TestTextAreaLongLineHScrollThenVScrollPixelEqual(t *testing.T) {
+	run := func(disable bool) [][]byte {
+		c := NewHeadless(DefaultOptions())
+		defer c.Close()
+		c.Resize(1000, 700)
+		c.disableScrollBlit = disable
+		ta := &widgets.TextArea{Value: longLineDoc(200, 1500), Width: 960, Height: 600}
+		c.MountWidget(ta)
+		for i := 0; i < 3; i++ {
+			if _, err := c.FrameOnce(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pt := geom.Pt(400, 300)
+		for i := 0; i < 6; i++ {
+			c.PushEvent(&input.WheelEvent{Pos: pt, Delta: geom.Pt(600, 0), Time: time.Now()})
+			if _, err := c.FrameOnce(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var frames [][]byte
+		step := func(dy float32) {
+			c.PushEvent(&input.WheelEvent{Pos: pt, Delta: geom.Pt(0, dy), Time: time.Now()})
+			if _, err := c.FrameOnce(); err != nil {
+				t.Fatal(err)
+			}
+			frames = append(frames, backingBytes(c.Backing()))
+		}
+		for i := 0; i < 12; i++ {
+			step(60)
+		}
+		for i := 0; i < 4; i++ {
+			step(-60)
+		}
+		return frames
+	}
+	a := run(false)
+	b := run(true)
+	if len(a) != len(b) || len(a) == 0 {
+		t.Fatalf("帧数不一致 %d/%d", len(a), len(b))
+	}
+	for i := range a {
+		if d := pixelDiffOver(a[i], b[i]); d > 0 {
+			t.Fatalf("横向偏移后纵向滚轮帧 %d 有 %d 像素超差", i, d)
+		}
+	}
+}

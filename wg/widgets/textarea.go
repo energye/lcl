@@ -3,6 +3,7 @@ package widgets
 import (
 	"math"
 	"sort"
+	"time"
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/input"
@@ -56,6 +57,19 @@ type TextArea struct {
 	hOff       float32
 	maxLineW   float32
 	dragSel    bool
+	dragMode   taDragMode
+	dragSpan   input.TextRange // 双击/三击按下时选中的初始词/行（拖动扩展的稳定端）
+	dragPos    geom.Point      // 拖选最后指针位置（控件局部；自动滚动复用）
+	dragTimer  *time.Timer     // 指针停在视口外时的重复步进（真实宿主）
+	dragRepeat time.Duration   // 重复间隔（0=50ms；测试可调大停用）
+	// 目标列记忆（D4）：连续 ↑/↓/Page 沿用上次目标 x；插入符被点击/编辑/
+	// 水平导航挪走后（当前位置 ≠ 上次纵向落点）自动按当前列重新取。
+	xGoal   float32
+	goalOff int32
+	hasGoal bool
+	// textDirty 标记自上轮 lite 回调以来发生过文本变更：lite 钩子对纯选区
+	// 变化也会触发（绘制需要），但 OnChanged 只播报文本变更。
+	textDirty bool
 
 	font         text.Font
 	th           *theme.Data
@@ -84,6 +98,9 @@ type TextArea struct {
 	winSpan    map[int32][2]int32
 	hLineCount int32
 	hbarInit   bool
+	maxWDirty  bool
+	lastHOff   float32
+	lastNeedH  bool
 	needV      bool
 	needH      bool
 	caret      *scene.Node
@@ -115,6 +132,18 @@ const (
 	taHGuard = 24
 )
 
+// taDragMode 是拖选的扩展粒度（普通字符 / 双击按词 / 三击按行）。
+type taDragMode uint8
+
+const (
+	taDragChar taDragMode = iota
+	taDragWord
+	taDragLine
+)
+
+// taDragStepH 是水平自动滚动每步的像素量（DIP）。
+const taDragStepH = 24
+
 // NewTextArea 创建多行输入（placeholder 可空）。
 func NewTextArea(placeholder string) *TextArea {
 	return &TextArea{Placeholder: placeholder, Width: 480, Height: 160}
@@ -145,14 +174,22 @@ func (w *TextArea) ensureEditor() {
 	w.editor = input.NewTextEditor(true)
 	w.editor.SetValue(input.EditingValue{Text: w.Value})
 	w.editor.SetChangeLite(w.onLiteEdited)
-	w.editor.AddEditListener(func(ch *input.EditChange, _, _ int32) { w.invalidateH(ch) })
+	// 编辑钩子只在文本真变更时触发（纯选区变化不回调）：顺带标记
+	// textDirty，供 lite 回调区分"编辑"与"导航"。
+	w.editor.AddEditListener(func(ch *input.EditChange, _, _ int32) {
+		w.textDirty = true
+		w.invalidateH(ch)
+	})
 	w.keys = input.NewTextKeyHandler(w.editor)
 }
 
 // onLiteEdited 是编辑后的低成本回调：默认不物化全文（视口只按行取文本）；
-// 仅当外部订阅了 OnChanged 时才生成完整快照并同步 Value。
+// 仅当外部订阅了 OnChanged 且本轮确有文本变更时才生成完整快照并同步 Value
+// （导航/点击/滚动只刷新视口，不触发 OnChanged）。
 func (w *TextArea) onLiteEdited() {
-	if w.OnChanged != nil {
+	dirty := w.textDirty
+	w.textDirty = false
+	if dirty && w.OnChanged != nil {
 		w.Value = w.editor.Value().Text
 		w.OnChanged(w.Value)
 	}
@@ -387,6 +424,7 @@ func (w *TextArea) invalidateH(ch *input.EditChange) {
 		w.nodeX = make(map[int32]float32, w.rowsVisible+taKeepBelow+8)
 		w.winSpan = make(map[int32][2]int32, w.rowsVisible+taKeepBelow+8)
 		w.hLineCount = w.editor.LineCount()
+		w.maxWDirty = true
 		return
 	}
 	lo := w.editor.LineOf(ch.Start) - 1
@@ -402,6 +440,7 @@ func (w *TextArea) invalidateH(ch *input.EditChange) {
 		delete(w.hCum, line)
 		delete(w.winSpan, line)
 	}
+	w.maxWDirty = true
 }
 
 // visibleLast 返回视口+预取的末行（与 paintLines 的绘制范围一致）。
@@ -413,6 +452,24 @@ func (w *TextArea) visibleLast() int32 {
 		last = w.editor.LineCount() - 1
 	}
 	return last
+}
+
+// refreshMaxLineW 在编辑后按当前行缓存重算最长行宽（可增可减：
+// 全选清空后必须归零，否则横向条永不消失）。
+func (w *TextArea) refreshMaxLineW() {
+	if !w.maxWDirty {
+		return
+	}
+	w.maxWDirty = false
+	maxW := float32(0)
+	for _, cum := range w.hCum {
+		if len(cum) > 0 {
+			if v := cum[len(cum)-1]; v > maxW {
+				maxW = v
+			}
+		}
+	}
+	w.maxLineW = maxW
 }
 
 // clampH 构建可见行度量并把 hOff 钳制到 [0, maxLineW−innerW]。
@@ -538,6 +595,7 @@ func (w *TextArea) layoutMetrics(total int32) bool {
 			}
 			w.hscroller.UpdateExtent(maxSH, nw, w.hOff)
 			w.hbarInit = true
+			w.lastHOff, w.lastNeedH = w.hOff, w.needH
 		}
 		if w.hb != nil {
 			w.hb.SetStackPosition(geom.Pt(w.padX, w.padY+nh+2))
@@ -574,6 +632,7 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 	total := w.editor.LineCount()
 	// 预扫当前可见行（构建逐字宽度），让"最长行宽"参与滚动条占位判定；
 	// 随后两趟收敛：右条出现会缩宽、底条出现会缩高，互相影响。
+	w.refreshMaxLineW()
 	for line := w.scrollLine; line <= w.visibleLast(); line++ {
 		w.hLine(line)
 	}
@@ -753,8 +812,11 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 		}
 		// 窗口区间未变且节点已排版、选区/组合/分段一致：无需取子串与
 		// 逐行文本比较（稳态帧免去每行一次字符串分配与 O(n) 比较）。
+		// 必须确认记录存在：空行窗口恰为 {0,0}，与缺失键的零值相同，
+		// 只看值会把"编辑后变空、旧文本残留"的行当成已同步（真窗残字）。
 		span := [2]int32{int32(start), int32(end)}
-		if w.winSpan[line] == span && node.Text() != nil && node.Text().Layout != nil &&
+		prevSpan, hasSpan := w.winSpan[line]
+		if hasSpan && prevSpan == span && node.Text() != nil && node.Text().Layout != nil &&
 			w.nSel[line] == selR && w.nComp[line] == compR &&
 			textClausesEqual(w.nClauses[line], lc) {
 			node.SetVisible(true)
@@ -842,12 +904,18 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 	// 成整段重绘（逐键 10ms 实证）；hOff==0 时量程对显示无影响。
 	// 可见性策略每帧应用（SetVisible 自带去重，不产生额外脏）。
 	if w.hscroller != nil {
-		if !w.hbarInit || !ensureCaret || w.hOff > 0 {
+		// 量程/滑块只在初始化、非编辑帧、横向偏移变化、显示状态变化
+		// 时更新：正常打字（hOff==0）不缩滑块，避免编辑行+底部条并集
+		// 重绘（逐键 10ms 实证）；而回车归位/粘贴到末尾/清空导致
+		// hOff 或可见状态变化时必须跟随。
+		force := !w.hbarInit || !ensureCaret || w.hOff != w.lastHOff || w.needH != w.lastNeedH
+		if force {
 			maxScrollH := w.maxLineW - w.innerW
 			if maxScrollH < 0 {
 				maxScrollH = 0
 			}
 			w.hscroller.UpdateExtent(maxScrollH, w.innerW, w.hOff)
+			w.lastHOff, w.lastNeedH = w.hOff, w.needH
 			w.hbarInit = true
 		}
 		if w.hb != nil {
@@ -926,7 +994,7 @@ func (w *TextArea) onWheel(ev *input.WheelEvent) bool {
 	return true
 }
 
-// onPointer 处理点击/拖选/双击选词/三击选行。
+// onPointer 处理点击/拖选/双击选词/三击选行/右键菜单。
 func (w *TextArea) onPointer(ev *input.PointerEvent) bool {
 	if w.Disabled {
 		return false
@@ -934,13 +1002,16 @@ func (w *TextArea) onPointer(ev *input.PointerEvent) bool {
 	switch ev.Kind {
 	case input.PointerMove:
 		if w.dragSel {
-			w.editor.ExtendTo(w.offsetAt(ev.Pos))
+			w.dragPos = ev.Pos
+			w.dragUpdate()
 			return true
 		}
 		return false
 	case input.PointerUp, input.PointerCancel:
 		if w.dragSel {
 			w.dragSel = false
+			w.dragMode = taDragChar
+			w.stopDragScroll()
 			return true
 		}
 		return false
@@ -952,6 +1023,9 @@ func (w *TextArea) onPointer(ev *input.PointerEvent) bool {
 	// 光标滚入视口（滑动看文档时焦点事件会先把视口拽回旧光标行），
 	// 先聚焦再换算会点到"滚动前的行号"（深滚动点击落错行的实证）。
 	off := w.offsetAt(ev.Pos)
+	w.dragPos = ev.Pos
+	w.dragMode = taDragChar
+	w.dragSpan = input.TextRange{}
 	right := ev.Buttons.Has(input.ButtonRight)
 	if right {
 		// 右键：选区内保留选区，否则光标落到点击位置（随后弹菜单）。
@@ -964,11 +1038,20 @@ func (w *TextArea) onPointer(ev *input.PointerEvent) bool {
 		case ev.ClickCount >= 3:
 			w.editor.SelectLineAt(off)
 			w.dragSel = true
+			w.dragMode = taDragLine
+			w.dragSpan = w.editor.Selection()
 		case ev.ClickCount == 2:
 			w.editor.SelectWordAt(off)
 			w.dragSel = true
+			w.dragMode = taDragWord
+			w.dragSpan = w.editor.Selection()
 		default:
-			w.editor.SetSelection(input.RangeAt(off))
+			if ev.Mods.Has(input.ModShift) {
+				// Shift+单击：从锚点扩展到点击处（成熟编辑器语义）。
+				w.editor.ExtendTo(off)
+			} else {
+				w.editor.SetSelection(input.RangeAt(off))
+			}
 			w.dragSel = true
 		}
 	}
@@ -983,6 +1066,164 @@ func (w *TextArea) onPointer(ev *input.PointerEvent) bool {
 	}
 	return true
 }
+
+// dragUpdate 处理拖选移动：视口内直接扩展；越界时步进滚动并投影到视口边缘。
+func (w *TextArea) dragUpdate() {
+	x, y := w.dragPos.X-w.padX, w.dragPos.Y-w.padY
+	if x < 0 || x > w.innerW || y < 0 || y > w.innerH {
+		w.dragScrollStep()
+		w.ensureDragScroll()
+		return
+	}
+	w.stopDragScroll()
+	w.extendDragTo(w.offsetAt(w.dragPos))
+}
+
+// dragScrollStep 拖选自动滚动一步（纵向一行 / 横向 taDragStepH），
+// 并把选区焦点投影到视口边缘（指针越界的距离不放大跳变）。
+// 指针停在边缘外时由重复定时器调用同一入口（真实宿主帧泵）。
+func (w *TextArea) dragScrollStep() {
+	x, y := w.dragPos.X-w.padX, w.dragPos.Y-w.padY
+	if y < 0 {
+		w.scrollPx -= w.lineH
+	} else if y > w.innerH {
+		w.scrollPx += w.lineH
+	}
+	if x < 0 {
+		w.hOff -= taDragStepH
+	} else if x > w.innerW {
+		w.hOff += taDragStepH
+	}
+	maxV := float32(w.editor.LineCount())*w.lineH - w.innerH
+	if maxV < 0 {
+		maxV = 0
+	}
+	if w.scrollPx < 0 {
+		w.scrollPx = 0
+	}
+	if w.scrollPx > maxV {
+		w.scrollPx = maxV
+	}
+	w.clampH()
+	ex, ey := w.dragPos.X, w.dragPos.Y
+	if ex < w.padX {
+		ex = w.padX
+	}
+	if ex > w.padX+w.innerW {
+		ex = w.padX + w.innerW
+	}
+	if ey < w.padY {
+		ey = w.padY
+	}
+	if ey > w.padY+w.innerH {
+		ey = w.padY + w.innerH
+	}
+	wantPx, wantH := w.scrollPx, w.hOff
+	w.extendDragTo(w.offsetAt(geom.Pt(ex, ey)))
+	// 扩展触发 refresh（含插入符跟随），恢复步进偏移再按新偏移重画：
+	// 自动滚动的量由指针/步进决定，不能被"滚入插入符"二次放大。
+	w.scrollPx, w.hOff = wantPx, wantH
+	w.paintLines(false)
+	if w.reqFrame != nil {
+		w.reqFrame()
+	}
+}
+
+// extendDragTo 按拖选粒度（字符/词/行）把焦点扩展到 off。
+//
+// 词/行拖选以按下时选中的词/行为"初始段"：向两侧拖动时稳定端固定在初始段
+// 的远侧（反向拖不会丢掉初始词/行，成熟编辑器语义）。
+func (w *TextArea) extendDragTo(off int32) {
+	switch w.dragMode {
+	case taDragWord:
+		wr := taWordRangeAt(w.editor, off)
+		if off < w.dragSpan.Start {
+			w.editor.SetSelection(input.RangeAt(w.dragSpan.End))
+			w.editor.ExtendTo(wr.Start)
+		} else {
+			w.editor.SetSelection(input.RangeAt(w.dragSpan.Start))
+			w.editor.ExtendTo(wr.End)
+		}
+	case taDragLine:
+		line := w.editor.LineOf(off)
+		if line < w.editor.LineOf(w.dragSpan.Start) {
+			w.editor.SetSelection(input.RangeAt(w.dragSpan.End))
+			w.editor.ExtendTo(w.editor.LineStart(line))
+		} else {
+			w.editor.SetSelection(input.RangeAt(w.dragSpan.Start))
+			w.editor.ExtendTo(w.editor.LineEnd(line))
+		}
+	default:
+		w.editor.ExtendTo(off)
+	}
+}
+
+// ensureDragScroll 启动"指针停在视口外"的重复步进（仅真实宿主：headless
+// 无帧泵时由移动事件驱动，保持确定性）。
+func (w *TextArea) ensureDragScroll() {
+	if w.reqFrame == nil || w.dragTimer != nil {
+		return
+	}
+	d := w.dragRepeat
+	if d <= 0 {
+		d = 50 * time.Millisecond
+	}
+	w.dragTimer = time.AfterFunc(d, w.dragScrollTick)
+}
+
+// dragScrollTick 是重复步进的定时入口（测试可直接调用以驱动停留语义）。
+func (w *TextArea) dragScrollTick() {
+	w.dragTimer = nil
+	if !w.dragSel {
+		return
+	}
+	x, y := w.dragPos.X-w.padX, w.dragPos.Y-w.padY
+	if x >= 0 && x <= w.innerW && y >= 0 && y <= w.innerH {
+		return
+	}
+	w.dragScrollStep()
+	w.ensureDragScroll()
+}
+
+func (w *TextArea) stopDragScroll() {
+	if w.dragTimer != nil {
+		w.dragTimer.Stop()
+		w.dragTimer = nil
+	}
+}
+
+// taWordRangeAt 返回 pos 所在"词"的区间，语义与 input.TextEditor.SelectWordAt
+// 一致：连续空白/连续非空白各算一段，词不跨行。
+func taWordRangeAt(e *input.TextEditor, pos int32) input.TextRange {
+	line := e.LineOf(pos)
+	ls := e.LineStart(line)
+	runes := []rune(e.LineText(line))
+	n := int32(len(runes))
+	if n == 0 {
+		return input.RangeAt(ls)
+	}
+	if pos >= e.Len() {
+		pos = e.Len() - 1
+	}
+	c := pos - ls
+	if c < 0 {
+		c = 0
+	}
+	if c >= n {
+		c = n - 1
+	}
+	space := taWordSpace(runes[c])
+	start, end := c, c+1
+	for start > 0 && taWordSpace(runes[start-1]) == space {
+		start--
+	}
+	for end < n && taWordSpace(runes[end]) == space {
+		end++
+	}
+	return input.RangeOf(ls+start, ls+end)
+}
+
+func taWordSpace(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' }
 
 // offsetAt 把控件局部坐标换算成文档 rune 偏移（行 = y/lineH，列 = 前缀宽）。
 func (w *TextArea) offsetAt(p geom.Point) int32 {
@@ -1054,19 +1295,42 @@ func (w *TextArea) navKey(ev *input.KeyEvent) bool {
 		col := int32(caretFromX(txt, goalX, w.font))
 		moveTo(w.editor.LineStart(target) + col)
 	}
+	// 纵向移动：连续移动沿用目标列（短行夹到行尾后，再回到长行不漂移）；
+	// 当前位置与上次纵向落点不一致说明光标被其他操作挪过，按当前列重取。
+	vertical := func(target int32) {
+		goalX := colX
+		if w.hasGoal && w.goalOff == cur {
+			goalX = w.xGoal
+		}
+		moveLine(target, goalX)
+		w.xGoal, w.goalOff, w.hasGoal = goalX, w.editor.FocusPosition(), true
+	}
+	// 有选区时普通 ↑/↓ 先折叠（左/上折起点，右/下折终点），不额外跨行。
+	if !shift {
+		if sel := w.editor.Selection(); !sel.IsEmpty() && !ctrl {
+			switch ev.Code {
+			case input.CodeUp:
+				moveTo(sel.Start)
+				return true
+			case input.CodeDown:
+				moveTo(sel.End)
+				return true
+			}
+		}
+	}
 
 	switch ev.Code {
 	case input.CodeUp:
-		moveLine(line-1, colX)
+		vertical(line - 1)
 		return true
 	case input.CodeDown:
-		moveLine(line+1, colX)
+		vertical(line + 1)
 		return true
 	case input.CodePageUp:
-		moveLine(line-w.rowsVisible, colX)
+		vertical(line - w.rowsVisible)
 		return true
 	case input.CodePageDown:
-		moveLine(line+w.rowsVisible, colX)
+		vertical(line + w.rowsVisible)
 		return true
 	case input.CodeHome:
 		if ctrl {

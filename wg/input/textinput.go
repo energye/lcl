@@ -508,6 +508,9 @@ func (e *TextEditor) SetValue(v EditingValue) {
 	e.undo = e.undo[:0]
 	e.redo = e.redo[:0]
 	e.anchor, e.focus = e.sel.End, e.sel.End
+	// 整篇替换同样属于文本变更：控件内部钩子（行度量缓存失效等）必须
+	// 被触发；此路径直接重建缓冲，不经过 invalidate()。
+	e.textChanged = true
 	e.changed()
 }
 
@@ -877,6 +880,46 @@ func (e *TextEditor) deleteSpan(delta int32) {
 	selB, compB := e.sel, e.comp
 	e.noteEdit(s, del, nil)
 	e.buf.Delete(s, s+1)
+	e.sel = RangeAt(s)
+	e.anchor, e.focus = s, s
+	e.comp = TextRange{}
+	e.clauses = nil
+	e.session = compSession{}
+	e.stats.Deletes++
+	e.pushEntry(editEntry{start: s, delF: del, delB: del,
+		selF: e.sel, compF: e.comp, selB: selB, compB: compB})
+	e.invalidate()
+	e.changed()
+}
+
+// deleteWordSpan 按词删除（Ctrl+Backspace/Delete）：dir=-1 删光标前一词，
+// +1 删光标后一词。词边界与 Ctrl+←/→ 一致（连续非空白=一词）；有选区时
+// 只删选区；行首/行尾退化为相邻换行合并（与普通退格/删除一致）。
+// 一次调用 = 一条撤销项。
+func (e *TextEditor) deleteWordSpan(dir int32) {
+	if e.ReadOnly || e.imeOwned() {
+		return
+	}
+	if !e.sel.IsEmpty() {
+		e.replaceSelection("")
+		return
+	}
+	c := e.sel.End
+	lineStart, runes := e.lineRunesAt(c)
+	rel := c - lineStart
+	b := wordBoundary(runes, rel, dir)
+	if b == rel {
+		e.deleteSpan(dir)
+		return
+	}
+	s, t := lineStart+b, c
+	if dir > 0 {
+		s, t = c, lineStart+b
+	}
+	del := []rune(e.buf.Slice(s, t))
+	selB, compB := e.sel, e.comp
+	e.noteEdit(s, del, nil)
+	e.buf.Delete(s, t)
 	e.sel = RangeAt(s)
 	e.anchor, e.focus = s, s
 	e.comp = TextRange{}

@@ -104,9 +104,17 @@ func (h *TextKeyHandler) Handle(ev *KeyEvent) bool {
 
 	switch ev.Code {
 	case CodeBackspace:
+		if ev.Mods.Has(ModControl) {
+			h.editor.deleteWordSpan(-1)
+			return true
+		}
 		h.editor.DeleteBackward()
 		return true
 	case CodeDelete:
+		if ev.Mods.Has(ModControl) {
+			h.editor.deleteWordSpan(1)
+			return true
+		}
 		h.editor.DeleteForward()
 		return true
 	case CodeLeft:
@@ -152,6 +160,8 @@ func (h *TextKeyHandler) Handle(ev *KeyEvent) bool {
 }
 
 // move 处理 ←/→：Shift 扩展选择、Ctrl 按词、否则逐 rune。
+// 有选区时普通方向键只折叠：左折起点、右折终点（成熟编辑器语义），
+// 不能从 sel.End 再加减一（会越过终点或落进选区内部）。
 func (h *TextKeyHandler) move(ev *KeyEvent, dir int32) {
 	shift := ev.Mods.Has(ModShift)
 	ctrl := ev.Mods.Has(ModControl)
@@ -163,6 +173,14 @@ func (h *TextKeyHandler) move(ev *KeyEvent, dir int32) {
 	case ctrl:
 		h.editor.SetSelection(RangeAt(wordBoundary([]rune(h.editor.Value().Text), h.editor.Value().Cursor(), dir)))
 	default:
+		if sel := h.editor.Selection(); !sel.IsEmpty() {
+			if dir < 0 {
+				h.editor.SetSelection(RangeAt(sel.Start))
+			} else {
+				h.editor.SetSelection(RangeAt(sel.End))
+			}
+			return
+		}
 		h.editor.MoveCursor(dir)
 	}
 }
