@@ -454,7 +454,9 @@ func (e *TextEditor) Undo() bool {
 	e.noteEdit(en.start, en.insF, en.delB)
 	e.buf.Delete(en.start, en.start+int32(len(en.insF)))
 	e.buf.Insert(en.start, en.delB)
-	e.sel, e.comp = en.selB, en.compB
+	// 选区/组合按恢复后的长度收口（组合重定位等历史条目的端点可能超出）。
+	n := e.buf.Len()
+	e.sel, e.comp = en.selB.Clamp(n), en.compB.Clamp(n)
 	e.clauses = nil
 	e.session = compSession{}
 	e.anchor, e.focus = e.sel.End, e.sel.End
@@ -479,7 +481,8 @@ func (e *TextEditor) Redo() bool {
 	e.noteEdit(en.start, en.delF, en.insF)
 	e.buf.Delete(en.start, en.start+int32(len(en.delF)))
 	e.buf.Insert(en.start, en.insF)
-	e.sel, e.comp = en.selF, en.compF
+	n := e.buf.Len()
+	e.sel, e.comp = en.selF.Clamp(n), en.compF.Clamp(n)
 	e.clauses = nil
 	e.session = compSession{}
 	e.anchor, e.focus = e.sel.End, e.sel.End
@@ -831,25 +834,38 @@ func (e *TextEditor) insertText(s string) bool {
 }
 
 // filter 过滤不可输入的字符。
+//
+// 换行归一：`\r\n` 折叠为单个 `\n`，单独的 `\r`/`\n` 也都归一为 `\n`
+// （Windows 剪贴板/IME 常带 CRLF；逐字符各写一个 `\n` 会让粘贴多出空行）。
 func (e *TextEditor) filter(s string) string {
 	var b strings.Builder
+	cr := false
 	for _, r := range s {
-		switch {
-		case r == '\n' || r == '\r':
-			if !e.multiline {
-				continue
+		if r == '\r' {
+			if e.multiline {
+				b.WriteRune('\n') // WM_CHAR 的 Enter 是 '\r'
 			}
-			b.WriteRune('\n') // 统一成 '\n'（WM_CHAR 的 Enter 是 '\r'）
-		case r == '\t':
-			if !e.multiline {
-				continue
-			}
-			b.WriteRune(r)
-		case unicode.IsControl(r):
+			cr = true
 			continue
-		default:
-			b.WriteRune(r)
 		}
+		if r == '\n' {
+			if e.multiline && !cr {
+				b.WriteRune('\n')
+			}
+			cr = false
+			continue
+		}
+		cr = false
+		if r == '\t' {
+			if e.multiline {
+				b.WriteRune(r)
+			}
+			continue
+		}
+		if unicode.IsControl(r) {
+			continue
+		}
+		b.WriteRune(r)
 	}
 	return b.String()
 }
@@ -987,11 +1003,28 @@ func (e *TextEditor) setComposingRegion(start, end int32, text string, clauses [
 	// 组合串要替换的是"上一次的组合区间"，与传入区间合并：
 	// 有些 IME 只给当前词的范围，链式输入时旧组合串会残留。
 	if old := e.comp; !old.IsEmpty() && old.Clamp(total) != r {
+		old = old.Clamp(total)
 		if old.Start < r.Start {
 			r.Start = old.Start
 		}
 		if old.End > r.End {
 			r.End = old.End
+		}
+		// 组合区间迁移/扩张（TSF 允许重定位组合）：合并后新覆盖的间隙仍是
+		// 原文，按文档顺序并入会话撤销基线。否则提交撤销只还原最初区间，
+		// 被合并掉的文字永久丢失、sel0 还可能落在恢复后的文本之外
+		// （T9 FuzzTextArea 实证：FocusPosition 越界 + 丢字）。
+		if e.session.on {
+			var removed []rune
+			if r.Start < old.Start {
+				removed = append(removed, []rune(e.buf.Slice(r.Start, old.Start))...)
+			}
+			removed = append(removed, e.session.removed...)
+			if r.End > old.End {
+				removed = append(removed, []rune(e.buf.Slice(old.End, r.End))...)
+			}
+			e.session.removed = removed
+			e.session.start = r.Start
 		}
 	}
 

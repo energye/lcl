@@ -892,6 +892,36 @@ func (n *Node) AnyDirty() Dirty {
 	return d
 }
 
+// PaintBoundsInRoot 返回节点的**绘制**包围盒：在 bounds 基础上外扩阴影
+// （Dx/Dy/Spread/Blur）。阴影画在节点边界之外，脏区若只按 bounds 算会
+// 漏掉外扩像素——局部重绘/blit 帧里表现为"焦点光晕只在全量帧出现"、
+// 边缘残留旧像素。
+func (n *Node) PaintBoundsInRoot() geom.Rect {
+	r := n.BoundsInRoot()
+	if n.box == nil || n.box.Shadow == nil {
+		return r
+	}
+	sh := n.box.Shadow
+	pad := sh.Spread
+	if sh.Blur > 0 {
+		pad += sh.Blur
+	}
+	dx, dy := sh.Dx, sh.Dy
+	if dx < 0 {
+		dx = -dx
+	}
+	if dy < 0 {
+		dy = -dy
+	}
+	if pad <= 0 && dx == 0 && dy == 0 {
+		return r
+	}
+	return geom.Rect{
+		Min: geom.Pt(r.Min.X-pad-dx, r.Min.Y-pad-dy),
+		Max: geom.Pt(r.Max.X+pad+dx, r.Max.Y+pad+dy),
+	}
+}
+
 // DirtyRect 返回脏节点在根空间的包围盒并集（无脏时为零矩形）。
 //
 // 用途：把"哪些节点变了"换算成"要重画哪块像素"。没有它就只能整屏重画，
@@ -918,7 +948,7 @@ func (n *Node) DirtyRect() geom.Rect {
 	var walk func(*Node)
 	walk = func(x *Node) {
 		if x.selfDirty {
-			union(x.BoundsInRoot())
+			union(x.PaintBoundsInRoot())
 		}
 		for _, dr := range x.damageRects {
 			union(dr)

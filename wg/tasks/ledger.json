@@ -218,7 +218,7 @@
   {
     "taskId": "textarea-test-coverage",
     "component": "TextArea",
-    "state": "NEW",
-    "updatedAt": "2026-12-05T18:17:58.2004412+08:00"
+    "state": "CLOSED",
+    "updatedAt": "2026-12-05T22:44:06.6244916+08:00"
   }
 ]

@@ -3,7 +3,7 @@
   "id": "textarea-test-coverage",
   "title": "TextArea 自绘多行输入测试全覆盖",
   "component": "TextArea",
-  "state": "NEW",
+  "state": "CLOSED",
   "source": {
     "type": "plan"
   },
@@ -19,8 +19,15 @@
   "specs": [
     "wg/examples/textarea/spec.json"
   ],
-  "probes": null,
-  "evidence": {},
+  "probes": [
+    "textarea-damage-shadow"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/textarea-test-coverage/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-de8e0e7fa84a825e3f6e496097d33d8eebba6ced.json",
+    "verifiedTree": "dd052157a88657197a3292bd92497c2874521718"
+  },
   "createdAt": "2026-12-05T18:17:58.0845099+08:00",
-  "updatedAt": "2026-12-05T18:17:58.0851093+08:00"
+  "updatedAt": "2026-12-05T22:44:06.620171+08:00",
+  "closedAt": "2026-12-05T22:44:06.620171+08:00"
 }

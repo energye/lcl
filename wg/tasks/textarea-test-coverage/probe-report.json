@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "textarea-test-coverage",
+  "treeHash": "dd052157a88657197a3292bd92497c2874521718",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "textarea-damage-shadow",
+      "status": "PASS",
+      "durationMs": 7948,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\textarea-test-coverage\\logs\\dd052157a88657197a3292bd92497c2874521718\\probe_textarea-damage-shadow.log"
+    }
+  ]
+}

@@ -3,6 +3,7 @@ package widgets
 import (
 	"math"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/energye/lcl/wg/geom"
@@ -54,8 +55,10 @@ type TextArea struct {
 
 	scrollLine int32   // 顶部可见行（= scrollPx/行高 派生，驱动虚拟化池）
 	scrollPx   float32 // 视口纵向偏移（整像素；blit/量化契约）
+	wheelAcc   float32 // 亚半步滚轮余量（高精度 delta 累积，GAP-WHEEL-HIPREC）
 	hOff       float32
 	maxLineW   float32
+	hover      bool
 	dragSel    bool
 	dragMode   taDragMode
 	dragSpan   input.TextRange // 双击/三击按下时选中的初始词/行（拖动扩展的稳定端）
@@ -144,6 +147,27 @@ const (
 // taDragStepH 是水平自动滚动每步的像素量（DIP）。
 const taDragStepH = 24
 
+// taTabSize 是制表位宽度（空格数）。与 CSS tab-size/Chromium textarea
+// 默认 8 一致：模型保留 `\t`，排版/命中按"空格列"量化到下一个制表位。
+const taTabSize = 8
+
+// taSpaceAdvance 返回字体的空格 advance（制表位的基本单位）。
+func taSpaceAdvance(f text.Font) float32 { return text.Measure(" ", f).W }
+
+// taTabSpaces 返回 x（DIP，行首起算）处 `\t` 展开成的空格数：
+// 到下一个制表位（taTabSize 的整数倍空格列）。
+func taTabSpaces(space, x float32) int {
+	if space <= 0 {
+		return 1
+	}
+	col := int(math.Round(float64(x / space)))
+	n := taTabSize - col%taTabSize
+	if n <= 0 {
+		n = taTabSize
+	}
+	return n
+}
+
 // NewTextArea 创建多行输入（placeholder 可空）。
 func NewTextArea(placeholder string) *TextArea {
 	return &TextArea{Placeholder: placeholder, Width: 480, Height: 160}
@@ -199,6 +223,15 @@ func (w *TextArea) onLiteEdited() {
 // Build 实现 ui.Widget。
 func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 	w.ensureEditor()
+	if w.ReadOnly {
+		// 运行时切只读：先结束组合与 IME（CancelComposing 在只读置位后
+		// 会被拒绝），再置位拒绝后续编辑。
+		w.editor.ReadOnly = false
+		w.editor.CancelComposing()
+		if w.tiConnect != nil {
+			w.tiConnect.Blur(input.TextInputClientOf(w.editor))
+		}
+	}
 	w.editor.ReadOnly = w.ReadOnly
 	w.editor.MaxLen = int32(w.MaxLength)
 	// Value 是**初值/受控输入**：只在首次 Build 应用；编辑后以编辑器为事实源。
@@ -309,6 +342,7 @@ func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 	w.th = th
 	w.tiConnect = ctx.TextInput
 	w.menuCtx = ctx
+	w.applyChrome()
 	w.paintLines(true)
 	if w.reqFrame != nil {
 		w.reqFrame()
@@ -330,10 +364,51 @@ func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 		Key:     w.onKey,
 		Wheel:   w.onWheel,
 		Focus:   w.onFocus,
-		Enter:   func(*input.PointerEvent) {},
-		Leave:   func(*input.PointerEvent) {},
+		Enter: func(*input.PointerEvent) {
+			if !w.Disabled && !w.hover {
+				w.hover = true
+				w.applyChrome()
+			}
+		},
+		Leave: func(*input.PointerEvent) {
+			if w.hover {
+				w.hover = false
+				w.applyChrome()
+			}
+		},
 	}, true)
+	if w.Disabled && w.focusParent != nil {
+		// 运行时切禁用：清理焦点/IME（组合随失焦取消；处理器已重新 attach，
+		// FocusOut 会走新树）。
+		w.focusParent.Blur()
+	}
 	return root
+}
+
+// applyChrome 应用背景/边框的交互态（与 Input 同款 antd 语义：悬停主色亮、
+// 焦点主色 + 2px 主色 10% 光晕、禁用禁用底）。只改绘制，不触发重排。
+func (w *TextArea) applyChrome() {
+	if w.bg == nil || w.th == nil {
+		return
+	}
+	th := w.th
+	border, fill := th.Color.Border, th.Color.Surface
+	focused := w.focus != nil && w.focus.Focused()
+	if w.Disabled {
+		fill = th.Color.SurfaceDisabled
+	} else if focused {
+		border = th.Color.Primary
+	} else if w.hover {
+		border = th.Color.PrimaryHover
+	}
+	spec := scene.BoxSpec{Fill: scene.Solid(fill), Border: scene.Stroke(border, 1), Radius: 4}
+	if focused && !w.Disabled {
+		// antd 焦点光晕 `0 0 0 2px` 主色 10%：零模糊 + 2px spread 硬阴影
+		// （与 Input 同款；模糊阴影会开滤镜层，组合期每键重卷积）。
+		spec.Shadow = &scene.ShadowSpec{Dx: 0, Dy: 0, Spread: 2, Color: geom.RGBAa(22, 119, 255, 26)}
+	}
+	w.bg.SetBox(spec)
+	w.bg.MarkNeedsPaint()
 }
 
 // refresh 是编辑后的原地刷新入口（挂到 editor.OnChanged）。
@@ -362,13 +437,18 @@ func (w *TextArea) ensureLineNode(line int32) *scene.Node {
 }
 
 // pruneCache 批量裁剪远离视口的行缓存（结构脏只发生在裁剪/大跳帧）。
+//
+// 双向裁剪：只裁视口上方会让"先深到底、再逐步回顶"留下的下方旧行
+// 无限堆积（顶底/深浅往返后缓存失控——GAP-CACHE-JUMP）；下方同样保留
+// taKeepAbove 的余量，回滚滚动仍命中纯滚动 blit。
 func (w *TextArea) pruneCache() {
 	if len(w.nodes) <= taCacheLimit {
 		return
 	}
 	lo := w.scrollLine - taKeepAbove
+	hi := w.scrollLine + w.rowsVisible + taKeepAbove
 	for line, n := range w.nodes {
-		if line < lo {
+		if line < lo || line > hi {
 			w.content.Remove(n)
 			delete(w.nodes, line)
 			delete(w.nSel, line)
@@ -397,8 +477,14 @@ func (w *TextArea) hLine(line int32) ([]rune, []float32) {
 	}
 	rs := []rune(w.editor.LineText(line))
 	adv := text.RunAdvances(rs, w.font)
+	space := taSpaceAdvance(w.font)
 	cum := make([]float32, len(rs)+1)
 	for i, a := range adv {
+		// 字形层 `\t` 无 advance（零宽）；按空格列展开到下一个制表位，
+		// 与 displayWindow 的视觉展开逐空格等宽（命中/插入符/选区共用一套坐标）。
+		if rs[i] == '\t' && space > 0 {
+			a = float32(taTabSpaces(space, cum[i])) * space
+		}
 		cum[i+1] = cum[i] + a
 	}
 	w.hRunes[line] = rs
@@ -407,6 +493,65 @@ func (w *TextArea) hLine(line int32) ([]rune, []float32) {
 		w.maxLineW = cum[len(rs)]
 	}
 	return rs, cum
+}
+
+// displayWindow 把模型窗口 [start,end) 展开为可排版字符串：`\t` 按制表位
+// 展开为空格（与 hLine 的逐字累计同宽），并返回"模型窗口索引→显示 rune
+// 索引"的映射（长度 = 窗口 rune 数+1，选区/组合/分段按映射换到显示坐标）。
+func (w *TextArea) displayWindow(rs []rune, cum []float32, start, end int32) (string, []int32) {
+	n := end - start
+	disp := make([]int32, n+1)
+	hasTab := false
+	for i := start; i < end; i++ {
+		if rs[i] == '\t' {
+			hasTab = true
+			break
+		}
+	}
+	if !hasTab {
+		for i := int32(0); i <= n; i++ {
+			disp[i] = i
+		}
+		return string(rs[start:end]), disp
+	}
+	space := taSpaceAdvance(w.font)
+	var b strings.Builder
+	b.Grow(int(n))
+	var d int32
+	for i := start; i < end; i++ {
+		disp[i-start] = d
+		if rs[i] == '\t' {
+			k := int32(taTabSpaces(space, cum[i]))
+			for j := int32(0); j < k; j++ {
+				b.WriteByte(' ')
+			}
+			d += k
+		} else {
+			b.WriteRune(rs[i])
+			d++
+		}
+	}
+	disp[n] = d
+	return b.String(), disp
+}
+
+// caretColAtX 把行内像素 x（行内绝对坐标）换算为最近的 rune 列，
+// 用行前缀累计宽（与排版/命中同源，`\t` 制表位也一致）。
+func (w *TextArea) caretColAtX(line int32, x float32) int32 {
+	_, cum := w.hLine(line)
+	n := len(cum) - 1
+	if x <= 0 {
+		return 0
+	}
+	if x >= cum[n] {
+		return int32(n)
+	}
+	for i := 1; i <= n; i++ {
+		if x < (cum[i-1]+cum[i])/2 {
+			return int32(i - 1)
+		}
+	}
+	return int32(n)
 }
 
 // invalidateH 在编辑后失效受影响行的水平度量缓存。
@@ -687,6 +832,10 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 	selC := sel.Clamp(length)
 	compC := comp.Clamp(length)
 	selColor := th.Color.Primary.WithAlpha(0x40)
+	textColor := th.Color.Text
+	if w.Disabled {
+		textColor = th.Color.BorderStrong // antd 禁用文字色 rgba(0,0,0,.25)
+	}
 	placeholder := total == 1 && length == 0 && w.Placeholder != ""
 
 	sub := func(r input.TextRange, ls, le int32) (int32, int32) {
@@ -822,16 +971,25 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 			node.SetVisible(true)
 			continue
 		}
-		src := string(rs[start:end])
+		src, disp := w.displayWindow(rs, cum, int32(start), int32(end))
 		var lay *text.Layout
 		if prev := node.Text(); prev != nil && prev.Src == src && prev.Layout != nil {
 			lay = prev.Layout // Src 未变（仅选区/组合/分段变）：复用排版
 		} else {
 			lay = text.LayoutText(src, w.font, text.Options{})
 		}
-		node.SetTextPaint(scene.TextSpec{Src: src, Layout: lay, Color: th.Color.Text, SelectionColor: selColor,
-			SelStart: news, SelEnd: newe, ComposingStart: cs, ComposingEnd: ce,
-			ComposingClauses: lc})
+		var lcDisp []scene.TextClause
+		if len(lc) > 0 {
+			lcDisp = make([]scene.TextClause, 0, len(lc))
+			for _, cl := range lc {
+				lcDisp = append(lcDisp, scene.TextClause{
+					Start: disp[cl.Start], End: disp[cl.End], Kind: cl.Kind,
+				})
+			}
+		}
+		node.SetTextPaint(scene.TextSpec{Src: src, Layout: lay, Color: textColor, SelectionColor: selColor,
+			SelStart: disp[news], SelEnd: disp[newe], ComposingStart: disp[cs], ComposingEnd: disp[ce],
+			ComposingClauses: lcDisp})
 		node.SetVisible(true)
 		w.winSpan[line] = span
 		w.nSel[line], w.nComp[line] = selR, compR
@@ -949,6 +1107,7 @@ func (w *TextArea) onFocus(ev *input.FocusEvent) bool {
 	if w.Disabled {
 		return false
 	}
+	w.applyChrome()
 	if ev.Kind == input.FocusIn {
 		if w.tiConnect != nil && !w.ReadOnly {
 			w.tiConnect.Focus(input.TextInputClientOf(w.editor), textinput.InputMultiline)
@@ -960,6 +1119,9 @@ func (w *TextArea) onFocus(ev *input.FocusEvent) bool {
 		if w.imeReporter != nil {
 			w.imeReporter(w, nil, geom.Rect{})
 		}
+		// D5：失焦把编辑结果同步回 Value——未订阅 OnChanged 时 Value 也
+		// 保持可控（编辑中以 Editor 为事实源，失焦收口）。
+		w.Value = w.editor.Value().Text
 	}
 	w.refresh()
 	return true
@@ -978,15 +1140,20 @@ func (w *TextArea) onWheel(ev *input.WheelEvent) bool {
 		w.moveH(ev.Delta.Y)
 		return true
 	}
-	steps := int32(math.Round(float64(ev.Delta.Y / w.lineH)))
-	if steps == 0 {
-		if ev.Delta.Y > 0 {
-			steps = 3
-		} else if ev.Delta.Y < 0 {
-			steps = -3
+	// 滚轮是像素量：整格（≥ 半行）按行取整并清空亚半步余量；亚半步
+	// delta（触控板/高精度滚轮）累积到半步再步进一行，不再强制放大成
+	// ±3 行（GAP-WHEEL-HIPREC）。
+	if math.Abs(float64(ev.Delta.Y)) >= float64(w.lineH)/2 {
+		steps := int32(math.Round(float64(ev.Delta.Y / w.lineH)))
+		w.wheelAcc = 0
+		w.scrollPx += float32(steps) * w.lineH
+	} else {
+		w.wheelAcc += ev.Delta.Y
+		if steps := int32(math.Round(float64(w.wheelAcc / w.lineH))); steps != 0 {
+			w.wheelAcc -= float32(steps) * w.lineH
+			w.scrollPx += float32(steps) * w.lineH
 		}
 	}
-	w.scrollPx += float32(steps) * w.lineH
 	w.paintLines(false)
 	if w.reqFrame != nil {
 		w.reqFrame()
@@ -1271,8 +1438,15 @@ func (w *TextArea) navKey(ev *input.KeyEvent) bool {
 	cur := w.editor.FocusPosition()
 	line := w.editor.LineOf(cur)
 	lineStart := w.editor.LineStart(line)
-	lineTxt := w.editor.LineText(line)
-	colX := textWidth(lineTxt, int(cur-lineStart), w.font)
+	_, cumLine := w.hLine(line)
+	ci := int(cur - lineStart)
+	if ci < 0 {
+		ci = 0
+	}
+	if ci > len(cumLine)-1 {
+		ci = len(cumLine) - 1
+	}
+	colX := cumLine[ci]
 	shift := ev.Mods.Has(input.ModShift)
 	ctrl := ev.Mods.Has(input.ModControl)
 
@@ -1291,8 +1465,7 @@ func (w *TextArea) navKey(ev *input.KeyEvent) bool {
 		if target > n-1 {
 			target = n - 1
 		}
-		txt := w.editor.LineText(target)
-		col := int32(caretFromX(txt, goalX, w.font))
+		col := w.caretColAtX(target, goalX)
 		moveTo(w.editor.LineStart(target) + col)
 	}
 	// 纵向移动：连续移动沿用目标列（短行夹到行尾后，再回到长行不漂移）；

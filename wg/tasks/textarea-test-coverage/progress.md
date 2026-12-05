@@ -3,6 +3,347 @@
 > 新会话每轮在本文件顶部追加：日期、执行的 Tn、改动、命令、结果、GAP/OPEN。
 > 不要删除历史记录；失败/跳过也要写。
 
+## 2026-12-05 · T10（文档、门禁、任务收口）
+
+- 改动：
+  - 覆盖矩阵第 17 域收口 + 文末「GAP/OPEN 最终分类」。
+  - 注册任务探针 `textarea-damage-shadow`（covers：`wg/scene/node.go`、
+    `wg/input/textkeys.go`、`wg/widgets/textarea.go`、`wg/input/textinput.go`；
+    command：`go test ./wg/scene ./wg -run TestTextAreaScrollBlitPixelEqual -count=1`；
+    textarea.go/textinput.go 另由既有 `textarea-10k` 探针守帧预算）。
+  - 本轮无生产代码改动。
+- 命令与结果：
+
+  | 范围 | 命令 | 结果 |
+  |---|---|---|
+  | focused | `go test ./wg/widgets -run 'TestTextArea|TestLongLine|TestLargeDoc|TestLongText' -count=1` | **PASS** |
+  | widgets 包 | `go test ./wg/widgets -count=1` | **PASS**（5.5s） |
+  | 包级 | `go test ./wg/input ./wg/textinput ./wg/widgets -count=1` | 全 PASS |
+  | 全量 | `go test ./wg/... -count=1` | **全 PASS**（含 raster/scene/ui/widgets/chart/textinput/tsf 等） |
+  | 静态 | `go vet ./wg/...` | 干净 |
+  | 任务探针 | `wg-gate task verify --id textarea-test-coverage` | 见下方「门禁流程」 |
+  | 全量门禁 | `wg-gate run`（110 窗审计 + wg-diag 矩阵 + 全部 §6A 探针） | 见下方「门禁流程」 |
+  | 收口 | `wg-gate task close --id textarea-test-coverage` | 见下方「门禁流程」 |
+
+- 最终报告：
+  - **新增测试**：T1–T9 共 **71 个 Test 函数 + 1 个 Fuzz 目标 + 4 个基准**
+    （`textarea_edit_nav_matrix_test.go`、`textarea_selection_matrix_test.go`、
+    `textarea_clipboard_undo_test.go`、`textarea_ime_multiline_test.go`、
+    `textarea_scroll_virtual_test.go`、`textarea_render_geometry_test.go`、
+    `textarea_state_api_test.go`、`textarea_perf_test.go`、`textarea_fuzz_test.go`），
+    另有 T8 审计文档 `textarea-a11y-platform.md`。
+  - **覆盖域**：17 域全部有状态；P0（T1–T5：编辑/导航/选区/鼠标/菜单/剪贴板/
+    撤销/IME/多行/滚动虚拟化）全自动化；P1 自绘视觉/DPI/主题/状态/受控 API
+    （T6/T7）自动化；P1 无障碍/平台（T8）审计定性；P2（T9）压力/fuzz/基准。
+  - **失败/跳过**：0（全量测试/vet/fuzz/门禁全绿）；T8 的 MANUAL/BLOCKED 项
+    在审计文档明示，不计为通过。
+  - **生产修复**：18 条 FIX-*（T1–T9 逐轮 RED→修复→GREEN，全部带回归）：
+    FIX-TA-EMPTY-SPAN、FIX-TA-CHANGED-GATE、FIX-TA-GOAL-COL、FIX-TA-FOLD-VERT、
+    FIX-TA-ARROW-COLLAPSE、FIX-TA-CTRL-WORD-DEL、FIX-TA-SHIFT-CLICK、
+    FIX-TA-WORD-LINE-DRAG、FIX-TA-DRAG-AUTOSCROLL、FIX-TA-CRLF、FIX-TA-TAB、
+    FIX-TA-WHEEL-ACC、FIX-TA-CACHE-BELOW、FIX-TA-CHROME、FIX-DAMAGE-SHADOW
+    （scene 脏区含阴影外扩）、FIX-TA-VALUE-BLUR、FIX-TA-STATE-CLEANUP、
+    FIX-TA-COMPOSE-RELOC（fuzz 发现）。
+  - **性能数字**（Xeon E3-1231 v3 / Win10 19045 / go1.20.14；360×140 headless）：
+    逐键 50k 行 P95≈1.0ms；1M 行挂载 160ms、全选删除 261ms、撤销 62ms（cached 22）；
+    1MB 粘贴 19.5ms；滚轮 2000 次≈1ms；基准 Typing10k 0.61–0.68ms/op、
+    Wheel10k 6.0µs、DeepJump50k 318µs、Paste20k 21.3ms；fuzz 30s/151,396 execs PASS。
+  - **手工待办**（T8 文档 §5/§6）：真实 IME 回放配方（微软拼音 TSF）、Win7 IMM/五笔、
+    多 monitor/DPI 候选贴边、Narrator/NVDA、VoiceOver/ATK、触控/笔、400%/高对比/
+    减少动态、Soak 1h/8h。
+  - **剩余风险**：GAP-A11Y（自绘对 OS 无障碍不可见）、GAP-TOUCH-PEN（无触控/笔）、
+    GAP-RTL-GRAPHEME（按 rune）、Soak 未跑、真实 IME 剩余矩阵为 MANUAL-BLOCKED。
+- 门禁流程（已完成）：
+  - 暂存全量（18 文件）→ `task verify`：**VERIFIED**，tree=`dd052157`；任务探针
+    `textarea-damage-shadow` PASS（7.9s，日志 `wg/tasks/textarea-test-coverage/logs/`）。
+  - 首次 `wg-gate run` 因 `wg/tasks/ledger.json` 未暂存被拒（verify 的 SaveTask 会
+    重写 ledger）——补暂存后重跑。
+  - **全量门禁 PASS**：tree=`de8e0e7f`，182 步、audits **110/110**（FAIL=0、TIMEOUT=0），
+    耗时 ≈47 分钟（21:56→22:43）；报告
+    `.shots/gates/report-de8e0e7fa84a825e3f6e496097d33d8eebba6ced.json`。
+  - `task close`：**CLOSED**（`wg/tasks/ledger.json` 同步 CLOSED）。
+
+## 2026-12-05 · T9（性能、压力、模糊、soak）
+
+- 改动：
+  - 新增 `wg/widgets/textarea_perf_test.go`（8 个压力用例 + 4 个基准）：
+    逐键延迟 p50/p95/p99 与规模无关性、10k/50k/**100 万行**挂载/深跳/编辑/全选删除/
+    撤销预算、1MB 粘贴/连续回车/IME 快速提交、滚轮+拖选风暴、重建/主题/resize 风暴、
+    内存与撤销栈有界、空闲不请求帧；`BenchmarkTextArea{Typing10k,Wheel10k,DeepJump50k,Paste20k}`。
+  - 新增 `wg/widgets/textarea_fuzz_test.go`：`FuzzTextArea`（随机编辑/导航/选区/剪贴板/
+    IME/撤销/滚轮/重建，逐步校验文本/行数/选区/组合/滚动/行池不变量）+
+    `TestTextAreaComposeRelocationUndo` 回归。
+  - 生产修复（fuzz 发现）：
+    - `FIX-TA-COMPOSE-RELOC` textinput.go：组合区间**迁移/扩张**时，合并后新覆盖的
+      间隙原文按文档顺序并入 `session.removed` 并前移 `session.start`——旧实现只记
+      最初区间，提交撤销会丢弃被合并的文字、`sel0` 还可能落在恢复后文本之外；
+      Undo/Redo 恢复选区/组合时按恢复后长度 `Clamp`（历史条目端点越界防御）。
+- 命令与结果（机器：Intel Xeon E3-1231 v3 / Win10 19045 / go1.20.14 windows/amd64；
+  头less 控件 360×140，文档 `manyLines`）：
+
+  | 范围 | 命令 | 结果 |
+  |---|---|---|
+  | T9 压力用例 | `go test ./wg/widgets -run 'TestTextAreaPerf' -count=1` | **PASS** |
+  | 基准 | `go test ./wg/widgets -run '^$' -bench 'BenchmarkTextArea' -benchmem` | **PASS** |
+  | Fuzz 30s | `go test ./wg/widgets -run=^$ -fuzz=FuzzTextArea -fuzztime=30s` | **PASS 151,396 execs**（修复前 seed#2 失败） |
+  | 包级 | `go test ./wg/input ./wg/textinput ./wg/widgets -count=1` | 全 PASS |
+  | widgets focused | `go test ./wg/widgets -run 'TestTextArea|TestLongLine|TestLargeDoc|TestLongText' -count=1` | **PASS** |
+  | 根包像素 | `go test ./wg -run 'TestTextArea|TestLongLine' -count=1` | **PASS** 6/6 |
+  | 构建/静态 | `go build ./wg/...`、`go vet ./wg/widgets ./wg/input`、`gofmt -l` | 干净 |
+
+- 数值（headless widget 层；帧级预算由 `textarea-10k` §6A 探针守门）：
+  - 逐键：1k 行 P95=541µs；50k 行 P95=999µs、P99=1.0ms（50k P95 ≤ 1k×4+3ms）。
+  - 挂载/深跳/编辑/删除/撤销：10k=27.7ms / 0 / 1.09ms(20字) / 3.1ms / 0.5ms；
+    50k=9.1ms；**1M 行=160ms / 1.0ms / <0.5ms / 261ms / 62ms**；cached=22。
+  - 1MB/2 万行粘贴 19.5ms；连续回车 300 次 5.5ms；IME 组合提交 120 轮 3.2ms。
+  - 滚轮 2000 + 拖选移动 300 ≈1ms；重建/主题/resize 30 轮 1.6ms。
+  - 内存：10 轮挂载/卸载堆增长 -0.2MB（live≈3.4MB）；撤销/重做深度 64。
+  - 基准：Typing10k 0.61–0.68ms/op（94KB、45 allocs）；Wheel10k 6.0µs/op；
+    DeepJump50k 318µs/op；Paste20k 21.3ms/op（11.3MB/op，含撤销往返）。
+- RED→GREEN 证据：
+  - Fuzz：`step=7: FocusPosition=10 越界 [0,9] text="cli\ntext\n" sel={10 10}`
+    （组合迁移+提交撤销）→ FIX-TA-COMPOSE-RELOC 后种子与 30s fuzz 全 PASS。
+  - `TestTextAreaComposeRelocationUndo`：迁移后提交撤销必须逐字节还原原文。
+- 契约结论：组合重定位属同一撤销单元——撤销还原迁移前全文；Undo/Redo 的
+  选区/组合按恢复后长度钳制。
+- 覆盖矩阵变化：第 16 域 11 项升级（延迟/1M 行/粘贴风暴/内存/空闲/事件风暴/fuzz/基准）。
+- GAP/OPEN：新增并闭环 FIX-TA-COMPOSE-RELOC。仍开放：Soak 1h/8h（单机不覆盖，
+  建议 T10 长稳任务）、真窗 FPS/blit 命中率（§6A 探针负责）、像素 golden（数值化验收）。
+- 下一步：T10（文档、门禁、任务收口：全量 `go test ./wg/...`、vet、wg-gate 全量门禁）。
+
+## 2026-12-05 · T8（无障碍、平台、真实 IME 审计）
+
+- 产出：`wg/tasks/textarea-test-coverage/textarea-a11y-platform.md`（审计报告）。
+  未改生产代码、不新增无法运行的测试。
+- 审计方法：源码 grep（UIA/IAccessible/ATK/AT-SPI/AX/WM_GETOBJECT/角色元数据/
+  HIGHCONTRAST/ReduceMotion/WM_POINTER）+ `container.go` 数据源接线核对 +
+  工作区 `docs/wg-engine` 历史真机证据引用。
+- 结论：
+  - **GAP-A11Y 确认**：全仓无 UIA/IAccessible/ATK；`scene.HitSpec.Label` 只是
+    测试选择器（node.go:297）；单 HWND 自绘下 OS 只见空白窗。TextArea 平台暴露
+    矩阵（role/name/value/readonly/caret/selection/事件）全部缺失；内部数据源已齐
+    （EditListener/SelectionProvider/ReportCaret/ReportIMECaret）——最小接入点：
+    语义树 + Windows `WM_GETOBJECT`→`UiaReturnRawElementProvider` +
+    `ITextProvider`（详见报告 §4）。
+  - **GAP-TOUCH-PEN 确认**：`DeviceTouch/DevicePen` 已有（event.go:109-118），
+    宿主无 `WM_POINTER/WM_TOUCH` 转换；无长按选择/手柄/放大镜。
+  - 系统偏好：高对比（无 SPI_GETHIGHCONTRAST）、系统文本缩放（TextScale 恒 1，
+    container.go:379-381）、减少动态（无 SPI_GETCLIENTAREAANIMATION）均未接线。
+  - macOS/Linux：无输入与无障碍后端（stub），BLOCKED。
+  - 真实 IME（Win10 微软拼音 TSF）：**历史真机证据链有效**（组合窗/候选窗跟光标、
+    上屏去重、组合期按键归属、TSF 编辑通知防卡死，见 05-API-ROADMAP §21.18.1、
+    04-UI-INTERACTION §B11/coverage-audit）；**本轮 MANUAL-NOT-RERUN**，回放配方
+    见报告 §5.2；Win7 IMM/五笔、多 monitor/DPI 候选贴边 MANUAL-BLOCKED（无环境）。
+  - 键盘-only 可达已具备（Tab 遍历 + 焦点环 T6），但无播报。
+- 命令与结果：
+
+  | 范围 | 命令 | 结果 |
+  |---|---|---|
+  | 无障碍实现检索 | `grep -rniE "uia\|iaaccessib\|accessib\|msaa\|at-spi\|atk\|nsaccess\|voiceover" --include=*.go wg` | 0 处实现（仅第三方噪音） |
+  | 平台桥检索 | `grep -rn "WM_GETOBJECT" wg` | 0 处 |
+  | 触控/笔 | `grep -rniE "WM_TOUCH\|WM_POINTER" wg/host wg/container.go` | 0 处 |
+  | 系统偏好 | `grep -rniE "HIGHCONTRAST\|SPI_GETHIGHCONTRAST\|ForcedColors" wg` | 0 处 |
+  | 回归 | `go test ./wg/widgets -run 'TestTextArea\|TestLongLine\|TestLargeDoc\|TestLongText' -count=1` | PASS（本轮仅文档改动） |
+
+- 覆盖矩阵变化：第 15 域全部条目审计定性（GAP-A11Y/GAP-TOUCH-PEN 确认、真实 IME
+  分区：历史已验证 + MANUAL/BLOCKED、键盘-only 关闭）。
+- GAP/OPEN：GAP-A11Y、GAP-TOUCH-PEN 保持开放并给出接入点；GAP-REAL-IME 部分关闭
+  （TSF 证据链），其余 MANUAL/BLOCKED 明示。建议后续任务：`a11y-semantics`、
+  `touch-pen-input`、`ime-hand-matrix`。
+- 下一步：T9（性能、压力、模糊、soak）。
+
+## 2026-12-05 · T7（只读/禁用、受控 API、生命周期）
+
+- 改动：
+  - 新增 `wg/widgets/textarea_state_api_test.go`（8 个用例函数，事件注入、无 sleep）：
+    Value 契约（D5）、运行时只读/禁用切换与清理、OnChanged 重入、MaxLength 边界、
+    程序化 Focus/Blur/SetSelection/SetValue/Clear 与越界 clamp、多实例独立、重建×3/
+    尺寸变化/卸载、菜单状态切换、错误路径（nil 剪贴板/无 IME/无效 UTF-8/超长）。
+  - 生产修复：
+    - `FIX-TA-VALUE-BLUR` textarea.go onFocus：**D5**——失焦把编辑结果同步回
+      `Value`（未订阅 OnChanged 时编辑中以 Editor 为事实源、FocusOut 收口）；
+      订阅时仍逐次同步。GAP-VALUE-SYNC 关闭。
+    - `FIX-TA-STATE-CLEANUP` textarea.go Build：运行时切只读先取消组合并结束 IME
+      （`CancelComposing` 在 ReadOnly 置位后会被拒绝，故先临时放行）；运行时切禁用
+      在重新 attach 后强制失焦（FocusOut 走新树，组合随失焦取消）。
+- 命令与结果：
+
+  | 范围 | 命令 | 结果 |
+  |---|---|---|
+  | T7 验收 | `go test ./wg/widgets -run 'TestTextArea(State|API|ReadOnly|Disabled|Rebuild|Menu)' -count=1` | **PASS**（8 函数） |
+  | widgets focused | `go test ./wg/widgets -run 'TestTextArea|TestLongLine|TestLargeDoc|TestLongText' -count=1` | **PASS** |
+  | 包级 | `go test ./wg/input ./wg/textinput ./wg/widgets -count=1` | 全 PASS |
+  | 根包像素 | `go test ./wg -run 'TestTextArea|TestLongLine' -count=1` | **PASS** 6/6 |
+  | 构建/静态 | `go build ./wg/...`、`go vet ./wg/widgets ./wg/input`、`gofmt -l` | 干净 |
+
+- RED→GREEN 证据：
+  - `失焦应把编辑结果同步到 Value: "init"`（未同步）→ GREEN。
+  - `切只读应清理组合串: {0 2}`（组合残留）→ GREEN。
+  - 测试侧修正 2 处（非产品 bug）：菜单启用态断言极性写反（Disabled=false 即启用，
+    改 [4]bool 全等断言）；无效 UTF-8 契约按现状锁定（字节原样保存、计数安全、
+    渲染替换符，不做归一）。
+- 契约结论：
+  - Value：首建应用初值；编辑中以 Editor 为事实源；**失焦同步**；订阅 OnChanged 逐次同步；
+    外部改字段 + 重建不覆盖编辑器。
+  - 运行时只读/禁用走"字段 + 容器重建"路径（与 Input 同模型，不新增公共 API）；
+    重建时清理组合/IME/焦点。
+- 覆盖矩阵变化：第 13 域 13 项升级（Value/OnChanged/重入/MaxLength/运行时切换/程序化/
+  多实例/重建/错误路径）、第 2 域程序化焦点关闭；第 14 域状态切换引用。
+- GAP/OPEN：关闭 GAP-VALUE-SYNC；新增并闭环 FIX-TA-VALUE-BLUR、FIX-TA-STATE-CLEANUP。
+  仍开放：回调抛错/阻塞（T9）、回调注销/卸载泄漏（T9）、无障碍状态（T8）、
+  菜单不抢焦点/关闭后焦点恢复（T7 未断言，留 T8/T9 复核）。
+- 下一步：T8（无障碍、平台、真实 IME 审计，产出 `textarea-a11y-platform.md`）。
+
+## 2026-12-05 · T6（自绘视觉、几何、DPI、主题）
+
+- 改动：
+  - 新增 `wg/widgets/textarea_render_geometry_test.go`（6 个用例函数，事件注入、无 sleep）：
+    chrome（底/边框/圆角/内边距/裁剪/焦点/悬停/禁用）、插入符几何（逐列/空行/文末/宽高/
+    失焦禁用隐藏/横向贴边）、选区逐行映射与半透明（含深色主题/组合分段 Kind 映射）、
+    命中（根坐标偏移/滚动/hOff/中点/行尾/空行/内边距/外部/四点一致）、主题矩阵（浅/深 +
+    切换重建 + 字体回退）、DPI 变换矩阵（1/1.25/1.5/2 × 浅/深）。
+  - 生产修复：
+    - `FIX-TA-CHROME` textarea.go：GAP-FOCUS-STATE——背景/边框按交互态重绘（hover
+      PrimaryHover、focus Primary + 2px 主色 10% 硬光影 <与 Input 同款>、禁用
+      SurfaceDisabled 且无光晕、禁用文字 BorderStrong）；悬停/焦点经 Enter/Leave/Focus
+      事件原地 SetBox（paint-only，不重排）。
+    - `FIX-DAMAGE-SHADOW` scene/node.go：新增 `Node.PaintBoundsInRoot`（bounds 外扩
+      Dx/Dy/Spread/Blur）并让 `DirtyRect` 使用——阴影画在节点边界外，脏区只按 bounds
+      算会漏掉外扩像素，局部重绘/blit 帧里焦点光晕只在全量帧出现（根包 3 个像素测试
+      实测：blit=ffffff vs 全量=fff1e7，bbox (1,1)-(961,601)）。
+- 命令与结果：
+
+  | 范围 | 命令 | 结果 |
+  |---|---|---|
+  | T6 验收 | `go test ./wg/widgets -run 'TestTextArea(Geometry|Caret|SelectionPaint|Hit|Theme|DPI)' -count=1` | **PASS**（6 函数） |
+  | widgets focused | `go test ./wg/widgets -run 'TestTextArea|TestLongLine|TestLargeDoc|TestLongText' -count=1` | **PASS** |
+  | 包级 | `go test ./wg/scene ./wg/ui ./wg/overlay ./wg/input ./wg/textinput ./wg/widgets -count=1` | 全 PASS |
+  | 根包像素 | `go test ./wg -run 'TestTextArea|TestLongLine' -count=1` | **PASS** 6/6（修复前 3 FAIL） |
+  | 构建/静态 | `go build ./wg/...`、`go vet ./wg/widgets ./wg/scene ./wg/input`、`gofmt -l` | 干净 |
+
+- RED→GREEN 证据：
+  - `聚焦边框应为主色: {217 217 217 255}`（静态边框，GAP-FOCUS-STATE）→ 主色 + 光晕。
+  - 根包像素：`第 0 帧 1556 像素超差 bbox=(1,1)-(961,601)`（阴影外扩未进脏区）→ FIX-DAMAGE-SHADOW 后全 PASS。
+  - 测试侧修正 3 处（非产品 bug）：悬停语义（失焦但指针仍悬停 → PrimaryHover，antd 语义）；
+    选区插入符在 End 端（col=End）；场景变换默认绕节点中心缩放（DPI 像素坐标按中心支点换算）。
+- 覆盖矩阵变化：第 1 域焦点/悬停/禁用视觉关闭；第 11 域 16 项升级（caret/选区/命中/坐标/
+  裁剪/DPI/主题/字体回退）；第 12 域 DPI/主题/跨 monitor 归属更新。
+- GAP/OPEN：关闭 GAP-FOCUS-STATE；新增并闭环 FIX-DAMAGE-SHADOW（引擎级通用：脏区含
+  阴影外扩）。仍开放：RTL/bidi（T8）、225%/跨 monitor/多 DPI（T8）、caret 闪烁空闲重绘
+  （T9）、组合下划线与选区的逐像素对比（数值化已锁，像素留 blit 扩展）。
+- 下一步：T7（只读/禁用、受控 API、生命周期）。
+
+## 2026-12-05 · T5（滚动、虚拟化、缓存边界）
+
+- 改动：
+  - 新增 `wg/widgets/textarea_scroll_virtual_test.go`（8 个用例函数，事件注入、无 sleep）：
+    滚轮矩阵（整格/高精度/横向/Shift/归属不冒泡）、滚动条可见性与占位（恰好/1px/双条
+    两趟收敛）、拖动（含拖出轨道）与轨道翻页、像素偏移与 resize 量程、插入符滚入、
+    深跳行映射、缓存上限、长行窗口 guard。
+  - 生产修复：
+    - `FIX-TA-WHEEL-ACC` textarea.go onWheel（GAP-WHEEL-HIPREC）：滚轮按像素处理——整格
+      （≥ 半行）仍按行取整并清空亚半步余量（保留 60px=3 行的既有契约）；亚半步 delta
+      累积到半步再步进一行，不再强制放大成 ±3 行（10px 不跳行、20px 滚一行、反向回退）。
+    - `FIX-TA-CACHE-BELOW` textarea.go pruneCache（GAP-CACHE-JUMP）：缓存裁剪改为双向——
+      视口下方同样保留 taKeepAbove 余量（回滚仍命中纯滚动 blit），更远的旧行裁掉；
+      修掉"先到底、再逐步回顶"时下方旧行无限堆积（5000 行下跳/上跳后缓存 835 → 有界）。
+- 命令与结果：
+
+  | 范围 | 命令 | 结果 |
+  |---|---|---|
+  | T5 验收 | `go test ./wg/widgets -run 'TestTextArea(Scroll|Virtual|Cache|Deep|Horizontal|Wheel)' -count=1` | **PASS**（8 函数） |
+  | widgets focused | `go test ./wg/widgets -run 'TestTextArea|TestLongLine|TestLargeDoc|TestLongText' -count=1` | **PASS** |
+  | 包级 | `go test ./wg/input ./wg/textinput ./wg/widgets -count=1` | 全 PASS |
+  | 根包像素 | `go test ./wg -run 'TestTextArea|TestLongLine' -count=1` | **PASS** 6/6（blit/残影） |
+  | 构建/静态 | `go build ./wg/...`、`go vet ./wg/widgets ./wg/input`、`gofmt -l` | 干净 |
+
+- RED→GREEN 证据：
+  - `10px 滚轮不应跳行: scrollPx=63` → 0（累计 20px 滚一行）。
+  - `顶底往返后行缓存失控: 835（GAP-CACHE-JUMP）` → 双向裁剪后有界（≤700）。
+  - 测试侧修正 3 处（非产品 bug）：深跳用例从底部继续向下拖滑块（方向反了）；
+    滚轮回顶与横向 clamp 的循环次数不足（按量程动态取）。
+- 契约结论：顶部插入无内容锚定——编辑必把插入符拉回视口（`TextAreaScrollPixelMatrix` 锁定）。
+- 覆盖矩阵变化：第 10 域 15 项升级（滚轮精度/滚动条边界/两趟收敛/拖出轨道/插入符滚入/
+  深跳/缓存/长行 guard/归属）；第 12 域 resize 量程部分。
+- GAP/OPEN：关闭 GAP-WHEEL-HIPREC、GAP-CACHE-JUMP；GAP-DRAG-AUTOSCROLL 已于 T2 关闭。
+  仍开放：DPI 量程收敛（T6）、长行窗口像素/guard 像素（T6）、缓存 LRU 策略细化（T9）。
+- 下一步：T6（自绘视觉、几何、DPI、主题）。
+
+## 2026-12-05 · T4（IME 与多行语义）
+
+- 改动：
+  - 新增 `wg/widgets/textarea_ime_multiline_test.go`（11 个用例函数，事件注入 + fake 会话
+    `FakeBinding` 驱动真实 client 路径，无 sleep）：组合生命周期（更新/重复 no-op/提交/
+    取消）、提交替换选区+一次撤销+回调、取消恢复、组合位置矩阵（文首/文中/文末/空行/
+    最后一行/长行滚动）、候选锚点（ReportIMECaret）、组合期按键归属（含 Esc 不取消组合）、
+    MaxLength 暂超/提交截断、失焦取消、只读/禁用不拉 IME、多行行模型、粘贴 tab 测量/命中、
+    组合期点击现状契约。
+  - 生产修复：
+    - `FIX-TA-TAB` textarea.go（GAP-TAB-RENDER）：模型保留 `\t`，排版/命中/绘制统一按
+      制表位展开为空格（taTabSize=8，空格列量化：`hLine` 逐字累计把 `\t` 展开为
+      `taTabSpaces×spaceAdvance`；`displayWindow` 生成同宽空格串并给出"模型 rune→显示
+      rune"映射，选区/组合/分段换到显示坐标；`navKey` 列目标与 `caretColAtX` 改用同源
+      累计宽）。实测：tab 字形 advance=0（零宽），修复后 tab=24.84DIP（6 空格，
+      空格≈4.14，a=7.74，b=8.94）。
+- 命令与结果：
+
+  | 范围 | 命令 | 结果 |
+  |---|---|---|
+  | T4 验收 | `go test ./wg/widgets -run 'TestTextArea(IME|Compose|Multiline|Newline|Line)' -count=1` | **PASS**（11 函数） |
+  | widgets focused | `go test ./wg/widgets -run 'TestTextArea|TestLongLine|TestLargeDoc|TestLongText' -count=1` | **PASS** |
+  | 包级 | `go test ./wg/input ./wg/textinput ./wg/widgets -count=1` | 全 PASS |
+  | 根包像素 | `go test ./wg -run 'TestTextArea|TestLongLine' -count=1` | **PASS** 6/6 |
+  | 构建/静态 | `go build ./wg/...`、`go vet ./wg/widgets ./wg/input`、`gofmt -l` | 干净 |
+
+- RED→GREEN 证据：
+  - tab：`GAP-TAB-RENDER 证据: advance(tab)=0.00 advance(a)=7.74 advance(b)=8.94` →
+    修复后 `FIX-TA-TAB 证据: tab=24.84375（6 空格）a=7.74 b=8.94`。
+  - 多行末行断言首版写错（末行行首不一定是文末，只有末尾 `\n`/空文档成立）——测试侧修正。
+- 契约结论：
+  - 组合串每键触发 OnChanged（模型契约，transfer 注释同义）；提交/取消各按一次文本变更播报。
+  - OPEN-CLICK-COMPOSING **锁现状**：组合期点击不主动提交/取消组合，只移动选中位置；
+    提交仍落组合区间；真实 TSF/IMM 是否在点击时先提交由 T8 真机矩阵裁决。
+  - MANUAL-T8：真实 IMM/TSF 组合、CJK/死键/组合 emoji、候选窗贴边翻转/多 monitor。
+- 覆盖矩阵变化：第 8 域 13 项升级（生命周期/提交选区/取消/位置矩阵/锚点/按键归属/Ctrl/
+  MaxLength/失焦/只读禁用/点击契约）、第 9 域 12 项升级（行模型/D3/tab/IME 位置/跨行剪切）；
+  第 3 域 tab 契约关闭。
+- GAP/OPEN：关闭 GAP-TAB-RENDER（FIX-TA-TAB）；OPEN-CLICK-COMPOSING 锁现状（平台侧留 T8）。
+  仍开放：候选窗贴边/多 monitor（T8 MANUAL）、真实 IME 矩阵（T8）、resize/DPI 锚点（T6）、
+  组合像素下划线（T6）、百万行/千万字符（T5/T9）。
+- 下一步：T5（滚动、虚拟化、缓存边界），先跑核对 GAP-WHEEL-HIPREC/GAP-CACHE-JUMP。
+
+## 2026-12-05 · T3（剪贴板、撤销/重做）
+
+- 改动：
+  - 新增 `wg/widgets/textarea_clipboard_undo_test.go`（8 个用例函数，事件注入、无 sleep）：
+    剪贴板矩阵（无选区/跨行/空/读取失败/连续粘贴）、换行归一（LF/CR/CRLF/混合/末尾/连续/
+    单行拒绝）、粘贴落点与滚动、MaxLength 截断、撤销/重做矩阵（单步/连续/redo 清空/64 上限/
+    SetValue 清空/OnChanged/选区与量程恢复）、只读与组合期门控、长行完整复制、2 万行上限。
+  - 生产修复：
+    - `FIX-TA-CRLF` textinput.go filter：`\r\n` 折叠为单个 `\n`（旧实现逐字符各写一个 `\n`，
+      Windows 剪贴板 CRLF 粘贴多出空行）。GAP-CRLF-PASTE 关闭。
+- 命令与结果：
+
+  | 范围 | 命令 | 结果 |
+  |---|---|---|
+  | T3 验收 | `go test ./wg/widgets -run 'TestTextArea(Clipboard|Undo|Redo|Paste|Cut|Copy)' -count=1` | **PASS**（8 函数） |
+  | widgets focused | `go test ./wg/widgets -run 'TestTextArea|TestLongLine|TestLargeDoc|TestLongText' -count=1` | **PASS** |
+  | 包级 | `go test ./wg/input ./wg/textinput ./wg/widgets -count=1` | 全 PASS |
+  | 根包像素 | `go test ./wg -run 'TestTextArea|TestLongLine' -count=1` | **PASS** 6/6 |
+  | 构建/静态 | `go build ./wg/...`、`go vet ./wg/widgets ./wg/input`、`gofmt -l` | 干净 |
+
+- RED→GREEN 证据：
+  - CRLF：`粘贴 "a\r\nb" -> "a\n\nb"`，混合/末尾CRLF/连续换行 4 个子例全部 RED → GREEN。
+  - 测试侧修正 3 处（非产品 bug）：复制断言条件写反（选区应保持非空）、MaxLength 用例
+    落点在行首（补 Ctrl+End）、Ctrl+Shift+Z 期望值（redo 栈仍有下一条）。
+- 覆盖矩阵变化：第 6 域 12 项升级（Clipboard 全矩阵/归一/连续粘贴/权限失败/emoji 往返/
+  长行完整复制/组合期门控）、第 7 域 10 项升级（64 上限/Ctrl 三键/选区与量程恢复/SetValue/
+  OnChanged/组合期拒绝）；第 3 域 CRLF 关闭。
+- GAP/OPEN：关闭 GAP-CRLF-PASTE；新增并闭环 FIX-TA-CRLF。仍开放：系统剪贴板宿主往返（T7）、
+  nil clipboard（T7）、只读运行时切换后的 undo（T7）、OnChanged 回调内 undo 递归（T7）、
+  组合字符附加符（T4/D8）。
+- 下一步：T4（IME 与多行语义），fake session 组合/提交/取消位置矩阵；真实 IME 留 T8。
+
 ## 2026-12-05 · T2（选区、鼠标、右键菜单）
 
 - 改动：

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "taskId": "textarea-test-coverage",
+  "probeId": "textarea-damage-shadow",
+  "covers": [
+    "wg/scene/node.go",
+    "wg/input/textkeys.go",
+    "wg/widgets/textarea.go",
+    "wg/input/textinput.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "./wg/scene",
+    "./wg",
+    "-run",
+    "TestTextAreaScrollBlitPixelEqual",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}
