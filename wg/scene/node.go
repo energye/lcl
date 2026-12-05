@@ -1107,6 +1107,22 @@ func (n *Node) SetStackPositionPaint(p geom.Point) *Node {
 // SetWidth 固定宽度（NaN 恢复自动）。
 func (n *Node) SetWidth(w float32) *Node { n.fixedW = w; n.MarkNeedsLayout(); return n }
 
+// SetFixedSizePaint 更新固定尺寸并立即落到当前 size，只标绘制脏。
+//
+// 用于"尺寸变化不影响兄弟布局"的绝对定位叶子：滚动条滑块长度随量程
+// 变化时若走布局，脏标记会冒泡到滚动祖先，阻断纯滚动 blit 并整窗重绘
+// （长行逐键 19ms 实证）。
+func (n *Node) SetFixedSizePaint(w, h float32) *Node {
+	if n.fixedW == w && n.fixedH == h {
+		return n
+	}
+	n.recordMoveDamage()
+	n.fixedW, n.fixedH = w, h
+	n.size = geom.Sz(w, h)
+	n.MarkNeedsPaint()
+	return n
+}
+
 // SetHeight 固定高度（NaN 恢复自动）。
 func (n *Node) SetHeight(h float32) *Node { n.fixedH = h; n.MarkNeedsLayout(); return n }
 

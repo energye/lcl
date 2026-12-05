@@ -254,9 +254,9 @@ func TestTextAreaDeepScrollLines(t *testing.T) {
 	check()
 }
 
-// TestTextAreaVisiblePrefix 长行只排版可视前缀：节点文本短于模型、
-// 行尾插入符钉在可视右缘、点击映射与导航仍按整行。
-func TestTextAreaVisiblePrefix(t *testing.T) {
+// TestTextAreaHorizontalScroll 长行水平滚动：节点只排版可视窗口；
+// End 把插入符水平滚入视口；Shift+滚轮/横向滚轮改变窗口；点击按 hOff 换算。
+func TestTextAreaHorizontalScroll(t *testing.T) {
 	line := strings.Repeat("长行内容abcdef中文;", 200) // ≈2000 字符
 	r, ta := mountTA(t, line+"\nshort")
 	r.click(ta.padX+1, ta.padY+ta.lineH*0.5)
@@ -264,31 +264,51 @@ func TestTextAreaVisiblePrefix(t *testing.T) {
 	if n0 == nil || n0.Text() == nil {
 		t.Fatal("长行无缓存节点")
 	}
+	total := len([]rune(line))
 	shown := len([]rune(n0.Text().Src))
-	if shown == 0 || shown >= len([]rune(line)) {
-		t.Fatalf("长行应只排版可视前缀: shown=%d total=%d", shown, len([]rune(line)))
+	if shown == 0 || shown >= total {
+		t.Fatalf("长行应只排版可视窗口: shown=%d total=%d", shown, total)
 	}
-	// 前缀宽度不超过视口。
-	if w := textWidth(n0.Text().Src, shown, ta.font); w > ta.innerW {
-		t.Fatalf("前缀宽 %.1f 超过视口 %.1f", w, ta.innerW)
-	}
-	// 行尾（End）导航仍按整行模型，插入符钳到可视右缘。
+	// 行尾（End）：插入符水平滚入视口，窗口换成行尾片段。
 	r.disp.Key(&input.KeyEvent{Kind: input.KeyDown, Code: input.CodeEnd})
 	if got := ta.Editor().FocusPosition(); got != ta.Editor().LineEnd(0) {
 		t.Fatalf("End 应到整行行尾: %d vs %d", got, ta.Editor().LineEnd(0))
 	}
-	if ta.caret == nil || !ta.caret.Visible() {
-		t.Fatal("插入符应可见")
+	if ta.hOff <= 0 {
+		t.Fatalf("End 后应水平滚动: hOff=%.1f", ta.hOff)
 	}
-	cb := ta.caret.BoundsInRoot()
 	view := ta.view.BoundsInRoot()
-	if cb.Max.X > view.Max.X+1 {
-		t.Fatalf("行尾插入符越出视口: caret=%v view=%v", cb, view)
+	cb := ta.caret.BoundsInRoot()
+	if cb.Max.X > view.Max.X+1 || cb.Min.X < view.Min.X-1 {
+		t.Fatalf("行尾插入符未在视口内: caret=%v view=%v", cb, view)
 	}
-	// 点击视口右缘仍映射到前缀内的列（不越界）。
-	r.click(ta.padX+ta.innerW-2, ta.padY+ta.lineH*0.5)
-	if got := ta.Editor().FocusPosition(); got > ta.Editor().LineStart(0)+int32(shown) {
-		t.Fatalf("点击右缘映射到前缀外: %d > %d", got, shown)
+	if srcEnd := n0.Text().Src; !strings.HasSuffix(line, srcEnd) {
+		t.Fatal("窗口应覆盖行尾")
+	}
+	// Shift+滚轮左滚回到行首。
+	for i := 0; i < 600; i++ {
+		r.disp.Wheel(&input.WheelEvent{Delta: geom.Pt(0, -60), Mods: input.ModShift, Pos: geom.Pt(10, 10)})
+	}
+	if ta.hOff != 0 {
+		t.Fatalf("Shift+滚轮左滚应回到 0: %.1f", ta.hOff)
+	}
+	if got := n0.Text().Src; !strings.HasPrefix(line, got) {
+		t.Fatal("回滚后窗口应从行首开始")
+	}
+	// 横向滚轮（Delta.X）向右。
+	for i := 0; i < 20; i++ {
+		r.disp.Wheel(&input.WheelEvent{Delta: geom.Pt(60, 0), Pos: geom.Pt(10, 10)})
+	}
+	if ta.hOff <= 0 {
+		t.Fatalf("横向滚轮未生效: %.1f", ta.hOff)
+	}
+	// 点击视口左缘：列按 hOff 换算（非 0）。
+	r.click(ta.padX+1, ta.padY+ta.lineH*0.5)
+	if col := ta.Editor().FocusPosition() - ta.Editor().LineStart(0); col <= 0 {
+		t.Fatalf("水平滚动后点击左缘列应 > 0: %d", col)
+	}
+	if ta.hscroller == nil {
+		t.Fatal("缺少水平滚动条")
 	}
 }
 

@@ -331,6 +331,42 @@
           ]
         },
         {
+          "name": "横向滚轮滚动长行",
+          "target": {
+            "label": "textarea",
+            "index": 1
+          },
+          "when": [
+            {
+              "click": {
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            },
+            {
+              "wheel": -3,
+              "wheelAxis": "x",
+              "wheelAt": {
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists"
+            },
+            {
+              "kind": "colorDelta",
+              "minRatio": 0.02
+            }
+          ]
+        },
+        {
           "name": "键盘翻页深滚动",
           "target": {
             "label": "textarea",

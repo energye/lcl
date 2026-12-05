@@ -68,6 +68,15 @@ func injectWheelAt(c *wg.Container, x, y, notch float32) {
 	})
 }
 
+// injectWheelXAt 在指定位置注入横向滚轮（Delta.X，WM_MOUSEHWHEEL 语义）。
+func injectWheelXAt(c *wg.Container, x, y, notch float32) {
+	c.PushEvent(&input.WheelEvent{
+		Pos:   geom.Pt(x, y),
+		Delta: geom.Pt(-notch*host.WheelStep, 0),
+		Time:  time.Now(),
+	})
+}
+
 // injectDown/injectUp 分步注入左键按下与抬起。
 // 分步是为了在按住期间抓帧：无回调的展示控件（纯样式按钮）没有持续
 // 状态变化，但按下/hover 反馈同样证明事件链路有效。

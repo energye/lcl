@@ -1,6 +1,8 @@
 package widgets
 
 import (
+	"math"
+
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/scene"
@@ -26,6 +28,7 @@ type Scrollbar struct {
 	thumb    *scene.Node
 	trackLen float32
 	thumbLen float32
+	thick    float32
 	dragging bool
 	dragPtr  float32
 	dragVal  float32
@@ -89,6 +92,9 @@ func (b *Scrollbar) thumbGeometry() (pos, length float32) {
 	if span > 0 && b.Max > 0 {
 		pos = (b.Value / b.Max) * span
 	}
+	// 滑块长度量化到整像素：量程随内容逐字微调时（长行编辑），亚像素变化
+	// 不触发尺寸更新，避免每键都产生滑块脏矩形（长行逐键性能）。
+	length = float32(math.Round(float64(length)))
 	return
 }
 
@@ -119,10 +125,12 @@ func (b *Scrollbar) resizeThumb() {
 		return
 	}
 	b.thumbLen = length
+	// 滑块尺寸变化不影响兄弟布局（绝对定位叶子）：走绘制级尺寸，
+	// 避免布局脏冒泡阻断滚动 blit / 整窗重绘（长行逐键实证）。
 	if b.Axis == scene.Vertical {
-		b.thumb.SetHeight(length)
+		b.thumb.SetFixedSizePaint(b.thick, length)
 	} else {
-		b.thumb.SetWidth(length)
+		b.thumb.SetFixedSizePaint(length, b.thick)
 	}
 }
 
@@ -190,6 +198,7 @@ func (b *Scrollbar) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	vertical := b.Axis == scene.Vertical
 	b.trackLen = b.Length
+	b.thick = thick
 	pos, length := b.thumbGeometry()
 	b.thumbLen = length
 

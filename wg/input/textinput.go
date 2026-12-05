@@ -243,6 +243,11 @@ type TextEditor struct {
 
 	// editListener/待上报变更：平台适配层（TSF）据此同步 ITextStoreACPSink。
 	editListener func(*EditChange, int32, int32)
+	// editHooks 是控件内部订阅（行度量缓存失效等）；与平台监听并存。
+	editHooks []func(*EditChange, int32, int32)
+	// textChanged 标记自上轮 changed 以来是否发生过文本变更
+	// （纯选区变化不触发控件内部钩子）。
+	textChanged  bool
 	pendingEdit  *EditChange
 	platformEdit int
 
@@ -317,20 +322,28 @@ func (e *TextEditor) Value() EditingValue {
 func (e *TextEditor) Stats() EditStats { return e.stats }
 
 // invalidate 使物化缓存失效（每次文本变化后调用）。
-func (e *TextEditor) invalidate() { e.cacheValid = false }
+func (e *TextEditor) invalidate() { e.cacheValid = false; e.textChanged = true }
 
 // SetChangeLite 设置低成本变更钩子（nil 取消；与 OnChanged 并存）。
 func (e *TextEditor) SetChangeLite(fn func()) { e.onChangeLite = fn }
 
 // changed 通知外部。
 func (e *TextEditor) changed() {
+	ch := e.pendingEdit
+	e.pendingEdit = nil
 	if e.editListener != nil && e.platformEdit == 0 {
-		ch := e.pendingEdit
-		e.pendingEdit = nil
 		e.editListener(ch, e.sel.Start, e.sel.End)
-	} else {
-		e.pendingEdit = nil
 	}
+	// 控件内部钩子：只有文本真变更才触发（纯选区变化不失效控件缓存）；
+	// 平台发起的编辑没有精确区间（ch=nil），由订阅方保守失效。
+	if e.textChanged && len(e.editHooks) > 0 {
+		for _, fn := range e.editHooks {
+			if fn != nil {
+				fn(ch, e.sel.Start, e.sel.End)
+			}
+		}
+	}
+	e.textChanged = false
 	if e.onChangeLite != nil {
 		e.onChangeLite()
 	}
@@ -368,6 +381,21 @@ func (e *TextEditor) imeOwned() bool { return !e.comp.IsEmpty() && e.platformEdi
 // SetEditListener 安装应用侧编辑/选区监听（平台适配层用；nil 取消）。
 func (e *TextEditor) SetEditListener(fn func(*EditChange, int32, int32)) {
 	e.editListener = fn
+}
+
+// AddEditListener 追加编辑钩子（控件内部用，与平台监听并存）。
+// 返回的取消函数把该槽位置空。
+func (e *TextEditor) AddEditListener(fn func(*EditChange, int32, int32)) (off func()) {
+	if fn == nil {
+		return func() {}
+	}
+	e.editHooks = append(e.editHooks, fn)
+	idx := len(e.editHooks) - 1
+	return func() {
+		if idx < len(e.editHooks) {
+			e.editHooks[idx] = nil
+		}
+	}
 }
 
 // BeginPlatformEdit/EndPlatformEdit 标记"平台发起的编辑"（TIP 经

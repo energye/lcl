@@ -898,12 +898,25 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 		time.Sleep(20 * time.Millisecond)
 	case a.Wheel != nil:
 		if a.WheelAxis == "x" {
-			// 横向滚轮（Delta.X）：固定列表格横向滚动用。
-			r.c.PushEvent(&input.WheelEvent{
-				Pos:   geom.Pt(300, 300),
-				Delta: geom.Pt(*a.Wheel, 0),
-				Time:  time.Now(),
-			})
+			// 横向滚轮（Delta.X）：可指定注入位置（TextArea 等内层滚动控件）。
+			if a.WheelAt != nil {
+				t := def
+				if a.WheelAt.Target != nil {
+					t = a.WheelAt.Target
+				}
+				if t == nil {
+					r.add(caseName, "操作", false, "wheelAt 缺少目标")
+					return false
+				}
+				p, ok := r.clickPointIntoView(*t, a.WheelAt.Frac)
+				if !ok {
+					r.add(caseName, "操作", false, "wheelAt 目标点不可达："+targetDesc(t))
+					return false
+				}
+				injectWheelXAt(r.c, p.X, p.Y, *a.Wheel)
+			} else {
+				injectWheelXAt(r.c, 300, 300, *a.Wheel)
+			}
 		} else if a.WheelAt != nil {
 			// 指定位置滚动：内层滚动控件（TextArea）要落在控件视口内，
 			// 否则固定点可能落在页面背景上（滚的是页面）。
@@ -1310,6 +1323,20 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 			// 反向断言：子树必须**不含**该文本（折叠收起后内容节点不存在）。
 			// 节点定位不到本身就含"内容缺失"的语义（内容已随收起消失），
 			// 不算定位错误——ensureVisible 已在采样前跑过。
+			// 键入替换等异步链路在高负载下可能晚于固定等待：轮询到"确实
+			// 不含"或超时（不削弱断言，最终状态仍须满足）。
+			if contains {
+				deadline := time.Now().Add(1500 * time.Millisecond)
+				for contains && time.Now().Before(deadline) {
+					settleFrames(r.c, 200*time.Millisecond)
+					time.Sleep(60 * time.Millisecond)
+					n, ok = r.locate(*target)
+					if !ok && !r.caseBounds.IsEmpty() {
+						n, ok = r.locateNear(*target, r.caseBounds.Center())
+					}
+					contains = ok && nodeTextContains(n, as.Text)
+				}
+			}
 			pass := !contains
 			detail := fmt.Sprintf("文本不含：%s", as.Text)
 			if contains {

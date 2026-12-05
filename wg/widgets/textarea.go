@@ -2,6 +2,7 @@ package widgets
 
 import (
 	"math"
+	"sort"
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/input"
@@ -24,8 +25,9 @@ import (
 //   - 编辑走静止路径：OnChanged → 原地刷新缓存行/插入符/IME 锚点/滚动，
 //     不整页重建；`SetChangeLite` 避免每键物化全文。
 //
-// 边界（如实）：折行（wrap 虚拟化）未做——超宽行视口裁剪；AutoSize 不适用
-// 大文本（高度由 Height 固定）；只读态在 M4 追加。
+// 边界（如实）：折行（wrap 虚拟化）未做——长行按水平窗口排版 + 水平滚动
+// （逐字 advance 坐标系，见 hLine/hOff）；AutoSize 不适用大文本（高度由
+// Height 固定）；只读态在 M4 追加。
 type TextArea struct {
 	controlBase
 	Placeholder string
@@ -45,6 +47,8 @@ type TextArea struct {
 	keys   *input.TextKeyHandler
 
 	scrollLine int32 // 顶部可见行
+	hOff       float32
+	maxLineW   float32
 	dragSel    bool
 
 	font         text.Font
@@ -65,11 +69,21 @@ type TextArea struct {
 	nSel     map[int32]input.TextRange
 	nComp    map[int32]input.TextRange
 	nClauses map[int32][]scene.TextClause
-	caret    *scene.Node
-	bg       *scene.Node
-	sb       *scene.Node // 滚动条轨道（无溢出时隐藏）
-	scroller *Scrollbar
-	reqFrame func()
+	// 水平窗口化：每行 rune 序列与逐字 advance 前缀（cum[i]=前 i 个 rune
+	// 的宽度，DIP）。窗口起点/滚动条量程/命中换算都走这套廉价度量；
+	// 窗口内文字仍按 shaping 精确排版。
+	hRunes     map[int32][]rune
+	hCum       map[int32][]float32
+	nodeX      map[int32]float32
+	hLineCount int32
+	hbarInit   bool
+	caret      *scene.Node
+	bg         *scene.Node
+	sb         *scene.Node // 垂直滚动条轨道（无溢出时隐藏）
+	hb         *scene.Node // 水平滚动条轨道（无溢出时隐藏）
+	scroller   *Scrollbar
+	hscroller  *Scrollbar
+	reqFrame   func()
 
 	caretReporter func(any, *scene.Node)
 	imeReporter   func(any, *scene.Node, geom.Rect)
@@ -86,6 +100,11 @@ const (
 	taKeepAbove  = 64
 	taKeepBelow  = 8
 	taCacheLimit = 600
+	// 水平滚动条占位（轨道 8 + 间隙 2）；始终保持，避免溢出出现/消失时
+	// 视口高度来回跳（成熟编辑器在溢出时才占位，这里以稳定性优先）。
+	taHBarSpace = 10
+	// 水平窗口左右保护像素：滚动窗口比视口多取一点，避免贴边字形被裁。
+	taHGuard = 24
 )
 
 // NewTextArea 创建多行输入（placeholder 可空）。
@@ -106,6 +125,7 @@ func (w *TextArea) ensureEditor() {
 	w.editor = input.NewTextEditor(true)
 	w.editor.SetValue(input.EditingValue{Text: w.Value})
 	w.editor.SetChangeLite(w.onLiteEdited)
+	w.editor.AddEditListener(func(ch *input.EditChange, _, _ int32) { w.invalidateH(ch) })
 	w.keys = input.NewTextKeyHandler(w.editor)
 }
 
@@ -143,7 +163,7 @@ func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	w.padX, w.padY = 11, 6
 	w.innerW = w.Width - 2*w.padX - scrollbarThickness - 4
-	w.innerH = w.Height - 2*w.padY
+	w.innerH = w.Height - 2*w.padY - taHBarSpace
 	if w.innerW < 16 {
 		w.innerW = 16
 	}
@@ -170,6 +190,10 @@ func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 	w.nSel = make(map[int32]input.TextRange, w.rowsVisible+taKeepBelow+8)
 	w.nComp = make(map[int32]input.TextRange, w.rowsVisible+taKeepBelow+8)
 	w.nClauses = make(map[int32][]scene.TextClause, w.rowsVisible+taKeepBelow+8)
+	w.hRunes = make(map[int32][]rune, w.rowsVisible+taKeepBelow+8)
+	w.hCum = make(map[int32][]float32, w.rowsVisible+taKeepBelow+8)
+	w.nodeX = make(map[int32]float32, w.rowsVisible+taKeepBelow+8)
+	w.hLineCount = w.editor.LineCount()
 	w.view = scene.Scroll(scene.Vertical, w.content).SetSize2(w.innerW, w.innerH)
 	// 绝对定位子节点默认被父内容区紧约束拉满（拖满整个文本框）：视口必须
 	// 保持 innerW×innerH，否则裁剪与滚动 blit 都按放大后的矩形算——内容
@@ -196,6 +220,20 @@ func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 	sbNode.SetStackPosition(geom.Pt(w.Width-scrollbarThickness-2, 2))
 	root.Add(sbNode)
 	w.sb = sbNode
+
+	// 水平滚动条：量程 = 最长行宽 − 视口宽（最长行按已见行惰性跟踪）。
+	hsc := &Scrollbar{Axis: scene.Horizontal, Length: w.innerW, Viewport: w.innerW}
+	hsc.OnChange = func(v float32) {
+		w.hOff = v
+		w.clampH()
+		w.paintLines(false)
+	}
+	hbNode := hsc.Build(ctx)
+	hbNode.SetPositionKeepSize(true)
+	hbNode.SetStackPosition(geom.Pt(w.padX, w.padY+w.innerH+2))
+	root.Add(hbNode)
+	w.hscroller = hsc
+	w.hb = hbNode
 
 	w.reqFrame = ctx.RequestFrame
 	w.caretReporter = ctx.ReportCaret
@@ -250,6 +288,7 @@ func (w *TextArea) ensureLineNode(line int32) *scene.Node {
 		SetStackPosition(geom.Pt(0, float32(line)*w.lineH))
 	w.content.Add(n)
 	w.nodes[line] = n
+	w.nodeX[line] = 0
 	w.nSel[line] = input.TextRange{Start: -1} // 强制首次绘制
 	w.nComp[line] = input.TextRange{}
 	w.nClauses[line] = nil
@@ -269,7 +308,119 @@ func (w *TextArea) pruneCache() {
 			delete(w.nSel, line)
 			delete(w.nComp, line)
 			delete(w.nClauses, line)
+			delete(w.hRunes, line)
+			delete(w.hCum, line)
+			delete(w.nodeX, line)
 		}
+	}
+}
+
+// hLine 返回行的 rune 序列与逐字 advance 前缀和（cum[i]=前 i 个 rune 宽，
+// DIP）。首次访问时构建并更新 maxLineW（Scintilla 式惰性量程跟踪）。
+func (w *TextArea) hLine(line int32) ([]rune, []float32) {
+	if rs, ok := w.hRunes[line]; ok {
+		return rs, w.hCum[line]
+	}
+	total := w.editor.LineCount()
+	if line < 0 {
+		line = 0
+	}
+	if line >= total {
+		line = total - 1
+	}
+	rs := []rune(w.editor.LineText(line))
+	adv := text.RunAdvances(rs, w.font)
+	cum := make([]float32, len(rs)+1)
+	for i, a := range adv {
+		cum[i+1] = cum[i] + a
+	}
+	w.hRunes[line] = rs
+	w.hCum[line] = cum
+	if cum[len(rs)] > w.maxLineW {
+		w.maxLineW = cum[len(rs)]
+	}
+	return rs, cum
+}
+
+// invalidateH 在编辑后失效受影响行的水平度量缓存。
+//
+// 行数变化（换行增删、整篇替换）或平台编辑无精确区间（ch=nil）时整表
+// 失效；普通行内编辑只删受影响行，下一次绘制按需重建（长行重建 ≈ 逐字
+// advance，O(行 rune)，仅受影响行）。
+func (w *TextArea) invalidateH(ch *input.EditChange) {
+	if w.hRunes == nil {
+		return
+	}
+	if ch == nil || w.editor.LineCount() != w.hLineCount {
+		w.hRunes = make(map[int32][]rune, w.rowsVisible+taKeepBelow+8)
+		w.hCum = make(map[int32][]float32, w.rowsVisible+taKeepBelow+8)
+		w.nodeX = make(map[int32]float32, w.rowsVisible+taKeepBelow+8)
+		w.hLineCount = w.editor.LineCount()
+		return
+	}
+	lo := w.editor.LineOf(ch.Start) - 1
+	hi := w.editor.LineOf(ch.NewEnd) + 1
+	if lo < 0 {
+		lo = 0
+	}
+	if n := w.editor.LineCount(); hi >= n {
+		hi = n - 1
+	}
+	for line := lo; line <= hi; line++ {
+		delete(w.hRunes, line)
+		delete(w.hCum, line)
+	}
+}
+
+// visibleLast 返回视口+预取的末行（与 paintLines 的绘制范围一致）。
+func (w *TextArea) visibleLast() int32 {
+	last := w.scrollLine + w.rowsVisible + taKeepBelow
+	if last > w.editor.LineCount()-1 {
+		last = w.editor.LineCount() - 1
+	}
+	return last
+}
+
+// clampH 构建可见行度量并把 hOff 钳制到 [0, maxLineW−innerW]。
+func (w *TextArea) clampH() {
+	for line := w.scrollLine; line <= w.visibleLast(); line++ {
+		w.hLine(line)
+	}
+	maxS := w.maxLineW - w.innerW
+	if maxS < 0 {
+		maxS = 0
+	}
+	if w.hOff < 0 {
+		w.hOff = 0
+	}
+	if w.hOff > maxS {
+		w.hOff = maxS
+	}
+}
+
+// colAtX 把行内像素 x（含 hOff 的绝对坐标）换算为 rune 列。
+func (w *TextArea) colAtX(line int32, x float32) int32 {
+	rs, cum := w.hLine(line)
+	if x <= 0 {
+		return 0
+	}
+	if x >= cum[len(rs)] {
+		return int32(len(rs))
+	}
+	i := sort.Search(len(cum), func(i int) bool { return cum[i] > x })
+	if i <= 0 {
+		return 0
+	}
+	return int32(i - 1)
+}
+
+// moveH 水平滚动 delta 像素（横向滚轮 / Shift+滚轮）。
+func (w *TextArea) moveH(d float32) {
+	w.hOff += d
+	w.clampH()
+	w.paintLines(false)
+	if w.reqFrame != nil {
+		w.reqFrame()
 	}
 }
 
@@ -338,22 +489,80 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 		return s, e
 	}
 
-	// 视口 + 向前预取：只建/改进入视口的行。
+	// 水平：先构建可见行度量并钳制偏移（最长行惰性跟踪）；编辑/导航
+	// 触发的 ensureCaret 还要把插入符滚入水平视口（滚轮不拽回光标）。
+	w.clampH()
+	if ensureCaret {
+		lsC := w.editor.LineStart(caretLine)
+		_, cumC := w.hLine(caretLine)
+		col := focus - lsC
+		if col < 0 {
+			col = 0
+		}
+		if int(col) >= len(cumC) {
+			col = int32(len(cumC) - 1)
+		}
+		cx := cumC[col]
+		if cx < w.hOff+2 {
+			w.hOff = cx - 2
+		}
+		if cx > w.hOff+w.innerW-6 {
+			w.hOff = cx - w.innerW + 6
+		}
+		maxS := w.maxLineW - w.innerW
+		if maxS < 0 {
+			maxS = 0
+		}
+		if w.hOff < 0 {
+			w.hOff = 0
+		}
+		if w.hOff > maxS {
+			w.hOff = maxS
+		}
+	}
+
+	// 视口 + 向前预取：只建/改进入视口的行（水平方向只排版可视窗口）。
 	last := w.scrollLine + rows + taKeepBelow
 	if last > total-1 {
 		last = total - 1
 	}
+	moveLine := func(line int32, node *scene.Node, x float32) {
+		// 水平位置未变不标脏：否则每次编辑器刷新都会把整屏行标记重绘
+		// （逐键 19ms 实证）。Y 在行节点创建后恒定，只需比较 X。
+		if w.nodeX[line] == x {
+			return
+		}
+		w.nodeX[line] = x
+		node.SetStackPositionPaint(geom.Pt(x, float32(line)*w.lineH))
+	}
 	for line := w.scrollLine; line <= last; line++ {
 		node := w.ensureLineNode(line)
-		src := visiblePrefix(w.editor.LineText(line), w.innerW-2, w.font)
-		ls := w.editor.LineStart(line)
-		nrun := int32(len([]rune(src)))
-		le := ls + nrun // 节点只覆盖可视前缀；区间按前缀裁剪
+		rs, cum := w.hLine(line)
+		start := 0
+		if w.hOff > 0 {
+			start = sort.Search(len(cum), func(i int) bool { return cum[i] > w.hOff-taHGuard })
+			if start > 0 {
+				start--
+			}
+		}
+		end := sort.Search(len(cum), func(i int) bool { return cum[i] >= w.hOff+w.innerW+taHGuard })
+		if end > len(rs) {
+			end = len(rs)
+		}
+		if end < start {
+			end = start
+		}
+		src := string(rs[start:end])
+		moveLine(line, node, cum[start]-w.hOff)
+		ls := w.editor.LineStart(line) + int32(start)
+		nrun := int32(end - start)
+		le := ls + nrun // 节点只覆盖可视窗口；区间按窗口裁剪
 		news, newe := sub(selC, ls, le)
 		cs, ce := sub(compC, ls, le)
 		selR, compR := input.TextRange{Start: news, End: newe}, input.TextRange{Start: cs, End: ce}
 		if placeholder {
 			lay := text.LayoutText(w.Placeholder, w.font, text.Options{})
+			moveLine(line, node, 0)
 			node.SetTextPaint(scene.TextSpec{Src: w.Placeholder, Layout: lay, Color: th.Color.TextPlaceholder})
 			node.SetVisible(true)
 			w.nSel[line] = input.TextRange{Start: -1}
@@ -418,12 +627,21 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 		w.view.SetScrollOffset(off)
 	}
 
-	// 插入符与 IME 锚点。
+	// 插入符与 IME 锚点（水平坐标 = 行内绝对 advance − hOff）。
 	lineStart := w.editor.LineStart(caretLine)
-	lineTxt := w.editor.LineText(caretLine)
-	caretX := textWidth(lineTxt, int(focus-lineStart), w.font)
+	_, cumCaret := w.hLine(caretLine)
+	colCaret := focus - lineStart
+	if colCaret < 0 {
+		colCaret = 0
+	}
+	if int(colCaret) >= len(cumCaret) {
+		colCaret = int32(len(cumCaret) - 1)
+	}
+	caretX := cumCaret[colCaret] - w.hOff
+	if caretX < 0 {
+		caretX = 0
+	}
 	if w.innerW > 0 && caretX > w.innerW-3 {
-		// 无水平滚动：行尾（及前缀外）插入符钉在可视右缘。
 		caretX = w.innerW - 3
 	}
 	focused := w.focus != nil && w.focus.Focused()
@@ -450,6 +668,20 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 			w.sb.SetVisible(maxScroll > 0)
 		}
 	}
+	// 水平条量程只在初始化或用户横向交互帧更新：编辑帧（ensureCaret）
+	// 里量程随逐字宽度微调，滑块长度随之微变会把"编辑行 + 底部条"并集
+	// 成整段重绘（逐键 10ms 实证）；hOff==0 时量程对显示无影响。
+	if w.hscroller != nil && (!w.hbarInit || !ensureCaret || w.hOff > 0) {
+		maxScrollH := w.maxLineW - w.innerW
+		if maxScrollH < 0 {
+			maxScrollH = 0
+		}
+		w.hscroller.UpdateExtent(maxScrollH, w.innerW, w.hOff)
+		if w.hb != nil {
+			w.hb.SetVisible(maxScrollH > 0)
+		}
+		w.hbarInit = true
+	}
 	if w.caretReporter != nil && w.caret != nil {
 		if w.caret.Visible() {
 			w.caretReporter(w, w.caret)
@@ -465,37 +697,6 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 			w.imeReporter(w, nil, geom.Rect{})
 		}
 	}
-}
-
-// visiblePrefix 返回一行中能放进视口宽度的前缀（无水平滚动：超宽行只
-// 排版可视前缀，模型与导航仍按整行）。倍增+二分测量，代价 ≈ O(前缀)
-// 而不是整行 shaping——万字符行长行拖滑块时的决定性成本项。
-func visiblePrefix(s string, maxW float32, font text.Font) string {
-	rs := []rune(s)
-	n := len(rs)
-	if n == 0 || maxW <= 0 {
-		return s
-	}
-	lo, hi := 0, 16
-	for hi < n && text.Measure(string(rs[:hi]), font).W <= maxW {
-		lo = hi
-		hi *= 2
-	}
-	if hi > n {
-		hi = n
-	}
-	if text.Measure(string(rs[:hi]), font).W <= maxW {
-		return s
-	}
-	for lo < hi {
-		mid := (lo + hi + 1) / 2
-		if text.Measure(string(rs[:mid]), font).W <= maxW {
-			lo = mid
-		} else {
-			hi = mid - 1
-		}
-	}
-	return string(rs[:lo])
 }
 
 // TopLine 返回顶部可见行号（诊断/测试用）。
@@ -527,6 +728,15 @@ func (w *TextArea) onFocus(ev *input.FocusEvent) bool {
 func (w *TextArea) onWheel(ev *input.WheelEvent) bool {
 	if w.Disabled {
 		return false
+	}
+	// 横向滚轮（WM_MOUSEHWHEEL）直接滚水平；Shift+滚轮为横向的通用约定。
+	if ev.Delta.X != 0 {
+		w.moveH(ev.Delta.X)
+		return true
+	}
+	if ev.Delta.Y != 0 && ev.Mods.Has(input.ModShift) {
+		w.moveH(ev.Delta.Y)
+		return true
 	}
 	steps := int32(math.Round(float64(ev.Delta.Y / w.lineH)))
 	if steps == 0 {
@@ -612,11 +822,11 @@ func (w *TextArea) offsetAt(p geom.Point) int32 {
 	if line > w.editor.LineCount()-1 {
 		line = w.editor.LineCount() - 1
 	}
-	lx := p.X - w.padX
+	lx := p.X - w.padX + w.hOff
 	if lx < 0 {
 		lx = 0
 	}
-	col := int32(caretFromX(w.editor.LineText(line), lx, w.font))
+	col := w.colAtX(line, lx)
 	return w.editor.LineStart(line) + col
 }
 
