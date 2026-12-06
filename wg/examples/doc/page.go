@@ -39,12 +39,30 @@ func Page(m Meta) ui.Widget { return &page{meta: m} }
 // 拖滑块/点轨道翻页都可用）；版心宽随视口自适应（resize 时容器重建根
 // widget，本方法拿到新的 Viewport 自动重排）。
 func (p *page) Build(ctx *ui.BuildContext) *scene.Node {
-	th := ctx.ThemeOr()
 	w := contentWidth(ctx)
 	// ViewportSize()（不是直接读 ctx.Viewport）才会登记视口依赖，
 	// resize 时容器才重建本页。
 	vp := ctx.ViewportSize()
 	vw, vh := vp.W-80, vp.H-56 // 版心边距：左右 40×2，上 24 下 32
+
+	// 窗体级双轴滚动：内容超出视口时纵/横条按需出现（ShowScrollbar
+	// 默认语义）。内容列必须在 pane 的滚动作用域内构建（延迟到
+	// pane.Build 的 buildChild）：依赖滚动视口的组件（Affix 等）要在
+	// Build 期读到 ctx.Scroll，先建后包会让它们整页惰性。
+	if p.pane == nil {
+		p.pane = &widgets.Scroll{Axis: scene.Both}
+	}
+	p.pane.Child = Node(func(c *ui.BuildContext) *scene.Node { return p.buildContent(c, w) })
+	p.pane.Width = vw
+	p.pane.Height = vh
+	root := scene.Box(scene.BoxSpec{}, p.pane.Build(ctx))
+	root.SetPadding(geom.InLTRB(40, 24, 40, 32))
+	return root
+}
+
+// buildContent 构建页面正文（在 pane 滚动作用域内调用）。
+func (p *page) buildContent(ctx *ui.BuildContext, w float32) *scene.Node {
+	th := ctx.ThemeOr()
 	col := scene.Flex(scene.Vertical, 16)
 	col.SetWidth(w)
 
@@ -81,18 +99,7 @@ func (p *page) Build(ctx *ui.BuildContext) *scene.Node {
 		col.Add(sectionTitle(ctx, "API"))
 		col.Add(apiTable(ctx, p.meta.API))
 	}
-
-	// 窗体级双轴滚动：内容超出视口时纵/横条按需出现（ShowScrollbar
-	// 默认语义）。内容列由闭包交给 pane，Build 时用当前 ctx 构建。
-	if p.pane == nil {
-		p.pane = &widgets.Scroll{Axis: scene.Both}
-	}
-	p.pane.Child = Node(func(*ui.BuildContext) *scene.Node { return col })
-	p.pane.Width = vw
-	p.pane.Height = vh
-	root := scene.Box(scene.BoxSpec{}, p.pane.Build(ctx))
-	root.SetPadding(geom.InLTRB(40, 24, 40, 32))
-	return root
+	return col
 }
 
 // sectionTitle 是段落标题。

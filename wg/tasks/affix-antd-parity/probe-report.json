@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "affix-antd-parity",
+  "treeHash": "7f2d63144ac6d432bf4ad1d0813c0a6b73625019",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "affix-perf-100",
+      "status": "PASS",
+      "durationMs": 8868,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\affix-antd-parity\\logs\\7f2d63144ac6d432bf4ad1d0813c0a6b73625019\\probe_affix-perf-100.log"
+    }
+  ]
+}

@@ -149,6 +149,11 @@ type SpecAssertion struct {
 	HeightBetween []float32 `json:"heightBetween,omitempty"`
 	CenterYWithin []float32 `json:"centerYWithin,omitempty"`
 	InViewport    bool      `json:"inViewport,omitempty"`
+	// YAnchor 垂直锚定：target 顶边 = ref 顶边 + yDelta（吸顶几何）。
+	YAnchor *SpecTarget `json:"yAnchor,omitempty"`
+	// YBottomAnchor 底部锚定：target 顶边 = ref 底边 - yDelta（吸底几何）。
+	YBottomAnchor *SpecTarget `json:"yBottomAnchor,omitempty"`
+	YDelta        float64     `json:"yDelta,omitempty"`
 
 	// overlay / scroll / text
 	Band        string   `json:"band,omitempty"`
@@ -1466,6 +1471,38 @@ func (r *specRunner) assertGeometry(caseName string, target *SpecTarget, as Spec
 			ok     bool
 			detail string
 		}{b.Max.Y > 0 && b.Min.Y < vh, fmt.Sprintf("bounds %v 在视口 [0,%.0f]", b, vh)})
+	}
+	tol := float64(1)
+	if as.Tol != nil {
+		tol = *as.Tol
+	}
+	if as.YAnchor != nil {
+		if o, ok2 := r.locate(*as.YAnchor); ok2 {
+			ob := o.BoundsInRoot()
+			want := ob.Min.Y + float32(as.YDelta)
+			d := float64(b.Min.Y - want)
+			if d < 0 {
+				d = -d
+			}
+			checks = append(checks, struct {
+				ok     bool
+				detail string
+			}{d <= tol, fmt.Sprintf("顶边 y %.0f ≈ 锚顶 %.0f+%.0f (Δ%.1f)", b.Min.Y, ob.Min.Y, as.YDelta, d)})
+		}
+	}
+	if as.YBottomAnchor != nil {
+		if o, ok2 := r.locate(*as.YBottomAnchor); ok2 {
+			ob := o.BoundsInRoot()
+			want := ob.Max.Y - float32(as.YDelta)
+			d := float64(b.Min.Y - want)
+			if d < 0 {
+				d = -d
+			}
+			checks = append(checks, struct {
+				ok     bool
+				detail string
+			}{d <= tol, fmt.Sprintf("顶边 y %.0f ≈ 锚底 %.0f-%.0f (Δ%.1f)", b.Min.Y, ob.Max.Y, as.YDelta, d)})
+		}
 	}
 	if len(checks) == 0 {
 		r.add(caseName, "geometry", false, "geometry 无可判定项")

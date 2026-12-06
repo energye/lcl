@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "taskId": "affix-antd-parity",
+  "probeId": "affix-perf-100",
+  "covers": [
+    "wg/ui/widget.go",
+    "wg/ui/scroll_scope.go",
+    "wg/container.go",
+    "wg/scene/node.go",
+    "wg/widgets/basic.go",
+    "wg/widgets/scroll_scope.go",
+    "wg/widgets/scroll_fixed.go",
+    "wg/widgets/affix.go",
+    "wg/examples/doc/page.go",
+    "wg/examples/affix/main.go",
+    "wg/examples/affix/spec.json",
+    "wg/examples/internal/audit/spec.go",
+    "wg/internal/gate/probes/affix_test.go",
+    "wg/widgets/affix_test.go",
+    "wg/widgets/affix_hit_test.go",
+    "wg/widgets/affix_visual_test.go",
+    "wg/widgets/scroll_fixed_test.go",
+    "wg/widgets/scroll_scope_test.go",
+    "wg/container_layout_hooks_test.go",
+    "wg/affix_blit_test.go",
+    "wg/examples/doc/page_scope_test.go",
+    "wg/scene/scroll_fixed_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeAffix100$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

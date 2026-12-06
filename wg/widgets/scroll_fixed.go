@@ -1,0 +1,141 @@
+package widgets
+
+import (
+	"github.com/energye/lcl/wg/geom"
+	"github.com/energye/lcl/wg/scene"
+	"github.com/energye/lcl/wg/ui"
+)
+
+// registerLayoutHook 登记布局落定结算（每帧布局后执行；重建时重登记）。
+func (s *Scroll) registerLayoutHook(ctx *ui.BuildContext) {
+	if ctx != nil && ctx.AfterLayout != nil {
+		ctx.AfterLayout(s, s.settleFixed)
+	}
+}
+
+// buildFixedLayer 组装固定层：内容节点脱离文档流、按自然尺寸排版，
+// 初始隐藏（落位由 settleFixed 在布局后完成）。无固定内容返回 nil。
+func (s *Scroll) buildFixedLayer() *scene.Node {
+	if len(s.fixedItems) == 0 {
+		s.fixedLayer = nil
+		return nil
+	}
+	layer := scene.Stack().SetPositionKeepSize(true).SetStackPosition(geom.Pt(0, 0))
+	layer.SetScrollFixed(true) // 纯滚动 blit 后按固定项矩形重画
+	for i := range s.fixedItems {
+		c := s.fixedItems[i].Content
+		if c == nil {
+			continue
+		}
+		c.SetPositionKeepSize(true) // 按自身期望尺寸（Unbounded），不被层尺寸钳制
+		c.SetStackPosition(geom.Pt(0, 0))
+		c.SetVisible(false)
+		layer.Add(c)
+		// 新节点沿用旧“落位备忘”会跳过 SetStackPositionPaint（重建后
+		// 停在 0,0）——按节点换代失效，只保留水平锚点 fixedX。
+		if s.fixedItems[i].Key != nil {
+			delete(s.fixedPos, s.fixedItems[i].Key)
+		}
+	}
+	s.fixedLayer = layer
+	return layer
+}
+
+// scrollViewport 返回固定判定的视口节点：Both 模式取外层横向视口
+// （可见区域），单轴取自身。
+func (s *Scroll) scrollViewport() *scene.Node {
+	if s.Axis == scene.Both && s.viewX != nil {
+		return s.viewX
+	}
+	return s.view
+}
+
+// settleFixed 结算全部固定项（布局落定后调用）。
+//
+// 判定照抄 antd getFixedTop/getFixedBottom：
+//
+//	顶部：占位视口顶 < 视口顶 + offsetTop
+//	底部：占位视口底 > 视口底 - offsetBottom
+//
+// 双阈值都未设时顶部按 0；只设底部时顶部不判定；顶部优先。
+// 翻转仅回调一次；固定项用 paint-only 落位（垂直滚动不产生布局脏）。
+func (s *Scroll) settleFixed() {
+	if len(s.fixedItems) == 0 {
+		return
+	}
+	vpNode := s.scrollViewport()
+	layer := s.fixedLayer
+	if vpNode == nil || layer == nil {
+		return
+	}
+	vp := vpNode.BoundsInRoot()
+	// 层原点用 AbsOrigin：新建层首帧尺寸还是 0，BoundsInRoot 会返回空矩形
+	// 把原点算成 (0,0)，落位多出祖先 padding（一帧后自纠的跳动）。
+	lr := layer.AbsOrigin()
+	layer.SetFixedSizePaint(vp.W(), vp.H())
+	for i := range s.fixedItems {
+		it := &s.fixedItems[i]
+		if it.Placeholder == nil {
+			continue
+		}
+		ph := it.Placeholder.BoundsInRoot()
+		top, bottom := it.OffsetTop, it.OffsetBottom
+		if top == nil && bottom == nil {
+			zero := float32(0)
+			top = &zero
+		}
+		wantTop := top != nil && ph.Min.Y < vp.Min.Y+*top
+		wantBottom := !wantTop && bottom != nil && ph.Max.Y > vp.Max.Y-*bottom
+		want := wantTop || wantBottom
+		was := it.Affixed
+		if want != was {
+			it.Affixed = want
+			if it.OnChange != nil {
+				it.OnChange(want)
+			}
+		}
+		if it.Content == nil {
+			continue // 只监听激活（未固定态）：由组件重建后提供固定内容
+		}
+		if !want {
+			it.Content.SetVisible(false)
+			if it.Key != nil {
+				delete(s.fixedX, it.Key)
+				delete(s.fixedPos, it.Key)
+			}
+			continue
+		}
+		x := ph.Min.X - lr.X
+		if it.Key != nil {
+			if ax, ok := s.fixedX[it.Key]; ok && was {
+				x = ax // 进入固定时的水平锚点（官方 fixed 无 left）
+			} else {
+				if s.fixedX == nil {
+					s.fixedX = map[any]float32{}
+				}
+				s.fixedX[it.Key] = x
+			}
+		}
+		var y float32
+		if wantTop {
+			y = vp.Min.Y + *top - lr.Y
+		} else {
+			y = vp.Max.Y - *bottom - it.Content.Size().H - lr.Y
+		}
+		pos := geom.Pt(x, y)
+		moved := true
+		if it.Key != nil {
+			if s.fixedPos == nil {
+				s.fixedPos = map[any]geom.Point{}
+			}
+			if last, ok := s.fixedPos[it.Key]; ok && last == pos {
+				moved = false
+			}
+			s.fixedPos[it.Key] = pos
+		}
+		if moved {
+			it.Content.SetStackPositionPaint(pos)
+		}
+		it.Content.SetVisible(true)
+	}
+}

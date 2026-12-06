@@ -117,6 +117,12 @@ type Container struct {
 	postUIMu sync.Mutex
 	postUIQ  []func()
 
+	// layoutHooks 是 AfterLayout 登记表（owner → 回调）：重建前清空、
+	// Build 期间重登，布局段后每帧执行（纯滚动帧也要跑——固定项结算
+	// 依赖它，不能只在布局脏帧执行）。
+	layoutHooksMu sync.Mutex
+	layoutHooks   map[any]func()
+
 	// 帧泵（Run 启动；无窗口模式下由调用方手动 FrameOnce/Tick）
 	sched *frame.Scheduler // schedAtomic 是给平台回调（WM_SIZE/WM_PAINT）用的无锁快照。
 	//
@@ -311,6 +317,7 @@ func (c *Container) SetBackend(b raster.Backend) {
 func (c *Container) Mount(root *scene.Node) {
 	c.mu.Lock()
 	c.widget, c.widgetNode = nil, nil // 直接式树替换声明式树
+	c.clearLayoutHooks()              // 换树后旧组件的布局钩子失效
 	c.swapContent(root)
 	c.mu.Unlock()
 	c.RequestFrame()
@@ -334,6 +341,7 @@ func (c *Container) MountWidget(w ui.Widget) {
 	c.mu.Lock()
 	c.ensureScene()
 	c.viewportDep = false
+	c.clearLayoutHooks() // 替换挂载前清掉旧组件的布局钩子
 	ctx := c.buildContext()
 	node := w.Build(ctx)
 	if r, ok := w.(interface{ Rebuild() }); ok {
@@ -440,6 +448,8 @@ func (c *Container) buildContext() *ui.BuildContext {
 		ReportCaret: c.setCaretNode,
 		// 组件定时器（拖选自动滚动等）只能经 UI 线程改状态。
 		PostUI: c.postUI,
+		// 布局落定钩子（Scroll 固定项结算等；每帧布局段后执行）。
+		AfterLayout: c.afterLayout,
 	}
 }
 
@@ -481,6 +491,49 @@ func (c *Container) drainPostUI() {
 	}
 }
 
+// afterLayout 登记布局落定回调（见 BuildContext.AfterLayout）。
+func (c *Container) afterLayout(owner any, fn func()) {
+	if owner == nil {
+		return
+	}
+	c.layoutHooksMu.Lock()
+	if fn == nil {
+		delete(c.layoutHooks, owner)
+	} else {
+		if c.layoutHooks == nil {
+			c.layoutHooks = make(map[any]func(), 4)
+		}
+		c.layoutHooks[owner] = fn
+	}
+	c.layoutHooksMu.Unlock()
+}
+
+// clearLayoutHooks 清空登记（重建前/换树时；本轮 Build 会重新登记）。
+func (c *Container) clearLayoutHooks() {
+	c.layoutHooksMu.Lock()
+	c.layoutHooks = nil
+	c.layoutHooksMu.Unlock()
+}
+
+// runLayoutHooks 执行布局落定回调（帧内布局段后、伤害计算前）。
+//
+// 快照后锁外执行：回调可再登记/注销或标脏请求帧，不能持锁回调。
+func (c *Container) runLayoutHooks() {
+	c.layoutHooksMu.Lock()
+	if len(c.layoutHooks) == 0 {
+		c.layoutHooksMu.Unlock()
+		return
+	}
+	hooks := make([]func(), 0, len(c.layoutHooks))
+	for _, fn := range c.layoutHooks {
+		hooks = append(hooks, fn)
+	}
+	c.layoutHooksMu.Unlock()
+	for _, fn := range hooks {
+		fn()
+	}
+}
+
 // rebuildDirtyWidget 在帧首重建脏组件（调用方持锁）。
 //
 // 直接在这里换 c.content 而不调 Mount：Mount 会抢 c.mu，而本方法运行在
@@ -495,6 +548,8 @@ func (c *Container) rebuildDirtyWidget() bool {
 	}
 	// 每次 Build 重新计算视口依赖（组件可能条件性读取）。
 	c.viewportDep = false
+	// 布局钩子跨 Build 失效：未登记的 owner（卸载/停止登记）不得再回调。
+	c.clearLayoutHooks()
 	ctx := c.buildContext()
 	// 重建前推进声明代：重建期仍动画的组件会重新声明（盖新代），
 	// 被移除/转静态的不会——重建后清掉旧代 claim（避免 60Hz 空转）。
@@ -1592,6 +1647,9 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 			}
 		}
 	}
+	// 布局落定钩子：固定项结算等必须在伤害计算前、每帧执行（含纯滚动帧）。
+	// 钩子内可标脏/请求帧，本帧后续伤害计算一并纳入。
+	c.runLayoutHooks()
 	// IME 光标锚点：布局后把控件局部矩形换算成客户区坐标并推送
 	// （焦点点击当帧就把候选窗定位到真实光标）。
 	c.syncIMECaretLocked()
@@ -1684,6 +1742,26 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 				}
 				if !rc.IsEmpty() {
 					c.comp.Invalidate(damageBleed(rc))
+				}
+			}
+			// 固定层（Affix）同理且更严格：blit 会把钉住的像素整块搬走，
+			// 即使固定项自身没有脏也必须重画。两处都要：
+			//   ① 原位（重画正确内容）；② blit 落点（清掉被搬过去的旧像素）。
+			if rc := c.scene.ScrollFixedRect(); !rc.IsEmpty() {
+				rc = rc.Intersect(view)
+				if !rc.IsEmpty() {
+					c.comp.Invalidate(damageBleed(rc))
+					moved := rc
+					if sc.ScrollAxis() == scene.Vertical {
+						d := float32(-delta)
+						moved = geom.Rect{Min: geom.Pt(rc.Min.X, rc.Min.Y+d), Max: geom.Pt(rc.Max.X, rc.Max.Y+d)}
+					} else {
+						d := float32(-delta)
+						moved = geom.Rect{Min: geom.Pt(rc.Min.X+d, rc.Min.Y), Max: geom.Pt(rc.Max.X+d, rc.Max.Y)}
+					}
+					if moved = moved.Intersect(view); !moved.IsEmpty() {
+						c.comp.Invalidate(damageBleed(moved))
+					}
 				}
 			}
 		}

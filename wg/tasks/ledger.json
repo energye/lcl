@@ -256,5 +256,11 @@
     "component": "Widgets",
     "state": "CLOSED",
     "updatedAt": "2026-12-06T11:51:13.2472335+08:00"
+  },
+  {
+    "taskId": "affix-antd-parity",
+    "component": "Widgets",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-06T19:32:21.4253663+08:00"
   }
 ]

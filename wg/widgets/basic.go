@@ -332,6 +332,14 @@ type Scroll struct {
 	viewX *scene.Node
 	bar   *Scrollbar
 	barX  *Scrollbar
+	// fixedItems 是本轮 Build 子内容期间登记的视口固定项（结算见 T2）。
+	fixedItems []ui.FixedItem
+	// fixedLayer 是固定项的绘制层（内容之上、滚动条之下）；无固定内容时为 nil。
+	fixedLayer *scene.Node
+	// fixedX/fixedPos 保存固定项的锚点与上次落位（跨重建以 Key 绑定）：
+	// 官方 fixed 无 left（水平不跟随）；落位不变时不重复搬移，保住滚动 blit。
+	fixedX   map[any]float32
+	fixedPos map[any]geom.Point
 }
 
 // Build 实现 ui.Widget。
@@ -348,7 +356,7 @@ func (s *Scroll) Build(ctx *ui.BuildContext) *scene.Node {
 		h = 0
 	}
 
-	child := buildChild(ctx, s.Child)
+	child := s.buildScopedChild(ctx)
 	view := scene.Scroll(s.Axis, child)
 	if w > 0 && h > 0 {
 		view.SetSize2(w, h)
@@ -441,7 +449,9 @@ func (s *Scroll) Build(ctx *ui.BuildContext) *scene.Node {
 		show = *s.ShowScrollbar
 	}
 	s.view = view
-	if !show {
+	if !show && len(s.fixedItems) == 0 {
+		s.fixedLayer = nil
+		s.registerLayoutHook(ctx)
 		if ctx.Input != nil {
 			ctx.Input.Set(view, input.Handler{Wheel: func(ev *input.WheelEvent) bool {
 				step := ev.Delta.Y
@@ -464,6 +474,9 @@ func (s *Scroll) Build(ctx *ui.BuildContext) *scene.Node {
 	view.SetPositionKeepSize(true)
 	view.SetStackPosition(geom.Pt(0, 0))
 	stack.Add(view)
+	if layer := s.buildFixedLayer(); layer != nil {
+		stack.Add(layer)
+	}
 
 	barNode := bar.Build(ctx)
 	barNode.SetPositionKeepSize(true)
@@ -487,6 +500,7 @@ func (s *Scroll) Build(ctx *ui.BuildContext) *scene.Node {
 			return scrollBy(step)
 		}})
 	}
+	s.registerLayoutHook(ctx)
 	return stack
 }
 
@@ -509,7 +523,7 @@ func (s *Scroll) buildBoth(ctx *ui.BuildContext) *scene.Node {
 		h = 0
 	}
 
-	child := buildChild(ctx, s.Child)
+	child := s.buildScopedChild(ctx)
 	// 预测量：全无界拿自然宽 → 内容宽 = max(视口宽, 自然宽)，再按内容宽
 	// 紧约束测内容高（与 placeScroll 的纵向约束一致，条的比例才对得上）。
 	nat := child.Layout(scene.Unbounded())
@@ -602,6 +616,9 @@ func (s *Scroll) buildBoth(ctx *ui.BuildContext) *scene.Node {
 	viewH.SetPositionKeepSize(true)
 	viewH.SetStackPosition(geom.Pt(0, 0))
 	stack.Add(viewH)
+	if layer := s.buildFixedLayer(); layer != nil {
+		stack.Add(layer)
+	}
 
 	// 条按轴各自决定显隐（ShowScrollbar 作用于两轴）。
 	build := func(bar *Scrollbar, max, length float32, pos geom.Point) {
@@ -637,6 +654,7 @@ func (s *Scroll) buildBoth(ctx *ui.BuildContext) *scene.Node {
 			return consumed
 		}})
 	}
+	s.registerLayoutHook(ctx)
 	return stack
 }
 

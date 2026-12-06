@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "affix-antd-parity",
+  "title": "Affix antd 对齐（真实固钉）",
+  "component": "Widgets",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "真实视口固定层+等高占位；官方触发公式与指针阈值；target=最近 Scroll；布局落定每帧结算；固定层 blit 原位+落点重画；示例/审计 yAnchor 几何断言；§6A 100 实例滚动预算"
+  ],
+  "specs": [
+    "wg/examples/affix/spec.json"
+  ],
+  "probes": [
+    "affix-perf-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/affix-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-fd774a2b54c1d8fbdcc73fc169fe5ecc5b22d638.json",
+    "verifiedTree": "7f2d63144ac6d432bf4ad1d0813c0a6b73625019"
+  },
+  "createdAt": "2026-12-06T00:00:00+08:00",
+  "updatedAt": "2026-12-06T19:32:21.4206194+08:00",
+  "closedAt": "2026-12-06T19:32:21.4206194+08:00"
+}

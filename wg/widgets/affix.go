@@ -1,46 +1,38 @@
 package widgets
 
-// ── Affix 固钉（M12 收尾）────────────────────────────────────────
+// ── Affix 固钉（antd 对齐）────────────────────────────────────────
 //
-// antd：<Affix offsetTop offsetBottom onChange> 滚动固定：页面滚动超
-// 阈值（offsetTop）或距底部不足（offsetBottom，吸底场景）时元素转为
-// 固定态。**滚动上下文注入**（Calendar.Now 同款可测性设计）：
-// ScrollOffset func() float32 由宿主提供（如组合在 Scroll 内时闭
-// 包捕获 Scroll.Offset）；BottomOffset func() float32 提供距底查询
-// （吸底场景——宿主闭包捕获内容高-可见高等折算）；宿主滚动触发外层
-// 重建 → Affix.Build 重跑 → 查询切换 affixed 态。视觉：固定态加主色
-// 边框+"已固定"角标（antd 固定态语义视觉简化）。
-// 未实现（如实标注）：真实 fixed 定位（引擎无视口固定层级——固定
-// 态为语义视觉）、target 容器、刷新时序。
+// 官方语义（antd 5.29.3 components/affix）：
+//   - 未固定：子内容在文档流正常绘制；
+//   - 固定：子内容转 position:fixed，原位置留等高占位；触发条件按
+//     “占位相对滚动视口的位置”判定（顶部 offsetTop / 底部 offsetBottom）；
+//   - offsetTop/offsetBottom 可选：都没设时顶部按 0，只设底部时顶部不判定；
+//   - onChange 只在固定态翻转时回调一次。
+//
+// wg 落地：最近的 Scroll 祖先提供视口（BuildContext.Scroll 作用域），
+// Scroll 在布局落定后按官方公式结算并绘制固定层（scroll_fixed.go）。
+// 无 Scroll 祖先时惰性（无滚动即无固定需求）。
 
 import (
-	"github.com/energye/lcl/wg/geom"
-	"github.com/energye/lcl/wg/render"
 	"github.com/energye/lcl/wg/scene"
-	"github.com/energye/lcl/wg/text"
 	"github.com/energye/lcl/wg/ui"
 )
 
-// Affix 是固钉（滚动超阈值切换固定态）。
+// Affix 是固钉（滚动越过阈值后把子内容钉在滚动视口）。
 type Affix struct {
 	controlBase
 	Child ui.Widget
-	// OffsetTop 触发阈值（滚动 offset ≥ 此值进入固定态）。
-	OffsetTop float32
-	// OffsetBottom 距底触发阈值（antd offsetBottom——距底部 ≤ 此值进入
-	// 固定态，吸底场景；0=不启用）。
-	OffsetBottom float32
-	// ScrollOffset 滚动查询注入（宿主闭包；nil=顶部永不触发）。
-	ScrollOffset func() float32
-	// BottomOffset 距底查询注入（宿主闭包——内容高-可见高-滚动 offset
-	// 等折算；nil=底部永不触发）。
-	BottomOffset func() float32
-	// OnAffixChange 固定态变化回调。
+	// OffsetTop 顶部阈值（占位顶进入视口顶后该距离内固定）；nil 按官方
+	// undefined 语义：与 OffsetBottom 同时为 nil 时按 0，否则不参与顶部判定。
+	OffsetTop *float32
+	// OffsetBottom 底部阈值（占位底越过视口底上方该距离时吸底）；nil 不参与。
+	OffsetBottom *float32
+	// OnAffixChange 固定态翻转回调（每次翻转一次）。
 	OnAffixChange func(affixed bool)
-	Width         float32
-	Height        float32
 
 	affixed bool
+	// lastW/lastH 是流内实测尺寸：固定帧用它生成等高占位与固定宽。
+	lastW, lastH float32
 }
 
 // NewAffix 创建固钉。
@@ -54,69 +46,96 @@ func (a *Affix) Affixed() bool { return a.affixed }
 // Build 实现 ui.Widget。
 func (a *Affix) Build(ctx *ui.BuildContext) *scene.Node {
 	ctx.BindState(a)
-	th := ctx.ThemeOr()
-	w := a.Width
+	scope := ctx.Scroll
+	if scope == nil {
+		// 无滚动祖先：惰性。祖先消失时清掉可能残留的固定态。
+		a.affixed = false
+		a.node = buildChild(ctx, a.Child)
+		return a.node
+	}
+	if a.affixed {
+		return a.buildFixed(ctx, scope)
+	}
+	child := buildChild(ctx, a.Child)
+	if child == nil {
+		child = scene.Empty()
+	}
+	scope.RegisterFixed(ui.FixedItem{
+		Placeholder: child, OffsetTop: a.OffsetTop, OffsetBottom: a.OffsetBottom,
+		Affixed: false, Key: a, OnChange: a.onAffixed,
+	})
+	if ctx.AfterLayout != nil {
+		ctx.AfterLayout(a, func() {
+			if s := child.Size(); s.W > 0 && s.H > 0 {
+				a.lastW, a.lastH = s.W, s.H
+			}
+		})
+	}
+	a.node = child
+	return child
+}
+
+// buildFixed 构建固定帧：内容交给 Scroll 固定层，流内返回等高占位。
+func (a *Affix) buildFixed(ctx *ui.BuildContext, scope ui.ScrollScope) *scene.Node {
+	child := buildChild(ctx, a.Child)
+	if child == nil {
+		child = scene.Empty()
+	}
+	w := a.lastW
 	if w <= 0 {
-		w = 200
+		w = child.Size().W
 	}
-	h := a.Height
+	// 固定内容锁宽到流内实测宽：同一宽度下自然高度与流内一致（antd 的
+	// fixed 宽 = 占位宽；子内容在固定框内按原宽换行）。
+	wrap := scene.Box(scene.BoxSpec{})
+	if w > 0 {
+		wrap.SetWidth(w)
+	}
+	wrap.Add(child)
+	cs := scene.Unbounded()
+	if w > 0 {
+		cs = scene.NewConstraints(w, w, 0, scene.Inf)
+	}
+	h := wrap.Layout(cs).H
 	if h <= 0 {
-		h = 48
+		h = a.lastH
 	}
-
-	// 查询滚动 → 切换 affixed（翻转只同步+通知，不自标脏防循环——
-	// 本次 Build 已是新状态，宿主滚动帧会再次进来）。双阈值独立启用：
-	// 顶部判定要求 ScrollOffset 注入、底部判定要求 BottomOffset 注入
-	// 且 OffsetBottom>0（antd offsetTop/offsetBottom undefined=不参与
-	// 的语义——吸底卡不注入 ScrollOffset 时顶部判定不误触发）。
-	affixed := false
-	if a.ScrollOffset != nil && a.ScrollOffset() >= a.OffsetTop {
-		affixed = true
-	}
-	if !affixed && a.OffsetBottom > 0 && a.BottomOffset != nil && a.BottomOffset() <= a.OffsetBottom {
-		affixed = true
-	}
-	if affixed != a.affixed {
-		a.affixed = affixed
-		if a.OnAffixChange != nil {
-			a.OnAffixChange(affixed)
-		}
-	}
-
-	var inner *scene.Node
-	if a.Child != nil {
-		inner = a.Child.Build(ctx)
-	}
-	if inner == nil {
-		inner = scene.Empty()
-	}
-
-	box := scene.Box(scene.BoxSpec{
-		Fill: func() render.Paint {
-			if affixed {
-				return scene.Solid(th.Color.InfoBg)
+	ph := scene.Box(scene.BoxSpec{}).SetSize2(w, h)
+	scope.RegisterFixed(ui.FixedItem{
+		Placeholder: ph, Content: wrap,
+		OffsetTop: a.OffsetTop, OffsetBottom: a.OffsetBottom,
+		Affixed: true, Key: a, OnChange: a.onAffixed,
+	})
+	if ctx.AfterLayout != nil {
+		ctx.AfterLayout(a, func() {
+			// 布局后的真实尺寸回写占位（内容重排/字体变化时保持等高）。
+			if s := wrap.Size(); s.W > 0 && s.H > 0 {
+				a.lastW, a.lastH = s.W, s.H
+				if diffF(ph.Size().H, s.H) > 0.5 || diffF(ph.Size().W, s.W) > 0.5 {
+					ph.SetSize2(s.W, s.H)
+				}
 			}
-			return scene.Solid(th.Color.Surface)
-		}(),
-		Border: func() render.Paint {
-			if affixed {
-				return scene.Stroke(th.Color.Primary, 1)
-			}
-			return scene.Stroke(th.Color.Border, 1)
-		}(),
-	}).SetSize2(w, h)
-
-	inner.SetMargin(geom.InLTRB(10, (h-inner.Size().H)/2, 10, 0))
-	box.Add(inner)
-	if affixed {
-		l := text.LayoutText("已固定", ui.FontOf(th, th.Font.SizeXS), text.Options{})
-		badge := scene.Text(scene.TextSpec{Src: "已固定", Layout: l, Color: th.Color.Primary})
-		badge.SetMargin(geom.InLTRB(0, (h-l.Size.H)/2, 10, 0))
-		badge.SetPositionKeepSize(true)
-		badge.SetStackPosition(geom.Pt(w-l.Size.W-10, 0))
-		badge.SetHit(scene.HitSpec{Label: "affix-badge"})
-		box.Add(badge)
+		})
 	}
-	box.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "affix"})
-	return box
+	a.node = ph
+	return ph
+}
+
+// onAffixed 由 Scroll 结算在翻转时调用（UI 线程、布局落定后）。
+func (a *Affix) onAffixed(v bool) {
+	if a.affixed == v {
+		return
+	}
+	a.affixed = v
+	if a.OnAffixChange != nil {
+		a.OnAffixChange(v)
+	}
+	a.MarkDirty() // 结构切换（流内 ↔ 占位/固定层）在下一帧重建完成
+}
+
+func diffF(a, b float32) float32 {
+	if a > b {
+		return a - b
+	}
+	return b - a
 }

@@ -363,6 +363,10 @@ type Node struct {
 	// scrollBar 标记"本节点是滚动条"：纯滚动帧里滑块的移动不算"其它脏源"，
 	// 容器会整条重画滚动条带而不是拒绝 blit。
 	scrollBar bool
+	// scrollFixed 标记滚动视口固定层（Affix 钉住内容）：纯滚动 blit 会
+	// 搬移视口内全部像素，固定层内容必须豁免“其它脏源”判定并在 blit 后
+	// 按内容矩形无条件重画（ScrollFixedRect）。
+	scrollFixed bool
 
 	// ── 绘制 ─────────────────────────────────────────────────────────
 	transform geom.Matrix
@@ -1317,6 +1321,12 @@ func (n *Node) SetScrollBar(v bool) *Node { n.scrollBar = v; return n }
 // IsScrollBar 报告本节点是否为滚动条。
 func (n *Node) IsScrollBar() bool { return n.scrollBar }
 
+// SetScrollFixed 标记滚动视口固定层子树（blit 后重画 + 纯滚动豁免）。
+func (n *Node) SetScrollFixed(v bool) *Node { n.scrollFixed = v; return n }
+
+// IsScrollFixed 报告本节点是否为固定层根。
+func (n *Node) IsScrollFixed() bool { return n.scrollFixed }
+
 // ScrollAxis 返回滚动轴向（仅 KindScroll 有意义）。
 func (n *Node) ScrollAxis() Axis { return n.axis }
 
@@ -1339,8 +1349,8 @@ func (n *Node) PureScrollDelta() (scroller *Node, delta int, ok bool) {
 		if otherDirty {
 			return
 		}
-		// 滚动条子树内的布局脏（滑块挪位）属于重画条带自身，不算其它脏源。
-		if x.needsLayout && !x.underScrollBar() {
+		// 滚动条/固定层子树内的布局脏属于自身重画，不算其它脏源。
+		if x.needsLayout && !x.underScrollBar() && !x.underScrollFixed() {
 			layoutDirty = append(layoutDirty, x)
 		}
 		if x.kind == KindScroll && x.hasRendered {
@@ -1348,10 +1358,10 @@ func (n *Node) PureScrollDelta() (scroller *Node, delta int, ok bool) {
 				scrolls = append(scrolls, x)
 			}
 		}
-		// selfDirty 只允许出现在滚动节点、滚动条子树，或声明了
+		// selfDirty 只允许出现在滚动节点、滚动条/固定层子树，或声明了
 		// scrollPaintContent 的滚动内容里（虚拟化行列表：新暴露行在纯滚动
 		// 帧内重绘，容器把它们并入边条重画）。
-		if x.selfDirty && x.kind != KindScroll && !x.underScrollBar() {
+		if x.selfDirty && x.kind != KindScroll && !x.underScrollBar() && !x.underScrollFixed() {
 			allow := false
 			for p := x.parent; p != nil; p = p.parent {
 				if p.kind == KindScroll && p.hasRendered && p.scrollPaintContent {
@@ -1397,6 +1407,55 @@ func (n *Node) underScrollBar() bool {
 		}
 	}
 	return false
+}
+
+// underScrollFixed 报告本节点或其祖先是否位于滚动固定层内。
+func (n *Node) underScrollFixed() bool {
+	for x := n; x != nil; x = x.parent {
+		if x.scrollFixed {
+			return true
+		}
+	}
+	return false
+}
+
+// ScrollFixedRect 返回固定层可见内容与已记录移动伤害的根空间矩形并集。
+//
+// 纯滚动 blit 帧用：视口像素整体搬移会把钉住内容一起拖走，blit 后必须
+// 按本矩形无条件重画（即使固定项自身没有脏）。层根自身的视口尺寸不参与
+// 并集；只取被钉住的内容及其旧位置伤害。
+func (n *Node) ScrollFixedRect() geom.Rect {
+	var out geom.Rect
+	union := func(r geom.Rect) {
+		if r.IsEmpty() {
+			return
+		}
+		if out.IsEmpty() {
+			out = r
+		} else {
+			out = out.Union(r)
+		}
+	}
+	var walk func(x *Node, under bool)
+	walk = func(x *Node, under bool) {
+		root := x.scrollFixed
+		if root {
+			under = true
+		}
+		if under && !root {
+			if x.visible && x.laidOut && x.size.W > 0 && x.size.H > 0 {
+				union(x.PaintBoundsInRoot())
+			}
+			for _, dr := range x.damageRects {
+				union(dr)
+			}
+		}
+		for _, c := range x.children {
+			walk(c, under)
+		}
+	}
+	walk(n, false)
+	return out
 }
 
 // ContentSize 返回滚动内容尺寸。

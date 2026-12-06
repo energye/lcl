@@ -1,187 +1,356 @@
 {
   "id": "affix",
   "structure": {
-    "apiRows": 7,
+    "apiRows": 5,
     "sections": [
-      "滚动固定"
+      "基本",
+      "滚动容器"
     ]
   },
   "sections": [
     {
-      "name": "滚动固定",
+      "name": "基本",
       "cases": [
         {
-          "name": "初始未固定（普通边框）",
+          "name": "初始：Affix bottom 吸底、Affix top 未固定",
           "target": {
-            "label": "affix"
+            "label": "affix-bottom-content"
           },
           "then": [
             {
               "kind": "exists",
               "target": {
-                "label": "affix"
+                "label": "affix-bottom-content"
               }
             },
             {
               "kind": "text",
-              "text": "固钉内容",
+              "text": "状态：已固定",
               "target": {
-                "label": "affix"
-              }
-            }
-          ]
-        },
-        {
-          "name": "模拟滚动后进入固定态（InfoBg 底+主色边框+角标）",
-          "target": {
-            "label": "affix"
-          },
-          "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "button",
-                  "text": "模拟滚动"
-                }
+                "label": "affix-status-bottom"
               }
             },
             {
-              "wait": 300
-            }
-          ],
-          "then": [
-            {
-              "kind": "exists",
+              "kind": "geometry",
               "target": {
-                "label": "affix-badge"
-              }
+                "label": "affix-bottom-content"
+              },
+              "yBottomAnchor": {
+                "label": "scroll-both"
+              },
+              "yDelta": 124,
+              "inViewport": true
             },
             {
               "kind": "text",
-              "text": "已固定",
+              "text": "状态：未固定",
               "target": {
-                "label": "affix-badge"
+                "label": "affix-status-top"
+              }
+            }
+          ]
+        },
+        {
+          "name": "页面滚轮滚动：Affix top 钉在视口顶 +100",
+          "target": {
+            "label": "affix-status-top"
+          },
+          "when": [
+            {
+              "wheel": -20,
+              "wheelAt": {
+                "target": {
+                  "label": "affix-top-content"
+                },
+                "frac": [
+                  0.5,
+                  0.5
+                ]
               }
             },
             {
-              "kind": "colorRatio",
-              "frac": [
-                0.3,
-                0.3,
-                0.5,
-                0.5
-              ],
-              "expect": {
-                "token": "InfoBg"
+              "wait": 500
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "状态：已固定",
+              "target": {
+                "label": "affix-status-top"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "affix-top-content"
               },
-              "minRatio": 0.3,
-              "tol": 14,
-              "target": {
-                "label": "affix"
-              }
+              "yAnchor": {
+                "label": "scroll-both"
+              },
+              "yDelta": 100,
+              "inViewport": true
+            },
+            {
+              "kind": "scroll",
+              "minDelta": 900
             }
           ]
         },
         {
-          "name": "模拟回滚还原未固定",
+          "name": "继续向下滚动：固定位置不漂移",
           "target": {
-            "label": "affix"
+            "label": "affix-top-content"
           },
           "when": [
             {
-              "click": {
+              "wheel": -2,
+              "wheelAt": {
                 "target": {
-                  "label": "button",
-                  "text": "模拟回滚"
-                }
+                  "label": "affix-top-content"
+                },
+                "frac": [
+                  0.5,
+                  0.5
+                ]
               }
             },
             {
-              "wait": 300
+              "wait": 400
             }
           ],
           "then": [
             {
-              "kind": "absent",
+              "kind": "geometry",
               "target": {
-                "label": "affix-badge"
-              }
+                "label": "affix-top-content"
+              },
+              "yAnchor": {
+                "label": "scroll-both"
+              },
+              "yDelta": 100,
+              "inViewport": true
+            },
+            {
+              "kind": "scroll",
+              "minDelta": 50
             }
           ]
         },
         {
-          "name": "滚到底部进入吸底态（距底 80<120）",
+          "name": "滚回顶部：还原未固定",
           "target": {
-            "label": "affix",
-            "index": 1
+            "label": "affix-status-top"
           },
           "when": [
             {
-              "click": {
+              "wheel": 24,
+              "wheelAt": {
                 "target": {
-                  "label": "button",
-                  "text": "滚到底部"
-                }
+                  "label": "affix-top-content"
+                },
+                "frac": [
+                  0.5,
+                  0.5
+                ]
               }
             },
             {
-              "wait": 300
+              "wait": 500
             }
           ],
           "then": [
+            {
+              "kind": "text",
+              "text": "状态：未固定",
+              "target": {
+                "label": "affix-status-top"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "滚动容器",
+      "cases": [
+        {
+          "name": "初始：容器内未固定",
+          "target": {
+            "label": "affix-inner-status"
+          },
+          "then": [
+            {
+              "kind": "text",
+              "text": "容器 offset = 0 · 状态：未固定",
+              "target": {
+                "label": "affix-inner-status"
+              }
+            },
             {
               "kind": "exists",
               "target": {
-                "label": "affix-badge",
-                "text": "已固定",
-                "index": 1
-              }
-            },
-            {
-              "kind": "colorRatio",
-              "frac": [
-                0.3,
-                0.3,
-                0.5,
-                0.5
-              ],
-              "expect": {
-                "token": "InfoBg"
-              },
-              "minRatio": 0.3,
-              "tol": 14,
-              "target": {
-                "label": "affix",
-                "index": 1
+                "label": "affix-inner-content"
               }
             }
           ]
         },
         {
-          "name": "滚回顶部还原未吸底（且滚动卡保持未固定——双卡态互不干扰）",
+          "name": "容器滚动到 300：钉在容器顶 +10",
           "target": {
-            "label": "affix",
-            "index": 1
+            "label": "affix-inner-status"
           },
           "when": [
             {
               "click": {
                 "target": {
                   "label": "button",
-                  "text": "滚回顶部"
+                  "text": "容器滚到 300"
+                }
+              }
+            },
+            {
+              "wait": 500
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "容器 offset = 300 · 状态：已固定",
+              "target": {
+                "label": "affix-inner-status"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "affix-inner-content"
+              },
+              "yAnchor": {
+                "label": "affix-inner-scroll"
+              },
+              "yDelta": 10,
+              "inViewport": true
+            }
+          ]
+        },
+        {
+          "name": "继续滚动到 400：固定位置不漂移",
+          "target": {
+            "label": "affix-inner-content"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "button",
+                  "text": "容器滚到 400"
+                }
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "容器 offset = 400 · 状态：已固定",
+              "target": {
+                "label": "affix-inner-status"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "affix-inner-content"
+              },
+              "yAnchor": {
+                "label": "affix-inner-scroll"
+              },
+              "yDelta": 10,
+              "inViewport": true
+            }
+          ]
+        },
+        {
+          "name": "容器回顶：还原未固定",
+          "target": {
+            "label": "affix-inner-status"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "button",
+                  "text": "容器回顶"
+                }
+              }
+            },
+            {
+              "wait": 500
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "容器 offset = 0 · 状态：未固定",
+              "target": {
+                "label": "affix-inner-status"
+              }
+            }
+          ]
+        },
+        {
+          "name": "容器高度变化：重排后仍钉在顶 +10",
+          "target": {
+            "label": "affix-inner-scroll"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "button",
+                  "text": "容器滚到 300"
                 }
               }
             },
             {
               "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "button",
+                  "text": "容器高 +40"
+                }
+              }
+            },
+            {
+              "wait": 400
             }
           ],
           "then": [
             {
-              "kind": "absent",
+              "kind": "geometry",
               "target": {
-                "label": "affix-badge"
-              }
+                "label": "affix-inner-scroll"
+              },
+              "heightBetween": [
+                160,
+                160
+              ]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "affix-inner-content"
+              },
+              "yAnchor": {
+                "label": "affix-inner-scroll"
+              },
+              "yDelta": 10,
+              "inViewport": true
             }
           ]
         }

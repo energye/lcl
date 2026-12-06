@@ -99,6 +99,15 @@ type BuildContext struct {
 	// fatal: concurrent map read and map write）；nil 表示无 UI 线程的
 	// headless 环境，调用方应禁用定时器（状态只能由事件同步驱动）。
 	PostUI func(fn func())
+	// AfterLayout 登记“布局落定”回调：容器在本帧布局完成后、伤害计算前
+	// 执行（滚动/静止帧同样执行）。owner 是登记者身份：同一 owner 重复
+	// 登记以最后一次为准；重建后未再登记的钩子会被清除。fn=nil 表示
+	// 注销。nil 表示宿主不提供布局钩子（部分 headless 测试），依赖方需
+	// 提供显式驱动入口。
+	AfterLayout func(owner any, fn func())
+	// Scroll 是最近的滚动视口作用域：Scroll 组件 Build 子内容期间安装，
+	// 嵌套时内层覆盖外层并在 Build 结束恢复。nil 表示无滚动祖先。
+	Scroll ScrollScope
 }
 
 // ViewportSize 返回视口尺寸（DIP）并登记"本组件依赖视口"。
