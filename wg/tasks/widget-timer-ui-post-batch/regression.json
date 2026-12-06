@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "taskId": "widget-timer-ui-post-batch",
+  "caseName": "反馈回归：widget-timer-ui-post-batch",
+  "component": "Widgets",
+  "expected": "全部定时器只投递（uiPost/BuildContext.PostUI）；状态/场景修改在 UI 线程执行；headless 经 FrameOnce 队列或单测内联，行为不变",
+  "actual": "13 处回调仍在定时器 goroutine 直接改场景/组件状态（无任何同步），与帧线程并发；已有 TextArea 同型 fatal 实证",
+  "status": "RED_REQUIRED"
+}

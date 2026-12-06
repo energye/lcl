@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "taskId": "textarea-enter-hscroll-frame",
+  "probeId": "textarea-enter-hscroll",
+  "covers": [
+    "wg/widgets/textarea.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "./wg/widgets",
+    "./wg",
+    "-run",
+    "TestTextAreaEnterAfterHScrollResetsNodeX|TestTextAreaRebuildCaretKeepsCaretLine|TestTextAreaEnterAfterHScrollPixelEqual",
+    "-count=1"
+  ],
+  "timeout": 180000000000
+}

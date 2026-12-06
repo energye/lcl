@@ -97,6 +97,7 @@ func (d *DatePicker) nowTime() time.Time {
 // Build 实现 ui.Widget：触发框（Input 形态）。
 func (d *DatePicker) Build(ctx *ui.BuildContext) *scene.Node {
 	ctx.BindState(d)
+	d.showCtx = ctx
 	th := ctx.ThemeOr()
 	if d.Range {
 		return d.buildRangeTrigger(ctx, th)
@@ -317,7 +318,7 @@ func (d *DatePicker) buildTimePanel(ctx *ui.BuildContext, th *theme.Data, panelW
 						return false
 					}
 					apply(v)
-					time.AfterFunc(0, d.refreshPanel)
+					uiPost(d.showCtx, d.refreshPanel)
 					return true
 				}})
 			}
@@ -509,7 +510,7 @@ func (d *DatePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 				return false
 			}
 			d.panelMode = "year"
-			time.AfterFunc(0, d.refreshPanel)
+			uiPost(d.showCtx, d.refreshPanel)
 			return true
 		}})
 	}
@@ -653,7 +654,7 @@ func (d *DatePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 							d.activeEnd = 1
 						}
 						d.MarkDirty()
-						time.AfterFunc(0, d.refreshPanel)
+						uiPost(d.showCtx, d.refreshPanel)
 						return true
 					}
 					// 范围模式：两击选起止（第二击早于第一击自动交换），
@@ -672,7 +673,7 @@ func (d *DatePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 							d.OnChangeRange(d.Value, d.Value2)
 						}
 					}
-					time.AfterFunc(0, d.refreshPanel)
+					uiPost(d.showCtx, d.refreshPanel)
 					d.MarkDirty() // 触发框文档流文本同步（浮层内不重开 Entry，文本随根重建）
 					return true
 				}
@@ -685,7 +686,7 @@ func (d *DatePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 					}
 					d.Value = time.Date(t.Year(), t.Month(), t.Day(), hh, mm, 0, 0, time.Local)
 					d.MarkDirty()
-					time.AfterFunc(0, d.refreshPanel)
+					uiPost(d.showCtx, d.refreshPanel)
 					return true
 				}
 				d.Value = t
@@ -740,7 +741,7 @@ func (d *DatePicker) shiftMonth(dx int) {
 		d.viewYear++
 	}
 	d.viewMonth = m
-	time.AfterFunc(0, d.refreshPanel)
+	uiPost(d.showCtx, d.refreshPanel)
 }
 
 // buildYearPanel 年面板（antd 点标题弹年选择）：4×3 月格，点月回
@@ -801,7 +802,7 @@ func (d *DatePicker) buildYearPanel(ctx *ui.BuildContext, th *theme.Data) *scene
 				}
 				d.viewMonth = m
 				d.panelMode = "month" // 点月回日历面板
-				time.AfterFunc(0, d.refreshPanel)
+				uiPost(d.showCtx, d.refreshPanel)
 				return true
 			}})
 		}

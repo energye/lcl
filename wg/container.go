@@ -111,6 +111,12 @@ type Container struct {
 	// PushEvent 依据它判断是否需要把分发搬回 UI 线程。
 	binderAtomic atomic.Pointer[host.Binder]
 
+	// postUIQ 是 headless 下的"UI 线程投递"队列：组件定时器 goroutine
+	// 只入队，FrameOnce 在帧首（容器锁外）执行——没有消息循环时的 UI
+	// 线程等价物（真实宿主走 Binder.InvokeAsync / wmRequestInvoke）。
+	postUIMu sync.Mutex
+	postUIQ  []func()
+
 	// 帧泵（Run 启动；无窗口模式下由调用方手动 FrameOnce/Tick）
 	sched *frame.Scheduler // schedAtomic 是给平台回调（WM_SIZE/WM_PAINT）用的无锁快照。
 	//
@@ -437,16 +443,41 @@ func (c *Container) buildContext() *ui.BuildContext {
 	}
 }
 
-// postUI 把回调异步投递到窗口 UI 线程；headless（无窗口）时丢弃。
+// postUI 把回调异步投递到窗口 UI 线程。
 //
-// 后台 goroutine（time.AfterFunc 定时器）直接改编辑模型/场景节点会与
-// UI 线程的布局/绘制并发（真窗 fatal: concurrent map read and map write）。
+// 真实宿主经 Binder.InvokeAsync（WM_APP 消息）；headless 无消息循环时
+// 入队由 FrameOnce 帧首执行（没有 UI 线程概念时的等价物）。组件定时器
+// 的后台 goroutine 不得直接改模型/场景——与 UI 线程并发读写节点表会
+// fatal: concurrent map read and map write（TextArea 真窗实证）。
 func (c *Container) postUI(fn func()) {
 	if fn == nil {
 		return
 	}
 	if b := c.binderAtomic.Load(); b != nil {
 		b.InvokeAsync(fn)
+		return
+	}
+	c.postUIMu.Lock()
+	c.postUIQ = append(c.postUIQ, fn)
+	c.postUIMu.Unlock()
+}
+
+// drainPostUI 在帧首（容器锁外）执行 headless 投递队列。
+//
+// 回调里可能再次投递（续帧），循环执行到空；与 Binder.drainInvoke 同语义。
+func (c *Container) drainPostUI() {
+	for {
+		c.postUIMu.Lock()
+		if len(c.postUIQ) == 0 {
+			c.postUIMu.Unlock()
+			return
+		}
+		q := c.postUIQ
+		c.postUIQ = nil
+		c.postUIMu.Unlock()
+		for _, fn := range q {
+			fn()
+		}
 	}
 }
 
@@ -1459,6 +1490,9 @@ func (c *Container) LastDamage() geom.Rect {
 //
 // 静止帧（无 damage、无结构变更、无帧请求）直接返回，不录制也不光栅（C14）。
 func (c *Container) FrameOnce() (frame.Stats, error) {
+	// 组件定时器的 UI 线程投递在帧首、容器锁外执行（回调内可能再次
+	// 投递/请求帧，持锁执行会与回调里的容器调用死锁）。
+	c.drainPostUI()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 

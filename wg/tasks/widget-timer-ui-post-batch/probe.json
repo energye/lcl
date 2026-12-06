@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "taskId": "widget-timer-ui-post-batch",
+  "probeId": "widget-timer-ui-post-batch",
+  "covers": [
+    "wg/widgets/cascader.go",
+    "wg/widgets/countdown.go",
+    "wg/widgets/datepicker.go",
+    "wg/widgets/menu.go",
+    "wg/widgets/nav.go",
+    "wg/widgets/tour.go",
+    "wg/widgets/transfer.go",
+    "wg/widgets/tree.go",
+    "wg/widgets/treeselect.go",
+    "wg/widgets/typography_copyable.go",
+    "wg/widgets/ui_post.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "./wg/widgets",
+    "-run",
+    "TestCascaderTogglePostsToUI|TestDatePickerShiftMonthPostsToUI|TestTreeSelectTogglePostsToUI|TestTreeAsyncLoadPostsToUI|TestTransferSearchPostsToUI|TestTourStepPostsToUI|TestCountdownTickPostsToUI|TestTypographyCopiedResetPostsToUI|TestTabsAnimEndPostsToUI|TestMenuHidePostsToUI",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

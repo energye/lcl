@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/input"
@@ -70,6 +69,8 @@ type Tree struct {
 	// checks 跨 Build 持有复选框实例（按 Key 池化）：Build 内新建实例
 	// 会让 hover 态随重建丢失（Pagination/Tabs 先例）。
 	checks map[string]*Checkbox
+	// showCtx 最近 Build 上下文：异步加载的延迟挂载只经它投递回 UI 线程。
+	showCtx *ui.BuildContext
 }
 
 // NewTree 创建树。
@@ -156,8 +157,8 @@ func (t *Tree) triggerLoad(key string) {
 	kids := t.LoadData(key)
 	if kids != nil {
 		// 同步模式：延迟一拍挂载（Toggle 的 MarkDirty 已入队，挂载走
-		// 同一重建帧——直改会与本帧渲染竞争）。
-		time.AfterFunc(0, func() { t.SetChildren(key, kids) })
+		// 同一重建帧——直改会与本帧渲染竞争）；只投递，挂载在 UI 线程执行。
+		uiPost(t.showCtx, func() { t.SetChildren(key, kids) })
 	}
 }
 
@@ -251,6 +252,7 @@ func (t *Tree) syncAncestors(nodes []TreeNode, key string) {
 // Build 实现 ui.Widget。
 func (t *Tree) Build(ctx *ui.BuildContext) *scene.Node {
 	ctx.BindState(t)
+	t.showCtx = ctx
 	th := ctx.ThemeOr()
 	col := scene.Flex(scene.Vertical, 0).SetWidth(t.Width)
 	t.taps = t.taps[:0]

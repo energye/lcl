@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "textarea-enter-hscroll-frame",
+  "title": "textarea-enter-hscroll-frame",
+  "component": "TextArea",
+  "state": "CLOSED",
+  "source": {
+    "type": "human-feedback",
+    "id": "textarea-enter-hscroll-frame"
+  },
+  "requirements": [
+    "任意位置回车立即正确断行并重排：行窗口/节点水平位置按新的 hOff 归位、插入符落在正确新行位置；不需要额外滚动"
+  ],
+  "specs": [
+    "wg/examples/textarea/spec.json"
+  ],
+  "probes": [
+    "textarea-enter-hscroll"
+  ],
+  "evidence": {
+    "regression": "wg/tasks/textarea-enter-hscroll-frame/regression.json",
+    "probeReport": "wg/tasks/textarea-enter-hscroll-frame/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-8664b0c63c2756d268d917e279aa3e48aaf45b14.json",
+    "verifiedTree": "0426e8e669cbce7c1483b8f4509269b90068c0c5"
+  },
+  "createdAt": "2026-12-06T09:32:46.1719497+08:00",
+  "updatedAt": "2026-12-06T10:20:18.118963+08:00",
+  "closedAt": "2026-12-06T10:20:18.118963+08:00"
+}

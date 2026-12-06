@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "widget-timer-ui-post-batch",
+  "treeHash": "4166ffd33be6aa224f496b3d6bc4c1a1f3ced810",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "widget-timer-ui-post-batch",
+      "status": "PASS",
+      "durationMs": 8017,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\widget-timer-ui-post-batch\\logs\\4166ffd33be6aa224f496b3d6bc4c1a1f3ced810\\probe_widget-timer-ui-post-batch.log"
+    }
+  ]
+}

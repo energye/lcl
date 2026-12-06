@@ -51,7 +51,9 @@ func TestCountdownOnFinish(t *testing.T) {
 	c.Now = func() time.Time { return base.Add(time.Since(start)) } // 注入基准+真实流逝
 	fired := make(chan struct{}, 1)
 	c.OnFinish = func() { fired <- struct{}{} }
-	n := c.Build(dataCtx())
+	ctx := dataCtx()
+	ctx.PostUI = func(fn func()) { fn() } // 无帧泵单测：PostUI 内联（生产恒投递）
+	n := c.Build(ctx)
 	if n == nil {
 		t.Fatal("Build 失败")
 	}
@@ -59,7 +61,7 @@ func TestCountdownOnFinish(t *testing.T) {
 	if !nodeHasTextPrefix(n, "00:00:0") {
 		t.Fatal("初始文本应以 00:00:0 开头")
 	}
-	// AfterFunc 真实触发 OnFinish。
+	// 真实定时器触发 OnFinish（轮询到点）。
 	select {
 	case <-fired:
 	case <-time.After(4 * time.Second):

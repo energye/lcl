@@ -65,6 +65,9 @@ type Tabs struct {
 	animating bool
 	animStart time.Time     // 动画墙钟起点
 	animDur   time.Duration // 动画时长（ReduceMotion 为 0）
+	// animTimer 是"落终态"一次性定时器：只投递，标志/标脏在 UI 线程执行
+	//（定时器 goroutine 直接 MarkDirty 会与帧线程并发）。
+	animTimer *time.Timer
 	// indicator 静止态定位 Box（spec 断言其终态几何）。
 	indicator *scene.Node
 	indY      float32 // 指示条 y（bar 高-2）
@@ -173,9 +176,9 @@ func (t *Tabs) Build(ctx *ui.BuildContext) *scene.Node {
 			// 释放 60Hz 动画声明、重建把 Box 指示条放到终态。
 			// 必须在回调里显式 SetAnimating(false)：否则声明残留会让帧泵
 			// 永久 60Hz 空转（点击 tabs 后 CPU 占用 14% 的根因）。
-			time.AfterFunc(dur+8*time.Millisecond, func() {
+			uiTimer(ctx, &t.animTimer, dur+8*time.Millisecond, func() {
 				t.animating = false
-				if ctx != nil && ctx.SetAnimating != nil {
+				if ctx.SetAnimating != nil {
 					ctx.SetAnimating(t, false)
 				}
 				t.MarkDirty()
@@ -399,7 +402,7 @@ func (t *Tooltip) show(ctx *ui.BuildContext, anchor *scene.Node) {
 		Anchor:    overlay.NodeAnchor(anchor),
 		Placement: placement,
 		// 宽度按文字排版实测（rune×13 估算对宽字符/中西混排会溢出）。
-		Size:      geom.Size{W: w, H: 30},
+		Size: geom.Size{W: w, H: 30},
 		// 不用 OutsideClick：那会让"先悬停再点按钮"的第二次点击被
 		// 关闭浮层吃掉（浮层吞掉的那次点击不下传，按钮看起来失灵）。
 		// Tooltip 只由 Enter/Leave 管，永远不参与点击路由。

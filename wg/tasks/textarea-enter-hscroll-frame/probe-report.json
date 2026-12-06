@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "textarea-enter-hscroll-frame",
+  "treeHash": "0426e8e669cbce7c1483b8f4509269b90068c0c5",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "textarea-enter-hscroll",
+      "status": "PASS",
+      "durationMs": 7611,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\textarea-enter-hscroll-frame\\logs\\0426e8e669cbce7c1483b8f4509269b90068c0c5\\probe_textarea-enter-hscroll.log"
+    }
+  ]
+}

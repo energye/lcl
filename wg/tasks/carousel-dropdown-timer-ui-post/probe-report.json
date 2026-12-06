@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "carousel-dropdown-timer-ui-post",
+  "treeHash": "f02ff21ba14e1d4969ab3da9e7946d27c15244f6",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "carousel-dropdown-timer-ui-post",
+      "status": "PASS",
+      "durationMs": 8642,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\carousel-dropdown-timer-ui-post\\logs\\f02ff21ba14e1d4969ab3da9e7946d27c15244f6\\probe_carousel-dropdown-timer-ui-post.log"
+    }
+  ]
+}

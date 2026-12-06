@@ -18,7 +18,6 @@ package widgets
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/input"
@@ -52,6 +51,8 @@ type Transfer struct {
 	// Height 栏内列表视口高（antd Transfer 列表固定高、内容溢出内部滚动）。
 	// <=0 时按默认 200；两栏等高（内容多少不影响栏高）。
 	Height float32
+	// showCtx 最近 Build 上下文：搜索过滤的延迟重建只经它投递回 UI 线程。
+	showCtx *ui.BuildContext
 
 	// ShowSearch 搜索框（antd showSearch）：两侧面板顶部输入框过滤列表。
 	ShowSearch bool
@@ -194,8 +195,8 @@ func (t *Transfer) setSearch(side, value string) {
 		return
 	}
 	// 延迟重建列表（击键分发内直接重建扰动输入焦点——DatePicker
-	// refreshPanel 同款教训）。
-	time.AfterFunc(0, t.MarkDirty)
+	// refreshPanel 同款教训）；只投递，重建在 UI 线程执行。
+	uiPost(t.showCtx, t.MarkDirty)
 }
 
 // filterItems 按搜索文本过滤列表（默认 title 不区分大小写子串匹配）。
@@ -267,6 +268,7 @@ func (t *Transfer) selAllState(side string) (bool, bool) {
 // Build 实现 ui.Widget：标题行+列表 ×2 + 中间操作列。
 func (t *Transfer) Build(ctx *ui.BuildContext) *scene.Node {
 	ctx.BindState(t)
+	t.showCtx = ctx
 	th := ctx.ThemeOr()
 	w := t.Width
 	if w <= 0 {

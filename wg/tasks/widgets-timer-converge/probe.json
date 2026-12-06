@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "taskId": "widgets-timer-converge",
+  "probeId": "widgets-timer-converge",
+  "covers": [
+    "wg/widgets/ui_post.go",
+    "wg/widgets/carousel.go",
+    "wg/widgets/dropdown.go",
+    "wg/widgets/menu.go",
+    "wg/widgets/nav.go",
+    "wg/widgets/countdown.go",
+    "wg/widgets/typography_copyable.go",
+    "wg/widgets/textarea.go",
+    "wg/widgets/countdown_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "./wg/widgets",
+    "-run",
+    "'TestCarouselAutoplayPostsToUI|TestCarouselFadeTickPostsToUI|TestDropdownHideTimerPostsToUI|TestTabsAnimEndPostsToUI|TestCountdownTickPostsToUI|TestTypographyCopiedResetPostsToUI|TestTextAreaDragAutoScrollPostsToUI|TestCountdownOnFinish'",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

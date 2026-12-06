@@ -152,8 +152,8 @@ func TestTransferSearchComposingSkipsRebuild(t *testing.T) {
 	}
 	tr.ClearDirty()
 	tr.setSearch("左", "cheng")
-	// setSearch 用 AfterFunc 延迟标脏，等一下
-	time.Sleep(20 * time.Millisecond)
+	// setSearch 经 UI 线程投递延迟标脏：headless 由帧首队列执行。
+	c.FrameOnce()
 	if !tr.Dirty() {
 		t.Fatal("提交后 setSearch 应标脏重建")
 	}

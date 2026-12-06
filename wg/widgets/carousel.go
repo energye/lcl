@@ -22,7 +22,8 @@ import (
 var carouselAnimBase = time.Now()
 
 // Carousel 走马灯。
-type Carousel struct {	controlBase
+type Carousel struct {
+	controlBase
 	// Slides 每页内容（Widget 列表）。
 	Slides []ui.Widget
 	// Autoplay 自动轮播间隔（0=关闭；>0 毫秒）。审计确定性下默认 0，
@@ -38,7 +39,8 @@ type Carousel struct {	controlBase
 	cur      int
 	dots     []*scene.Node
 	autoplay *time.Timer
-	showCtx  *ui.BuildContext // 最近 Build ctx（程序化 Next/Prev 用）
+	fadeTm   *time.Timer        // 淡入续帧定时器
+	showCtx  *ui.BuildContext   // 最近 Build ctx（程序化 Next/Prev、定时器投递用）
 	// fade 动画（切页时新页透明度 0→1 插值）。
 	fadeAnim *ui.Controller
 	fadeNode *scene.Node
@@ -230,13 +232,14 @@ func (c *Carousel) startFade(ctx *ui.BuildContext) {
 	}
 }
 
-// driveFade 推进淡入一帧（递归 AfterFunc 续帧）。
+// driveFade 推进淡入一帧（16ms 续帧；标脏在 UI 线程执行，重建后的
+// Build 会再次调用本函数续帧）。
 func (c *Carousel) driveFade() {
 	if c.fadeAnim == nil {
 		return
 	}
 	if c.fadeAnim.Step(time.Since(carouselAnimBase)) {
-		time.AfterFunc(16*time.Millisecond, func() {
+		uiTimer(c.showCtx, &c.fadeTm, 16*time.Millisecond, func() {
 			if c.fading {
 				c.MarkDirty()
 			}
@@ -258,16 +261,16 @@ func (c *Carousel) goTo(i int, ctx *ui.BuildContext) {
 }
 
 // startAutoplay 自动轮播（Autoplay>0 时；timer 跨重建持有）。
+// 切页/MarkDirty/续轮播经 uiTimer 在 UI 线程执行。
 func (c *Carousel) startAutoplay(th *theme.Data) {
-	if c.Autoplay <= 0 {
+	if c.Autoplay <= 0 || len(c.Slides) == 0 {
 		return
 	}
-	if c.autoplay != nil {
-		c.autoplay.Stop()
-	}
-	c.autoplay = time.AfterFunc(time.Duration(c.Autoplay)*time.Millisecond, func() {
-		next := (c.cur + 1) % len(c.Slides)
-		c.cur = next
+	uiTimer(c.showCtx, &c.autoplay, time.Duration(c.Autoplay)*time.Millisecond, func() {
+		if c.Autoplay <= 0 || len(c.Slides) == 0 {
+			return
+		}
+		c.cur = (c.cur + 1) % len(c.Slides)
 		c.MarkDirty()
 		c.startAutoplay(th)
 	})

@@ -26,7 +26,6 @@ package widgets
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/input"
@@ -162,7 +161,7 @@ func (c *Cascader) Build(ctx *ui.BuildContext) *scene.Node {
 			c.expandPath = nil
 			// 面板已开：原地换内容刷新（不重开）；未开：打开。
 			// 延迟到击键分发后（击键内直接改浮层扰动输入焦点）。
-			time.AfterFunc(0, func() {
+			uiPost(ctx, func() {
 				if c.handle != 0 {
 					c.refreshPanel()
 				} else {
@@ -752,7 +751,7 @@ func (c *Cascader) togglePath(ctx *ui.BuildContext, path []string) {
 		c.OnValuesChange(c.Values)
 	}
 	if c.panelOpen {
-		time.AfterFunc(0, func() { c.refreshPanelAfterToggle(ctx) })
+		uiPost(ctx, func() { c.refreshPanelAfterToggle(ctx) })
 	}
 }
 

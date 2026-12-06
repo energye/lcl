@@ -7,14 +7,13 @@ package widgets
 // rgba(0,0,0,0.45)）+ 卡片贴目标下方（空间不足翻上方、横向钳制）；
 // TargetNode 由 demo Build 闭包捕获（目标组件 Build 返回的节点直接
 // 传递）。无 target 的步骤卡片居中（BandModal AnchorNone+Center）。
-// 步骤切换：**time.AfterFunc(0) 重开面板**（TreeSelect 轮教训——
+// 步骤切换：关闭旧卡后经 UI 线程投递重开面板（TreeSelect 轮教训——
 // 重开防御统一）。
 // 未实现（如实标注）：自定义 primary 动作、indicatorsText、
 // 挖洞区可交互（点击被 Modal 吸收）、平滑滚动跟随。
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/overlay"
@@ -233,7 +232,6 @@ func (t *Tour) showCard(ctx *ui.BuildContext) {
 	card.SetStackPosition(geom.Pt(cardX, cardY))
 	content.Add(card)
 
-
 	t.handle = ctx.Overlay.Show(overlay.Entry{
 		Band:      theme.BandModal,
 		Anchor:    overlay.Anchor{Kind: overlay.AnchorNone},
@@ -251,14 +249,14 @@ func (t *Tour) showCard(ctx *ui.BuildContext) {
 	})
 }
 
-// stepTo 切步：AfterFunc(0) 重开面板（重开防御统一）。
+// stepTo 切步：关闭旧卡后经 UI 线程重开（重开防御统一）。
 func (t *Tour) stepTo(ctx *ui.BuildContext, idx int) {
 	t.current = idx
 	if ctx != nil && ctx.Overlay != nil && t.handle != 0 {
 		ctx.Overlay.Close(t.handle)
 		t.handle = 0
 	}
-	time.AfterFunc(0, func() { t.showCard(ctx) })
+	uiPost(ctx, func() { t.showCard(ctx) })
 }
 
 // closeCard 关闭卡片。

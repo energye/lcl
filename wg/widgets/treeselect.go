@@ -13,7 +13,7 @@ package widgets
 // 持有（跨面板开合保留展开状态；跨重建持有——教训⑨）。
 //
 // 浮层树子树不随根重建（Entry.Build 只在 Show 时调一次）：
-// 展开/收起的行数与面板高度变化 → **OnToggle 后 time.AfterFunc(0)
+// 展开/收起的行数与面板高度变化 → **OnToggle 后经 UI 线程投递
 // 重开面板**（Dropdown hideTimer 同款手法——真窗 down 分发中途
 // Close+Show 会在帧泵重入下丢新面板内容，探针实证）。
 // 行点击用 Tree.TapDownExec（浮层内 tap 配对不可靠——
@@ -31,7 +31,6 @@ package widgets
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/input"
@@ -45,10 +44,10 @@ import (
 // TreeSelect 是树形下拉选择器（Select 壳 + Tree 内容的组合复用）。
 type TreeSelect struct {
 	controlBase
-	Nodes       []TreeNode
-	Value       string   // 单选：选中节点 Key
-	Values      []string // 多选语义（Multiple=true）
-	Multiple    bool
+	Nodes    []TreeNode
+	Value    string   // 单选：选中节点 Key
+	Values   []string // 多选语义（Multiple=true）
+	Multiple bool
 	// MaxTagCount 触发框最多显示的 tag 数，超出折叠 "+N"（0=不限制；
 	// antd maxTagCount）。
 	MaxTagCount int
@@ -169,7 +168,7 @@ func (s *TreeSelect) toggleValue(key string, ctx *ui.BuildContext) {
 	}
 	// 树行高亮变化在浮层子树上——down 分发内不重建（真窗教训），
 	// AfterFunc(0) 推迟到分发后原地刷新（Cascader 搜索轮同款）。
-	time.AfterFunc(0, func() { s.refreshPanel(ctx) })
+	uiPost(ctx, func() { s.refreshPanel(ctx) })
 }
 
 // removeValue 多选：tag × 删除一个已选 Key。× 的 handler 同属 down
@@ -182,7 +181,7 @@ func (s *TreeSelect) removeValue(key string, ctx *ui.BuildContext) {
 		s.OnValuesChange(s.Values)
 	}
 	if s.panelNode != nil {
-		time.AfterFunc(0, func() { s.refreshPanel(ctx) })
+		uiPost(ctx, func() { s.refreshPanel(ctx) })
 	}
 }
 
@@ -380,9 +379,9 @@ func (s *TreeSelect) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *the
 	// 浮层树子树不随根重建（Entry.Build 只在 Show 时调一次）：展开/收起
 	// 的行数与面板高度变化 → **原地换面板内容**（RemoveAll+重建子树+
 	// Overlay.Relayout 重算高度）。不走 Close+Show 重开：真窗 down 分发
-	// 中途重开即使推迟到分发后（time.AfterFunc(0)）仍丢内容（探针实证）。
+	// 中途重开即使推迟一拍（UI 线程投递）仍丢内容（探针实证）。
 	s.tree.OnToggle = func(string, bool) {
-		time.AfterFunc(0, func() { s.refreshPanel(ctx) })
+		uiPost(ctx, func() { s.refreshPanel(ctx) })
 	}
 	w := s.Width
 	if w <= 0 {

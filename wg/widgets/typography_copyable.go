@@ -32,6 +32,9 @@ type CopyableText struct {
 	// copied 已复制态（点击后图标变 check，resetDelay 后复位）。
 	copied bool
 	icon   *scene.Node
+	// showCtx 最近 Build 上下文：复位定时器只经它投递回 UI 线程。
+	showCtx   *ui.BuildContext
+	copyTimer *time.Timer
 }
 
 // NewCopyableText 创建可复制文本。
@@ -40,6 +43,7 @@ func NewCopyableText(body string) *CopyableText { return &CopyableText{Body: bod
 // Build 实现 ui.Widget：文本 + 右侧 copy 图标。
 func (c *CopyableText) Build(ctx *ui.BuildContext) *scene.Node {
 	ctx.BindState(c)
+	c.showCtx = ctx
 	th := ctx.ThemeOr()
 	color := Text{Type: c.Type}.color(th)
 	font := ui.FontOf(th, th.Font.SizeBase)
@@ -84,7 +88,8 @@ func (c *CopyableText) doCopy() {
 	}
 	c.copied = true
 	c.MarkDirty()
-	time.AfterFunc(1200*time.Millisecond, func() {
+	// 1.2s 后复位；连续复制重排定时器（代数守卫以最后一次为准）。
+	uiTimer(c.showCtx, &c.copyTimer, 1200*time.Millisecond, func() {
 		c.copied = false
 		c.MarkDirty()
 	})

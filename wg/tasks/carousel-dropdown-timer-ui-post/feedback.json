@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "id": "carousel-dropdown-timer-ui-post",
+  "component": "Carousel/Dropdown",
+  "severity": "P1",
+  "steps": [
+    "代码审计：TextArea 拖选自动滚动 P0 竞态（fatal: concurrent map read and map write）已定位为 time.AfterFunc 回调直接改模型/场景并与 UI 线程并发",
+    "按同一判据审计其余控件定时器",
+    "Carousel.startAutoplay：定时器回调直接 c.cur=next、c.MarkDirty()、递归 startAutoplay",
+    "Carousel.driveFade：递归 AfterFunc 回调直接 c.MarkDirty()",
+    "Dropdown.hideTimer：延时回调直接 d.hide(ctx)（关闭浮层/改 overlay 状态）"
+  ],
+  "expected": "组件定时器只投递（BuildContext.PostUI），所有状态变更/场景操作在 UI 线程执行；headless 经帧首队列执行，不在定时器 goroutine 改场景",
+  "actual": "三处定时器 goroutine 直接改组件/场景状态，与 UI 线程布局/绘制并发，属于已实证 P0 崩溃（concurrent map read and map write）的同类隐患",
+  "reviewer": "user",
+  "evidence": [
+    "TextArea 拖选竞态真窗崩溃栈（textarea-drag-autoscroll-race）",
+    "代码审计 carousel.go:233-254/260-275、dropdown.go:57-68"
+  ]
+}

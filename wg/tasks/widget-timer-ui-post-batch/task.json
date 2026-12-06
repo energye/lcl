@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "id": "widget-timer-ui-post-batch",
+  "title": "widget-timer-ui-post-batch",
+  "component": "Widgets",
+  "state": "CLOSED",
+  "source": {
+    "type": "human-feedback",
+    "id": "widget-timer-ui-post-batch"
+  },
+  "requirements": [
+    "全部定时器只投递（uiPost/BuildContext.PostUI）；状态/场景修改在 UI 线程执行；headless 经 FrameOnce 队列或单测内联，行为不变"
+  ],
+  "specs": [
+    "wg/examples/cascader/spec.json",
+    "wg/examples/datepicker/spec.json",
+    "wg/examples/menu/spec.json",
+    "wg/examples/tabs/spec.json",
+    "wg/examples/tour/spec.json",
+    "wg/examples/transfer/spec.json",
+    "wg/examples/tree/spec.json",
+    "wg/examples/typography/spec.json"
+  ],
+  "probes": [
+    "widget-timer-ui-post-batch"
+  ],
+  "evidence": {
+    "regression": "wg/tasks/widget-timer-ui-post-batch/regression.json",
+    "probeReport": "wg/tasks/widget-timer-ui-post-batch/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-e6f6e85b595e5295f4f95f7a3fb62584d494a4c2.json",
+    "verifiedTree": "4166ffd33be6aa224f496b3d6bc4c1a1f3ced810"
+  },
+  "createdAt": "2026-12-06T08:03:55.5626499+08:00",
+  "updatedAt": "2026-12-06T09:14:08.3450095+08:00",
+  "closedAt": "2026-12-06T09:14:08.3450095+08:00"
+}

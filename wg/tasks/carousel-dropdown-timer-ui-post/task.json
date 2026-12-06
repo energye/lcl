@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "carousel-dropdown-timer-ui-post",
+  "title": "carousel-dropdown-timer-ui-post",
+  "component": "Carousel/Dropdown",
+  "state": "CLOSED",
+  "source": {
+    "type": "human-feedback",
+    "id": "carousel-dropdown-timer-ui-post"
+  },
+  "requirements": [
+    "组件定时器只投递（BuildContext.PostUI），所有状态变更/场景操作在 UI 线程执行；headless 经帧首队列执行，不在定时器 goroutine 改场景"
+  ],
+  "specs": [
+    "wg/examples/carousel/spec.json",
+    "wg/examples/dropdown/spec.json"
+  ],
+  "probes": [
+    "carousel-dropdown-timer-ui-post"
+  ],
+  "evidence": {
+    "regression": "wg/tasks/carousel-dropdown-timer-ui-post/regression.json",
+    "probeReport": "wg/tasks/carousel-dropdown-timer-ui-post/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-2a07359669a5c724f0f652e6b44d767f64c5efaa.json",
+    "verifiedTree": "f02ff21ba14e1d4969ab3da9e7946d27c15244f6"
+  },
+  "createdAt": "2026-12-06T03:35:09.9215922+08:00",
+  "updatedAt": "2026-12-06T04:33:35.7703818+08:00",
+  "closedAt": "2026-12-06T04:33:35.7703818+08:00"
+}

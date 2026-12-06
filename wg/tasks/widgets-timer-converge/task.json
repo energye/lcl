@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "id": "widgets-timer-converge",
+  "title": "定时器投递样板收敛与可读性",
+  "component": "Widgets",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "8 处 time.AfterFunc+PostUI+代数守卫样板收敛为 uiTimer 单一原语；postUI 冗余字段并入 showCtx；行为零变化，投递契约与回归全绿"
+  ],
+  "specs": [
+    "wg/examples/textarea/spec.json",
+    "wg/examples/carousel/spec.json",
+    "wg/examples/dropdown/spec.json",
+    "wg/examples/menu/spec.json",
+    "wg/examples/tabs/spec.json",
+    "wg/examples/typography/spec.json"
+  ],
+  "probes": [
+    "widgets-timer-converge"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/widgets-timer-converge/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-810575bb2e239814e59a6e993dd602a0b05ff170.json",
+    "verifiedTree": "3e38c6177ec191dcde01349db6b2d9339ee31be2"
+  },
+  "createdAt": "2026-12-06T11:01:10.3219902+08:00",
+  "updatedAt": "2026-12-06T11:51:13.2415223+08:00",
+  "closedAt": "2026-12-06T11:51:13.2415223+08:00"
+}

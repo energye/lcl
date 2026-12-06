@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "taskId": "carousel-dropdown-timer-ui-post",
+  "caseName": "反馈回归：carousel-dropdown-timer-ui-post",
+  "component": "Carousel/Dropdown",
+  "expected": "组件定时器只投递（BuildContext.PostUI），所有状态变更/场景操作在 UI 线程执行；headless 经帧首队列执行，不在定时器 goroutine 改场景",
+  "actual": "三处定时器 goroutine 直接改组件/场景状态，与 UI 线程布局/绘制并发，属于已实证 P0 崩溃（concurrent map read and map write）的同类隐患",
+  "status": "RED_REQUIRED"
+}

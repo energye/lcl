@@ -9,7 +9,6 @@ package widgets
 // 未实现（如实标注）：点击触发模式、禁用项、分割线。
 
 import (
-	"time"
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/overlay"
@@ -17,6 +16,7 @@ import (
 	"github.com/energye/lcl/wg/text"
 	"github.com/energye/lcl/wg/theme"
 	"github.com/energye/lcl/wg/ui"
+	"time"
 )
 
 // Dropdown 是下拉菜单（触发元素 + BandPopup 浮层菜单项列表）。
@@ -24,8 +24,8 @@ type Dropdown struct {
 	// Child 触发元素（Button 等；Enter 显示浮层/Leave 隐藏）。
 	Child ui.Widget
 	// Items 菜单项（复用 MenuItem{Key,Label,Icon}——Menu 同结构）。
-	Items []*MenuItem
-	OnClick func(key string)
+	Items     []*MenuItem
+	OnClick   func(key string)
 	handle    overlay.Handle
 	fb        feedbackHost
 	taps      []*ui.GestureDetector
@@ -63,12 +63,7 @@ func (d *Dropdown) Build(ctx *ui.BuildContext) *scene.Node {
 		// 延迟 150ms 隐藏：鼠标从 Child 移向浮层的间隙 Leave 先触发——
 		// 立即 hide 会销毁浮层导致菜单项点击落空（实测）。鼠标在延迟窗
 		// 内进入浮层（菜单项 Enter 取消定时器）则保持显示。
-		if d.hideTimer != nil {
-			d.hideTimer.Stop()
-		}
-		d.hideTimer = time.AfterFunc(150*time.Millisecond, func() {
-			d.hide(ctx)
-		})
+		uiTimer(ctx, &d.hideTimer, 150*time.Millisecond, func() { d.hide(ctx) })
 	}
 	oldEnter, oldLeave := h.Enter, h.Leave
 	h.Enter = func(e *input.PointerEvent) {
@@ -179,11 +174,11 @@ func (d *Dropdown) show(ctx *ui.BuildContext, anchor *scene.Node) {
 		Anchor:    overlay.NodeAnchor(anchor),
 		Placement: overlay.PlacementBottomStart,
 		// 高度自适应（[引擎] 浮层高度自适应）。
-		Size:     geom.Size{W: maxW, H: 0},
-		Dismiss:  overlay.Dismiss(0),
-		Tag:      "dropdown",
-		OnClose:  func() { d.handle = 0 },
-		Build:    func() *scene.Node { return col },
+		Size:    geom.Size{W: maxW, H: 0},
+		Dismiss: overlay.Dismiss(0),
+		Tag:     "dropdown",
+		OnClose: func() { d.handle = 0 },
+		Build:   func() *scene.Node { return col },
 	})
 }
 

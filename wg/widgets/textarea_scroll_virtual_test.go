@@ -538,3 +538,42 @@ func TestTextAreaHorizontalWindowMatrix(t *testing.T) {
 		t.Fatalf("Home 后横向未归零: %v", ta.hOff)
 	}
 }
+
+// TestTextAreaEnterAfterHScrollResetsNodeX 横滚后回车：行节点的水平位置
+// 必须按新的 hOff 重设（FIX-TA-NODEX-CACHE：invalidateH 清空 nodeX 表后，
+// 缺失项按 0 比较会把"应挪到 0"误判成未变，旧水平偏移残留在节点上）。
+func TestTextAreaEnterAfterHScrollResetsNodeX(t *testing.T) {
+	r, ta := mountAt(t, longLine(), 360, 140)
+	focusTA(r, ta)
+	taKey(r, input.CodeEnd, input.ModControl) // 横滚到行尾
+	if ta.hOff <= 0 {
+		t.Fatalf("End 后应横向滚动: %v", ta.hOff)
+	}
+	typeEnter(r)
+	if ta.hOff != 0 {
+		t.Fatalf("回车后 hOff 应归零: %v", ta.hOff)
+	}
+	viewMin := ta.view.BoundsInRoot().Min.X
+	if b := ta.nodes[0].BoundsInRoot(); !taNear(b.Min.X, viewMin) {
+		t.Fatalf("行0 节点未按新 hOff 重定位: X=%v want %v", b.Min.X, viewMin)
+	}
+}
+
+// TestTextAreaRebuildCaretKeepsCaretLine 重建后插入符必须仍在当前光标行
+// （FIX-TA-CARET-CACHE：lastCaret 跨 Build 未重置，新插入符节点停在
+// 首行左上——resize/主题重建后光标位置错）。
+func TestTextAreaRebuildCaretKeepsCaretLine(t *testing.T) {
+	r, ta := mountTA(t, manyLines(6))
+	e := ta.Editor()
+	focusTA(r, ta)
+	e.SetSelection(input.RangeAt(e.LineStart(2)))
+	wantX := ta.view.BoundsInRoot().Min.X
+	wantY := ta.view.BoundsInRoot().Min.Y + 2*ta.lineH
+	taRebuild(r, ta)
+	if !ta.caret.Visible() {
+		t.Fatal("重建后插入符应可见")
+	}
+	if b := ta.caret.BoundsInRoot(); !taNear(b.Min.X, wantX) || !taNear(b.Min.Y, wantY) {
+		t.Fatalf("重建后插入符位置 (%v,%v)，期望 (%v,%v)", b.Min.X, b.Min.Y, wantX, wantY)
+	}
+}

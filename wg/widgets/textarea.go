@@ -65,9 +65,7 @@ type TextArea struct {
 	dragPos    geom.Point      // 拖选最后指针位置（控件局部；自动滚动复用）
 	dragTimer  *time.Timer     // 指针停在视口外时的重复步进（仅投递，不执行）
 	dragRepeat time.Duration   // 重复间隔（0=50ms；测试可调大停用）
-	// postUI 把回调投递到窗口 UI 线程（BuildContext.PostUI）；nil 表示
-	// headless（无 UI 线程），此时禁用停留重复，仅由事件同步驱动。
-	postUI func(func())
+	showCtx    *ui.BuildContext // 最近 Build 上下文（拖选自动滚动投递用）
 	// 目标列记忆（D4）：连续 ↑/↓/Page 沿用上次目标 x；插入符被点击/编辑/
 	// 水平导航挪走后（当前位置 ≠ 上次纵向落点）自动按当前列重新取。
 	xGoal   float32
@@ -308,6 +306,10 @@ func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 	w.caret.SetPositionKeepSize(true)
 	w.caret.SetVisible(false)
 	w.content.Add(w.caret)
+	// lastCaret 是"位置未变不重设"的跨帧缓存；重建换了新插入符节点，
+	// 节点默认在 (0,0)——不清哨兵会把"应挪到当前位置"误判成未变，
+	// 插入符残留第一行左上（真窗：重建后光标位置错）。
+	w.lastCaret = geom.Pt(-1, -1)
 
 	w.scroller = &Scrollbar{Axis: scene.Vertical, Length: w.innerH, Viewport: w.innerH, Thickness: w.ScrollbarThickness}
 	w.scroller.OnChange = func(v float32) {
@@ -338,7 +340,7 @@ func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 	w.hb = hbNode
 
 	w.reqFrame = ctx.RequestFrame
-	w.postUI = ctx.PostUI
+	w.showCtx = ctx
 	w.caretReporter = ctx.ReportCaret
 	w.imeReporter = ctx.ReportIMECaret
 	w.rootNode = root
@@ -900,7 +902,13 @@ func (w *TextArea) paintLines(ensureCaret bool) {
 	moveLine := func(line int32, node *scene.Node, x float32) {
 		// 水平位置未变不标脏：否则每次编辑器刷新都会把整屏行标记重绘
 		// （逐键 19ms 实证）。Y 在行节点创建后恒定，只需比较 X。
-		if w.nodeX[line] == x {
+		//
+		// 必须确认表项存在：invalidateH 的行数变化分支会清空 nodeX 表，
+		// 但节点保留旧 StackPosition——缺失项按零值比较会把"应挪到 0"的
+		// 新位置误判成未变，旧水平偏移残留在节点上（真窗：横滚后回车
+		// 首帧文字整体左移/插入符错位，滚动一次才纠正）。
+		prev, ok := w.nodeX[line]
+		if ok && prev == x {
 			return
 		}
 		w.nodeX[line] = x
@@ -1339,30 +1347,18 @@ func (w *TextArea) extendDragTo(off int32) {
 
 // ensureDragScroll 启动"指针停在视口外"的重复步进。
 //
-// 定时器 goroutine **只投递**：真正的模型/场景修改经 postUI 回到 UI 线程
-// 执行。跨线程直接 paintLines 会与 UI 线程的布局/绘制并发读写节点表
-// （真窗 fatal: concurrent map read and map write）。headless（postUI=nil）
-// 不做停留重复，只由移动事件同步驱动，保持测试确定性。
+// 停留重复经 uiTimer 在 UI 线程执行（跨线程直接 paintLines 会与布局/
+// 绘制并发读写节点表：真窗 fatal: concurrent map read and map write）。
+// 无 UI 线程（headless）不做停留重复，只由移动事件同步驱动。
 func (w *TextArea) ensureDragScroll() {
-	if w.postUI == nil || w.dragTimer != nil {
+	if w.dragTimer != nil {
 		return
 	}
 	d := w.dragRepeat
 	if d <= 0 {
 		d = 50 * time.Millisecond
 	}
-	post := w.postUI
-	var tm *time.Timer
-	tm = time.AfterFunc(d, func() {
-		post(func() {
-			if w.dragTimer != tm {
-				return // 已停止或换代（指针回到视口内/抬起/新一次拖选）
-			}
-			w.dragTimer = nil
-			w.dragScrollTick()
-		})
-	})
-	w.dragTimer = tm
+	uiTimer(w.showCtx, &w.dragTimer, d, w.dragScrollTick)
 }
 
 // dragScrollTick 是重复步进的执行入口（UI 线程；测试可直接调用以驱动停留语义）。

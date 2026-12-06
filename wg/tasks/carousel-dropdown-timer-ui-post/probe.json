@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "taskId": "carousel-dropdown-timer-ui-post",
+  "probeId": "carousel-dropdown-timer-ui-post",
+  "covers": [
+    "wg/widgets/carousel.go",
+    "wg/widgets/dropdown.go",
+    "wg/container.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "./wg/widgets",
+    "-run",
+    "TestCarouselAutoplayPostsToUI|TestCarouselFadeTickPostsToUI|TestDropdownHideTimerPostsToUI",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

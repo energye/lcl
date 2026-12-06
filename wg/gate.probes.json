@@ -836,6 +836,87 @@
         "-count=1"
       ],
       "timeout": 120000000000
+    },
+    {
+      "id": "carousel-dropdown-timer-ui-post",
+      "covers": [
+        "wg/widgets/carousel.go",
+        "wg/widgets/dropdown.go",
+        "wg/container.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "./wg/widgets",
+        "-run",
+        "TestCarouselAutoplayPostsToUI|TestCarouselFadeTickPostsToUI|TestDropdownHideTimerPostsToUI",
+        "-count=1"
+      ],
+      "timeout": 120000000000
+    },
+    {
+      "id": "widget-timer-ui-post-batch",
+      "covers": [
+        "wg/widgets/cascader.go",
+        "wg/widgets/countdown.go",
+        "wg/widgets/datepicker.go",
+        "wg/widgets/menu.go",
+        "wg/widgets/nav.go",
+        "wg/widgets/tour.go",
+        "wg/widgets/transfer.go",
+        "wg/widgets/tree.go",
+        "wg/widgets/treeselect.go",
+        "wg/widgets/typography_copyable.go",
+        "wg/widgets/ui_post.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "./wg/widgets",
+        "-run",
+        "TestCascaderTogglePostsToUI|TestDatePickerShiftMonthPostsToUI|TestTreeSelectTogglePostsToUI|TestTreeAsyncLoadPostsToUI|TestTransferSearchPostsToUI|TestTourStepPostsToUI|TestCountdownTickPostsToUI|TestTypographyCopiedResetPostsToUI|TestTabsAnimEndPostsToUI|TestMenuHidePostsToUI",
+        "-count=1"
+      ],
+      "timeout": 120000000000
+    },
+    {
+      "id": "textarea-enter-hscroll",
+      "covers": [
+        "wg/widgets/textarea.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "./wg/widgets",
+        "./wg",
+        "-run",
+        "TestTextAreaEnterAfterHScrollResetsNodeX|TestTextAreaRebuildCaretKeepsCaretLine|TestTextAreaEnterAfterHScrollPixelEqual",
+        "-count=1"
+      ],
+      "timeout": 180000000000
+    },
+    {
+      "id": "widgets-timer-converge",
+      "covers": [
+        "wg/widgets/ui_post.go",
+        "wg/widgets/carousel.go",
+        "wg/widgets/dropdown.go",
+        "wg/widgets/menu.go",
+        "wg/widgets/nav.go",
+        "wg/widgets/countdown.go",
+        "wg/widgets/typography_copyable.go",
+        "wg/widgets/textarea.go",
+        "wg/widgets/countdown_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "./wg/widgets",
+        "-run",
+        "'TestCarouselAutoplayPostsToUI|TestCarouselFadeTickPostsToUI|TestDropdownHideTimerPostsToUI|TestTabsAnimEndPostsToUI|TestCountdownTickPostsToUI|TestTypographyCopiedResetPostsToUI|TestTextAreaDragAutoScrollPostsToUI|TestCountdownOnFinish'",
+        "-count=1"
+      ],
+      "timeout": 120000000000
     }
   ]
 }

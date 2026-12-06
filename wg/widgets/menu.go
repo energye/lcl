@@ -738,12 +738,11 @@ func (mi *menuItem) hideFrom(ctx *ui.BuildContext, level int) {
 }
 
 // hideSubDelayed 延迟 150ms 关闭全部面板（鼠标移向浮层的 Leave 间隙
-// 不闪断；面板项 Enter 取消）。
+// 不闪断；面板项 Enter 取消）。关浮层经 uiTimer 在 UI 线程执行。
 func (mi *menuItem) hideSubDelayed(ctx *ui.BuildContext) {
-	if mi.hideTimer != nil {
-		mi.hideTimer.Stop()
-	}
-	mi.hideTimer = time.AfterFunc(150*time.Millisecond, func() { mi.hideSubNow(ctx) })
+	uiTimer(ctx, &mi.hideTimer, 150*time.Millisecond, func() {
+		mi.hideSubNow(ctx)
+	})
 }
 
 // hideSubNow 立即关闭全部层级面板。

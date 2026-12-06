@@ -6,9 +6,9 @@ package widgets
 // （5.25.0 更名 Statistic.Timer，API 同——type=countdown|countup）。
 // 独立组件、Statistic 排版规范复用（24 SemiBold 数值+SM 灰标题）。
 //
-// 驱动：Build 内按 Now 注入点计算剩余，time.AfterFunc 到下一秒边界
-// 自排程 MarkDirty（Carousel Autoplay 递归模式）——每秒一帧，静止
-// 收敛 0 帧；Now 可注入（Calendar 同款跨天确定性设计）。
+// 驱动：Build 内按 Now 注入点计算剩余，到下一秒边界定时；tick 只投递
+// UI 线程（uiPost），自排程 MarkDirty（Carousel Autoplay 递归模式）——
+// 每秒一帧，静止窗收敛 0 帧；Now 可注入（Calendar 同款跨天确定性设计）。
 //
 // format 为 dayjs token 简化子集：D（天，不补零）/HH（补零时，≥100h
 // 展开实际数）/mm/ss（补零分秒）/SSS（毫秒三位）。默认 "HH:mm:ss"。
@@ -46,6 +46,9 @@ type Countdown struct {
 	Width     float32
 	timerDone bool // 本次倒计时是否已触发 OnFinish（防重复）
 	timer     *time.Timer
+	// showCtx 最近 Build 上下文：tick 定时器只经它投递回 UI 线程
+	// （定时器 goroutine 直接改状态/调回调会与 UI 线程并发）。
+	showCtx *ui.BuildContext
 }
 
 // NewCountdown 创建倒计时（默认 1 小时后截止、HH:mm:ss）。
@@ -128,39 +131,36 @@ func (c *Countdown) remaining() time.Duration {
 	return c.Target.Sub(now)
 }
 
-// scheduleNext 安排下一秒边界重绘（剩余>0 时；Carousel 递归模式）。
-// c.timer 跨 Build 持有——旧 timer 先停（重建时重排不叠加）。
-// AfterFunc 回调直接触发 OnFinish（不依赖重建——MarkDirty 在无帧
-// 泵的测试/静窗环境下不产生重 Build）。
+// scheduleNext 安排下一秒边界重绘（剩余>0 时；递归自排程）。
+// c.timer 跨 Build 持有——重排先停旧 timer，不叠加。
 func (c *Countdown) scheduleNext() {
-	if c.timer != nil {
-		c.timer.Stop()
-		c.timer = nil
-	}
 	d := c.remaining()
 	if d <= 0 {
+		if c.timer != nil {
+			c.timer.Stop()
+			c.timer = nil
+		}
 		c.fireFinishIfDue()
 		return
 	}
 	if c.OnChange != nil {
 		c.OnChange(d)
 	}
-	// 到下一秒边界（ceil 到整秒）。
+	// 到下一秒边界（ceil 到整秒）；tick 在 UI 线程重算剩余/触发
+	// OnFinish/重排/MarkDirty（稳定时钟下自排程语义不变）。
 	wait := d % time.Second
 	if wait == 0 {
 		wait = time.Second
 	}
-	t := time.AfterFunc(wait, func() {
+	uiTimer(c.showCtx, &c.timer, wait, func() {
 		nd := c.remaining()
 		if nd <= 0 && !c.CountUp {
 			c.fireFinishIfDue()
 		} else {
-			// 未到点：递归自排程下一秒（Carousel Autoplay 同款）。
 			c.scheduleNext()
 		}
 		c.MarkDirty()
 	})
-	c.timer = t
 }
 
 // fireFinishIfDue 触发一次 OnFinish（countdown 到点；防重复）。
@@ -188,6 +188,7 @@ func (c *Countdown) Stop() {
 // Build 实现 ui.Widget。
 func (c *Countdown) Build(ctx *ui.BuildContext) *scene.Node {
 	ctx.BindState(c)
+	c.showCtx = ctx
 	th := ctx.ThemeOr()
 	c.scheduleNext()
 	w := c.Width

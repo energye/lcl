@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "taskId": "textarea-enter-hscroll-frame",
+  "caseName": "反馈回归：textarea-enter-hscroll-frame",
+  "component": "TextArea",
+  "expected": "任意位置回车立即正确断行并重排：行窗口/节点水平位置按新的 hOff 归位、插入符落在正确新行位置；不需要额外滚动",
+  "actual": "回车首帧行节点仍带旧 hOff 的横向偏移（nodeX 缓存被清后缺失项按 0 比较，跳过重定位）；重建路径还存在 lastCaret 跨 Build 未重置导致新插入符节点停在首行左上",
+  "status": "RED_REQUIRED"
+}

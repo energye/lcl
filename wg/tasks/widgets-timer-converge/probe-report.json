@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "widgets-timer-converge",
+  "treeHash": "3e38c6177ec191dcde01349db6b2d9339ee31be2",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "widgets-timer-converge",
+      "status": "PASS",
+      "durationMs": 7290,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\widgets-timer-converge\\logs\\3e38c6177ec191dcde01349db6b2d9339ee31be2\\probe_widgets-timer-converge.log"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "widget-timer-ui-post-batch",
+  "component": "Widgets",
+  "severity": "P1",
+  "steps": [
+    "按 textarea-drag-autoscroll-race 同判据全仓审计 time.AfterFunc 回调",
+    "确认 13 处回调在定时器 goroutine 直接改组件/场景/浮层：cascader×2、datepicker×7、countdown、menu、nav、tour、transfer、tree、treeselect×3、typography_copyable",
+    "其中浮层/树类（cascader/datepicker/treeselect/menu/tour/tree）与主线程共享 map/节点，属 fatal 级同型风险；置脏类（countdown/nav/transfer/typography）为数据竞争级"
+  ],
+  "expected": "全部定时器只投递（uiPost/BuildContext.PostUI）；状态/场景修改在 UI 线程执行；headless 经 FrameOnce 队列或单测内联，行为不变",
+  "actual": "13 处回调仍在定时器 goroutine 直接改场景/组件状态（无任何同步），与帧线程并发；已有 TextArea 同型 fatal 实证",
+  "reviewer": "user",
+  "evidence": [
+    "源码审计（carousel.go/dropdown.go 已迁移为参照）",
+    "TextArea 崩溃栈（concurrent map read and map write）"
+  ]
+}
