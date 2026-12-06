@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "alert-antd-parity",
+  "treeHash": "26093de59079ea2f1974d4b3bc1390e0e7457fbe",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "alert-perf-100",
+      "status": "PASS",
+      "durationMs": 9833,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\alert-antd-parity\\logs\\26093de59079ea2f1974d4b3bc1390e0e7457fbe\\probe_alert-perf-100.log"
+    }
+  ]
+}

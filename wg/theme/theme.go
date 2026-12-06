@@ -135,22 +135,31 @@ type ColorTokens struct {
 	TextPlaceholder geom.Color // 占位文本（colorTextPlaceholder #BFBFBF）
 	OnDark          geom.Color
 
+	// 图标（antd colorIcon/colorIconHover）：关闭按钮等弱化图标用。
+	Icon      geom.Color // colorIcon
+	IconHover geom.Color // colorIconHover
+
 	// 语义
 	Danger       geom.Color
 	DangerHover  geom.Color // antd colorErrorHover #FF7875
 	DangerActive geom.Color // antd colorErrorActive #D9363E
-	DangerBg     geom.Color // antd colorErrorBg #FFF1F0（default-danger 悬停底）
+	DangerBg     geom.Color // antd colorErrorBg #FFF2F0（default-danger 悬停底）
 	// Alert 语义底色（antd colorXxxBg）：Alert/Notification 浅底形态用。
-	InfoBg       geom.Color // antd colorPrimaryBg #E6F4FF
-	SuccessBg    geom.Color // antd colorSuccessBg #F6FFED
-	WarningBg    geom.Color // antd colorWarningBg #FFFBE6
-	OnDanger     geom.Color
-	Warning      geom.Color
-	WarningHover geom.Color // antd colorWarningHover #FFC53D
-	Success      geom.Color
-	Info         geom.Color
-	FocusRing    geom.Color
-	Selection    geom.Color
+	InfoBg    geom.Color // antd colorPrimaryBg #E6F4FF
+	SuccessBg geom.Color // antd colorSuccessBg #F6FFED
+	WarningBg geom.Color // antd colorWarningBg #FFFBE6
+	// Alert 语义边框（antd colorXxxBorder，antd 5.29.3 实测值）。
+	InfoBorder    geom.Color // colorInfoBorder #91CAFF
+	SuccessBorder geom.Color // colorSuccessBorder #B7EB8F
+	WarningBorder geom.Color // colorWarningBorder #FFE58F
+	DangerBorder  geom.Color // colorErrorBorder #FFA39E
+	OnDanger      geom.Color
+	Warning       geom.Color
+	WarningHover  geom.Color // antd colorWarningHover #FFC53D
+	Success       geom.Color
+	Info          geom.Color
+	FocusRing     geom.Color
+	Selection     geom.Color
 
 	// Overlay 是模态遮罩色（带 alpha）
 	Overlay geom.Color
@@ -185,10 +194,10 @@ type FontTokens struct {
 	Family     string
 	SizeXS     float32 // 11
 	SizeSM     float32 // 12
-	SizeBase   float32 // 13
-	SizeLG     float32 // 15
-	SizeXL     float32 // 18
-	SizeTitle  float32 // 22
+	SizeBase   float32 // 14
+	SizeLG     float32 // 16
+	SizeXL     float32 // 20
+	SizeTitle  float32 // 24
 	LineHeight float32 // 行高倍数，1.5
 	WeightReg  int32   // 400
 	WeightMed  int32   // 500
@@ -301,22 +310,28 @@ func Light() *Data {
 			TextFaint:       geom.RGBA(140, 140, 140), // #8C8C8C
 			TextPlaceholder: geom.RGBA(191, 191, 191), // colorTextPlaceholder #BFBFBF
 			OnDark:          geom.RGBA(255, 255, 255),
+			Icon:            geom.RGBA(140, 140, 140), // colorIcon rgba(0,0,0,.45) 实色等价 #8C8C8C
+			IconHover:       geom.RGBA(31, 31, 31),    // colorIconHover rgba(0,0,0,.88) 实色等价
 
 			// #52C41A / #FAAD14 / #FF4D4F / #1677FF
-			Danger:       geom.RGBA(255, 77, 79),
-			DangerHover:  geom.RGBA(255, 120, 117), // #FF7875
-			DangerActive: geom.RGBA(217, 54, 62),   // #D9363E
-			DangerBg:     geom.RGBA(255, 241, 240), // #FFF1F0
-			InfoBg:       geom.RGBA(230, 244, 255), // colorPrimaryBg #E6F4FF
-			SuccessBg:    geom.RGBA(246, 255, 237), // colorSuccessBg #F6FFED
-			WarningBg:    geom.RGBA(255, 251, 230), // colorWarningBg #FFFBE6
-			OnDanger:     geom.RGBA(255, 255, 255),
-			Warning:      geom.RGBA(250, 173, 20),
-			WarningHover: geom.RGBA(255, 197, 61), // colorWarningHover #FFC53D
-			Success:      geom.RGBA(82, 196, 26),
-			Info:         geom.RGBA(22, 119, 255),
-			FocusRing:    geom.RGBA(22, 119, 255),
-			Selection:    geom.RGBA(186, 224, 255), // antd blue-2 #BAE0FF
+			Danger:        geom.RGBA(255, 77, 79),
+			DangerHover:   geom.RGBA(255, 120, 117), // #FF7875
+			DangerActive:  geom.RGBA(217, 54, 62),   // #D9363E
+			DangerBg:      geom.RGBA(255, 242, 240), // #FFF2F0（antd 5.29.3 实测）
+			InfoBg:        geom.RGBA(230, 244, 255), // colorPrimaryBg #E6F4FF
+			SuccessBg:     geom.RGBA(246, 255, 237), // colorSuccessBg #F6FFED
+			WarningBg:     geom.RGBA(255, 251, 230), // colorWarningBg #FFFBE6
+			InfoBorder:    geom.RGBA(145, 202, 255), // #91CAFF
+			SuccessBorder: geom.RGBA(183, 235, 143), // #B7EB8F
+			WarningBorder: geom.RGBA(255, 229, 143), // #FFE58F
+			DangerBorder:  geom.RGBA(255, 163, 158), // #FFA39E
+			OnDanger:      geom.RGBA(255, 255, 255),
+			Warning:       geom.RGBA(250, 173, 20),
+			WarningHover:  geom.RGBA(255, 197, 61), // colorWarningHover #FFC53D
+			Success:       geom.RGBA(82, 196, 26),
+			Info:          geom.RGBA(22, 119, 255),
+			FocusRing:     geom.RGBA(22, 119, 255),
+			Selection:     geom.RGBA(186, 224, 255), // antd blue-2 #BAE0FF
 
 			Overlay: geom.RGBAa(0, 0, 0, 115), // colorBgMask rgba(0,0,0,.45)
 			Shadow:  geom.RGBAa(0, 0, 0, 40),  // boxShadow 色
@@ -369,22 +384,28 @@ func Dark() *Data {
 			TextFaint:       geom.RGBA(90, 90, 90),    // .30
 			TextPlaceholder: geom.RGBA(93, 93, 93),    // dark colorTextPlaceholder .25 实色等价
 			OnDark:          geom.RGBA(255, 255, 255),
+			Icon:            geom.RGBA(126, 126, 126), // dark colorIcon rgba(255,255,255,.45)
+			IconHover:       geom.RGBA(219, 219, 219), // dark colorIconHover .85
 
 			// dark 算法：#49AA19 / #D89614 / #DC4446 / #1668DC
-			Danger:       geom.RGBA(220, 68, 70),
-			DangerHover:  geom.RGBA(228, 96, 97), // dark colorErrorHover
-			DangerActive: geom.RGBA(166, 39, 40), // dark colorErrorActive
-			DangerBg:     geom.RGBA(61, 31, 32),  // dark colorErrorBg（实色等价）
-			InfoBg:       geom.RGBA(17, 35, 56),  // dark colorPrimaryBg 实色等价
-			SuccessBg:    geom.RGBA(25, 43, 26),  // dark colorSuccessBg 实色等价
-			WarningBg:    geom.RGBA(47, 40, 22),  // dark colorWarningBg 实色等价
-			OnDanger:     geom.RGBA(255, 255, 255),
-			Warning:      geom.RGBA(216, 150, 20),
-			WarningHover: geom.RGBA(228, 172, 60), // dark colorWarningHover 实色等价
-			Success:      geom.RGBA(73, 170, 25),
-			Info:         geom.RGBA(22, 104, 220),
-			FocusRing:    geom.RGBA(22, 104, 220),
-			Selection:    geom.RGBA(20, 41, 70), // primary 25% 实色等价
+			Danger:        geom.RGBA(220, 68, 70),
+			DangerHover:   geom.RGBA(228, 96, 97), // dark colorErrorHover
+			DangerActive:  geom.RGBA(166, 39, 40), // dark colorErrorActive
+			DangerBg:      geom.RGBA(44, 22, 24),  // dark colorErrorBg #2C1618
+			InfoBg:        geom.RGBA(17, 26, 44),  // dark colorInfoBg #111A2C
+			SuccessBg:     geom.RGBA(22, 35, 18),  // dark colorSuccessBg #162312
+			WarningBg:     geom.RGBA(43, 33, 17),  // dark colorWarningBg #2B2111
+			InfoBorder:    geom.RGBA(21, 50, 91),  // #15325B
+			SuccessBorder: geom.RGBA(39, 73, 22),  // #274916
+			WarningBorder: geom.RGBA(89, 66, 20),  // #594214
+			DangerBorder:  geom.RGBA(91, 37, 38),  // #5B2526
+			OnDanger:      geom.RGBA(255, 255, 255),
+			Warning:       geom.RGBA(216, 150, 20),
+			WarningHover:  geom.RGBA(228, 172, 60), // dark colorWarningHover 实色等价
+			Success:       geom.RGBA(73, 170, 25),
+			Info:          geom.RGBA(22, 104, 220),
+			FocusRing:     geom.RGBA(22, 104, 220),
+			Selection:     geom.RGBA(20, 41, 70), // primary 25% 实色等价
 
 			Overlay: geom.RGBAa(0, 0, 0, 166), // colorBgMask rgba(0,0,0,.65)
 			Shadow:  geom.RGBAa(0, 0, 0, 102),

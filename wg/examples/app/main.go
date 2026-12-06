@@ -36,6 +36,9 @@ func main() {
 	})
 }
 
+// alertShowIcon 给 Alert 的 *bool 字段取真值（三态：nil=未指定）。
+var alertShowIcon = func() *bool { v := true; return &v }()
+
 // appRoot 是应用根 widget。有状态子控件作为字段跨重建持有（见文件头纪律）。
 type appRoot struct {
 	ui.Base
@@ -457,8 +460,8 @@ func (a *appRoot) buildOverview(ctx *ui.BuildContext, content *scene.Node) {
 		statData{"客单价(元)", 268, true},
 		statData{"复购率(%)", 41.7, true},
 	))
-	content.Add((&widgets.Alert{Type: widgets.AlertWarning, Title: "库存预警",
-		Description: "有 6 个 SKU 库存低于安全线，建议尽快补货。", ShowIcon: true}).Build(ctx))
+	content.Add((&widgets.Alert{Type: widgets.AlertWarning, Message: "库存预警",
+		Description: "有 6 个 SKU 库存低于安全线，建议尽快补货。", ShowIcon: alertShowIcon}).Build(ctx))
 	content.Add(chartRow(ctx))
 	content.Add(sectionCard(ctx, "近 7 天订单趋势", nodeWidget(func(ctx *ui.BuildContext) *scene.Node {
 		return (&chart.LineChart{
@@ -598,8 +601,8 @@ func (a *appRoot) buildGoods(ctx *ui.BuildContext, content *scene.Node) {
 
 func (a *appRoot) buildContent(ctx *ui.BuildContext, content *scene.Node) {
 	th := ctx.ThemeOr()
-	content.Add((&widgets.Alert{Type: widgets.AlertInfo, Title: "内容审核",
-		Description: "3 条草稿待审核，审核通过后将自动发布到首页。", ShowIcon: true, Closable: true}).Build(ctx))
+	content.Add((&widgets.Alert{Type: widgets.AlertInfo, Message: "内容审核",
+		Description: "3 条草稿待审核，审核通过后将自动发布到首页。", ShowIcon: alertShowIcon, Closable: true}).Build(ctx))
 	content.Add(a.contentTabs.Build(ctx))
 	// 待办审核 = 内容审核队列（示例业务数据，演示 List + Tag 组合）。
 	content.Add((&widgets.Label{Text: "待办审核（内容审核队列）", Size: th.Font.SizeLG, Color: th.Color.Text}).Build(ctx))
@@ -673,8 +676,8 @@ func (a *appRoot) buildSettings(ctx *ui.BuildContext, content *scene.Node) {
 	content.Add((&widgets.Label{Text: "本月目标完成度", Size: th.Font.SizeLG, Color: th.Color.Text}).Build(ctx))
 	content.Add((&widgets.Progress{Value: 0.68, ShowInfo: true, Width: 520}).Build(ctx))
 	content.Add((&widgets.Progress{Value: 0.42, ShowInfo: true, Width: 520, Status: widgets.ProgressException}).Build(ctx))
-	content.Add((&widgets.Alert{Type: widgets.AlertSuccess, Title: "配置已保存",
-		Description: "所有更改将在下次保存后生效。", ShowIcon: true}).Build(ctx))
+	content.Add((&widgets.Alert{Type: widgets.AlertSuccess, Message: "配置已保存",
+		Description: "所有更改将在下次保存后生效。", ShowIcon: alertShowIcon}).Build(ctx))
 }
 
 // ── 权限成员页 ───────────────────────────────────────────────────────

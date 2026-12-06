@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "taskId": "alert-antd-parity",
+  "probeId": "alert-perf-100",
+  "covers": [
+    "wg/widgets/feedback.go",
+    "wg/theme/theme.go",
+    "wg/theme/theme_test.go",
+    "wg/widgets/alert_test.go",
+    "wg/examples/alert/main.go",
+    "wg/examples/alert/spec.json",
+    "wg/examples/app/main.go",
+    "wg/widget_test.go",
+    "wg/internal/gate/probes/alert_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeAlert100$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

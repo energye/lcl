@@ -82,11 +82,18 @@ func TestDefaultTokenColors(t *testing.T) {
 	want(t, c(col.Danger), [3]int{255, 77, 79}, "Danger #FF4D4F")
 	want(t, c(col.DangerHover), [3]int{255, 120, 117}, "DangerHover #FF7875")
 	want(t, c(col.DangerActive), [3]int{217, 54, 62}, "DangerActive #D9363E")
-	want(t, c(col.DangerBg), [3]int{255, 241, 240}, "DangerBg #FFF1F0")
-	// Alert 语义底色（antd 官方值）。
+	want(t, c(col.DangerBg), [3]int{255, 242, 240}, "DangerBg #FFF2F0")
+	// Alert 语义底色/边框（antd 5.29.3 官方值）。
 	want(t, c(col.InfoBg), [3]int{230, 244, 255}, "InfoBg #E6F4FF")
 	want(t, c(col.SuccessBg), [3]int{246, 255, 237}, "SuccessBg #F6FFED")
 	want(t, c(col.WarningBg), [3]int{255, 251, 230}, "WarningBg #FFFBE6")
+	want(t, c(col.InfoBorder), [3]int{145, 202, 255}, "InfoBorder #91CAFF")
+	want(t, c(col.SuccessBorder), [3]int{183, 235, 143}, "SuccessBorder #B7EB8F")
+	want(t, c(col.WarningBorder), [3]int{255, 229, 143}, "WarningBorder #FFE58F")
+	want(t, c(col.DangerBorder), [3]int{255, 163, 158}, "DangerBorder #FFA39E")
+	// 图标（colorIcon/colorIconHover）的实色等价。
+	want(t, c(col.Icon), [3]int{140, 140, 140}, "Icon #8C8C8C（rgba(0,0,0,.45) 白底）")
+	want(t, c(col.IconHover), [3]int{31, 31, 31}, "IconHover #1F1F1F（rgba(0,0,0,.88) 白底）")
 	want(t, c(col.OnDanger), [3]int{255, 255, 255}, "OnDanger #FFFFFF")
 	want(t, c(col.Selection), [3]int{186, 224, 255}, "Selection #BAE0FF（primary 淡底）")
 	want(t, c(col.Info), [3]int{22, 119, 255}, "Info = Primary")
@@ -146,6 +153,17 @@ func TestDarkTokenColors(t *testing.T) {
 	want(t, c(col.Success), [3]int{73, 170, 25}, "Dark Success #49AA19")
 	want(t, c(col.Warning), [3]int{216, 150, 20}, "Dark Warning #D89614")
 	want(t, c(col.Danger), [3]int{220, 68, 70}, "Dark Danger #DC4446")
+	// 状态底/边与 antd 5.29.3 暗色算法实测一致。
+	want(t, c(col.InfoBg), [3]int{17, 26, 44}, "Dark InfoBg #111A2C")
+	want(t, c(col.SuccessBg), [3]int{22, 35, 18}, "Dark SuccessBg #162312")
+	want(t, c(col.WarningBg), [3]int{43, 33, 17}, "Dark WarningBg #2B2111")
+	want(t, c(col.DangerBg), [3]int{44, 22, 24}, "Dark DangerBg #2C1618")
+	want(t, c(col.InfoBorder), [3]int{21, 50, 91}, "Dark InfoBorder #15325B")
+	want(t, c(col.SuccessBorder), [3]int{39, 73, 22}, "Dark SuccessBorder #274916")
+	want(t, c(col.WarningBorder), [3]int{89, 66, 20}, "Dark WarningBorder #594214")
+	want(t, c(col.DangerBorder), [3]int{91, 37, 38}, "Dark DangerBorder #5B2526")
+	want(t, c(col.Icon), [3]int{126, 126, 126}, "Dark Icon #7E7E7E（rgba(255,255,255,.45)）")
+	want(t, c(col.IconHover), [3]int{219, 219, 219}, "Dark IconHover #DBDBDB")
 	// 背景基底 #141414；文字 rgba(255,255,255,.85) 白底混合等价。
 	want(t, c(col.Surface), [3]int{20, 20, 20}, "Dark Surface #141414")
 	want(t, c(col.Text), [3]int{219, 219, 219}, "Dark Text 实色等价 #DBDBDB")

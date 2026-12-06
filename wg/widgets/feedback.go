@@ -277,8 +277,10 @@ func presetBody(ctx *ui.BuildContext, th *theme.Data, kind ModalKind, title stri
 type AlertType uint8
 
 const (
+	// AlertAuto 未指定类型（antd type undefined）：默认 info；banner 时 warning。
+	AlertAuto AlertType = iota
 	// AlertInfo 信息（主色）。
-	AlertInfo AlertType = iota
+	AlertInfo
 	// AlertSuccess 成功（绿）。
 	AlertSuccess
 	// AlertWarning 警告（黄）。
@@ -287,92 +289,311 @@ const (
 	AlertError
 )
 
-// alertPalette 折算 Alert 类型的底色/图标色/图标名。
-func alertPalette(th *theme.Data, typ AlertType) (bg, fg geom.Color, icon string) {
+// alertPadVDesc 是带描述时的垂直内距 20（antd paddingMD；wg Space 标尺无 20）。
+const alertPadVDesc float32 = 20
+
+// alertAnimBase 是关闭动画的墙钟起点（Step 用绝对时间，不逐帧累加）。
+var alertAnimBase = time.Now()
+
+// alertPalette 折算 Alert 类型的底色/边框色/图标色/默认图标名。
+func alertPalette(th *theme.Data, typ AlertType) (bg, border, fg geom.Color, icon string) {
 	switch typ {
 	case AlertSuccess:
-		return th.Color.SuccessBg, th.Color.Success, "check-circle"
+		return th.Color.SuccessBg, th.Color.SuccessBorder, th.Color.Success, "check-circle"
 	case AlertWarning:
-		return th.Color.WarningBg, th.Color.Warning, "warning-circle"
+		return th.Color.WarningBg, th.Color.WarningBorder, th.Color.Warning, "warning-circle"
 	case AlertError:
-		return th.Color.DangerBg, th.Color.Danger, "close-circle"
+		return th.Color.DangerBg, th.Color.DangerBorder, th.Color.Danger, "close-circle"
 	default:
-		return th.Color.InfoBg, th.Color.Primary, "info-circle"
+		return th.Color.InfoBg, th.Color.InfoBorder, th.Color.Info, "info-circle"
 	}
 }
 
-// Alert 是静态提示（antd Alert）：浅色语义底 + 图标（showIcon）+
-// 标题/描述 + 可关闭（closable）。全部内容组合复用 Icon/Label 组件。
+// Alert 是静态提示（antd Alert）：语义底/边框 + 图标（showIcon）+
+// message/description + action + 可关闭（closable，关闭动画）。
+// 内容全部组合复用 Icon/Label/Button。
 type Alert struct {
 	controlBase
+	// Type 提示语义；零值 AlertAuto = 未指定（antd type undefined）：
+	// 默认 info，banner 时 warning。
 	Type AlertType
-	// Title 主文案（加粗语义——用默认字重+正色即可，antd title 无特殊字重）。
-	Title string
-	// Description 副文案（TextMuted 弱化）。
+	// Message 主文案（antd message）。
+	Message string
+	// Description 辅助性文字（antd description）；非空时切到带描述布局
+	// （20×24 内距、message 16、图标 24、顶对齐）。
 	Description string
-	// ShowIcon 显示左侧类型图标（antd showIcon）。
-	ShowIcon bool
-	// Closable 可关闭：右上 × 点击触发 OnClose（antd closable）。
+	// ShowIcon 是否显示图标；nil = 未指定（antd showIcon undefined）：
+	// banner 默认 true，否则 false。
+	ShowIcon *bool
+	// Banner 顶部公告形态（antd banner）：无边框/无圆角、默认 warning。
+	Banner bool
+	// Icon 自定义图标名（antd icon），空 = 类型默认图标；仅 showIcon 生效。
+	Icon string
+	// Closable 可关闭（antd closable）；CloseText/CloseIcon 非空同样可关闭。
 	Closable bool
-	OnClose  func()
-	Width    float32
+	// CloseIcon 自定义关闭图标名（antd closable.closeIcon），空 = "close"。
+	CloseIcon string
+	// CloseText 关闭文字（antd 已废弃 closeText，保留等价能力）；优先于图标。
+	CloseText string
+	// Action 自定义操作项（antd action）：内容之后、关闭之前，左距 8。
+	Action ui.Widget
+	// OnClose 点击关闭时立即回调一次（antd onClose）。
+	OnClose func()
+	// AfterClose 关闭动画结束回调一次（antd afterClose）。
+	AfterClose func()
+	// Width 提示条宽度。antd 块级宽度来自父级；wg 无 CSS 块流，
+	// 由调用方给宽度（<=0 取 420）。
+	Width float32
 
-	taps []*ui.GestureDetector // × 手势实例池（跨重建持有）
+	showCtx    *ui.BuildContext
+	closed     bool
+	closing    bool
+	lastH      float32
+	animPadH   float32
+	animPadV   float32
+	closeAnim  *ui.Controller
+	closeTimer *time.Timer
+}
+
+// closable 汇总可关闭条件（antd：closable || closeText || closeIcon）。
+func (a *Alert) closable() bool {
+	return a.Closable || a.CloseText != "" || a.CloseIcon != ""
+}
+
+// startClose 开始关闭：立即 OnClose，320ms 高度折叠+渐隐，结束 AfterClose。
+func (a *Alert) startClose() {
+	if a.closing || a.closed || a.showCtx == nil {
+		return
+	}
+	ctx := a.showCtx
+	th := ctx.ThemeOr()
+	a.closing = true
+	a.lastH = 0
+	if a.node != nil {
+		a.lastH = a.node.Size().H
+		a.node.SetClip(&scene.ClipSpec{}) // 折叠期裁剪溢出（antd overflow:hidden）
+	}
+	a.animPadH, a.animPadV = th.Space.LG, th.Space.MD
+	if a.Description != "" {
+		a.animPadH, a.animPadV = th.Space.XXL, alertPadVDesc
+	}
+	if a.closeAnim == nil {
+		a.closeAnim = ui.NewController(0, th.Motion.EaseInOut)
+	}
+	a.closeAnim.SetDuration(ctx.Motion(th.Motion.Slow))
+	a.closeAnim.SetCurve(th.Motion.EaseInOut)
+	a.closeAnim.SetValue(0)
+	a.closeAnim.Forward(time.Since(alertAnimBase))
+	if a.OnClose != nil {
+		a.OnClose()
+	}
+	if !a.closeAnim.Animating() {
+		// 减少动效/时长 0：无中间帧，同帧落终态（antd 时长归零语义）。
+		a.finishClose()
+		return
+	}
+	uiTimer(ctx, &a.closeTimer, 16*time.Millisecond, a.tickClose)
+}
+
+// tickClose 推进关闭动画一帧（UI 线程；16ms 续帧）。
+//
+// 动画期**原地改节点**（高度/上下内距/透明度 + 请求一帧），不做根重建：
+// 100 实例场景下每帧整页 Build 会吃掉十几毫秒（探针实测 P95 16.9ms 超
+// §6A 预算）；原地改属性只重排/重画，不重建整棵树。
+func (a *Alert) tickClose() {
+	if !a.closing {
+		return
+	}
+	if a.closeAnim == nil || !a.closeAnim.Step(time.Since(alertAnimBase)) {
+		a.finishClose()
+		return
+	}
+	p := a.closeAnim.Value()
+	if a.node != nil {
+		a.node.SetPadding(geom.InLTRB(a.animPadH, a.animPadV*(1-p), a.animPadH, a.animPadV*(1-p)))
+		a.node.SetHeight(a.lastH * (1 - p))
+		a.node.SetOpacity(1 - p)
+	}
+	if a.showCtx != nil && a.showCtx.RequestFrame != nil {
+		a.showCtx.RequestFrame()
+	}
+	uiTimer(a.showCtx, &a.closeTimer, 16*time.Millisecond, a.tickClose)
+}
+
+// finishClose 落到关闭终态并回调 AfterClose 一次。
+func (a *Alert) finishClose() {
+	if a.closed {
+		return
+	}
+	a.closing = false
+	a.closed = true
+	a.MarkDirty()
+	if a.AfterClose != nil {
+		a.AfterClose()
+	}
 }
 
 // Build 实现 ui.Widget。
 func (a *Alert) Build(ctx *ui.BuildContext) *scene.Node {
 	th := ctx.ThemeOr()
-	bg, fg, icon := alertPalette(th, a.Type)
+	a.showCtx = ctx
+	typ := a.Type
+	if typ == AlertAuto {
+		typ = AlertInfo
+		if a.Banner {
+			typ = AlertWarning
+		}
+	}
+	bg, border, fg, defIcon := alertPalette(th, typ)
+
+	// 已关闭：antd 卸载后不再占布局（0 高空盒，保留可定位身份）。
+	if a.closed {
+		n := scene.Box(scene.BoxSpec{}).SetHeight(0)
+		n.SetHit(scene.HitSpec{Label: "alert-closed"})
+		a.node = n
+		return n
+	}
+
 	w := a.Width
 	if w <= 0 {
 		w = 420
 	}
-	col := scene.Flex(scene.Vertical, th.Space.XS).SetWidth(w)
-	col.SetBox(scene.BoxSpec{
-		Fill:   scene.Solid(bg),
-		Border: scene.Stroke(fg.WithAlpha(60), 1),
-		Radius: th.Radius.Base,
-	})
-	col.SetPadding(geom.InLTRB(th.Space.MD, th.Space.SM, th.Space.MD, th.Space.SM))
+	withDesc := a.Description != ""
+	padV, padH := th.Space.MD, th.Space.LG
+	iconSize, iconGap := float32(14), th.Space.MD
+	msgSize := th.Font.SizeBase
+	if withDesc {
+		padV, padH = alertPadVDesc, th.Space.XXL
+		iconSize, iconGap = 24, th.Space.LG
+		msgSize = th.Font.SizeLG
+	}
+	var progress float32
+	if a.closing && a.closeAnim != nil {
+		progress = a.closeAnim.Value()
+		padV *= 1 - progress
+	}
 
-	// 主行：图标（showIcon）+ 标题 + 右上 ×（closable）。
-	mainRow := scene.Flex(scene.Horizontal, th.Space.SM).SetCrossAlign(scene.CrossCenter)
-	if a.ShowIcon {
-		ic := (&Icon{Name: icon, Size: 16, Color: fg}).Build(ctx)
-		mainRow.Add(ic)
+	// 预构建图标/操作/关闭，量出自然宽度后再定内容列宽（内容列必须按
+	// 固定宽排版：横向 Flex 的自然高度不计 flex 子项，内容列不能靠 flex
+	// 撑宽——这是引擎既有约束，Scroll.buildBoth 同款预测量手法）。
+	var iconNode, actionNode, closeNode *scene.Node
+	closeColor := th.Color.Icon
+	if a.hover {
+		closeColor = th.Color.IconHover
 	}
-	if a.Title != "" {
-		t := (&Label{Text: a.Title, Size: th.Font.SizeBase, Color: fg}).Build(ctx)
-		mainRow.Add(t)
+	showIcon := a.Banner
+	if a.ShowIcon != nil {
+		showIcon = *a.ShowIcon
 	}
-	// × 用 MainEnd 推到行尾：加一个弹性占位把 × 推右。
-	if a.Closable {
-		sp := scene.Box(scene.BoxSpec{}).SetFlex(1, scene.FlexTight)
-		mainRow.Add(sp)
-		ix := (&Icon{Name: "close", Size: 12, Color: th.Color.TextFaint}).Build(ctx)
-		ix.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "alert-close", Cursor: scene.CursorPointer})
-		mainRow.Add(ix)
-		// × 手势：标准 attach 接线（Input.Set + InvalidateRoot 帧请求 +
-		// ctlKey 钉身份——closable 移除后的重绘链依赖它）。
-		if ctx.Input != nil {
-			g := &ui.GestureDetector{OnTap: func(geom.Point) {
-				if a.OnClose != nil {
-					a.OnClose()
-				}
-			}}
-			a.taps = append(a.taps, g)
-			a.attach(ctx, ix, g.Handler(), false)
+	if showIcon {
+		name := a.Icon
+		if name == "" {
+			name = defIcon
+		}
+		iconNode = (&Icon{Name: name, Size: iconSize, Color: fg}).Build(ctx)
+		iconNode.SetMargin(geom.InLTRB(0, 0, iconGap, 0))
+		iconNode.SetHit(scene.HitSpec{Label: "alert-icon"})
+	}
+	var actionW float32
+	if a.Action != nil {
+		if an := buildChild(ctx, a.Action); an != nil {
+			actionW = an.Layout(scene.Unbounded()).W + th.Space.MD // + 左距 8
+			wrap := scene.Box(scene.BoxSpec{}, an)
+			wrap.SetMargin(geom.InLTRB(th.Space.MD, 0, 0, 0))
+			wrap.SetHit(scene.HitSpec{Label: "alert-action"})
+			actionNode = wrap
 		}
 	}
-	col.Add(mainRow)
-
-	if a.Description != "" {
-		d := (&Label{Text: a.Description, Size: th.Font.SizeBase, Color: th.Color.TextMuted}).Build(ctx)
-		col.Add(d)
+	isClosable := a.closable()
+	var closeW float32
+	if isClosable {
+		if a.CloseText != "" {
+			// 先量自然宽并钉成 MaxWidth：关闭文字在行内不得被可用宽拉满。
+			cl := text.LayoutText(a.CloseText, ui.FontOf(th, th.Font.SizeSM), text.Options{
+				LineHeight: th.Font.LineHeight,
+			})
+			closeNode = (&Label{Text: a.CloseText, MaxWidth: cl.Size.W, Size: th.Font.SizeSM, Color: closeColor}).Build(ctx)
+		} else {
+			name := a.CloseIcon
+			if name == "" {
+				name = "close"
+			}
+			closeNode = (&Icon{Name: name, Size: 12, Color: closeColor}).Build(ctx)
+		}
+		closeW = closeNode.Layout(scene.Unbounded()).W + th.Space.MD // + 左距 8
+		closeNode.SetMargin(geom.InLTRB(th.Space.MD, 0, 0, 0))
+		closeNode.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "alert-close", Cursor: scene.CursorPointer})
 	}
-	col.SetHit(scene.HitSpec{Label: "alert"})
-	return col
+	contentW := w - 2*padH - actionW - closeW
+	if iconNode != nil {
+		contentW -= iconSize + iconGap
+	}
+	if contentW < 1 {
+		contentW = 1
+	}
+
+	row := scene.Flex(scene.Horizontal, 0).SetWidth(w)
+	row.SetPadding(geom.InLTRB(padH, padV, padH, padV))
+	if a.Banner {
+		// 顶部公告：无边框/无圆角（antd banner）。
+		row.SetBox(scene.BoxSpec{Fill: scene.Solid(bg)})
+	} else {
+		row.SetBox(scene.BoxSpec{
+			Fill:   scene.Solid(bg),
+			Border: scene.Stroke(border, 1),
+			Radius: th.Radius.LG,
+		})
+	}
+	if withDesc {
+		row.SetCrossAlign(scene.CrossStart)
+	} else {
+		row.SetCrossAlign(scene.CrossCenter)
+	}
+	row.SetHit(scene.HitSpec{Label: "alert"})
+	if iconNode != nil {
+		row.Add(iconNode)
+	}
+
+	// 内容列：按 contentW 固定宽排版（message 16+8 间距 / description 14）。
+	content := scene.Flex(scene.Vertical, 0).SetWidth(contentW)
+	if a.Message != "" {
+		m := (&Label{Text: a.Message, MaxWidth: contentW, Size: msgSize, Color: th.Color.Text}).Build(ctx)
+		m.SetHit(scene.HitSpec{Label: "alert-message"})
+		if withDesc {
+			m.SetMargin(geom.InLTRB(0, 0, 0, th.Space.MD))
+		}
+		content.Add(m)
+	}
+	if withDesc {
+		d := (&Label{Text: a.Description, MaxWidth: contentW, Size: th.Font.SizeBase, Color: th.Color.Text}).Build(ctx)
+		d.SetHit(scene.HitSpec{Label: "alert-description"})
+		content.Add(d)
+	}
+	row.Add(content)
+
+	if actionNode != nil {
+		row.Add(actionNode)
+	}
+	if closeNode != nil {
+		row.Add(closeNode)
+		// 关闭手势：tap 关闭 + Enter/Leave hover 差分换色（controlBase 接线，
+		// 重建请求走 InvalidateRoot；不另开定时器）。
+		if ctx.Input != nil {
+			h := a.tapHandler(ctx, false, a.startClose)
+			a.attach(ctx, closeNode, h, false)
+		}
+	}
+
+	if a.closing {
+		// 折叠动画：固定高度 + 裁剪溢出 + 透明度渐隐（antd max-height/opacity）。
+		row.SetHeight(a.lastH * (1 - progress))
+		row.SetClip(&scene.ClipSpec{})
+		if progress > 0 {
+			row.SetOpacity(1 - progress)
+		}
+	}
+	a.node = row
+	return row
 }
 
 // ── Drawer ────────────────────────────────────────────────────────

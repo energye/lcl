@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "alert-antd-parity",
+  "title": "Alert antd 对齐（API/视觉/关闭动画）",
+  "component": "Widgets",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "API 对齐 antd 5.29.3：message/description/type(undefined→banner warning)/showIcon(undefined→banner true)/banner/icon/action/closable(closeIcon/closeText)/onClose/afterClose",
+    "视觉对齐：语义底+语义边框 1px、radius 8、padding 8/12 与 20/24、标题 14/16+描述 14、图标 14/24、关闭 12 及 hover 色",
+    "关闭动画：320ms 高度折叠+透明度渐隐（Controller/uiTimer/PostUI），afterClose 动画结束回调一次",
+    "示例与 spec 覆盖官方 7 个 demo 形态与真实像素/几何断言；§6A 100 实例探针"
+  ],
+  "specs": [
+    "wg/examples/alert/spec.json"
+  ],
+  "probes": [
+    "alert-perf-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/alert-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-3a171a1318d7149d1c103b1eee51366e628d4ae6.json",
+    "verifiedTree": "26093de59079ea2f1974d4b3bc1390e0e7457fbe"
+  },
+  "createdAt": "2026-12-06T20:10:15.8692284+08:00",
+  "updatedAt": "2026-12-06T21:37:29.0218323+08:00",
+  "closedAt": "2026-12-06T21:37:29.0218323+08:00"
+}

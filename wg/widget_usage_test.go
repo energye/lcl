@@ -188,7 +188,7 @@ func standardUsageCases() []widgetCase {
 		}, 0},
 
 		// ── 反馈 / 浮层 ──
-		{"Alert", func() ui.Widget { return &widgets.Alert{Type: widgets.AlertInfo, Title: "提示"} }, 0},
+		{"Alert", func() ui.Widget { return &widgets.Alert{Type: widgets.AlertInfo, Message: "提示"} }, 0},
 		{"FloatButton", func() ui.Widget { return &widgets.FloatButton{Icon: "plus"} }, 0},
 		{"Tooltip", func() ui.Widget { return &widgets.Tooltip{Child: text, Text: "提示"} }, 0},
 		{"Popover", func() ui.Widget { return &widgets.Popover{Child: text, Title: "标题", Content: text} }, 0},
@@ -207,7 +207,9 @@ func standardUsageCases() []widgetCase {
 		// ── 排版增强 ──
 		{"CopyableText", func() ui.Widget { return widgets.NewCopyableText("可复制文本") }, 0},
 		{"EditableText", func() ui.Widget { return widgets.NewEditableText("可编辑文本") }, 0},
-		{"EllipsisText", func() ui.Widget { return widgets.NewEllipsisText("这是一段很长很长需要省略的文本内容用于测试") }, 0},
+		{"EllipsisText", func() ui.Widget {
+			return widgets.NewEllipsisText("这是一段很长很长需要省略的文本内容用于测试")
+		}, 0},
 		{"TextView", func() ui.Widget { return widgets.NewTextView("纯文本视图") }, 0},
 
 		// ── 骨架元素 ──
@@ -360,7 +362,13 @@ func TestWidgetInteractions(t *testing.T) {
 			t.Fatal(err)
 		}
 		var target *scene.Node
-		c.Walk(func(n *scene.Node) bool { if n.HitSpec().Label == "button" { target = n; return false }; return true })
+		c.Walk(func(n *scene.Node) bool {
+			if n.HitSpec().Label == "button" {
+				target = n
+				return false
+			}
+			return true
+		})
 		if target == nil {
 			t.Fatal("未找到 button 节点")
 		}
@@ -386,7 +394,13 @@ func TestWidgetInteractions(t *testing.T) {
 			t.Fatal(err)
 		}
 		var target *scene.Node
-		c.Walk(func(n *scene.Node) bool { if n.HitSpec().Label == "switch" { target = n; return false }; return true })
+		c.Walk(func(n *scene.Node) bool {
+			if n.HitSpec().Label == "switch" {
+				target = n
+				return false
+			}
+			return true
+		})
 		if target == nil {
 			t.Fatal("未找到 switch 节点")
 		}
@@ -409,7 +423,13 @@ func TestWidgetInteractions(t *testing.T) {
 			t.Fatal(err)
 		}
 		var target *scene.Node
-		c.Walk(func(n *scene.Node) bool { if n.HitSpec().Label == "input" { target = n; return false }; return true })
+		c.Walk(func(n *scene.Node) bool {
+			if n.HitSpec().Label == "input" {
+				target = n
+				return false
+			}
+			return true
+		})
 		if target == nil {
 			t.Fatal("未找到 input 节点")
 		}
@@ -449,7 +469,12 @@ func TestWidgetInteractions(t *testing.T) {
 			t.Fatal(err)
 		}
 		var items []*scene.Node
-		c.Walk(func(n *scene.Node) bool { if n.HitSpec().Label == "menu-item" { items = append(items, n) }; return true })
+		c.Walk(func(n *scene.Node) bool {
+			if n.HitSpec().Label == "menu-item" {
+				items = append(items, n)
+			}
+			return true
+		})
 		if len(items) == 0 {
 			t.Fatal("未找到 menu-item")
 		}

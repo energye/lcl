@@ -1,199 +1,369 @@
 {
   "id": "alert",
   "structure": {
-    "apiRows": 5,
+    "apiRows": 9,
     "sections": [
-      "四类型",
-      "带描述与关闭"
+      "基本",
+      "四种样式",
+      "含有辅助性文字介绍",
+      "图标",
+      "顶部公告",
+      "操作",
+      "平滑地卸载"
     ]
   },
   "sections": [
     {
-      "name": "四类型",
+      "name": "基本",
       "cases": [
         {
-          "name": "info 底色为 colorPrimaryBg",
+          "name": "成功提示：语义底、语义边框与 8×12 内距",
           "target": {
             "label": "alert",
-            "index": 0
+            "text": "操作成功"
           },
           "then": [
             {
               "kind": "colorRatio",
-              "frac": [
-                0.1,
-                0.1,
-                0.6,
-                0.6
-              ],
-              "expect": {
-                "token": "InfoBg"
-              },
+              "frac": [0.1, 0.1, 0.6, 0.6],
+              "expect": { "token": "SuccessBg" },
               "minRatio": 0.4,
               "tol": 14
-            }
-          ]
-        },
-        {
-          "name": "success 底色为 colorSuccessBg",
-          "target": {
-            "label": "alert",
-            "index": 1
-          },
-          "then": [
+            },
             {
-              "kind": "colorRatio",
-              "frac": [
-                0.1,
-                0.1,
-                0.6,
-                0.6
-              ],
-              "expect": {
-                "token": "SuccessBg"
-              },
-              "minRatio": 0.4,
-              "tol": 14
-            }
-          ]
-        },
-        {
-          "name": "warning 底色为 colorWarningBg",
-          "target": {
-            "label": "alert",
-            "index": 2
-          },
-          "then": [
+              "kind": "borderColor",
+              "expect": { "token": "SuccessBorder" },
+              "tol": 30
+            },
             {
-              "kind": "colorRatio",
-              "frac": [
-                0.1,
-                0.1,
-                0.6,
-                0.6
-              ],
-              "expect": {
-                "token": "WarningBg"
-              },
-              "minRatio": 0.4,
-              "tol": 14
-            }
-          ]
-        },
-        {
-          "name": "error 底色为 colorErrorBg",
-          "target": {
-            "label": "alert",
-            "index": 3
-          },
-          "then": [
+              "kind": "borderWidth",
+              "expectWidth": 1,
+              "tol": 1
+            },
             {
-              "kind": "colorRatio",
-              "frac": [
-                0.1,
-                0.1,
-                0.6,
-                0.6
-              ],
-              "expect": {
-                "token": "DangerBg"
-              },
-              "minRatio": 0.4,
-              "tol": 14
-            }
-          ]
-        },
-        {
-          "name": "标题文字为语义色（Primary）",
-          "target": {
-            "label": "alert",
-            "index": 0
-          },
-          "then": [
-            {
-              "kind": "colorRatio",
-              "frac": [
-                0.08,
-                0.3,
-                0.5,
-                0.7
-              ],
-              "expect": {
-                "token": "Primary"
-              },
-              "minRatio": 0.02,
-              "tol": 24
-            }
-          ]
-        },
-        {
-          "name": "四条提示文本齐全",
-          "target": {
-            "label": "alert",
-            "text": "提示标题"
-          },
-          "then": [
+              "kind": "geometry",
+              "heightBetween": [35, 40]
+            },
             {
               "kind": "text",
-              "text": "提示标题"
+              "target": { "label": "alert-message", "text": "操作成功" },
+              "text": "操作成功"
             }
           ]
         }
       ]
     },
     {
-      "name": "带描述与关闭",
+      "name": "四种样式",
       "cases": [
         {
-          "name": "描述文本存在（弱化色 Label）",
-          "target": {
-            "label": "alert",
-            "text": "磁盘空间不足"
-          },
+          "name": "成功样式底色/边框",
+          "target": { "label": "alert", "text": "成功样式" },
           "then": [
             {
-              "kind": "text",
-              "text": "磁盘空间不足"
+              "kind": "colorRatio",
+              "frac": [0.1, 0.1, 0.6, 0.6],
+              "expect": { "token": "SuccessBg" },
+              "minRatio": 0.4,
+              "tol": 14
             },
             {
-              "kind": "text",
-              "text": "系统盘剩余 2.1 GB"
+              "kind": "borderColor",
+              "expect": { "token": "SuccessBorder" },
+              "tol": 30
+            },
+            {
+              "kind": "colorRatio",
+              "target": { "label": "alert-message", "text": "成功样式" },
+              "frac": [0.0, 0.0, 0.3, 1.0],
+              "expect": { "token": "Text" },
+              "minRatio": 0.02,
+              "tol": 30
             }
           ]
         },
         {
-          "name": "× 关闭后提示收起（显示占位）",
-          "target": {
-            "label": "alert",
-            "text": "磁盘空间不足"
-          },
+          "name": "信息样式底色/边框",
+          "target": { "label": "alert", "text": "信息样式" },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [0.1, 0.1, 0.6, 0.6],
+              "expect": { "token": "InfoBg" },
+              "minRatio": 0.4,
+              "tol": 14
+            },
+            {
+              "kind": "borderColor",
+              "expect": { "token": "InfoBorder" },
+              "tol": 30
+            }
+          ]
+        },
+        {
+          "name": "警告样式底色/边框",
+          "target": { "label": "alert", "text": "警告样式" },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [0.1, 0.1, 0.6, 0.6],
+              "expect": { "token": "WarningBg" },
+              "minRatio": 0.4,
+              "tol": 14
+            },
+            {
+              "kind": "borderColor",
+              "expect": { "token": "WarningBorder" },
+              "tol": 30
+            }
+          ]
+        },
+        {
+          "name": "错误样式底色/边框",
+          "target": { "label": "alert", "text": "错误样式" },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [0.1, 0.1, 0.6, 0.6],
+              "expect": { "token": "DangerBg" },
+              "minRatio": 0.4,
+              "tol": 14
+            },
+            {
+              "kind": "borderColor",
+              "expect": { "token": "DangerBorder" },
+              "tol": 30
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "含有辅助性文字介绍",
+      "cases": [
+        {
+          "name": "带描述：20×24 内距与 16 号 message",
+          "target": { "label": "alert", "text": "成功提示" },
+          "then": [
+            {
+              "kind": "geometry",
+              "heightBetween": [88, 98]
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "alert-message", "text": "成功提示" },
+              "heightBetween": [22, 26]
+            },
+            {
+              "kind": "text",
+              "target": { "label": "alert-description", "text": "成功描述" },
+              "text": "成功描述：操作已完成"
+            }
+          ]
+        },
+        {
+          "name": "描述文本为 colorText（非弱化色）",
+          "target": { "label": "alert-description", "text": "信息描述" },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "expect": { "token": "Text" },
+              "minRatio": 0.02,
+              "tol": 30
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "图标",
+      "cases": [
+        {
+          "name": "type 图标 14px 且为语义色",
+          "target": { "label": "alert-icon", "index": 0 },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [13, 15],
+              "heightBetween": [13, 15]
+            },
+            {
+              "kind": "colorRatio",
+              "expect": { "token": "Success" },
+              "minRatio": 0.03,
+              "tol": 60
+            }
+          ]
+        },
+        {
+          "name": "带描述图标 24px 且顶对齐",
+          "target": { "label": "alert-icon", "index": 4 },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [23, 25],
+              "heightBetween": [23, 25]
+            },
+            {
+              "kind": "colorRatio",
+              "expect": { "token": "Success" },
+              "minRatio": 0.03,
+              "tol": 60
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "alert-message", "text": "图标与描述" },
+              "heightBetween": [22, 26]
+            }
+          ]
+        },
+        {
+          "name": "自定义图标渲染",
+          "target": { "label": "alert-icon", "index": 5 },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [13, 15]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "顶部公告",
+      "cases": [
+        {
+          "name": "banner 无边框且默认 warning 图标",
+          "target": { "label": "alert", "text": "顶部公告" },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [0.1, 0.1, 0.6, 0.6],
+              "expect": { "token": "WarningBg" },
+              "minRatio": 0.4,
+              "tol": 14
+            },
+            {
+              "kind": "borderWidth",
+              "expectWidth": 0,
+              "tol": 1
+            },
+            {
+              "kind": "exists",
+              "target": { "label": "alert-icon", "index": 6 },
+              "count": 1
+            }
+          ]
+        },
+        {
+          "name": "banner 错误类型底色",
+          "target": { "label": "alert", "text": "错误公告" },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [0.1, 0.1, 0.6, 0.6],
+              "expect": { "token": "DangerBg" },
+              "minRatio": 0.4,
+              "tol": 14
+            },
+            {
+              "kind": "borderWidth",
+              "expectWidth": 0,
+              "tol": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "操作",
+      "cases": [
+        {
+          "name": "action 位于内容之后",
+          "target": { "label": "alert-action", "text": "撤销" },
+          "then": [
+            {
+              "kind": "geometry",
+              "rightOf": { "label": "alert-message", "text": "操作提示" }
+            },
+            {
+              "kind": "text",
+              "text": "撤销"
+            }
+          ]
+        },
+        {
+          "name": "点击撤销更新状态文案",
+          "target": { "label": "button", "text": "撤销" },
+          "when": [
+            { "click": { "target": { "label": "button", "text": "撤销" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": { "label": "label", "text": "操作状态：已撤销" },
+              "text": "操作状态：已撤销"
+            }
+          ]
+        },
+        {
+          "name": "错误详情 action 与描述",
+          "target": { "label": "alert-action", "text": "详情" },
+          "then": [
+            {
+              "kind": "text",
+              "target": { "label": "alert", "text": "错误详情" },
+              "text": "上游服务暂不可用"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "平滑地卸载",
+      "cases": [
+        {
+          "name": "点击关闭后动画卸载并触发 afterClose",
+          "target": { "label": "alert", "text": "平滑卸载提示" },
           "when": [
             {
               "click": {
-                "target": {
-                  "label": "alert-close"
-                }
+                "target": { "label": "alert", "text": "平滑卸载提示" },
+                "frac": [0.96, 0.5]
               }
             },
-            {
-              "wait": 300
-            }
+            { "wait": 600 }
           ],
           "then": [
             {
               "kind": "absent",
-              "target": {
-                "label": "alert",
-                "text": "磁盘空间不足"
-              }
+              "target": { "label": "alert", "text": "平滑卸载提示" }
             },
             {
               "kind": "text",
-              "text": "提示已关闭",
-              "target": {
-                "label": "label",
-                "text": "提示已关闭"
-              }
+              "target": { "label": "label", "text": "提示已平滑卸载" },
+              "text": "提示已平滑卸载"
+            },
+            {
+              "kind": "exists",
+              "target": { "label": "button", "text": "重新显示" },
+              "count": 1
+            }
+          ]
+        },
+        {
+          "name": "点击重新显示恢复提示",
+          "target": { "label": "button", "text": "重新显示" },
+          "when": [
+            { "click": { "target": { "label": "button", "text": "重新显示" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": { "label": "alert", "text": "平滑卸载提示" },
+              "count": 1
             }
           ]
         }
