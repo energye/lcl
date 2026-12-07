@@ -1,63 +1,573 @@
 {
   "id": "auto-complete",
   "structure": {
-    "apiRows": 8,
+    "apiRows": 12,
     "sections": [
-      "渲染术语建议",
+      "基本使用",
+      "不区分大小写",
+      "键盘操作",
+      "可清除",
+      "自定义选项",
+      "查询模式 - 确定类目",
       "禁用态"
     ]
   },
   "sections": [
     {
-      "name": "渲染术语建议",
+      "name": "基本使用",
       "cases": [
         {
-          "name": "占位文字为 colorTextPlaceholder",
+          "name": "键入生成三条建议",
           "target": {
             "label": "input",
-            "text": "输入以过滤建议"
+            "index": 0
           },
+          "when": [
+            {
+              "clear": {
+                "label": "input",
+                "index": 0
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "typeText": "光"
+            }
+          ],
           "then": [
             {
-              "kind": "colorRatio",
-              "frac": [
-                0.1,
-                0.25,
-                0.8,
-                0.5
-              ],
-              "expect": {
-                "token": "TextPlaceholder"
+              "kind": "exists",
+              "target": {
+                "label": "autocomplete-item"
               },
-              "minRatio": 0.01,
-              "tol": 24
+              "count": 3
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "autocomplete-item",
+                "text": "光光光"
+              }
             }
           ]
         },
         {
-          "name": "点击聚焦联想输入框",
+          "name": "点第二条建议回填",
           "target": {
             "label": "input",
-            "text": "输入以过滤建议"
+            "index": 0
           },
+          "when": [
+            {
+              "clear": {
+                "label": "input",
+                "index": 0
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "typeText": "光"
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "autocomplete-item",
+                  "index": 1
+                }
+              }
+            }
+          ],
           "then": [
             {
-              "kind": "template",
-              "template": "input-focus"
+              "kind": "exists",
+              "target": {
+                "label": "input",
+                "text": "光光"
+              }
+            },
+            {
+              "kind": "absent",
+              "target": {
+                "label": "autocomplete-item"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "不区分大小写",
+      "cases": [
+        {
+          "name": "小写 b 过滤为一条建议",
+          "target": {
+            "label": "input",
+            "index": 1
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "input",
+                "index": 1
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "typeText": "b"
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "autocomplete-item",
+                "text": "Burns Bay Road"
+              },
+              "count": 1
+            },
+            {
+              "kind": "absent",
+              "target": {
+                "label": "autocomplete-item",
+                "text": "Wall Street"
+              }
             }
           ]
         },
         {
-          "name": "键入过滤词出建议并回填",
+          "name": "点建议回填完整 Value",
           "target": {
             "label": "input",
-            "text": "输入以过滤建议"
+            "index": 1
           },
+          "when": [
+            {
+              "clear": {
+                "label": "input",
+                "index": 1
+              }
+            }
+          ],
           "then": [
             {
               "kind": "template",
               "template": "autocomplete-select",
-              "text": "光=软件光栅化"
+              "text": "b=Burns Bay Road"
+            }
+          ]
+        },
+        {
+          "name": "大写 B 同样过滤",
+          "target": {
+            "label": "input",
+            "index": 1
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "input",
+                "index": 1
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "typeText": "B"
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "autocomplete-item",
+                "text": "Burns Bay Road"
+              },
+              "count": 1
+            },
+            {
+              "kind": "absent",
+              "target": {
+                "label": "autocomplete-item",
+                "text": "Downing Street"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "键盘操作",
+      "cases": [
+        {
+          "name": "↓↓Enter 选中第二条",
+          "target": {
+            "label": "input",
+            "index": 2
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "input",
+                "index": 2
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "key": "down"
+            },
+            {
+              "key": "down"
+            },
+            {
+              "key": "enter"
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "input",
+                "text": "GDI 混合"
+              }
+            },
+            {
+              "kind": "absent",
+              "target": {
+                "label": "autocomplete-item"
+              }
+            }
+          ]
+        },
+        {
+          "name": "↑ 首跳倒数第二项并 Enter 选中",
+          "target": {
+            "label": "input",
+            "index": 2
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "input",
+                "index": 2
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "key": "up"
+            },
+            {
+              "key": "enter"
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "input",
+                "text": "无句柄画布"
+              }
+            }
+          ]
+        },
+        {
+          "name": "无高亮 Enter 仅关层",
+          "target": {
+            "label": "input",
+            "index": 2
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "input",
+                "index": 2
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "key": "enter"
+            }
+          ],
+          "then": [
+            {
+              "kind": "absent",
+              "target": {
+                "label": "autocomplete-item"
+              }
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "input"
+              },
+              "text": "GDI 混合",
+              "notContains": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "可清除",
+      "cases": [
+        {
+          "name": "点清除图标清空文本",
+          "target": {
+            "label": "input",
+            "index": 3
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "input-clear"
+                }
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "input"
+              },
+              "text": "软件光栅化",
+              "notContains": true
+            },
+            {
+              "kind": "absent",
+              "target": {
+                "label": "input-clear"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自定义选项",
+      "cases": [
+        {
+          "name": "输入生成邮箱候选并回填",
+          "target": {
+            "label": "input",
+            "index": 4
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "input",
+                "index": 4
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "typeText": "a"
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "autocomplete-item",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "input",
+                "text": "a@163.com"
+              }
+            },
+            {
+              "kind": "absent",
+              "target": {
+                "label": "autocomplete-item"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "查询模式 - 确定类目",
+      "cases": [
+        {
+          "name": "开层显示分组与宽弹层",
+          "target": {
+            "label": "input",
+            "index": 5
+          },
+          "when": [
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "autocomplete-group"
+              },
+              "count": 3
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "autocomplete-item",
+                "text": "AntDesign UI FAQ"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "autocomplete-item"
+              },
+              "widthAtLeast": 400
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "input",
+                "index": 5
+              },
+              "heightBetween": [
+                31.5,
+                32.5
+              ]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "button"
+              },
+              "heightBetween": [
+                31.5,
+                32.5
+              ]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "button"
+              },
+              "widthBetween": [
+                31.5,
+                32.5
+              ]
+            }
+          ]
+        },
+        {
+          "name": "点类目选项回填",
+          "target": {
+            "label": "input",
+            "index": 5
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "input",
+                "index": 5
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "autocomplete-item",
+                  "text": "AntDesign UI FAQ"
+                }
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "input",
+                "text": "AntDesign UI FAQ"
+              }
+            }
+          ]
+        },
+        {
+          "name": "键入 faq 点搜索按钮过滤",
+          "target": {
+            "label": "input",
+            "index": 5
+          },
+          "when": [
+            {
+              "clear": {
+                "label": "input",
+                "index": 5
+              }
+            },
+            {
+              "click": {}
+            },
+            {
+              "typeText": "faq"
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "button"
+                }
+              }
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "button"
+                }
+              }
+            },
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "autocomplete-item"
+              },
+              "count": 2
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "autocomplete-group",
+                "text": "Solutions"
+              },
+              "count": 1
+            },
+            {
+              "kind": "absent",
+              "target": {
+                "label": "autocomplete-group",
+                "text": "Libraries"
+              }
             }
           ]
         }

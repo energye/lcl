@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "taskId": "autocomplete-antd-parity",
+  "probeId": "autocomplete-perf-100",
+  "covers": [
+    "wg/widgets/autocomplete.go",
+    "wg/widgets/input.go",
+    "wg/widgets/basic.go",
+    "wg/widgets/autocomplete_test.go",
+    "wg/overlay/host.go",
+    "wg/overlay/host_test.go",
+    "wg/examples/auto-complete/main.go",
+    "wg/examples/auto-complete/spec.json",
+    "wg/examples/internal/audit/spec.go",
+    "wg/internal/gate/probes/autocomplete_test.go",
+    "wg/container.go",
+    "wg/widgets/control.go",
+    "wg/widgets/input_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeAutoComplete100$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

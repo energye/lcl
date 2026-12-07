@@ -366,25 +366,6 @@ func TestAntdSelectTagRender(t *testing.T) {
 	}
 }
 
-// ── AutoComplete（官方 auto-complete-demo-basic）────────────────────
-
-func TestAntdAutoCompleteFilter(t *testing.T) {
-	// 官方语义：contains 过滤（大小写不敏感）+ 选中回填。
-	// 走真实路径：mount 接好 OnChanged → 编辑器输入 → 过滤 → 回填。
-	r := newControlRig()
-	ac := NewAutoComplete([]string{"Burns Bay Road", "Downing Street", "Wall Street"})
-	r.mount(ac)
-	ac.input.editor.SetValue(inputEditing("down"))
-	if got := ac.filtered(); len(got) != 1 || got[0] != "Downing Street" {
-		t.Fatalf("过滤结果错误: %v", got)
-	}
-	// 选中回填（与组件 og.OnTap 同一路径：editor.SetValue → OnChanged）。
-	ac.input.editor.SetValue(inputEditing("Downing Street"))
-	if ac.Value != "Downing Street" || ac.input.Value != "Downing Street" {
-		t.Fatalf("选中应回填: ac=%q input=%q", ac.Value, ac.input.Value)
-	}
-}
-
 // ── Typography / Icon（渲染面，视觉对照为主）────────────────────────
 
 func TestAntdTypographyStructure(t *testing.T) {

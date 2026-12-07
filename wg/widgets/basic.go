@@ -327,6 +327,10 @@ type Scroll struct {
 	Offset float32
 	// OffsetX 是横向滚动偏移（仅 Both 模式，跨重建保留）。
 	OffsetX float32
+	// OnScroll 是偏移变更回调（滚轮/拖条/ScrollTo 统一漏斗之后调用）。
+	// 供虚拟列表在滚动时重排可视窗口；回调内不要同步再调 ScrollTo
+	// （同值早退，不会递归）。回调在 UI 线程同步执行。
+	OnScroll func(offset float32)
 
 	view  *scene.Node
 	viewX *scene.Node
@@ -416,6 +420,7 @@ func (s *Scroll) Build(ctx *ui.BuildContext) *scene.Node {
 		if s.view != nil {
 			s.view.SetScrollOffset(v)
 		}
+		s.notifyScroll()
 		if ctx.RequestFrame != nil {
 			ctx.RequestFrame()
 		}
@@ -441,6 +446,7 @@ func (s *Scroll) Build(ctx *ui.BuildContext) *scene.Node {
 			// 高频滚动用 paint-only 挪滑块：SetValue（布局）会阻断滚动 blit。
 			s.bar.SetValuePaint(next)
 		}
+		s.notifyScroll()
 		if ctx.RequestFrame != nil {
 			ctx.RequestFrame()
 		}
@@ -511,6 +517,13 @@ func (s *Scroll) Build(ctx *ui.BuildContext) *scene.Node {
 // 诊断与测试用：Max/Value 反映当前溢出量与偏移。
 func (s *Scroll) Bar() (vertical, horizontal *Scrollbar) { return s.bar, s.barX }
 
+// notifyScroll 在偏移真正变化后通知虚拟列表等订阅方。
+func (s *Scroll) notifyScroll() {
+	if s.OnScroll != nil {
+		s.OnScroll(s.Offset)
+	}
+}
+
 // ScrollTo 把纵向偏移设到 offset 并立即生效（钳制到当前量程）。
 //
 // 与滚轮/拖条同一条 SetScrollOffset 路径：只重摆滚动内容、滑块 paint-only，
@@ -533,6 +546,7 @@ func (s *Scroll) ScrollTo(offset float32) {
 	if s.view != nil {
 		s.view.SetScrollOffset(offset)
 	}
+	s.notifyScroll()
 	if s.bar != nil {
 		s.bar.SetValuePaint(offset)
 	}

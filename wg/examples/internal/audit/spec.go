@@ -1868,7 +1868,10 @@ func (r *specRunner) tplAutocompleteSelect(caseName string, t SpecTarget, as Spe
 		injectDown(r.c, item.X, item.Y)
 		injectUp(r.c, item.X, item.Y)
 		time.Sleep(350 * time.Millisecond)
-		n2, ok2 := r.locate(SpecTarget{Label: t.Label})
+		// 回填验证不能用原锚（占位文字在键入后已消失），按 label+index
+		// 重找——同一页有多个输入框时只按 label 会取到第一个（实测把
+		// 相邻 demo 的输入框当成回填目标）。
+		n2, ok2 := r.locate(SpecTarget{Label: t.Label, Index: t.Index})
 		got := ""
 		if ok2 {
 			var sb strings.Builder

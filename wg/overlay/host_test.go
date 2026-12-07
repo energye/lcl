@@ -375,3 +375,94 @@ func TestAnchorGoneIgnoresRectAnchor(t *testing.T) {
 		t.Fatal("浮层被误关")
 	}
 }
+
+func TestOutsideClickKeepAnchor(t *testing.T) {
+	// DismissOutsideKeepAnchor：锚点区内的点击不判定为外部（不关闭、
+	// 透传给锚点控件）；锚点外的点击仍关闭并吞掉。
+	h := newHost()
+	h.Show(Entry{
+		Band: theme.BandPopup, Anchor: RectAnchor(geom.RectXYWH(100, 100, 120, 32)),
+		Placement: PlacementBottomStart, Size: geom.Sz(120, 96),
+		Dismiss: DismissOutsideClick | DismissOutsideKeepAnchor,
+		Build:   func() *scene.Node { return mkNode(120, 96) }, Tag: "ac",
+	})
+	if !h.HandlePointer(&input.PointerEvent{Kind: input.PointerDown}, geom.Pt(120, 110)) {
+		t.Fatal("锚点内点击应透传（不吞事件）")
+	}
+	if h.Count() != 1 {
+		t.Fatal("锚点内点击误关闭")
+	}
+	if h.HandlePointer(&input.PointerEvent{Kind: input.PointerDown}, geom.Pt(5, 5)) {
+		t.Fatal("外部点击不该透传")
+	}
+	if h.Count() != 0 {
+		t.Fatal("外部点击未关闭")
+	}
+}
+
+func TestSyncAnchorsFollowsNodeMove(t *testing.T) {
+	// 纯滚动（paint-only 偏移）不产生布局脏：SyncAnchors 必须把锚在场景
+	// 节点上的浮层重新对齐到锚点当前位置（真窗"滚动时菜单不跟随"根因）。
+	h := newHost()
+	parent := scene.Stack().SetSize2(300, 300)
+	anchorNode := scene.Box(scene.BoxSpec{}).SetSize2(40, 20)
+	anchorNode.SetPositionKeepSize(true)
+	anchorNode.SetStackPosition(geom.Pt(100, 100))
+	parent.Add(anchorNode)
+	parent.Layout(scene.TightConstraints(geom.Sz(300, 300)))
+	h.Show(Entry{
+		Band: theme.BandPopup, Anchor: NodeAnchor(anchorNode),
+		Placement: PlacementBottomStart, Size: geom.Sz(100, 60),
+		Dismiss: DismissAnchorGone,
+		Build:   func() *scene.Node { return mkNode(100, 60) }, Tag: "anchored",
+	})
+	r0 := h.Entries()[0].placed.Rect
+	if r0.Min != geom.Pt(100, 120) {
+		t.Fatalf("初始落位应为 (100,120)，实际 %v", r0.Min)
+	}
+	anchorNode.SetStackPositionPaint(geom.Pt(100, 40))
+	if n := h.SyncAnchors(); n != 1 {
+		t.Fatalf("锚点移动后应同步 1 个浮层，实际 %d", n)
+	}
+	if got := h.Entries()[0].placed.Rect.Min; got != geom.Pt(100, 60) {
+		t.Fatalf("滚动后落位应为 (100,60)，实际 %v", got)
+	}
+	// 锚点未动：再次同步零开销早退。
+	if n := h.SyncAnchors(); n != 0 {
+		t.Fatalf("锚点未动不应重复同步，实际 %d", n)
+	}
+}
+
+func TestRetargetAnchors(t *testing.T) {
+	// 控件重建换节点：把锚定在旧节点的浮层改锚到新节点，随后按新节点定位。
+	h := newHost()
+	parent := scene.Stack().SetSize2(300, 300)
+	oldNode := scene.Box(scene.BoxSpec{}).SetSize2(40, 20)
+	oldNode.SetPositionKeepSize(true)
+	oldNode.SetStackPosition(geom.Pt(100, 100))
+	parent.Add(oldNode)
+	newNode := scene.Box(scene.BoxSpec{}).SetSize2(40, 20)
+	newNode.SetPositionKeepSize(true)
+	newNode.SetStackPosition(geom.Pt(100, 40))
+	parent.Add(newNode)
+	parent.Layout(scene.TightConstraints(geom.Sz(300, 300)))
+	h.Show(Entry{
+		Band: theme.BandPopup, Anchor: NodeAnchor(oldNode),
+		Placement: PlacementBottomStart, Size: geom.Sz(100, 60),
+		Build: func() *scene.Node { return mkNode(100, 60) }, Tag: "retarget",
+	})
+	if n := h.RetargetAnchors(oldNode, newNode); n != 1 {
+		t.Fatalf("应改锚 1 个浮层，实际 %d", n)
+	}
+	h.SyncAnchors()
+	if got := h.Entries()[0].placed.Rect.Min; got != geom.Pt(100, 60) {
+		t.Fatalf("改锚后应按新节点定位 (100,60)，实际 %v", got)
+	}
+	// 同节点/空节点不改锚。
+	if n := h.RetargetAnchors(newNode, newNode); n != 0 {
+		t.Fatalf("同节点不应改锚")
+	}
+	if n := h.RetargetAnchors(nil, newNode); n != 0 {
+		t.Fatalf("nil 不应改锚")
+	}
+}

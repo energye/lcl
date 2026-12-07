@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "autocomplete-antd-parity",
+  "treeHash": "1c3ab072fe4b5550bf75a1ffdc2e4c7987e57530",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "autocomplete-perf-100",
+      "status": "PASS",
+      "durationMs": 14707,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\autocomplete-antd-parity\\logs\\1c3ab072fe4b5550bf75a1ffdc2e4c7987e57530\\probe_autocomplete-perf-100.log"
+    }
+  ]
+}

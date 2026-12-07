@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/energye/lcl/wg/text"
+	"github.com/energye/lcl/wg/theme"
+	"github.com/energye/lcl/wg/ui"
 )
 
 // TestCountLines countLines 行数统计（显式换行 + 自动折行）。
@@ -54,5 +56,27 @@ func TestInputAutoSize(t *testing.T) {
 	}
 	if l2 != 6 {
 		t.Fatalf("maxRows 钳制后行数=%d，want 6", l2)
+	}
+}
+
+// antd 尺寸圆角：large = borderRadiusLG(8)、small = SM(4)、middle = 6。
+func TestInputSizeRadiusTokens(t *testing.T) {
+	r := newControlRig()
+	th := theme.Default()
+	cases := []struct {
+		size ui.Size
+		want float32
+	}{
+		{ui.SizeLarge, th.Radius.LG},
+		{ui.SizeMedium, th.Radius.Base},
+		{ui.SizeSmall, th.Radius.SM},
+	}
+	for _, tc := range cases {
+		in := NewInput("x")
+		in.Size = tc.size
+		n := r.mount(in)
+		if b := n.Box(); b == nil || b.Radius != tc.want {
+			t.Fatalf("size=%v 圆角应为 %v，实际 %+v", tc.size, tc.want, b)
+		}
 	}
 }

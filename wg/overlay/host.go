@@ -31,6 +31,11 @@ type Dismiss uint8
 const (
 	// DismissOutsideClick 点击浮层外部关闭（由引擎统一判定）。
 	DismissOutsideClick Dismiss = 1 << iota
+	// DismissOutsideKeepAnchor 与 OutsideClick 同义，但指针落在锚点矩形内
+	// **不判定为外部**：事件继续下发内容树，由锚点控件决定开合。antd
+	// combobox/Select 的触发区属于浮层交互域（Radix DismissableLayer
+	// onInteractOutside 忽略 trigger 同款语义）。
+	DismissOutsideKeepAnchor
 	// DismissEsc Esc 关闭（先给最上层，未消费再下传）。
 	DismissEsc
 	// DismissTimeout 超时关闭（Toast）。
@@ -130,6 +135,9 @@ type Entry struct {
 	scope *input.FocusScope
 	// placed 是最近一次定位结果。
 	placed Placed
+	// anchorRect/anchorSynced 记录上次对齐时的锚点根矩形（SyncAnchors 用）。
+	anchorRect   geom.Rect
+	anchorSynced bool
 	// id 由宿主在 Show 时写入（调用方靠它 Close）。
 	id Handle
 }
@@ -287,6 +295,9 @@ func (e *Entry) TagOr(def string) string {
 	return def
 }
 
+// PlacedRect 返回最近一次定位的根坐标矩形（诊断/测试用）。
+func (e *Entry) PlacedRect() geom.Rect { return e.placed.Rect }
+
 // Close 关闭指定浮层。
 func (h *Host) Close(id Handle) bool {
 	e, ok := h.entries[id]
@@ -419,6 +430,7 @@ func (h *Host) relayout() {
 			h.stats.Shifts++
 		}
 		e.placed = p
+		e.anchorRect, e.anchorSynced = anchor, true
 		if e.mask != nil {
 			e.mask.SetSize2(vp.W(), vp.H())
 			e.mask.SetStackPosition(geom.Pt(0, 0))
@@ -446,6 +458,68 @@ func (h *Host) relayout() {
 func (h *Host) Relayout() {
 	h.relayout()
 	h.changed()
+}
+
+// RetargetAnchors 把锚定在 old 节点上的浮层改锚到 new。
+// 控件重建会用新节点替换旧节点（controlBase.attach 在渲染期调用本方法），
+// 浮层借此在重建后继续跟随触发框（rc-trigger 的 trigger 跟随语义）；
+// 返回改锚的浮层数，位置在下一帧 SyncAnchors 中按新锚点重算。
+func (h *Host) RetargetAnchors(old, new *scene.Node) int {
+	if old == nil || new == nil || old == new {
+		return 0
+	}
+	n := 0
+	for _, e := range h.Entries() {
+		if e.Anchor.Kind == AnchorNode && e.Anchor.Node == old {
+			e.Anchor.Node = new
+			e.anchorSynced = false
+			n++
+		}
+	}
+	return n
+}
+
+// SyncAnchors 在帧内（布局之后）把锚在场景节点上的浮层重新对齐到锚点
+// 当前根坐标。纯滚动/blit 不产生布局脏，浮层若不在此同步会停在旧位置
+// （真窗实测：滚动页面时下拉菜单不跟随触发框）。锚点矩形未变的条目
+// 零开销早退，本方法自身不请求帧（重定位产生的伤害由所在帧消化）。
+func (h *Host) SyncAnchors() int {
+	if len(h.order) == 0 {
+		return 0
+	}
+	vp := geom.ZeroRect
+	if h.opts.Viewport != nil {
+		vp = h.opts.Viewport()
+	}
+	moved := 0
+	for _, e := range h.Entries() {
+		if e.Anchor.Kind != AnchorNode || e.content == nil {
+			continue
+		}
+		rect := e.Anchor.Resolve()
+		if e.anchorSynced && rect == e.anchorRect {
+			continue
+		}
+		e.anchorRect, e.anchorSynced = rect, true
+		size := e.Size
+		if size.H <= 0 && e.content.Size().H > 0 {
+			size.H = e.content.Size().H
+		}
+		if size.W <= 0 && e.content.Size().W > 0 {
+			size.W = e.content.Size().W
+		}
+		p := Resolve(e.Placement, rect, size, e.Offset, vp)
+		if p.Flipped {
+			h.stats.Flips++
+		}
+		if p.Shifted {
+			h.stats.Shifts++
+		}
+		e.placed = p
+		e.content.SetStackPositionPaint(p.Rect.Min)
+		moved++
+	}
+	return moved
 }
 
 // Tick 推进时间（Timeout / AnchorGone 策略）。
@@ -588,6 +662,13 @@ func (h *Host) HandlePointer(ev *input.PointerEvent, root geom.Point) bool {
 	es := h.Entries()
 	for i := len(es) - 1; i >= 0; i-- {
 		if es[i].Dismiss.Has(DismissOutsideClick) {
+			if es[i].Dismiss.Has(DismissOutsideKeepAnchor) &&
+				es[i].Anchor.Resolve().Contains(root) {
+				// 锚点（触发区）不属于"浮层外部"：不关闭、不吞事件，
+				// 由锚点控件自己的 Pointer 处理开合（antd combobox 点击
+				// 输入框保持展开；Select 触发框点击走自身 toggle）。
+				continue
+			}
 			h.stats.Outside++
 			h.stats.Dismissed++
 			h.closeEntry(es[i])

@@ -96,6 +96,12 @@ type Input struct {
 	// OnKey 嵌入组件的外置键钩子（Mentions 键盘上下选等）：Key 链最前
 	// 调用，返回 true 消费（不落编辑模型）；nil 跳过。
 	OnKey func(*input.KeyEvent) bool
+	// OnPointerDown 外置点击观察钩子（AutoComplete 点击开层等）：输入框
+	// 本体左键按下时调用，非消费；禁用/右键不触发。
+	OnPointerDown func()
+	// OnClear 清除图标回调（在 OnChanged("") 之前调用）：AutoComplete
+	// 用 OnClear 与「删到空」区分（antd onClear 语义）。
+	OnClear func()
 
 	editor *input.TextEditor
 	keys   *input.TextKeyHandler
@@ -481,11 +487,20 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 					if !ev.Down() {
 						return false
 					}
+					if w.OnClear != nil {
+						w.OnClear()
+					}
+					// SetValue 已经驱动 OnChanged（编辑器变更回调）——这里
+					// 不能再手动回调一次（旧实现重复触发两次）。
 					e.SetValue(input.EditingValue{})
 					w.Value = ""
 					w.MarkDirty()
-					if w.OnChanged != nil {
-						w.OnChanged("")
+					// antd onClear：清除后焦点回到输入框。
+					if ctx.Focus != nil && w.focus != nil {
+						ctx.Focus.Focus(w.focus)
+					}
+					if ctx.TextInput != nil && !w.ReadOnly {
+						ctx.TextInput.Focus(input.TextInputClientOf(e), w.inputType())
 					}
 					return true
 				},
@@ -680,6 +695,9 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 				return false
 			}
 			right := ev.Buttons.Has(input.ButtonRight)
+			if !right && w.OnPointerDown != nil {
+				w.OnPointerDown()
+			}
 			// 点击定位光标/选择：仅当 root==输入框本体（无 addon/字数行）时
 			// ev.Pos 才相对输入框。单击=落点；双击=选词；三击=选行；
 			// 右键=落点（选区内保留选区，随后弹菜单）。
@@ -811,10 +829,14 @@ func addonBox(ctx *ui.BuildContext, w ui.Widget, height float32) *scene.Node {
 	return box
 }
 
-// st2radius 折算控件圆角（antd：middle/default 6、small 4）。
+// st2radius 折算控件圆角（antd：large=borderRadiusLG 8、middle/default 6、
+// small 4）。
 func st2radius(s ui.Size, th *theme.Data) float32 {
-	if s == ui.SizeSmall {
+	switch s {
+	case ui.SizeSmall:
 		return th.Radius.SM
+	case ui.SizeLarge:
+		return th.Radius.LG
 	}
 	return th.Radius.Base
 }

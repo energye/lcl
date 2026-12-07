@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "autocomplete-antd-parity",
+  "title": "AutoComplete antd 对齐（combobox 语义）",
+  "component": "Widgets",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "combobox 语义：默认不过滤/FilterOption、点击开层、键盘高亮(↑↓Enter/Tab)、空结果隐藏、onSearch/onSelect/onChange 分流；antd select dropdown 视觉（row32/pad4/radius8/shadow/active FillHover）；示例/spec 审计；§6A 100 实例性能"
+  ],
+  "specs": [
+    "wg/examples/auto-complete/spec.json"
+  ],
+  "probes": [
+    "autocomplete-perf-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/autocomplete-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-145cabf63b9394af95f6d993277654e22ca1911f.json",
+    "verifiedTree": "1c3ab072fe4b5550bf75a1ffdc2e4c7987e57530"
+  },
+  "createdAt": "2026-12-07T18:39:52.4399343+08:00",
+  "updatedAt": "2026-12-07T22:50:41.0751799+08:00",
+  "closedAt": "2026-12-07T22:50:41.0751799+08:00"
+}

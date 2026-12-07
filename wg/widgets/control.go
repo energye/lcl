@@ -72,7 +72,13 @@ func (b *controlBase) attach(ctx *ui.BuildContext, node *scene.Node, h input.Han
 			b.Base.Attach(ctx.RequestFrame)
 		}
 	}
+	oldNode := b.node
 	b.node = node
+	// 重建换节点：把锚在旧节点上的浮层（下拉/日期面板等）改锚到新节点，
+	// 打开中的浮层在重建后继续跟随触发框（引擎按锚点根坐标每帧同步）。
+	if ctx != nil && ctx.Overlay != nil && oldNode != nil && oldNode != node {
+		ctx.Overlay.RetargetAnchors(oldNode, node)
+	}
 	// 实例身份钉到节点上：重建产出全新节点，但控件没换。输入层的
 	// hover 差分按这个身份比较，"重建"不再被误判成"悬停迁移"
 	// ——否则每次鼠标移动都触发一次整树重建（hover 风暴），而且
