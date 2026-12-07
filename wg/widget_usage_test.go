@@ -226,8 +226,8 @@ func standardUsageCases() []widgetCase {
 		{"Affix", func() ui.Widget { return widgets.NewAffix(text) }, 0},
 		{"Anchor", func() ui.Widget {
 			return widgets.NewAnchor(
-				widgets.AnchorItem{Key: "a", Title: "章节一"},
-				widgets.AnchorItem{Key: "b", Title: "章节二"},
+				widgets.AnchorItem{Href: "#a", Title: "章节一"},
+				widgets.AnchorItem{Href: "#b", Title: "章节二"},
 			)
 		}, 0},
 		{"App", func() ui.Widget { return widgets.NewApp(text) }, 0},

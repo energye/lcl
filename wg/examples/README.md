@@ -15,7 +15,7 @@ go run ./wg/examples/<id> --audit  # 真窗审计（报告在 .shots/audit/<id>/
 |---|---|---|
 | [affix](./affix) | Affix 固钉 | 滚动越过阈值后把元素钉在视口（真实固定层+等高占位；页面滚动或内层容器作 target） |
 | [alert](./alert) | Alert 提醒 | 四类型语义底/边框、message/description、showIcon/自定义图标、banner 顶部公告、action 操作项、closable 平滑卸载（320ms 折叠 + onClose/afterClose） |
-| [anchor](./anchor) | Anchor 锚点 | 锚点导航并随页面滚动监听高亮 |
+| [anchor](./anchor) | Anchor 锚点 | 页面/容器锚点导航：滚动高亮、点击 450ms 真实滚动、Affix 默认固钉、嵌套与水平墨条 |
 | [animation](./animation) | 动画与隐式插值 | Controller、Tween 与隐式过渡的缓动演示 |
 | [app](./app) | 应用工作台（最大化） | 真实后台界面，压测全屏复杂布局的滚动与交互手感 |
 | [app-container](./app-container) | App 应用容器 | 应用级容器骨架与外部消息注入 |

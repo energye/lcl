@@ -128,3 +128,48 @@ func TestPageAffixPinsWhileScrolling(t *testing.T) {
 		t.Fatalf("滚动中固定内容漂移: %v → %v", y, got)
 	}
 }
+
+// TestPageAnchorTargets 页面锚点注册表：demo 卡与 API 表必须可按 key 取到
+// 最近一次构建的真实节点（Anchor 静态嵌套 demo 的 SectionTop 数据源），
+// 并带有审计定位标签 demo-card / api-table。
+func TestPageAnchorTargets(t *testing.T) {
+	meta := Meta{
+		ID: "target-probe", Title: "T", Group: GroupControl,
+		Demos: []Demo{{Title: "D1", Build: func(*ui.BuildContext) ui.Widget {
+			return Node(func(*ui.BuildContext) *scene.Node {
+				return scene.Box(scene.BoxSpec{}).SetSize2(120, 80)
+			})
+		}}},
+		API: []APIRow{{Name: "A", Type: "string", Desc: "d"}},
+	}
+	c := wg.NewHeadless(wg.DefaultOptions())
+	defer c.Close()
+	c.Resize(900, 700)
+	c.MountWidget(Page(meta))
+	for i := 0; i < 2; i++ {
+		if _, err := c.FrameOnce(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	card, ok := AnchorTarget("target-probe/demo/D1")
+	if !ok || card.BoundsInRoot().H() < 20 {
+		t.Fatalf("demo 卡目标缺失或几何异常: ok=%v bounds=%v", ok, card.BoundsInRoot())
+	}
+	api, ok := AnchorTarget("target-probe/api")
+	if !ok || api.BoundsInRoot().H() < 20 {
+		t.Fatalf("API 表目标缺失或几何异常: ok=%v bounds=%v", ok, api.BoundsInRoot())
+	}
+	var cards, tables int
+	c.Walk(func(n *scene.Node) bool {
+		switch n.HitSpec().Label {
+		case "demo-card":
+			cards++
+		case "api-table":
+			tables++
+		}
+		return true
+	})
+	if cards != 1 || tables != 1 {
+		t.Fatalf("定位标签计数 demo-card=%d api-table=%d", cards, tables)
+	}
+}

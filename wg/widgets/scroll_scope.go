@@ -1,6 +1,7 @@
 package widgets
 
 import (
+	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/scene"
 	"github.com/energye/lcl/wg/ui"
 )
@@ -12,6 +13,21 @@ type scrollScope struct{ owner *Scroll }
 // RegisterFixed 实现 ui.ScrollScope。
 func (sc *scrollScope) RegisterFixed(item ui.FixedItem) {
 	sc.owner.fixedItems = append(sc.owner.fixedItems, item)
+}
+
+// ScrollOffset 实现 ui.ScrollScope。
+func (sc *scrollScope) ScrollOffset() float32 { return sc.owner.Offset }
+
+// ScrollTo 实现 ui.ScrollScope。
+func (sc *scrollScope) ScrollTo(offset float32) { sc.owner.ScrollTo(offset) }
+
+// ViewportBoundsInRoot 实现 ui.ScrollScope。
+func (sc *scrollScope) ViewportBoundsInRoot() geom.Rect {
+	vp := sc.owner.scrollViewport()
+	if vp == nil {
+		return geom.Rect{}
+	}
+	return vp.BoundsInRoot()
 }
 
 // buildScopedChild 在滚动作用域内构建子内容。每轮 Build 重置本轮固定项

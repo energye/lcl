@@ -127,6 +127,9 @@ type ColorTokens struct {
 	// 描边
 	Border       geom.Color
 	BorderStrong geom.Color
+	// Split 是分割线色（antd colorSplit rgba(5,5,5,.06) 的实色等价；
+	// Anchor 左轨/水平底线等"比 Border 更淡"的装饰线用它）。
+	Split geom.Color
 
 	// 文字
 	Text            geom.Color
@@ -303,6 +306,7 @@ func Light() *Data {
 			// colorBorder rgba(5,5,5,.15) 与 borderHover 的实色等价
 			Border:       geom.RGBA(217, 217, 217), // #D9D9D9
 			BorderStrong: geom.RGBA(191, 191, 191), // #BFBFBF
+			Split:        geom.RGBA(240, 240, 240), // colorSplit rgba(5,5,5,.06) 白底实色等价
 
 			// colorText(.88)/TextSecondary(.65)/TextTertiary(.45) 的实色等价
 			Text:            geom.RGBA(31, 31, 31),    // #1F1F1F
@@ -378,6 +382,7 @@ func Dark() *Data {
 
 			Border:       geom.RGBA(48, 48, 48), // rgba(253,253,253,.12) 实色等价
 			BorderStrong: geom.RGBA(57, 57, 57), // .16
+			Split:        geom.RGBA(48, 48, 48), // colorSplit rgba(255,255,255,.12) 在 #141414 的实色等价
 
 			Text:            geom.RGBA(219, 219, 219), // rgba(255,255,255,.85) 实色等价
 			TextMuted:       geom.RGBA(126, 126, 126), // .45

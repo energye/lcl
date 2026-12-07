@@ -154,6 +154,9 @@ type SpecAssertion struct {
 	// YBottomAnchor 底部锚定：target 顶边 = ref 底边 - yDelta（吸底几何）。
 	YBottomAnchor *SpecTarget `json:"yBottomAnchor,omitempty"`
 	YDelta        float64     `json:"yDelta,omitempty"`
+	// XAnchor 水平锚定：target 左边 = ref 左边 + xDelta（嵌套缩进/墨条对齐）。
+	XAnchor *SpecTarget `json:"xAnchor,omitempty"`
+	XDelta  float64     `json:"xDelta,omitempty"`
 
 	// overlay / scroll / text
 	Band        string   `json:"band,omitempty"`
@@ -342,6 +345,11 @@ func (r *specRunner) locateNear(t SpecTarget, center geom.Point) (*scene.Node, b
 func nodeTextContains(n *scene.Node, sub string) bool {
 	// 拼接子树全部文本再判断：两字中文按钮被拆成两个 Text 节点
 	//（antd letter-spacing 的逐字排版），单节点匹配会漏。
+	return strings.Contains(nodeTextAll(n), sub)
+}
+
+// nodeTextAll 拼接子树全部文本（断言用，不截断）。
+func nodeTextAll(n *scene.Node) string {
 	var sb strings.Builder
 	n.Walk(func(ch *scene.Node) bool {
 		if sp := ch.Text(); sp != nil {
@@ -349,7 +357,15 @@ func nodeTextContains(n *scene.Node, sub string) bool {
 		}
 		return true
 	})
-	return strings.Contains(sb.String(), sub)
+	return sb.String()
+}
+
+// truncText 截断诊断文本（失败详情用，避免超长）。
+func truncText(s string, max int) string {
+	if r := []rune(s); len(r) > max {
+		return string(r[:max]) + "…"
+	}
+	return s
 }
 
 func targetDesc(t *SpecTarget) string {
@@ -1383,6 +1399,11 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 		}
 		pass := contains
 		detail := "文本未包含：" + as.Text
+		if !ok {
+			detail += "（目标不存在）"
+		} else if !pass {
+			detail += "（实际：" + truncText(nodeTextAll(n), 120) + "）"
+		}
 		if pass {
 			detail = "文本包含：" + as.Text
 		}
@@ -1502,6 +1523,20 @@ func (r *specRunner) assertGeometry(caseName string, target *SpecTarget, as Spec
 				ok     bool
 				detail string
 			}{d <= tol, fmt.Sprintf("顶边 y %.0f ≈ 锚底 %.0f-%.0f (Δ%.1f)", b.Min.Y, ob.Max.Y, as.YDelta, d)})
+		}
+	}
+	if as.XAnchor != nil {
+		if o, ok2 := r.locate(*as.XAnchor); ok2 {
+			ob := o.BoundsInRoot()
+			want := ob.Min.X + float32(as.XDelta)
+			d := float64(b.Min.X - want)
+			if d < 0 {
+				d = -d
+			}
+			checks = append(checks, struct {
+				ok     bool
+				detail string
+			}{d <= tol, fmt.Sprintf("左边 x %.0f ≈ 锚左 %.0f+%.0f (Δ%.1f)", b.Min.X, ob.Min.X, as.XDelta, d)})
 		}
 	}
 	if len(checks) == 0 {

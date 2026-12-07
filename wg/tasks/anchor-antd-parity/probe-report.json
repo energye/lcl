@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "anchor-antd-parity",
+  "treeHash": "6f76ccb0bf93b0fcb276a53b1daad159abd364b3",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "anchor-perf-100",
+      "status": "PASS",
+      "durationMs": 10094,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\anchor-antd-parity\\logs\\6f76ccb0bf93b0fcb276a53b1daad159abd364b3\\probe_anchor-perf-100.log"
+    }
+  ]
+}

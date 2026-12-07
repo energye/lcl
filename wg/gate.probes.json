@@ -980,6 +980,36 @@
         "-count=1"
       ],
       "timeout": 120000000000
+    },
+    {
+      "id": "anchor-perf-100",
+      "covers": [
+        "wg/ui/scroll_scope.go",
+        "wg/ui/widget.go",
+        "wg/widgets/basic.go",
+        "wg/widgets/scroll_scope.go",
+        "wg/widgets/anchor.go",
+        "wg/widgets/anchor_test.go",
+        "wg/widgets/anchor_visual_test.go",
+        "wg/widgets/anchor_scope_test.go",
+        "wg/theme/theme.go",
+        "wg/theme/theme_test.go",
+        "wg/examples/anchor/main.go",
+        "wg/examples/anchor/spec.json",
+        "wg/examples/internal/audit/spec.go",
+        "wg/internal/gate/probes/anchor_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeAnchor100$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
     }
   ]
 }

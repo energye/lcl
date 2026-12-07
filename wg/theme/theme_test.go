@@ -68,6 +68,7 @@ func TestDefaultTokenColors(t *testing.T) {
 	wantAlpha(t, col.FillActive, 38, "FillActive alpha（=rgba(0,0,0,.15)）")
 	want(t, c(col.Border), [3]int{217, 217, 217}, "Border #D9D9D9")
 	want(t, c(col.BorderStrong), [3]int{191, 191, 191}, "BorderStrong #BFBFBF")
+	want(t, c(col.Split), [3]int{240, 240, 240}, "Split #F0F0F0（colorSplit rgba(5,5,5,.06) 白底等价）")
 
 	// 文字：colorText(.88)/secondary(.65)/tertiary(.45)/placeholder 实色等价。
 	want(t, c(col.Text), [3]int{31, 31, 31}, "Text 实色等价 #1F1F1F（rgba(0,0,0,.88) 白底）")
@@ -167,6 +168,7 @@ func TestDarkTokenColors(t *testing.T) {
 	// 背景基底 #141414；文字 rgba(255,255,255,.85) 白底混合等价。
 	want(t, c(col.Surface), [3]int{20, 20, 20}, "Dark Surface #141414")
 	want(t, c(col.Text), [3]int{219, 219, 219}, "Dark Text 实色等价 #DBDBDB")
+	want(t, c(col.Split), [3]int{48, 48, 48}, "Dark Split #303030（rgba(255,255,255,.12) 在 #141414 等价）")
 	// dark 遮罩 rgba(0,0,0,.65) 原值。
 	want(t, c(col.Overlay), [3]int{0, 0, 0}, "Dark Overlay 原始 RGB")
 	wantAlpha(t, col.Overlay, 166, "Dark Overlay alpha（≈.65）")

@@ -1,112 +1,820 @@
 {
-  "id": "anchor", 
+  "id": "anchor",
+  "structure": {
+    "apiRows": 11,
+    "sections": [
+      "基本",
+      "横向",
+      "静态嵌套",
+      "自定义高亮与 targetOffset"
+    ]
+  },
   "sections": [
     {
+      "name": "基本",
       "cases": [
         {
-          "name": "三锚项与墨条存在", 
+          "name": "初始：Part 1 高亮（区块顶=容器顶，锚点在右栏）",
           "target": {
-            "label": "anchor-item"
-          }, 
+            "label": "anchor-basic-status"
+          },
           "then": [
             {
-              "count": 3, 
-              "kind": "exists", 
+              "kind": "text",
+              "text": "显示：#part-1 · onChange：#part-1",
               "target": {
-                "label": "anchor-item"
+                "label": "anchor-basic-status"
               }
-            }, 
+            },
             {
-              "kind": "exists", 
+              "kind": "geometry",
               "target": {
-                "label": "anchor-ink"
+                "label": "anchor-basic-sec-1"
+              },
+              "yAnchor": {
+                "label": "anchor-basic-scroll"
+              },
+              "yDelta": 0,
+              "tol": 2
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-basic"
+              },
+              "rightOf": {
+                "label": "anchor-basic-sec-1"
+              }
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "anchor-basic-ink"
+              },
+              "expect": {
+                "token": "Primary"
+              },
+              "minRatio": 0.5
+            }
+          ]
+        },
+        {
+          "name": "点击 Part 3：demo 内滚动到区块顶并固钉",
+          "target": {
+            "label": "anchor-basic-sec-3"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "anchor-basic-item",
+                  "text": "Part 3"
+                }
+              }
+            },
+            {
+              "wait": 900
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "显示：#part-3 · onChange：#part-3",
+              "target": {
+                "label": "anchor-basic-status"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-basic-sec-3"
+              },
+              "yAnchor": {
+                "label": "anchor-basic-scroll"
+              },
+              "yDelta": 0,
+              "tol": 2
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-basic"
+              },
+              "yAnchor": {
+                "label": "anchor-basic-scroll"
+              },
+              "yDelta": 0,
+              "tol": 2
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-basic"
+              },
+              "rightOf": {
+                "label": "anchor-basic-sec-3"
+              }
+            },
+            {
+              "kind": "innerScroll",
+              "minDelta": 400,
+              "target": {
+                "label": "anchor-basic-sec-3"
               }
             }
           ]
-        }, 
+        },
         {
-          "name": "点击第二项：OnChange 日志出现", 
+          "name": "滚轮上移 5 档：高亮切到 Part 2（最大 top 规则）",
           "target": {
-            "label": "anchor-item", 
-            "text": "何时使用"
-          }, 
+            "label": "anchor-basic-sec-3"
+          },
+          "when": [
+            {
+              "wheel": 5,
+              "wheelAt": {
+                "target": {
+                  "label": "anchor-basic-sec-3"
+                },
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            },
+            {
+              "wait": 500
+            }
+          ],
           "then": [
             {
-              "kind": "exists", 
+              "kind": "text",
+              "text": "显示：#part-2 · onChange：#part-2",
               "target": {
-                "label": "anchor-log", 
-                "text": "点击: usage"
+                "label": "anchor-basic-status"
               }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-basic"
+              },
+              "yAnchor": {
+                "label": "anchor-basic-scroll"
+              },
+              "yDelta": 0,
+              "tol": 2
             }
-          ], 
+          ]
+        },
+        {
+          "name": "点击 Part 1：回到首区块顶",
+          "target": {
+            "label": "anchor-basic-item",
+            "text": "Part 1"
+          },
           "when": [
             {
               "click": {}
-            }, 
+            },
             {
-              "wait": 300
+              "wait": 900
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "显示：#part-1 · onChange：#part-1",
+              "target": {
+                "label": "anchor-basic-status"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-basic-sec-1"
+              },
+              "yAnchor": {
+                "label": "anchor-basic-scroll"
+              },
+              "yDelta": 0,
+              "tol": 2
             }
           ]
         }
-      ], 
-      "name": "竖排锚点"
-    }, 
+      ]
+    },
     {
+      "name": "横向",
       "cases": [
         {
-          "name": "横排三锚项存在", 
+          "name": "初始：Part 1 高亮，锚点在右栏",
           "target": {
-            "label": "anchor-item"
-          }, 
+            "label": "anchor-h-status"
+          },
           "then": [
             {
-              "count": 3, 
-              "kind": "exists", 
+              "kind": "text",
+              "text": "显示：#part-1 · 容器 offset = 0",
               "target": {
-                "label": "anchor-item"
+                "label": "anchor-h-status"
               }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-h"
+              },
+              "rightOf": {
+                "label": "anchor-h-sec-1"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-h-ink"
+              },
+              "xAnchor": {
+                "label": "anchor-h-item",
+                "text": "Part 1"
+              },
+              "xDelta": 0,
+              "tol": 1
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "anchor-h-ink"
+              },
+              "expect": {
+                "token": "Primary"
+              },
+              "minRatio": 0.5
             }
           ]
-        }
-      ], 
-      "name": "横排锚点"
-    }, 
-    {
-      "cases": [
+        },
         {
-          "name": "模拟滚动到 API 区块：高亮翻转日志", 
+          "name": "容器滚到 200：Part 2 高亮、墨条对齐标题",
           "target": {
-            "label": "button", 
-            "text": "模拟滚动到 API 区块"
-          }, 
-          "then": [
-            {
-              "kind": "exists", 
-              "target": {
-                "label": "anchor-log", 
-                "text": "高亮 api"
-              }
-            }
-          ], 
+            "label": "anchor-h-sec-2"
+          },
           "when": [
             {
-              "click": {}
-            }, 
+              "click": {
+                "target": {
+                  "label": "button",
+                  "text": "滚到 200"
+                }
+              }
+            },
             {
-              "wait": 300
+              "wait": 500
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "显示：#part-2 · 容器 offset = 200",
+              "target": {
+                "label": "anchor-h-status"
+              }
+            },
+            {
+              "kind": "innerScroll",
+              "minDelta": 200,
+              "target": {
+                "label": "anchor-h-sec-2"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-h-sec-2"
+              },
+              "yAnchor": {
+                "label": "anchor-h-scroll"
+              },
+              "yDelta": 0,
+              "tol": 2
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-h"
+              },
+              "rightOf": {
+                "label": "anchor-h-sec-2"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-h-ink"
+              },
+              "xAnchor": {
+                "label": "anchor-h-item",
+                "text": "Part 2"
+              },
+              "xDelta": 0,
+              "tol": 1
+            }
+          ]
+        },
+        {
+          "name": "点击 Part 3：容器真实滚动到区块顶",
+          "target": {
+            "label": "anchor-h-sec-3"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "anchor-h-item",
+                  "text": "Part 3"
+                }
+              }
+            },
+            {
+              "wait": 900
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "显示：#part-3 · 容器 offset = 400",
+              "target": {
+                "label": "anchor-h-status"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-h-sec-3"
+              },
+              "yAnchor": {
+                "label": "anchor-h-scroll"
+              },
+              "yDelta": 0,
+              "tol": 2
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-h-ink"
+              },
+              "xAnchor": {
+                "label": "anchor-h-item",
+                "text": "Part 3"
+              },
+              "xDelta": 0,
+              "tol": 1
+            },
+            {
+              "kind": "innerScroll",
+              "minDelta": 150,
+              "target": {
+                "label": "anchor-h-sec-3"
+              }
+            }
+          ]
+        },
+        {
+          "name": "容器回顶：Part 1 高亮",
+          "target": {
+            "label": "anchor-h-sec-1"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "button",
+                  "text": "回顶"
+                }
+              }
+            },
+            {
+              "wait": 500
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "显示：#part-1 · 容器 offset = 0",
+              "target": {
+                "label": "anchor-h-status"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-h-sec-1"
+              },
+              "yAnchor": {
+                "label": "anchor-h-scroll"
+              },
+              "yDelta": 0,
+              "tol": 2
             }
           ]
         }
-      ], 
-      "name": "滚动监听"
+      ]
+    },
+    {
+      "name": "静态嵌套",
+      "cases": [
+        {
+          "name": "初始：嵌套项缩进 16/级",
+          "target": {
+            "label": "anchor-n-status"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-n-item",
+                "text": "Anchor Props"
+              },
+              "xAnchor": {
+                "label": "anchor-n-item",
+                "text": "API"
+              },
+              "xDelta": 16,
+              "tol": 1
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-n-item",
+                "text": "Anchor Props"
+              },
+              "below": {
+                "label": "anchor-n-item",
+                "text": "API"
+              }
+            }
+          ]
+        },
+        {
+          "name": "点击 Static demo：定位到本卡",
+          "target": {
+            "label": "anchor-n-status"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "anchor-n-item",
+                  "text": "Static demo"
+                }
+              }
+            },
+            {
+              "wait": 900
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "显示：#anchor-demo-static",
+              "target": {
+                "label": "anchor-n-status"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "demo-card",
+                "text": "静态嵌套"
+              },
+              "yAnchor": {
+                "label": "scroll-both"
+              },
+              "yDelta": 0,
+              "tol": 2
+            }
+          ]
+        },
+        {
+          "name": "点击 API：定位到本页 API 表",
+          "target": {
+            "label": "anchor-n-status"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "anchor-n-item",
+                  "text": "API"
+                }
+              }
+            },
+            {
+              "wait": 900
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "显示：#api",
+              "target": {
+                "label": "anchor-n-status"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "api-table"
+              },
+              "inViewport": true
+            },
+            {
+              "kind": "scroll",
+              "minDelta": 1
+            }
+          ]
+        },
+        {
+          "name": "点击 Basic demo：定位到基本卡",
+          "target": {
+            "label": "anchor-n-status"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "anchor-n-item",
+                  "text": "Basic demo"
+                }
+              }
+            },
+            {
+              "wait": 900
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "显示：#anchor-demo-basic",
+              "target": {
+                "label": "anchor-n-status"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "demo-card",
+                "text": "基本"
+              },
+              "yAnchor": {
+                "label": "scroll-both"
+              },
+              "yDelta": 0,
+              "tol": 2
+            }
+          ]
+        },
+        {
+          "name": "点击嵌套 Anchor Props：定位 API 表",
+          "target": {
+            "label": "anchor-n-status"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "anchor-n-item",
+                  "text": "Anchor Props"
+                }
+              }
+            },
+            {
+              "wait": 900
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "显示：#anchor-props",
+              "target": {
+                "label": "anchor-n-status"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "api-table"
+              },
+              "inViewport": true
+            },
+            {
+              "kind": "scroll",
+              "minDelta": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自定义高亮与 targetOffset",
+      "cases": [
+        {
+          "name": "初始：无高亮，锚点在右栏",
+          "target": {
+            "label": "anchor-c-status"
+          },
+          "then": [
+            {
+              "kind": "text",
+              "text": "显示：无 · onChange：无 · 容器 offset = 0",
+              "target": {
+                "label": "anchor-c-status"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-c"
+              },
+              "rightOf": {
+                "label": "anchor-c-sec-1"
+              }
+            }
+          ]
+        },
+        {
+          "name": "点击 Part 2：区块顶距容器顶 24（targetOffset）",
+          "target": {
+            "label": "anchor-c-sec-2"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "anchor-c-item",
+                  "text": "Part 2"
+                }
+              }
+            },
+            {
+              "wait": 900
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "显示：#c-2 · onChange：#c-2 · 容器 offset = 216",
+              "target": {
+                "label": "anchor-c-status"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-c-sec-2"
+              },
+              "yAnchor": {
+                "label": "anchor-c-scroll"
+              },
+              "yDelta": 24,
+              "tol": 2
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-c"
+              },
+              "rightOf": {
+                "label": "anchor-c-sec-2"
+              }
+            },
+            {
+              "kind": "innerScroll",
+              "minDelta": 200,
+              "target": {
+                "label": "anchor-c-sec-2"
+              }
+            }
+          ]
+        },
+        {
+          "name": "强制高亮 Part 3：只改显示与墨条，不改 onChange",
+          "target": {
+            "label": "anchor-c-scroll"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "button",
+                  "text": "强制高亮 Part 3"
+                }
+              }
+            },
+            {
+              "wait": 500
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "显示：#c-3 · onChange：#c-2 · 容器 offset = 216",
+              "target": {
+                "label": "anchor-c-status"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-c-ink"
+              },
+              "xAnchor": {
+                "label": "anchor-c"
+              },
+              "xDelta": 0,
+              "tol": 1
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-c-ink"
+              },
+              "yAnchor": {
+                "label": "anchor-c-item",
+                "text": "Part 3"
+              },
+              "yDelta": 0,
+              "tol": 1
+            }
+          ]
+        },
+        {
+          "name": "点击 Part 1：onChange 更新、显示保持强制高亮",
+          "target": {
+            "label": "anchor-c-scroll"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "anchor-c-item",
+                  "text": "Part 1"
+                }
+              }
+            },
+            {
+              "wait": 900
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "显示：#c-3 · onChange：#c-1 · 容器 offset = 16",
+              "target": {
+                "label": "anchor-c-status"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "anchor-c-sec-1"
+              },
+              "yAnchor": {
+                "label": "anchor-c-scroll"
+              },
+              "yDelta": 24,
+              "tol": 2
+            }
+          ]
+        },
+        {
+          "name": "关闭强制高亮：显示回到计算值",
+          "target": {
+            "label": "anchor-c-scroll"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "button",
+                  "text": "强制高亮 Part 3"
+                }
+              }
+            },
+            {
+              "wait": 500
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "显示：#c-1 · onChange：#c-1 · 容器 offset = 16",
+              "target": {
+                "label": "anchor-c-status"
+              }
+            }
+          ]
+        }
+      ]
     }
-  ], 
-  "structure": {
-    "apiRows": 8, 
-    "sections": [
-      "竖排锚点", 
-      "横排锚点", 
-      "滚动监听"
-    ]
-  }
+  ]
 }

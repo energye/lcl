@@ -1,6 +1,9 @@
 package ui
 
-import "github.com/energye/lcl/wg/scene"
+import (
+	"github.com/energye/lcl/wg/geom"
+	"github.com/energye/lcl/wg/scene"
+)
 
 // ScrollScope 是组件树中最近滚动视口的契约。
 //
@@ -9,6 +12,14 @@ import "github.com/energye/lcl/wg/scene"
 // 每轮重新登记，未登记即撤销。
 type ScrollScope interface {
 	RegisterFixed(item FixedItem)
+	// ScrollOffset 返回纵向滚动偏移（DIP；单轴横向模式即该轴偏移）。
+	ScrollOffset() float32
+	// ScrollTo 把纵向偏移设到 offset（钳制到当前量程），立即应用到视口
+	// 与滚动条，与滚轮/拖条同一条 SetScrollOffset 路径。
+	ScrollTo(offset float32)
+	// ViewportBoundsInRoot 返回可见视口在根坐标系的矩形：单轴取自身，
+	// Both 取外层可见区域（内容是否溢出都以它为准）。
+	ViewportBoundsInRoot() geom.Rect
 }
 
 // FixedItem 是滚动视口内一个“固定项”的登记描述（Affix 等组件用）。

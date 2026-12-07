@@ -1,11 +1,36 @@
 package doc
 
 import (
+	"strings"
+
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/scene"
 	"github.com/energye/lcl/wg/ui"
 	"github.com/energye/lcl/wg/widgets"
 )
+
+// pageTargets 是最近一次构建的页面锚点节点（demo 卡 / API 表）。
+//
+// Anchor 示例需要把 items.href 映射到真实页面节点（官方 static demo 的
+// "#api" 指向本页 API 表）。wg 没有 DOM id，这里用"最后构建节点"的注册表
+// 作为等价通道：SectionTop 在布局落定后读取，节点随每轮重建更新。
+var pageTargets = map[string]*scene.Node{}
+
+// AnchorTarget 返回页面锚点节点的最近一次构建结果，key 形如
+// "<页面ID>/demo/<demo 标题>" 或 "<页面ID>/api"。
+func AnchorTarget(key string) (*scene.Node, bool) {
+	n, ok := pageTargets[key]
+	return n, ok
+}
+
+func clearAnchorTargets(pageID string) {
+	prefix := pageID + "/"
+	for k := range pageTargets {
+		if strings.HasPrefix(k, prefix) {
+			delete(pageTargets, k)
+		}
+	}
+}
 
 // contentWidth 按视口算版心宽：随窗口自适应，钳制在 [640, 1200]。
 // 必须用 ViewportSize()（登记视口依赖）而不是直接读 ctx.Viewport：
@@ -65,6 +90,7 @@ func (p *page) buildContent(ctx *ui.BuildContext, w float32) *scene.Node {
 	th := ctx.ThemeOr()
 	col := scene.Flex(scene.Vertical, 16)
 	col.SetWidth(w)
+	clearAnchorTargets(p.meta.ID)
 
 	// ① 标题区：组件名 + 分组脚注。
 	col.Add(widgets.Label{Text: p.meta.Title, Size: th.Font.SizeTitle}.Build(ctx))
@@ -90,14 +116,20 @@ func (p *page) buildContent(ctx *ui.BuildContext, w float32) *scene.Node {
 	if len(p.meta.Demos) > 0 {
 		col.Add(sectionTitle(ctx, "使用演示"))
 		for i := range p.meta.Demos {
-			col.Add(p.demoCard(ctx, p.meta.Demos[i]))
+			card := p.demoCard(ctx, p.meta.Demos[i])
+			card.SetHitLabel("demo-card")
+			pageTargets[p.meta.ID+"/demo/"+p.meta.Demos[i].Title] = card
+			col.Add(card)
 		}
 	}
 
 	// ④ API 属性表。
 	if len(p.meta.API) > 0 {
 		col.Add(sectionTitle(ctx, "API"))
-		col.Add(apiTable(ctx, p.meta.API))
+		tbl := apiTable(ctx, p.meta.API)
+		tbl.SetHitLabel("api-table")
+		pageTargets[p.meta.ID+"/api"] = tbl
+		col.Add(tbl)
 	}
 	return col
 }

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "anchor-antd-parity",
+  "title": "Anchor antd 对齐（真实滚动/墨条/嵌套）",
+  "component": "Anchor",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "扩展 ScrollScope（Offset/ScrollTo/ViewportBounds）；最近 Scroll 祖先为容器；点击锚项 450ms easeInOutCubic 真实滚动；官方高亮公式（targetOffset→offsetTop→0 + bounds，取最大 top）；Affix 默认 true 内部复用 Affix；Items {Href,Title,Children} 嵌套；垂直/水平墨条与行距按 5.29.3 实测（22 行高、4/16 内距、嵌套 2/16、ink 2px）；示例真滚动 + yAnchor 几何断言；§6A 100 实例滚动帧预算"
+  ],
+  "specs": [
+    "wg/examples/anchor/spec.json"
+  ],
+  "probes": [
+    "anchor-perf-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/anchor-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-1a2ed34775484e5384f6260a742ea224f420b22f.json",
+    "verifiedTree": "6f76ccb0bf93b0fcb276a53b1daad159abd364b3"
+  },
+  "createdAt": "2026-12-06T22:13:58.5880151+08:00",
+  "updatedAt": "2026-12-07T09:01:37.8632708+08:00",
+  "closedAt": "2026-12-07T09:01:37.8632708+08:00"
+}

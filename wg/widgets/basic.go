@@ -340,10 +340,13 @@ type Scroll struct {
 	// 官方 fixed 无 left（水平不跟随）；落位不变时不重复搬移，保住滚动 blit。
 	fixedX   map[any]float32
 	fixedPos map[any]geom.Point
+	// req 是 Build 期的帧请求（ScrollTo 在事件/布局钩子里同步生效后申请下一帧）。
+	req func()
 }
 
 // Build 实现 ui.Widget。
 func (s *Scroll) Build(ctx *ui.BuildContext) *scene.Node {
+	s.req = ctx.RequestFrame
 	if s.Axis == scene.Both {
 		return s.buildBoth(ctx)
 	}
@@ -507,6 +510,36 @@ func (s *Scroll) Build(ctx *ui.BuildContext) *scene.Node {
 // Bar 返回纵向/横向滚动条实例（Both 模式下各自独立；未创建时为 nil）。
 // 诊断与测试用：Max/Value 反映当前溢出量与偏移。
 func (s *Scroll) Bar() (vertical, horizontal *Scrollbar) { return s.bar, s.barX }
+
+// ScrollTo 把纵向偏移设到 offset 并立即生效（钳制到当前量程）。
+//
+// 与滚轮/拖条同一条 SetScrollOffset 路径：只重摆滚动内容、滑块 paint-only，
+// 不产生布局脏（纯滚动 blit 不受影响）。供滚动作用域（Anchor 等）驱动。
+func (s *Scroll) ScrollTo(offset float32) {
+	max := float32(0)
+	if s.bar != nil {
+		max = s.bar.Max
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > max {
+		offset = max
+	}
+	if offset == s.Offset {
+		return
+	}
+	s.Offset = offset
+	if s.view != nil {
+		s.view.SetScrollOffset(offset)
+	}
+	if s.bar != nil {
+		s.bar.SetValuePaint(offset)
+	}
+	if s.req != nil {
+		s.req()
+	}
+}
 
 // buildBoth 双轴滚动：横向视口在外、纵向视口在内（scene.Scroll 是单轴的，
 // 两轴 = 嵌套），两条滚动条是 Stack 兄弟节点、钉在视口边缘——不随内容
