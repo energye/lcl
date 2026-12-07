@@ -23,11 +23,11 @@ import (
 // 它的输出是"黑色遮罩"：把形状画成纯黑，再按亮度反推覆盖率写入目标缓冲。
 // 这样同一份指令表可以在两个后端上比较几何位置，而不被抗锯齿与颜色差异干扰。
 type Backend struct {
-	aa   bool
-	tol  float32
-	dib  *DIB
+	aa    bool
+	tol   float32
+	dib   *DIB
 	polys []render.Polyline
-	pts  []point
+	pts   []point
 
 	textOps int
 	caps    raster.Caps
@@ -97,7 +97,7 @@ func (b *Backend) Draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Re
 				cur = clips[n-1]
 				clips = clips[:n-1]
 			}
-		case render.OpClipRect, render.OpClipPath:
+		case render.OpClipRect, render.OpClipRRect, render.OpClipPath:
 			cur = cur.Intersect(cmd.Rect)
 
 		case render.OpFillRect:
@@ -204,7 +204,9 @@ func blendBlack(dst, a uint32) uint32 {
 }
 
 // FillRuleSupport 返回 GDI 后端支持的填充规则（诊断用）。
-func (b *Backend) FillRuleSupport() []string { return []string{"even-odd", "non-zero(按奇偶近似)"} }
+func (b *Backend) FillRuleSupport() []string {
+	return []string{"even-odd", "non-zero(按奇偶近似)"}
+}
 
 // Close 释放内部 DIB。
 func (b *Backend) Close() {

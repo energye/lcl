@@ -199,6 +199,44 @@ func (r *Recorder) ClipRectDevice(dev geom.Rect) {
 	r.dl.append(Command{Op: OpClipRect, Rect: dev, Matrix: geom.Identity, Path: -1, Paint: -1, Text: -1, Image: -1})
 }
 
+// ClipRRect 按圆角矩形裁剪（等价 CSS overflow:hidden + border-radius）。
+//
+// 轴对齐且等比缩放的矩阵把圆角矩形映射成设备空间圆角矩形，走专用
+// OpClipRRect（后端只对裁剪包围盒算覆盖率蒙版）；旋转/斜切/非等比缩放
+// 会把圆角变成椭圆或旋转圆角矩形，退化为路径裁剪（精确但更贵）。
+func (r *Recorder) ClipRRect(rc geom.Rect, radius float32) {
+	if rc.IsEmpty() {
+		return
+	}
+	if radius <= 0.01 {
+		r.ClipRect(rc)
+		return
+	}
+	if r.matrix.IsAxisAligned() {
+		sx, sy := r.matrix.A, r.matrix.D
+		if sx < 0 {
+			sx = -sx
+		}
+		if sy < 0 {
+			sy = -sy
+		}
+		if d := sx - sy; d > -1e-4 && d < 1e-4 {
+			dev := r.matrix.MapRect(rc)
+			// 命令里存**原始**圆角矩形（几何来源）；录制态只维护求交后的
+			// 包围盒（后续 ClipRect 的 scissor 用），后端会再按当前 scissor 收。
+			scissor := dev
+			if r.clipValid {
+				scissor = dev.Intersect(r.clip)
+			}
+			r.clip, r.clipValid = scissor, true
+			r.dl.append(Command{Op: OpClipRRect, Rect: dev, Radius: radius * sx,
+				Matrix: geom.Identity, Path: -1, Paint: -1, Text: -1, Image: -1})
+			return
+		}
+	}
+	r.ClipPath(NewPath().AddRRect(rc, radius))
+}
+
 // ClipPath 按路径裁剪。
 //
 // 指令同时携带路径与设备空间包围盒：包围盒先收 scissor（省像素），

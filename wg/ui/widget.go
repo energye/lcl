@@ -38,6 +38,9 @@ type MediaQuery struct {
 	Scale     float32
 	TextScale float32
 	// ReduceMotion 为真时动画时长归零但仍走状态变更（§A4 规则 5）。
+	//
+	// 等价 antd `theme.token.motion=false`（三档时长全部 0s）：系统
+	// “显示动画”关闭或 WG_REDUCE_MOTION 覆盖时由容器置位。
 	ReduceMotion bool
 }
 
@@ -63,6 +66,9 @@ type BuildContext struct {
 	// id 是组件身份（按指针去重）：多个组件各自声明互不覆盖。
 	// 置位期间容器按 60Hz 标脏重录（不重建）。与 RequestFrame 的区别：
 	// 后者只来一帧，静止窗下不重录，建树时算死的相位会永远静止。
+	//
+	// 粗粒度通道：整窗标脏并临时关闭层缓存。重页动画请改用 Ticker
+	// （逐帧回调 + 只标动画节点自身脏，伤害区重画、层缓存保留）。
 	SetAnimating func(id any, on bool)
 	// InvalidateRoot 把**根 widget** 置脏并请求一帧。
 	//
@@ -108,6 +114,19 @@ type BuildContext struct {
 	// Scroll 是最近的滚动视口作用域：Scroll 组件 Build 子内容期间安装，
 	// 嵌套时内层覆盖外层并在 Build 结束恢复。nil 表示无滚动祖先。
 	Scroll ScrollScope
+	// FrameNow 返回当前帧的时钟快照（单调、绝对）：同一帧内恒定，
+	// manual 时钟下确定可复现。动画相位一律经 ui.Now(ctx) 读取，
+	// 不要直接调 time.Now/time.Since（多时间源会让同帧动画相位漂移）。
+	// nil 表示宿主不驱动帧泵（独立单测），ui.Now 退回包级时基。
+	FrameNow func() time.Duration
+	// Ticker 登记逐帧动画回调（Flutter Ticker 语义）：登记期间帧泵按
+	// 60Hz 续帧，回调在每帧**布局前**、UI 线程内执行，参数是本帧时钟
+	// 快照。回调的职责是推进动画并把**具体节点** MarkNeedsPaint——
+	// 引擎只重画这些节点的伤害区并保留层缓存（重页动画的推荐通道）。
+	// fn=nil 注销；组件重建后需重新登记（未续登记的会被清掉）。
+	// nil 表示宿主不驱动帧泵（独立单测）。与 SetAnimating 的区别：
+	// 后者是粗粒度通道（整窗标脏+关缓存），只适合小控件。
+	Ticker func(owner any, fn func(now time.Duration))
 }
 
 // ViewportSize 返回视口尺寸（DIP）并登记"本组件依赖视口"。
@@ -134,6 +153,9 @@ func (c *BuildContext) ThemeOr() *theme.Data {
 }
 
 // Motion 返回动效时长（考虑 ReduceMotion）。
+//
+// 组件禁止直接使用字面时长：一律 `ctx.Motion(th.Motion.Mid)` 这样包一层，
+// 让“减少动效”一次性归零（antd motion:false 等价语义）。
 func (c *BuildContext) Motion(d time.Duration) time.Duration {
 	if c != nil && c.Media.ReduceMotion {
 		return 0

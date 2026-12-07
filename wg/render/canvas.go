@@ -35,6 +35,13 @@ type Canvas interface {
 
 	// ClipRect 与当前裁剪求交。
 	ClipRect(r geom.Rect)
+	// ClipRRect 与当前裁剪求交（圆角矩形，精确覆盖率）。
+	//
+	// 语义等价 CSS overflow:hidden + border-radius：子内容被圆角轮廓
+	// 裁剪。轴对齐且等比缩放的矩阵走低成本蒙版（只算裁剪包围盒）；
+	// 旋转/斜切/非等比缩放退化为路径裁剪（精确但更贵）。
+	// radius <= 0 等价 ClipRect。
+	ClipRRect(r geom.Rect, radius float32)
 	// ClipPath 按路径裁剪（M1 降级为包围盒并计数）。
 	ClipPath(p *Path)
 

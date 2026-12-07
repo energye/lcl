@@ -48,9 +48,6 @@ func TestCarouselFadeTickPostsToUI(t *testing.T) {
 	c := NewCarousel([]ui.Widget{&Label{Text: "a"}, &Label{Text: "b"}})
 	c.Fade = true
 	r.mount(c)
-	oldBase := carouselAnimBase
-	carouselAnimBase = time.Now()
-	defer func() { carouselAnimBase = oldBase }()
 	c.startFade(r.ctx) // fading=true，动画刚开始
 	if !c.fading {
 		t.Fatal("startFade 后 fading 应为 true")

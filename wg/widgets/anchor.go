@@ -88,8 +88,12 @@ type Anchor struct {
 	animating bool
 	animFrom  float32
 	animTo    float32
-	animStart time.Time
+	animStart time.Duration // 帧时钟起点（首个动画帧锚定，Ticker 语义）
 	animDur   time.Duration
+	// animPending 表示起点待首个动画帧锚定（事件到首帧的延迟不产生跳变）。
+	animPending bool
+	// timeNow 是动画帧时钟（Build 时绑定 ui.Now(ctx)；nil 退回包级时基）。
+	timeNow func() time.Duration
 
 	affix  *Affix
 	root   *scene.Node
@@ -161,6 +165,7 @@ func (a *Anchor) Build(ctx *ui.BuildContext) *scene.Node {
 	a.scope = ctx.Scroll
 	a.req = ctx.RequestFrame
 	a.setAn = ctx.SetAnimating
+	a.timeNow = func() time.Duration { return ui.Now(ctx) }
 	a.animDur = ctx.Motion(antdAnchorScroll)
 	if a.setAn != nil {
 		// 每轮重建续声明（否则 pruneClaims 会把点击起动的 60Hz 声明清掉）。
@@ -361,16 +366,21 @@ func (a *Anchor) settle() {
 	a.updateInk()
 }
 
-// stepScroll 按墙钟推进点击滚动（450ms easeInOutCubic）。
+// stepScroll 按帧时钟推进点击滚动（450ms easeInOutCubic，官方硬编码
+// 时长——不是 motion token）。
 func (a *Anchor) stepScroll() {
+	if a.animPending {
+		a.animStart = a.now() // 首个动画帧锚定起点
+		a.animPending = false
+	}
 	t := float32(1)
 	if a.animDur > 0 {
-		t = float32(time.Since(a.animStart)) / float32(a.animDur)
+		t = float32(a.now()-a.animStart) / float32(a.animDur)
 	}
 	if t >= 1 {
 		t = 1
 	}
-	y := a.animFrom + (a.animTo-a.animFrom)*theme.EaseInOut(t)
+	y := a.animFrom + (a.animTo-a.animFrom)*anchorEaseInOutCubic(t)
 	a.scope.ScrollTo(y)
 	if t >= 1 {
 		a.animating = false
@@ -380,6 +390,31 @@ func (a *Anchor) stepScroll() {
 		// 动画落终值后重建一次：宿主状态文案（offset 等）与高亮同帧一致。
 		a.MarkDirty()
 	}
+}
+
+// anchorEaseInOutCubic 是官方 `_util/easings.ts` 的 easeInOutCubic：
+// t<1/2 → 4t³；否则 1-(-2t+2)³/2。官方 Anchor 的 scrollTo 用它，
+// 不是 motion token 曲线（区别于 theme.EaseInOut = motionEaseInOut）。
+func anchorEaseInOutCubic(t float32) float32 {
+	if t < 0 {
+		t = 0
+	}
+	if t > 1 {
+		t = 1
+	}
+	if t < 0.5 {
+		return 4 * t * t * t
+	}
+	u := -2*t + 2
+	return 1 - u*u*u/2
+}
+
+// now 返回动画帧时钟读数（Build 绑定的帧快照；未挂载时退回包级时基）。
+func (a *Anchor) now() time.Duration {
+	if a.timeNow != nil {
+		return a.timeNow()
+	}
+	return ui.Now(nil)
 }
 
 // syncActive 按官方公式重算高亮（滚动偏移变化/首帧时）。
@@ -451,7 +486,7 @@ func (a *Anchor) startScroll(to float32) {
 		return
 	}
 	a.animFrom, a.animTo = from, to
-	a.animStart = time.Now()
+	a.animPending = true
 	a.animating = true
 	if a.setAn != nil {
 		a.setAn(a, true)

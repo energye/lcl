@@ -70,7 +70,7 @@ func (b *Backend) drawImage(dst *raster.Backing, img *render.ImageRef, dstRect g
 				continue
 			}
 			if b.mask != nil {
-				ma := maskCoverage(b.mask, b.maskW, x, y)
+				ma := maskCoverage(b.mask, x, y)
 				if ma == 0 {
 					continue
 				}
@@ -124,7 +124,7 @@ func sampleBilinear(img *render.ImageRef, u, v float32) (r, g, b, a uint32) {
 	mix := func(p00, p10, p01, p11 uint32) uint32 {
 		top := float32(p00)*(1-tx) + float32(p10)*tx
 		bot := float32(p01)*(1-tx) + float32(p11)*tx
-		return uint32(top*(1-ty)+bot*ty + 0.5)
+		return uint32(top*(1-ty) + bot*ty + 0.5)
 	}
 	return mix(r00, r10, r01, r11), mix(g00, g10, g01, g11),
 		mix(b00, b10, b01, b11), mix(a00, a10, a01, a11)
@@ -143,37 +143,87 @@ func sampleBox2(img *render.ImageRef, u, v float32) (r, g, b, a uint32) {
 		(a00 + a10 + a01 + a11 + 2) / 4
 }
 
-// buildPathMask 把一条裁剪路径光栅化成覆盖率蒙版（0..255）。
+// rrectMask 返回圆角矩形裁剪蒙版（按（矩形, scissor）缓存）。
+//
+// 圆角裁剪是逐帧高频操作（进度填充/卡片圆角裁剪）：键命中时直接复用
+// 覆盖率像素，不再重建。缓存满了整体清空（蒙版都是小盒，代价可控）。
+func (b *Backend) rrectMask(rc geom.Rect, radius float32, clip geom.Rect) *clipMask {
+	clipKey := clip
+	if !clip.IsEmpty() && !rc.IsEmpty() && clip.ContainsRect(rc) {
+		// 圆角矩形完整落在 scissor 内：蒙版与 scissor 无关，用规范键命中
+		// （滚动页里同一个药丸跨帧跨 scissor 也能复用）。空 scissor 不参与
+		// 规范化——否则空盒蒙版会被正常帧命中（填充整块消失）。
+		clipKey = geom.ZeroRect
+	}
+	key := maskKey{rect: rc, clip: clipKey, radius: radius}
+	if b.maskCache != nil {
+		if m := b.maskCache[key]; m != nil {
+			return m
+		}
+	}
+	b.maskPath.Reset().AddRRect(rc, radius)
+	m := b.buildPathMask(&b.maskPath, geom.Identity, clip)
+	if m.w <= 0 || m.h <= 0 {
+		return m // 空蒙版不缓存（degenerate 帧不得污染规范键）
+	}
+	if b.maskCache == nil || len(b.maskCache) >= maskCacheMax || b.maskCacheBytes+len(m.pix) > 8<<20 {
+		b.maskCache = make(map[maskKey]*clipMask, maskCacheMax)
+		b.maskCacheBytes = 0
+	}
+	b.maskCache[key] = m
+	b.maskCacheBytes += len(m.pix)
+	return m
+}
+
+// buildPathMask 把一条裁剪路径光栅化成盒式覆盖率蒙版（0..255）。
 //
 // 为什么复用 filler：路径裁剪的覆盖率语义必须和填充完全一致（同样的
 // 子扫描线与填充规则），否则"填出来的形状"和"裁出来的形状"会在边缘
-// 差半像素，表现为一圈毛边。这里渲染到一张临时缓冲再取 alpha。
-//
-// 代价是每次 OpClipPath 一次全屏分配 + 一次填充；路径裁剪本来就少，
-// 且包围盒已经先收过 scissor，实际填充面积通常只有几十像素。
-func (b *Backend) buildPathMask(p *render.Path, m geom.Matrix, w, h int, clip geom.Rect) []uint8 {
-	if p == nil || w <= 0 || h <= 0 {
+// 差半像素，表现为一圈毛边。这里渲染到一张**包围盒大小**的临时缓冲
+// 再取 alpha——蒙版只覆盖包围盒（盒式寻址），不再整帧分配；暂存缓冲
+// 按尺寸复用（逐帧圆角裁剪：小进度药丸每帧都要裁一次）。
+func (b *Backend) buildPathMask(p *render.Path, m geom.Matrix, clip geom.Rect) *clipMask {
+	if p == nil {
 		return nil
 	}
 	box := m.MapRect(p.Bounds()).Intersect(clip).RoundOut()
 	if box.IsEmpty() {
-		// 完全在裁剪外：返回全 0 蒙版（等价于什么都不画）。
-		return make([]uint8, w*h)
+		// 完全在裁剪外：返回空蒙版（等价于什么都不画）。
+		return &clipMask{}
 	}
-	tmp := raster.NewBacking(w, h)
-	f := newFiller()
-	f.aa = true
-	f.mask = nil
+	bw, bh := int(box.W()), int(box.H())
+	if bw <= 0 || bh <= 0 {
+		return &clipMask{}
+	}
+	tmp := b.maskTmp
+	if tmp == nil || tmp.W() != bw || tmp.H() != bh {
+		tmp = raster.NewBacking(bw, bh)
+		if tmp == nil {
+			return &clipMask{}
+		}
+		b.maskTmp = tmp
+	} else {
+		tmp.Clear()
+	}
+	b.maskFill.reset()
+	if b.maskFill.wmul == 0 {
+		b.maskFill.wmul = 1 // 零值 Backend（测试直构）的覆盖率采样权重
+	}
+	b.maskFill.aa = true
+	b.maskFill.mask = nil
+	// 路径先按矩阵映射，再平移到包围盒局部坐标。
+	m2 := geom.Translate(-box.Min.X, -box.Min.Y).Concat(m)
 	polys := p.Flatten(b.tol, nil)
 	for _, pl := range polys {
-		f.addPolyline(b.transform(pl.Pts, m))
+		b.maskFill.addPolyline(b.transform(pl.Pts, m2))
 	}
 	paint := render.Fill(geom.RGBA(255, 255, 255))
-	f.fill(tmp, box, render.NonZero, &paint, geom.Identity)
+	b.maskFill.fill(tmp, geom.RectXYWH(0, 0, float32(bw), float32(bh)), render.NonZero, &paint, geom.Identity)
 
-	out := make([]uint8, w*h)
-	for i, px := range tmp.Pix() {
-		out[i] = uint8(px >> 24)
+	out := make([]uint8, bw*bh)
+	src := tmp.Pix()
+	for i := range out {
+		out[i] = uint8(src[i] >> 24)
 	}
-	return out
+	return &clipMask{pix: out, x: int(box.Min.X), y: int(box.Min.Y), w: bw, h: bh}
 }

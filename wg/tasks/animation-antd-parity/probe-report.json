@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "animation-antd-parity",
+  "treeHash": "405ab0ffd406aa483ea4cb1f892683b946fd3654",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "animation-frame-100",
+      "status": "PASS",
+      "durationMs": 8639,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\animation-antd-parity\\logs\\405ab0ffd406aa483ea4cb1f892683b946fd3654\\probe_animation-frame-100.log"
+    }
+  ]
+}

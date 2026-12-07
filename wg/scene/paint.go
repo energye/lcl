@@ -97,10 +97,8 @@ func (n *Node) transformOrigin() (float32, float32) {
 	return p.X, p.Y
 }
 
-// recordClip 应用裁剪。矩形走 scissor，圆角/路径走 ClipPath。
-//
-// M2 的 ClipPath 在光栅层降级为包围盒（并计入 degraded）；
-// 需要真正圆角裁剪时由 composite 把它升级成 ClipLayer 走蒙版合成。
+// recordClip 应用裁剪。矩形走 scissor，圆角走 ClipRRect（精确覆盖率，
+// 只算裁剪包围盒），任意路径走 ClipPath。
 func (n *Node) recordClip(c render.Canvas) {
 	s := n.clip
 	r := s.Rect
@@ -111,7 +109,7 @@ func (n *Node) recordClip(c render.Canvas) {
 	case s.Path != nil:
 		c.ClipPath(s.Path)
 	case s.Radius > 0:
-		c.ClipPath(render.NewPath().AddRRect(r, s.Radius))
+		c.ClipRRect(r, s.Radius)
 	default:
 		c.ClipRect(r)
 	}

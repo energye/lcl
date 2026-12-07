@@ -72,7 +72,7 @@ func main() {
 			"四类型语义：info/success/warning/error 语义底 + 语义边框（colorXxxBg/Border）",
 			"showIcon 左侧类型图标（antd showIcon）；message/description 两级文案（带描述 20×24 内距）",
 			"banner 顶部公告（无边框/圆角，默认 warning 且默认显示图标）",
-			"closable 可关闭（closeIcon/closeText）：320ms 高度折叠+渐隐，onClose 立即回调、afterClose 动画结束回调",
+			"closable 可关闭（closeIcon/closeText）：300ms（motionDurationSlow）高度折叠+渐隐（EaseInOutCirc），onClose 立即回调、afterClose 动画结束回调",
 			"action 自定义操作项（组合复用 Button）",
 		},
 		Demos: []doc.Demo{
@@ -182,7 +182,7 @@ func main() {
 				col.Add((&widgets.Label{Text: actionStatus}).Build(ctx))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
-			{Title: "平滑地卸载", Note: "关闭时 320ms 高度折叠+渐隐，动画结束触发 afterClose", Build: func(ctx *ui.BuildContext) ui.Widget {
+			{Title: "平滑地卸载", Note: "关闭时 300ms 高度折叠+渐隐，动画结束触发 afterClose", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
 				if smoothVisible {
 					if smoothAlert == nil {

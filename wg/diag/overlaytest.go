@@ -481,6 +481,7 @@ func uiAnimWallClock() (string, error) {
 	lin := func(p float32) float32 { return p }
 	c := ui.NewController(100*time.Millisecond, lin)
 	c.Forward(0)
+	c.Step(0) // 首帧锚定起点（Ticker 语义：事件到首帧的延迟不产生跳变）
 	mid := c.Step(50 * time.Millisecond)
 	half := c.Value()
 	// 模拟掉帧：直接跳到 150ms。
@@ -492,6 +493,17 @@ func uiAnimWallClock() (string, error) {
 	}
 	if more || c.Value() != 1 || c.Status() != ui.AnimCompleted {
 		return got, fmt.Errorf("掉帧后应直接落到终值并结束")
+	}
+	// 首帧锚定：起播时刻只记 pending，首个 Step 才落定起点。
+	a := ui.NewController(100*time.Millisecond, lin)
+	a.Forward(500 * time.Millisecond)
+	a.Step(600 * time.Millisecond) // 首帧：锚定 600ms，进度 0
+	if a.Value() != 0 {
+		return got, fmt.Errorf("首帧应锚定起点（值=%v，应 0）", a.Value())
+	}
+	a.Step(650 * time.Millisecond)
+	if v := a.Value(); v < 0.49 || v > 0.51 {
+		return got, fmt.Errorf("锚定后半程应 0.5（值=%v）", v)
 	}
 	// "减少动效"：时长归零，值立刻到位但状态必须是完成。
 	z := ui.NewController(0, lin)

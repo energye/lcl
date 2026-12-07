@@ -182,7 +182,6 @@ func (p Progress) buildLine(ctx *ui.BuildContext) *scene.Node {
 	// trail 用 SurfaceActive（#F0F0F0，antd 线形进度条默认灰轨）——
 	// SurfaceSunken 与演示舞台同色，底轨会隐形。默认高 8 = antd Progress
 	// lineHeight（antd 默认轨道 8px，此前 6 偏细）。
-	track := scene.Box(scene.BoxSpec{Fill: scene.Solid(p.railColor(th)), Radius: h / 2}).SetSize2(w, h)
 	v := p.Value
 	if v < 0 {
 		v = 0
@@ -200,11 +199,22 @@ func (p Progress) buildLine(ctx *ui.BuildContext) *scene.Node {
 	case ProgressException:
 		fillColor = th.Color.Danger
 	}
-	if v > 0 {
-		fill := scene.Box(scene.BoxSpec{Fill: scene.Solid(fillColor), Radius: h / 2}).
-			SetSize2(w*v, h)
-		track.Add(fill)
-	}
+	trackColor := p.railColor(th)
+	// 线形整条自绘：轨道药丸 + 进度填充被轨道圆角裁剪（等价 antd
+	// .ant-progress-inner 的 overflow:hidden + border-radius）。低进度时
+	// 填充贴着药丸左端圆角长出来，不会自己另起小圆角戳出轨道；单节点
+	// 绘制也避免为每个 Progress 开裁剪层（百实例页面的层预算）。
+	track := scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
+		r := geom.RectXYWH(0, 0, sz.W, sz.H)
+		radius := sz.H / 2
+		cv.FillRRect(r, radius, render.Fill(trackColor))
+		if v > 0 {
+			cv.Save()
+			cv.ClipRRect(r, radius)
+			cv.FillRRect(geom.RectXYWH(0, 0, sz.W*v, sz.H), radius, render.Fill(fillColor))
+			cv.Restore()
+		}
+	}).SetSize2(w, h)
 	if !p.ShowInfo {
 		track.SetHit(scene.HitSpec{Label: "progress"})
 		return track

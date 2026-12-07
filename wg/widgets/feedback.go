@@ -292,9 +292,6 @@ const (
 // alertPadVDesc 是带描述时的垂直内距 20（antd paddingMD；wg Space 标尺无 20）。
 const alertPadVDesc float32 = 20
 
-// alertAnimBase 是关闭动画的墙钟起点（Step 用绝对时间，不逐帧累加）。
-var alertAnimBase = time.Now()
-
 // alertPalette 折算 Alert 类型的底色/边框色/图标色/默认图标名。
 func alertPalette(th *theme.Data, typ AlertType) (bg, border, fg geom.Color, icon string) {
 	switch typ {
@@ -360,7 +357,9 @@ func (a *Alert) closable() bool {
 	return a.Closable || a.CloseText != "" || a.CloseIcon != ""
 }
 
-// startClose 开始关闭：立即 OnClose，320ms 高度折叠+渐隐，结束 AfterClose。
+// startClose 开始关闭：立即 OnClose，300ms（motionDurationSlow）高度
+// 折叠+渐隐，曲线 motionEaseInOutCirc（官方 alert 离场 transition），
+// 结束 AfterClose。
 func (a *Alert) startClose() {
 	if a.closing || a.closed || a.showCtx == nil {
 		return
@@ -378,12 +377,12 @@ func (a *Alert) startClose() {
 		a.animPadH, a.animPadV = th.Space.XXL, alertPadVDesc
 	}
 	if a.closeAnim == nil {
-		a.closeAnim = ui.NewController(0, th.Motion.EaseInOut)
+		a.closeAnim = ui.NewController(0, th.Motion.EaseInOutCirc)
 	}
 	a.closeAnim.SetDuration(ctx.Motion(th.Motion.Slow))
-	a.closeAnim.SetCurve(th.Motion.EaseInOut)
+	a.closeAnim.SetCurve(th.Motion.EaseInOutCirc)
 	a.closeAnim.SetValue(0)
-	a.closeAnim.Forward(time.Since(alertAnimBase))
+	a.closeAnim.Forward(ui.Now(ctx))
 	if a.OnClose != nil {
 		a.OnClose()
 	}
@@ -404,7 +403,7 @@ func (a *Alert) tickClose() {
 	if !a.closing {
 		return
 	}
-	if a.closeAnim == nil || !a.closeAnim.Step(time.Since(alertAnimBase)) {
+	if a.closeAnim == nil || !a.closeAnim.Step(ui.Now(a.showCtx)) {
 		a.finishClose()
 		return
 	}

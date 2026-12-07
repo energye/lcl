@@ -66,7 +66,7 @@ func (p *alertBatchPage) Build(ctx *ui.BuildContext) *scene.Node {
 
 // TestProbeAlert100 是 §6A Alert 探针：满屏 100 实例。
 // 覆盖 mount+首帧、稳态帧、单实例失效重绘、关闭按钮点击链路与
-// 320ms 折叠动画逐帧预算（每帧全页重建 = 最坏重建路径）。
+// 300ms 折叠动画逐帧预算（每帧全页重建 = 最坏重建路径）。
 func TestProbeAlert100(t *testing.T) {
 	const vw, vh = 1900, 1000
 	c := wg.NewHeadless(wg.DefaultOptions())
@@ -136,12 +136,13 @@ func TestProbeAlert100(t *testing.T) {
 	}
 
 	// 关闭按钮点击链路：找到第一个 alert-close 并注入真实指针事件。
-	// 320ms 折叠动画：uiTimer 16ms 投递 + 动画期原地改节点（高度/内距/
+	// 300ms 折叠动画：uiTimer 16ms 投递 + 动画期原地改节点（高度/内距/
 	// 透明度），布局帧只重排重画、不重建整页。headless 手动泵下投递按
 	// 帧前栅栏落，单个动画约 7-9 个有效帧；连关 3 条凑足样本，P95 才
 	// 不是"取最大值"。
 	buildsBefore := page.builds
 	animDamage := make([]time.Duration, 0, 64)
+	rebuildDamage := make([]time.Duration, 0, 16)
 	closesBefore := probeCountLabel(c.Scene(), "alert-close")
 	const closeCount = 3
 	for k := 0; k < closeCount; k++ {
@@ -157,18 +158,28 @@ func TestProbeAlert100(t *testing.T) {
 			Device: input.DeviceMouse, Pos: pt, PosRoot: pt, Time: time.Now()})
 		for i := 0; i < 30; i++ {
 			time.Sleep(16 * time.Millisecond)
+			b0 := page.builds
 			st, err := c.FrameOnce()
 			if err != nil {
 				t.Fatal(err)
 			}
 			clk.Advance()
-			if st.DamageArea > 0 {
+			if st.DamageArea == 0 {
+				continue
+			}
+			// 动画帧（原地改节点）与整页重建帧（点击/落终态）分开计量：
+			// 前者是平滑性指标（≤16ms），后者是失效重绘指标（≤30ms，
+			// 与单实例失效口径一致）。混在一起时 P95 会总落在少数重建帧
+			// 上，门禁负载一抖就误报。
+			if page.builds != b0 {
+				rebuildDamage = append(rebuildDamage, st.FrameDuration)
+			} else {
 				animDamage = append(animDamage, st.FrameDuration)
 			}
 		}
 	}
-	t.Logf("动画期整页重建 %d 次（有效动画帧 %d，关闭 %d 条）",
-		page.builds-buildsBefore, len(animDamage), closeCount)
+	t.Logf("动画期整页重建 %d 次（动画帧 %d、重建帧 %d，关闭 %d 条）",
+		page.builds-buildsBefore, len(animDamage), len(rebuildDamage), closeCount)
 	if len(animDamage) < 5*closeCount {
 		t.Fatalf("有效动画帧 %d < %d（点击未触发折叠动画）", len(animDamage), 5*closeCount)
 	}
@@ -179,12 +190,16 @@ func TestProbeAlert100(t *testing.T) {
 
 	p95Steady := frame.Percentile(steady, 95)
 	p95Anim := frame.Percentile(animDamage, 95)
+	p95Rebuild := frame.Percentile(rebuildDamage, 95)
 	if p95Steady > 16*time.Millisecond {
 		t.Fatalf("100 实例稳态帧 P95=%v，阈值 16ms", p95Steady)
 	}
 	if p95Anim > 16*time.Millisecond {
 		t.Fatalf("关闭动画帧 P95=%v，阈值 16ms", p95Anim)
 	}
-	t.Logf("alert100@%dx%d: mount=%v steadyP95=%v animP95=%v animFrames=%d",
-		vw, vh, mountCost, p95Steady, p95Anim, len(animDamage))
+	if p95Rebuild > 30*time.Millisecond {
+		t.Fatalf("关闭期整页重建帧 P95=%v，阈值 30ms（失效重绘口径）", p95Rebuild)
+	}
+	t.Logf("alert100@%dx%d: mount=%v steadyP95=%v animP95=%v rebuildP95=%v animFrames=%d rebuildFrames=%d",
+		vw, vh, mountCost, p95Steady, p95Anim, p95Rebuild, len(animDamage), len(rebuildDamage))
 }

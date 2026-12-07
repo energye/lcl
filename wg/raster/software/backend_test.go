@@ -1,6 +1,7 @@
 package software
 
 import (
+	"bytes"
 	"math"
 	"testing"
 
@@ -360,6 +361,151 @@ func TestClipPathRestoresOnRestore(t *testing.T) {
 	draw(dl, b)
 	if a := b.Pix()[3*40+3] >> 24; a < 200 {
 		t.Fatalf("Restore 后蒙版未清除: alpha=%d", a)
+	}
+}
+
+// pillInside 判定像素中心是否落在圆角矩形内（测试用几何真值）。
+func pillInside(x, y int, rc geom.Rect, radius float32) bool {
+	cx, cy := float32(x)+0.5, float32(y)+0.5
+	if cx < rc.Min.X || cx > rc.Max.X || cy < rc.Min.Y || cy > rc.Max.Y {
+		return false
+	}
+	nx := cx
+	if nx < rc.Min.X+radius {
+		nx = rc.Min.X + radius
+	} else if nx > rc.Max.X-radius {
+		nx = rc.Max.X - radius
+	}
+	ny := cy
+	if ny < rc.Min.Y+radius {
+		ny = rc.Min.Y + radius
+	} else if ny > rc.Max.Y-radius {
+		ny = rc.Max.Y - radius
+	}
+	dx, dy := cx-nx, cy-ny
+	return dx*dx+dy*dy <= radius*radius+1
+}
+
+// TestClipRRectIsExact：圆角裁剪必须精确——窄填充被药丸轮廓裁掉
+// （等价 antd overflow:hidden + border-radius），药丸外零像素；
+// 且与 ClipPath(AddRRect) 逐字节一致（同一覆盖率语义）。
+func TestClipRRectIsExact(t *testing.T) {
+	const W, H = 150, 70
+	pill := geom.RectXYWH(10, 12, 120, 44)
+	fill := geom.RectXYWH(10, 12, 4, 44) // 小于 2×半径：旧实现会戳出药丸
+	blue := geom.RGBA(70, 130, 220)
+	build := func(useRRect bool) *raster.Backing {
+		b := newDst(W, H)
+		dl := rec(func(c *render.Recorder) {
+			c.Save()
+			if useRRect {
+				c.ClipRRect(pill, 8)
+			} else {
+				c.ClipPath(render.NewPath().AddRRect(pill, 8))
+			}
+			c.FillRRect(fill, 8, render.Fill(blue))
+			c.Restore()
+		})
+		if st := draw(dl, b); st.Degraded != 0 {
+			t.Fatalf("圆角裁剪不应降级: %+v", st)
+		}
+		return b
+	}
+	b := build(true)
+	if !bytes.Equal(b.Bytes(), build(false).Bytes()) {
+		t.Fatal("ClipRRect 与 ClipPath(AddRRect) 像素不一致")
+	}
+	in, outside := 0, 0
+	for y := 0; y < H; y++ {
+		for x := 0; x < W; x++ {
+			px := b.Pix()[y*W+x]
+			if (px>>16)&0xff < 120 && (px>>8)&0xff > 100 && px&0xff > 180 {
+				in++
+				if !pillInside(x, y, pill, 8) {
+					outside++
+				}
+			}
+		}
+	}
+	if in == 0 {
+		t.Fatal("裁剪后填充全被裁掉（应为左端一小块）")
+	}
+	if outside != 0 {
+		t.Fatalf("药丸轮廓外仍有 %d 个填充像素（未裁剪）", outside)
+	}
+}
+
+// TestClipRRectRestoresOnRestore：Save/Restore 必须恢复圆角蒙版。
+func TestClipRRectRestoresOnRestore(t *testing.T) {
+	b := newDst(60, 60)
+	dl := rec(func(c *render.Recorder) {
+		c.Save()
+		c.ClipRRect(geom.RectXYWH(10, 10, 40, 40), 8)
+		c.Restore()
+		c.FillRect(geom.RectXYWH(0, 0, 60, 60), render.Fill(geom.RGBA(0, 0, 0)))
+	})
+	draw(dl, b)
+	if a := b.Pix()[3*60+3] >> 24; a < 200 {
+		t.Fatalf("Restore 后圆角蒙版未清除: alpha=%d", a)
+	}
+}
+
+// TestClipRRectEmptyScissorDoesNotPoisonCache 空 scissor 帧（滚动带/局部脏
+// 不覆盖药丸）不得把空蒙版写进缓存：否则之后的正常帧会命中空蒙版，填充
+// 整块被裁掉（真窗表现：滚动往返后暂停帧变“未播放”、点击播放偶发无效果）。
+func TestClipRRectEmptyScissorDoesNotPoisonCache(t *testing.T) {
+	pill := geom.RectXYWH(20, 20, 120, 44)
+	dl := rec(func(c *render.Recorder) {
+		c.Save()
+		c.ClipRRect(pill, 12)
+		c.FillRRect(pill, 12, render.Fill(geom.RGBA(70, 130, 220)))
+		c.Restore()
+	})
+	be := New(Options{})
+	// 1) 与药丸不相交的 scissor：本帧画不出东西，但不得污染蒙版缓存。
+	b1 := newDst(200, 100)
+	be.Draw(b1, dl, geom.RectXYWH(160, 0, 30, 100))
+	// 2) 完整 scissor：同一后端必须正常画出填充。
+	b2 := newDst(200, 100)
+	be.Draw(b2, dl, geom.ZeroRect)
+	fillCount := 0
+	for y := 0; y < 100; y++ {
+		for x := 0; x < 200; x++ {
+			px := b2.Pix()[y*200+x]
+			r8, g8, b8 := (px>>16)&0xff, (px>>8)&0xff, px&0xff
+			if r8 < 120 && g8 > 100 && b8 > 180 {
+				fillCount++
+			}
+		}
+	}
+	if fillCount == 0 {
+		t.Fatal("空 scissor 帧污染了圆角蒙版缓存：后续正常帧填充消失")
+	}
+	// 3) 与全新后端逐字节一致。
+	ref := newDst(200, 100)
+	New(Options{}).Draw(ref, dl, geom.ZeroRect)
+	if !bytes.Equal(b2.Bytes(), ref.Bytes()) {
+		t.Fatal("蒙版缓存复用结果与全新绘制不一致")
+	}
+}
+
+// TestMaskedFillRectHonorsMatrix 蒙版激活时 FillRect 不能二次应用矩阵
+// （DPI≠100% 时整块填充错位；r 已设备化，fillPath 会再乘 m）。
+func TestMaskedFillRectHonorsMatrix(t *testing.T) {
+	b := newDst(80, 80)
+	dl := rec(func(c *render.Recorder) {
+		c.Scale(2, 2) // 用户 0..40 → 设备 0..80
+		c.Save()
+		c.ClipRRect(geom.RectXYWH(0, 0, 20, 10), 4) // 设备 (0,0)-(40,20)
+		c.FillRect(geom.RectXYWH(0, 0, 20, 10), render.Fill(geom.RGBA(0, 0, 0)))
+		c.Restore()
+	})
+	draw(dl, b)
+	if a := b.Pix()[5*80+5] >> 24; a < 200 {
+		t.Fatalf("蒙版内 FillRect 未绘制（矩阵二次应用）: alpha=%d", a)
+	}
+	if a := b.Pix()[30*80+30] >> 24; a != 0 {
+		t.Fatalf("设备(30,30) 在药丸+填充外却有像素: alpha=%d", a)
 	}
 }
 

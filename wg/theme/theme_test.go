@@ -2,6 +2,7 @@ package theme
 
 import (
 	"testing"
+	"time"
 
 	"github.com/energye/lcl/wg/geom"
 )
@@ -185,5 +186,112 @@ func TestDarkSameRadiusFontSpace(t *testing.T) {
 	}
 	if d.Font != l.Font {
 		t.Errorf("dark/light Font 不一致：%+v vs %+v", d.Font, l.Font)
+	}
+}
+
+// ── 动画 token 与 CSS cubic-bezier ─────────────────────────────────
+
+// TestMotionTokensMatchAntd 锁定 antd 5.29.3 的 motion token：
+// motionBase=0、motionUnit=0.1 → 0.1/0.2/0.3s；8 条曲线与包级函数同值。
+func TestMotionTokensMatchAntd(t *testing.T) {
+	m := defaultMotion()
+	if m.Fast != 100*time.Millisecond || m.Mid != 200*time.Millisecond || m.Slow != 300*time.Millisecond {
+		t.Fatalf("时长 = %v/%v/%v，应 100/200/300ms", m.Fast, m.Mid, m.Slow)
+	}
+	if m.Easing(0.25) != EaseOut(0.25) {
+		t.Fatalf("默认 Easing 应为 motionEaseOut")
+	}
+	cases := []struct {
+		name string
+		got  Curve
+		want Curve
+	}{
+		{"EaseOutCirc", m.EaseOutCirc, EaseOutCirc},
+		{"EaseInOutCirc", m.EaseInOutCirc, EaseInOutCirc},
+		{"EaseOut", m.EaseOut, EaseOut},
+		{"EaseInOut", m.EaseInOut, EaseInOut},
+		{"EaseOutBack", m.EaseOutBack, EaseOutBack},
+		{"EaseInBack", m.EaseInBack, EaseInBack},
+		{"EaseInQuint", m.EaseInQuint, EaseInQuint},
+		{"EaseOutQuint", m.EaseOutQuint, EaseOutQuint},
+	}
+	for _, c := range cases {
+		for _, p := range []float32{0.1, 0.37, 0.8} {
+			if c.got(p) != c.want(p) {
+				t.Fatalf("%s 字段与包级曲线不同值：t=%v %v≠%v", c.name, p, c.got(p), c.want(p))
+			}
+		}
+	}
+}
+
+// TestCubicBezierBrowserOracle 以 Chromium 内核真值锁定 8 条 antd 曲线。
+//
+// 采样方法（2026-12-07，browser-use 内置 Chromium）：WAAPI
+// `translateY(0px) → translateY(100px)`、`duration:1000ms`、`fill:'both'`，
+// 暂停后把 currentTime 设到 p*1000，读 computed transform 的 ty/100。
+// 必须用 transform（opacity 会被浏览器钳到 [0,1]，Back 曲线真值被截断）。
+func TestCubicBezierBrowserOracle(t *testing.T) {
+	pts := []float32{0.1, 0.25, 0.5, 0.75, 0.9}
+	cases := []struct {
+		name string
+		c    Curve
+		want [5]float64
+	}{
+		// linear 见 TestCubicBezierSemantics。
+		{"EaseOutCirc", EaseOutCirc, [5]float64{0.594675, 0.838078, 0.957912, 0.992720, 0.999028}},
+		{"EaseInOutCirc", EaseInOutCirc, [5]float64{0.023189, 0.0880735, 0.609393, 0.925099, 0.979244}},
+		{"EaseOut", EaseOut, [5]float64{0.275687, 0.600300, 0.875094, 0.976024, 0.996627}},
+		{"EaseInOut", EaseInOut, [5]float64{0.0158217, 0.0872301, 0.516875, 0.931268, 0.991323}},
+		{"EaseOutBack", EaseOutBack, [5]float64{0.365669, 0.768726, 1.06620, 1.10702, 1.05667}},
+		{"EaseInBack", EaseInBack, [5]float64{-0.0566691, -0.10702, -0.0662027, 0.231274, 0.634331}},
+		{"EaseInQuint", EaseInQuint, [5]float64{0.00673353, 0.0184242, 0.0549474, 0.187297, 0.492197}},
+		{"EaseOutQuint", EaseOutQuint, [5]float64{0.398124, 0.775382, 0.965983, 0.997362, 0.999865}},
+	}
+	for _, c := range cases {
+		for i, p := range pts {
+			got := float64(c.c(p))
+			if d := got - c.want[i]; d < -2e-4 || d > 2e-4 {
+				t.Fatalf("%s(t=%v) = %.6f，浏览器真值 %.6f（Δ=%.2e > 2e-4）",
+					c.name, p, got, c.want[i], d)
+			}
+		}
+	}
+}
+
+// TestCubicBezierSemantics：CSS Easing 的端点/钳制/线性退化/过冲语义。
+func TestCubicBezierSemantics(t *testing.T) {
+	all := []Curve{EaseOutCirc, EaseInOutCirc, EaseOut, EaseInOut,
+		EaseOutBack, EaseInBack, EaseInQuint, EaseOutQuint}
+	for _, c := range all {
+		if c(-0.5) != 0 || c(0) != 0 {
+			t.Fatalf("t<=0 应输出 0")
+		}
+		if c(1) != 1 || c(2) != 1 {
+			t.Fatalf("t>=1 应输出 1")
+		}
+	}
+	// 控制点在对角线 → 恒等（CSS 线性退化）。
+	lin := CubicBezier(0.3, 0.3, 0.7, 0.7)
+	for _, p := range []float32{0.13, 0.5, 0.91} {
+		if got := lin(p); got < p-1e-6 || got > p+1e-6 {
+			t.Fatalf("对角控制点应线性：t=%v got=%v", p, got)
+		}
+	}
+	// Back 曲线必须过冲（中间帧允许超出 [0,1]，终帧由 Controller 钳到目标）。
+	max, min := float32(-1e9), float32(1e9)
+	for i := 0; i <= 100; i++ {
+		p := float32(i) / 100
+		if v := EaseOutBack(p); v > max {
+			max = v
+		}
+		if v := EaseInBack(p); v < min {
+			min = v
+		}
+	}
+	if max <= 1.05 {
+		t.Fatalf("EaseOutBack 峰值 = %v，应 >1.05", max)
+	}
+	if min >= -0.05 {
+		t.Fatalf("EaseInBack 谷值 = %v，应 <-0.05", min)
 	}
 }

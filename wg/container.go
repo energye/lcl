@@ -3,6 +3,7 @@ package wg
 import (
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -170,6 +171,20 @@ type Container struct {
 	animMu     sync.Mutex
 	animClaims map[any]uint64
 	claimGen   uint64
+	// animTickers 是逐帧动画回调（BuildContext.Ticker）：{fn, gen}。
+	// 与 claims 共用声明代——重建后未重新登记的会被清掉。
+	animTickers map[any]tickerEntry
+	// animLegacy 表示存在"整窗标脏"的粗粒度动画声明（显式 SetAnimating
+	// 或组件 claim）。仅 ticker 活跃时为 false：帧泵照转，但标脏交给
+	// 回调自己（只脏动画节点、保层缓存）。
+	animLegacy atomic.Bool
+	// frameNow 是最近一帧的帧时钟快照（纳秒）。BuildContext.FrameNow 的
+	// 数据源：同一帧内所有动画读到同一时间（Flutter frame timestamp 语义）。
+	frameNow atomic.Int64
+	// reduceMotion 是“减少动效”偏好：系统“显示动画”关闭或
+	// WG_REDUCE_MOTION 显式覆盖。语义 = antd theme.token.motion=false
+	// （三档时长归零，状态变更照走）。
+	reduceMotion atomic.Bool
 	// viewportDep 记录"上次 Build 是否读取了视口"（ViewportSize）。
 	// resize 只对依赖视口的页面重建；固定布局页面只重排布局，免全树
 	// Build（成熟框架语义：只为声明依赖的组件重建）。
@@ -216,6 +231,7 @@ func NewContainer(form lcl.IEngForm, opts Options) *Container {
 		clock: frame.NewWallClock(),
 		st:    stateCreated,
 	}
+	c.reduceMotion.Store(reduceMotionPref(form != nil))
 	c.host = host.New(form)
 	if form == nil {
 		// headless：fake 服务让新契约下的输入链路（含自检/审计）不依赖平台 IME。
@@ -393,6 +409,7 @@ func (c *Container) buildContext() *ui.BuildContext {
 		Media: ui.MediaQuery{
 			DPI:   geom.Size{W: 96 * scale, H: 96 * scale},
 			Scale: scale, TextScale: 1,
+			ReduceMotion: c.reduceMotion.Load(),
 		},
 		Focus: c.focus, Input: c.disp, Overlay: c.ov, Scheduler: c.sched,
 		Inherited: func(key any) any {
@@ -410,6 +427,8 @@ func (c *Container) buildContext() *ui.BuildContext {
 		// 全部 no-op（动画窗只出两帧的根因）。
 		RequestFrame: c.requestFrame,
 		SetAnimating: c.SetAnimatingClaim,
+		Ticker:       c.registerTicker,
+		FrameNow:     c.frameNowValue,
 		InvalidateRoot: func() {
 			if c.mu.TryLock() {
 				w := c.widget
@@ -1557,6 +1576,9 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 
 	began := time.Now()
 	now := c.clock.Now()
+	// 先落帧时钟快照：本帧的布局钩子/paint 闭包/组件重建读到的都是同一个
+	// 时间（动画相位一致性；manual 时钟下确定可复现）。
+	c.frameNow.Store(int64(now))
 	var st frame.Stats
 	st.Index = c.index
 	st.Now = now
@@ -1570,17 +1592,20 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	if c.ov != nil && c.ov.Tick(time.Now()) > 0 {
 		c.requested.Store(true)
 	}
-	if c.animating.Load() && c.scene != nil {
+	if c.animLegacy.Load() && c.scene != nil {
+		// 粗粒度通道（显式 SetAnimating / 组件 claim）：整窗标脏+关缓存。
+		// MarkNeedsPaint 只递增根签名，独立子层（CustomPaint 图标等）的
+		// 缓存键不变会命中旧画面（实测加载图标帧在跑但像素不动）。
 		c.scene.MarkNeedsPaint()
-		// 动画期间禁用层缓存：MarkNeedsPaint 只递增根签名，独立子层
-		// （CustomPaint 图标等）的缓存键不变会命中旧画面（实测加载图标
-		// 帧在跑但像素不动）。动画窗的缓存收益本就很小。
 		if c.comp != nil {
 			c.comp.SetRasterCache(false)
 		}
 	} else if c.comp != nil {
 		c.comp.SetRasterCache(true)
 	}
+	// 逐帧动画回调（Ticker）：布局前执行、UI 线程内，回调自己标动画节点
+	// 的 paint 脏——伤区收敛到节点矩形，层缓存保留（重页动画 60Hz 的关键）。
+	c.runAnimTickers(now)
 	// 插入符闪烁：到点切换可见性并让脏区自然收敛到光标矩形。
 	c.updateCaretBlinkLocked(now)
 
@@ -2187,6 +2212,12 @@ func (c *Container) Run() error {
 	return nil
 }
 
+// tickerEntry 是一条逐帧动画回调（BuildContext.Ticker）。
+type tickerEntry struct {
+	fn  func(now time.Duration)
+	gen uint64
+}
+
 // renderRequest 是一次"主线程整帧渲染"请求（单 outstanding）。
 type renderRequest struct {
 	done       chan struct{}
@@ -2424,12 +2455,14 @@ func (c *Container) Close() {
 // SetAnimating 设置"本窗有活跃动画"标志：置位后帧泵按 60Hz 节拍标脏
 // 场景并续帧（动态组件驱动渲染）；清除后恢复严格按需渲染——有变化才出
 // 帧，静止零帧（C14）。多窗隔离：每个容器独立持有自己的标志。
+//
+// 粗粒度通道：活跃期间整窗标脏并关闭层缓存。逐帧动画请优先用
+// BuildContext.Ticker（只标动画节点自身脏，伤害区重画）。
 func (c *Container) SetAnimating(on bool) {
 	c.animExplicit.Store(on)
 	c.animMu.Lock()
-	claims := len(c.animClaims)
+	c.recomputeAnimatingLocked()
 	c.animMu.Unlock()
-	c.animating.Store(on || claims > 0)
 	if on {
 		c.armAnimFrame()
 	}
@@ -2451,11 +2484,43 @@ func (c *Container) SetAnimatingClaim(id any, on bool) {
 		delete(c.animClaims, id)
 	}
 	n := len(c.animClaims)
+	c.recomputeAnimatingLocked()
 	c.animMu.Unlock()
-	c.animating.Store(c.animExplicit.Load() || n > 0)
 	if on && n > 0 {
 		c.armAnimFrame()
 	}
+}
+
+// registerTicker 登记/注销逐帧动画回调（BuildContext.Ticker；见 ui.BuildContext）。
+func (c *Container) registerTicker(owner any, fn func(now time.Duration)) {
+	if owner == nil {
+		return
+	}
+	c.animMu.Lock()
+	if fn == nil {
+		delete(c.animTickers, owner)
+	} else {
+		if c.animTickers == nil {
+			c.animTickers = map[any]tickerEntry{}
+		}
+		c.animTickers[owner] = tickerEntry{fn: fn, gen: c.claimGen}
+	}
+	n := len(c.animTickers)
+	c.recomputeAnimatingLocked()
+	c.animMu.Unlock()
+	if fn != nil && n > 0 {
+		c.armAnimFrame()
+	}
+}
+
+// recomputeAnimatingLocked 由 animMu 持锁调用：合成本窗动画状态。
+//
+// animLegacy 只由显式动画与组件 claim 置位（整窗标脏+关缓存）；
+// ticker 只维持帧泵（animating），标脏交给逐帧回调自己。
+func (c *Container) recomputeAnimatingLocked() {
+	legacy := c.animExplicit.Load() || len(c.animClaims) > 0
+	c.animLegacy.Store(legacy)
+	c.animating.Store(legacy || len(c.animTickers) > 0)
 }
 
 // beginClaimGen 在根重建前调用：代自增，重建期重新声明的组件会盖上新一代。
@@ -2465,8 +2530,8 @@ func (c *Container) beginClaimGen() {
 	c.animMu.Unlock()
 }
 
-// pruneClaims 在根重建后调用：清掉没在本次重建续声明的旧代 claim
-// （组件被移除/转静态后自动释放，避免 60Hz 空转）。
+// pruneClaims 在根重建后调用：清掉没在本次重建续声明的旧代 claim 与
+// ticker（组件被移除/转静态后自动释放，避免 60Hz 空转）。
 func (c *Container) pruneClaims() {
 	c.animMu.Lock()
 	gen := c.claimGen
@@ -2475,9 +2540,33 @@ func (c *Container) pruneClaims() {
 			delete(c.animClaims, id)
 		}
 	}
-	n := len(c.animClaims)
+	for id, e := range c.animTickers {
+		if e.gen != gen {
+			delete(c.animTickers, id)
+		}
+	}
+	c.recomputeAnimatingLocked()
 	c.animMu.Unlock()
-	c.animating.Store(c.animExplicit.Load() || n > 0)
+}
+
+// runAnimTickers 执行本帧的逐帧动画回调（帧内、布局前、UI 线程）。
+//
+// 快照后锁外执行：回调可以再登记/注销（animMu）或标节点脏（场景变更在
+// 帧内本就由帧线程/主线程完成）。
+func (c *Container) runAnimTickers(now time.Duration) {
+	c.animMu.Lock()
+	if len(c.animTickers) == 0 {
+		c.animMu.Unlock()
+		return
+	}
+	fns := make([]func(time.Duration), 0, len(c.animTickers))
+	for _, e := range c.animTickers {
+		fns = append(fns, e.fn)
+	}
+	c.animMu.Unlock()
+	for _, fn := range fns {
+		fn(now)
+	}
 }
 
 // armAnimFrame 装下一拍（线程安全；供动画声明直接驱动帧泵）。
@@ -2489,3 +2578,47 @@ func (c *Container) armAnimFrame() {
 
 // Animating 返回动画活跃标志。
 func (c *Container) Animating() bool { return c.animating.Load() }
+
+// ReduceMotion 返回当前“减少动效”偏好。
+func (c *Container) ReduceMotion() bool { return c.reduceMotion.Load() }
+
+// SetReduceMotion 设置“减少动效”偏好并重建内容树。
+//
+// 语义等价 antd `theme.token.motion=false`：三档时长全部归零，状态变更与
+// 完成回调照走、无中间帧。用于运行期切换（系统设置变化/测试/演示）。
+func (c *Container) SetReduceMotion(on bool) {
+	if c.reduceMotion.Swap(on) == on {
+		return
+	}
+	c.mu.Lock()
+	w := c.widget
+	c.mu.Unlock()
+	if w != nil {
+		if r, ok := w.(interface{ SetDirtyOnly() }); ok {
+			r.SetDirtyOnly()
+		}
+	}
+	c.requestFrame()
+}
+
+// frameNowValue 返回最近一帧的时钟快照（BuildContext.FrameNow 数据源）。
+func (c *Container) frameNowValue() time.Duration {
+	return time.Duration(c.frameNow.Load())
+}
+
+// reduceMotionPref 解析“减少动效”初始偏好。
+//
+// 优先级：WG_REDUCE_MOTION 显式覆盖（1/0）→ 真实窗口读系统“显示动画”
+// 设置（SPI_GETCLIENTAREAANIMATION）→ headless 默认不减少（确定性门禁）。
+func reduceMotionPref(windowed bool) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("WG_REDUCE_MOTION"))) {
+	case "1", "true", "on", "yes":
+		return true
+	case "0", "false", "off", "no":
+		return false
+	}
+	if windowed {
+		return !host.ClientAreaAnimationEnabled()
+	}
+	return false
+}

@@ -8,10 +8,32 @@ import (
 
 // ── 动画 ────────────────────────────────────────────────────────────
 //
+// 语义锚点：antd 的动画基底是 CSS Transitions（本期以 antd 5.29.3 motion
+// token 为时长/曲线来源），因此 Controller 的行为按 CSS 过渡定义：
+//   - 中断/反向从**当前值**出发重定向，时长按**全时长**（不是剩余距离）；
+//   - 目标未变且正在动画 → no-op（重设相同值不重启过渡）；
+//   - 时长 0（含“减少动效”= antd `motion:false`）→ 同帧落终值并完成；
+//   - 曲线输出允许过冲（motionEaseOutBack 等），终帧严格钳到目标。
+//
 // 三条硬规则（§A4）：
 //   - 只由帧时钟驱动，组件**禁止**自开 time.Ticker/TTimer（C15）；
 //   - 相位来自**墙钟**差值，不是帧计数——否则掉帧时动画变慢；
 //   - 尊重"减少动效"：时长归零但状态变更照走。
+
+// animClockOrigin 是 ui.Now 在无帧宿主（裸 BuildContext/独立单测）下的时基。
+var animClockOrigin = time.Now()
+
+// Now 返回动画时钟读数（单调、绝对、可跨帧比较）。
+//
+// 优先取 BuildContext.FrameNow：容器每帧在布局前取一次快照，同一帧内的
+// 所有动画读到**同一时间**（Flutter frame timestamp 语义；manual 时钟下
+// 完全确定可复现）。无宿主时退回包级单调时基。
+func Now(ctx *BuildContext) time.Duration {
+	if ctx != nil && ctx.FrameNow != nil {
+		return ctx.FrameNow()
+	}
+	return time.Since(animClockOrigin)
+}
 
 // AnimStatus 是动画状态。
 type AnimStatus uint8
@@ -50,16 +72,15 @@ type Controller struct {
 	curve    theme.Curve
 	status   AnimStatus
 
-	// start 是本段动画的起始墙钟（毫秒）。
+	// start 是本段动画的起始帧时钟（毫秒）。
 	start  time.Duration
-	last   time.Duration
 	inited bool
 
 	// OnUpdate 在值变化时调用。
 	OnUpdate func(float32)
 }
 
-// NewController 创建控制器（初值 0，时长与曲线默认取主题中值）。
+// NewController 创建控制器（初值 0；curve 为 nil 时取主题默认 Easing）。
 func NewController(dur time.Duration, curve theme.Curve) *Controller {
 	if curve == nil {
 		curve = theme.Default().Motion.Easing
@@ -68,7 +89,13 @@ func NewController(dur time.Duration, curve theme.Curve) *Controller {
 }
 
 // SetDuration 设置时长（0 表示瞬间完成）。
-func (c *Controller) SetDuration(d time.Duration) *Controller { c.dur = d; return c }
+func (c *Controller) SetDuration(d time.Duration) *Controller {
+	if d < 0 {
+		d = 0
+	}
+	c.dur = d
+	return c
+}
 
 // SetCurve 设置曲线。
 func (c *Controller) SetCurve(curve theme.Curve) *Controller {
@@ -95,8 +122,14 @@ func (c *Controller) Forward(now time.Duration) { c.play(1, AnimForward, now) }
 // Reverse 反向播放（从当前值到 0）。
 func (c *Controller) Reverse(now time.Duration) { c.play(0, AnimReverse, now) }
 
-// To 播放到指定值。
+// To 播放到指定值（超界钳到 0..1）。
 func (c *Controller) To(target float32, now time.Duration) {
+	if target < 0 {
+		target = 0
+	}
+	if target > 1 {
+		target = 1
+	}
 	st := AnimForward
 	if target < c.value {
 		st = AnimReverse
@@ -104,19 +137,34 @@ func (c *Controller) To(target float32, now time.Duration) {
 	c.play(target, st, now)
 }
 
-// play 开始一段动画。
+// play 开始一段动画（CSS 过渡语义：中断从当前值、全时长重定向）。
+//
+// 起点不在此刻落定：记 pending，由**首次 Step 的帧采样**锚定（Flutter
+// Ticker 语义）。事件到首帧之间的调度延迟因此不会变成开场跳变。
 func (c *Controller) play(target float32, st AnimStatus, now time.Duration) {
-	c.from = c.value
-	c.to = target
+	if target < 0 {
+		target = 0
+	}
+	if target > 1 {
+		target = 1
+	}
+	// 重设相同目标不重启：否则每次 Forward 都按全时长重新计时，
+	// 连续调用会让动画越来越“慢”（CSS 属性值未变时不产生新过渡）。
+	if c.Animating() && target == c.to {
+		return
+	}
+	from := c.value
+	c.from, c.to = from, target
 	c.start = now
-	c.last = now
-	c.inited = true
-	if c.dur <= 0 || c.from == target {
+	c.inited = false
+	if c.dur <= 0 || from == target {
 		// 时长为 0（含"减少动效"）：直接落在终值，状态仍然完成——
 		// 只是没有中间帧，不能让依赖"动画结束"的逻辑永远等不到。
+		// 值未变则不回调（与 CSS 不产生过渡一致）。
 		c.value = target
 		c.status = AnimCompleted
-		if c.OnUpdate != nil {
+		c.inited = true
+		if from != target && c.OnUpdate != nil {
 			c.OnUpdate(c.value)
 		}
 		return
@@ -145,7 +193,7 @@ func (c *Controller) SetValue(v float32) {
 	}
 }
 
-// Step 推进到墙钟时刻 now（毫秒），返回是否仍在动。
+// Step 推进到帧时钟 now（同一帧内应使用同一快照，见 Now），返回是否仍在动。
 //
 // 用墙钟而不是"每帧加固定步长"：后者在掉帧时会变慢，在 120Hz 屏上会变快，
 // 同一个 200ms 动画在不同机器上不一致（这也是 C15 的内容）。
@@ -154,10 +202,9 @@ func (c *Controller) Step(now time.Duration) bool {
 		return false
 	}
 	if !c.inited {
-		c.start, c.last = now, now
+		c.start = now
 		c.inited = true
 	}
-	c.last = now
 	elapsed := now - c.start
 	var p float32
 	if c.dur <= 0 {
@@ -172,18 +219,20 @@ func (c *Controller) Step(now time.Duration) bool {
 		}
 	}
 	eased := c.curve(p)
+	old := c.value
 	c.value = c.from + (c.to-c.from)*eased
 	if p >= 1 {
+		// CSS 终态：落点严格等于目标（Back 曲线的过冲只存在于中间帧）。
 		c.value = c.to
 		c.status = AnimCompleted
 	}
-	if c.OnUpdate != nil {
+	if c.value != old && c.OnUpdate != nil {
 		c.OnUpdate(c.value)
 	}
 	return c.Animating()
 }
 
-// Tween 是区间插值。
+// Tween 是区间插值。Curve 可为 nil（线性）；Back 类曲线允许输出过冲。
 type Tween struct {
 	From, To float32
 	Curve    theme.Curve

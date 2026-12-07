@@ -60,33 +60,113 @@ func (b Band) String() string {
 	}
 }
 
-// Curve 是缓动曲线：输入 0..1，输出 0..1。
+// Curve 是缓动曲线：输入 0..1 的进度，输出按曲线定义（Back 类可过冲 0..1）。
 type Curve func(t float32) float32
 
-// 内置缓动。都做 0..1 钳制，调用方不必自己 clamp。
+// Linear 是线性曲线（输入钳制到 0..1）。
 func Linear(t float32) float32 { return clamp01(t) }
 
-// EaseOut 是二次缓出（减速），UI 里最常用的默认曲线。
-func EaseOut(t float32) float32 {
-	t = clamp01(t)
-	return 1 - (1-t)*(1-t)
-}
-
-// EaseIn 是二次缓入（加速），用于"消失"。
-func EaseIn(t float32) float32 {
-	t = clamp01(t)
-	return t * t
-}
-
-// EaseInOut 是三次缓入缓出，用于位移。
-func EaseInOut(t float32) float32 {
-	t = clamp01(t)
-	if t < 0.5 {
-		return 4 * t * t * t
+// CubicBezier 返回 CSS cubic-bezier(x1, y1, x2, y2) 的等价曲线。
+//
+// 语义与 CSS Easing Level 2 一致：x 控制点钳制到 [0,1]（时间轴必须单调），
+// y 不受限（motionEaseOutBack 等过冲曲线是特性）；输入 t 钳制到 [0,1]，
+// 输出不钳制。求值用 Newton-Raphson 定位时间参数、二分兜底，误差 <1e-5
+// ——远超 60Hz 逐帧动画的像素可辨阈值，且是 O(1)、零分配。
+func CubicBezier(x1, y1, x2, y2 float64) Curve {
+	x1 = clampF64(x1, 0, 1)
+	x2 = clampF64(x2, 0, 1)
+	// CSS：控制点落在对角线上时恒等（也是求解器的最稳退化情形）。
+	if x1 == y1 && x2 == y2 {
+		return Linear
 	}
-	u := -2*t + 2
-	return 1 - u*u*u/2
+	b := cssBezier{
+		cx: 3 * x1, cy: 3 * y1,
+		bx: 3*(x2-x1) - 3*x1, by: 3*(y2-y1) - 3*y1,
+	}
+	b.ax = 1 - b.cx - b.bx
+	b.ay = 1 - b.cy - b.by
+	return func(t float32) float32 {
+		if t <= 0 {
+			return 0
+		}
+		if t >= 1 {
+			return 1
+		}
+		return float32(b.sampleY(b.solveT(float64(t))))
+	}
 }
+
+// cssBezier 是三次贝塞尔在 t∈[0,1] 上的多项式系数。
+type cssBezier struct {
+	ax, bx, cx float64
+	ay, by, cy float64
+}
+
+func (b cssBezier) sampleX(t float64) float64 { return ((b.ax*t+b.bx)*t + b.cx) * t }
+func (b cssBezier) sampleY(t float64) float64 { return ((b.ay*t+b.by)*t + b.cy) * t }
+func (b cssBezier) derivX(t float64) float64  { return (3*b.ax*t+2*b.bx)*t + b.cx }
+
+// solveT 求 sampleX(t) == x 的时间参数。
+func (b cssBezier) solveT(x float64) float64 {
+	// Newton 从 t=x 起步（对常见缓动 3–4 次即收敛）。
+	t := x
+	for i := 0; i < 8; i++ {
+		dx := b.sampleX(t) - x
+		if dx > -1e-7 && dx < 1e-7 {
+			return t
+		}
+		d := b.derivX(t)
+		if d > -1e-6 && d < 1e-6 {
+			break
+		}
+		next := t - dx/d
+		if next < 0 || next > 1 {
+			break
+		}
+		t = next
+	}
+	// 二分兜底（x(t) 在 [0,1] 上单调不减）。
+	lo, hi := 0.0, 1.0
+	t = x
+	for i := 0; i < 40; i++ {
+		xt := b.sampleX(t)
+		if xt > x-1e-7 && xt < x+1e-7 {
+			break
+		}
+		if xt < x {
+			lo = t
+		} else {
+			hi = t
+		}
+		t = (lo + hi) / 2
+	}
+	return t
+}
+
+func clampF64(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+// antd 5.29.3 motionEase* 曲线（components/theme/themes/seed.ts 逐值）。
+var (
+	EaseOutCirc   Curve = CubicBezier(0.08, 0.82, 0.17, 1)
+	EaseInOutCirc Curve = CubicBezier(0.78, 0.14, 0.15, 0.86)
+	EaseOut       Curve = CubicBezier(0.215, 0.61, 0.355, 1)
+	EaseInOut     Curve = CubicBezier(0.645, 0.045, 0.355, 1)
+	EaseOutBack   Curve = CubicBezier(0.12, 0.4, 0.29, 1.46)
+	EaseInBack    Curve = CubicBezier(0.71, -0.46, 0.88, 0.6)
+	EaseInQuint   Curve = CubicBezier(0.755, 0.05, 0.855, 0.06)
+	EaseOutQuint  Curve = CubicBezier(0.23, 1, 0.32, 1)
+	// EaseIn 是旧名：antd 无 motionEaseIn token，取 quint 加速曲线作为
+	// “消失/退场加速”语义。
+	EaseIn Curve = EaseInQuint
+)
 
 func clamp01(t float32) float32 {
 	if t < 0 {
@@ -209,16 +289,28 @@ type FontTokens struct {
 
 // MotionTokens 是动效时长与曲线。
 //
-// 组件禁止硬编码 `200 * time.Millisecond`：时长必须来自这里，
-// 这样"减少动效"设置可以一次性把时长归零而不改组件。
+// 时长与曲线逐值对齐 antd 5.29.3（motionBase=0、motionUnit=0.1 →
+// 0.1/0.2/0.3s；曲线为 seed.ts 的 8 条 cubic-bezier）。组件禁止硬编码
+// `200 * time.Millisecond`：时长必须来自这里，这样"减少动效"设置可以
+// 一次性把时长归零而不改组件。
 type MotionTokens struct {
-	Fast      time.Duration // 120ms
-	Mid       time.Duration // 200ms
-	Slow      time.Duration // 320ms
-	Easing    Curve         // 默认缓动
-	EaseIn    Curve
-	EaseOut   Curve
-	EaseInOut Curve
+	Fast time.Duration // 100ms（antd motionDurationFast，小型元素）
+	Mid  time.Duration // 200ms（antd motionDurationMid，中型元素）
+	Slow time.Duration // 300ms（antd motionDurationSlow，大型面板）
+
+	// Easing 是引擎默认缓动（= EaseOut / motionEaseOut）。
+	Easing Curve
+	// antd motionEase* 全量曲线（命名与 token 一一对应）。
+	EaseOutCirc   Curve
+	EaseInOutCirc Curve
+	EaseOut       Curve
+	EaseInOut     Curve
+	EaseOutBack   Curve
+	EaseInBack    Curve
+	EaseInQuint   Curve
+	EaseOutQuint  Curve
+	// EaseIn 无官方 token：quint 加速曲线（退场/消失语义）。
+	EaseIn Curve
 }
 
 // ShadowSpec 是一层阴影（离屏模糊的参数）。
@@ -266,13 +358,19 @@ func defaultZ() ZTokens {
 
 func defaultMotion() MotionTokens {
 	return MotionTokens{
-		Fast:      120 * time.Millisecond,
-		Mid:       200 * time.Millisecond,
-		Slow:      320 * time.Millisecond,
-		Easing:    EaseOut,
-		EaseIn:    EaseIn,
-		EaseOut:   EaseOut,
-		EaseInOut: EaseInOut,
+		Fast:          100 * time.Millisecond,
+		Mid:           200 * time.Millisecond,
+		Slow:          300 * time.Millisecond,
+		Easing:        EaseOut,
+		EaseOutCirc:   EaseOutCirc,
+		EaseInOutCirc: EaseInOutCirc,
+		EaseOut:       EaseOut,
+		EaseInOut:     EaseInOut,
+		EaseOutBack:   EaseOutBack,
+		EaseInBack:    EaseInBack,
+		EaseInQuint:   EaseInQuint,
+		EaseOutQuint:  EaseOutQuint,
+		EaseIn:        EaseIn,
 	}
 }
 

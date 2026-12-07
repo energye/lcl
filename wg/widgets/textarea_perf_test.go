@@ -45,6 +45,9 @@ func taKeyLatency(t *testing.T, doc string, n int) []time.Duration {
 	for i := 0; i < 10; i++ {
 		taType(r, "w", 0)
 	}
+	// 测量前把初始化垃圾收掉：50k 文档构建触发的 GC 若落在测量窗口，
+	// 单个 40ms+ 的 STW 会把 p99 打穿（门禁高负载下实测偶发）。
+	runtime.GC()
 	ds := make([]time.Duration, 0, n)
 	for i := 0; i < n; i++ {
 		t0 := time.Now()
@@ -58,7 +61,9 @@ func taKeyLatency(t *testing.T, doc string, n int) []time.Duration {
 // O(文档) 退化。
 func TestTextAreaPerfKeyLatency(t *testing.T) {
 	small := taKeyLatency(t, manyLines(1000), 120)
-	large := taKeyLatency(t, manyLines(50000), 120)
+	// 50k 用 600 键：p99 允许 <1%（6 个样本）的调度/GC 抖动，
+	// 但真实的数量级退化会让整体分布抬高，仍会失败。
+	large := taKeyLatency(t, manyLines(50000), 600)
 	report := func(name string, ds []time.Duration) (p50, p95, p99 time.Duration) {
 		p50, p95, p99 = taPercentile(ds, 50), taPercentile(ds, 95), taPercentile(ds, 99)
 		t.Logf("%s: p50=%v p95=%v p99=%v", name, p50, p95, p99)

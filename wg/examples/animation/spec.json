@@ -1,36 +1,324 @@
 {
   "id": "animation",
   "structure": {
-    "apiRows": 6,
+    "apiRows": 10,
     "sections": [
-      "Controller 进度条",
-      "Implicit / Tween / 样式解析"
+      "Motion Token 时长与曲线",
+      "Controller 中断与反向",
+      "Implicit / Tween",
+      "ReduceMotion 语义"
     ]
   },
   "sections": [
     {
-      "name": "动画演示",
+      "name": "Motion Token 时长与曲线",
       "cases": [
         {
-          "name": "播放按钮存在",
+          "name": "三档时长循环持续在动",
           "target": {
-            "label": "button",
-            "text": "点击播放动画"
+            "label": "motion-duration-bars"
           },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "button",
+                  "text": "循环播放"
+                },
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            }
+          ],
           "then": [
             {
               "kind": "exists",
               "target": {
-                "label": "button",
-                "text": "点击播放动画"
+                "label": "motion-duration-bars"
+              }
+            },
+            {
+              "kind": "template",
+              "template": "animate",
+              "tol": 80,
+              "minRatio": 0.1
+            }
+          ]
+        },
+        {
+          "name": "停止循环保留终态",
+          "target": {
+            "label": "button",
+            "text": "停止"
+          },
+          "when": [
+            {
+              "click": {
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "motion-duration-bars"
               }
             },
             {
               "kind": "exists",
               "target": {
-                "label": "button",
-                "text": "从头播放"
+                "label": "motion-curve-board"
               }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Controller 中断与反向",
+      "cases": [
+        {
+          "name": "正向中途反向仍在动",
+          "target": {
+            "label": "interrupt-bar"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "button",
+                  "text": "正向 3s"
+                },
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            },
+            {
+              "wait": 200
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "button",
+                  "text": "反向 3s"
+                },
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "template",
+              "template": "animate",
+              "tol": 100,
+              "minRatio": 0.1
+            }
+          ]
+        },
+        {
+          "name": "反向落终态为 0",
+          "target": {
+            "label": "button",
+            "text": "反向 3s"
+          },
+          "when": [
+            {
+              "click": {
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            },
+            {
+              "wait": 2600
+            }
+          ],
+          "then": [
+            {
+              "kind": "color",
+              "target": {
+                "label": "interrupt-bar"
+              },
+              "frac": [
+                0.02,
+                0.25,
+                0.12,
+                0.5
+              ],
+              "expect": "#D2D7E1",
+              "tol": 12
+            }
+          ]
+        },
+        {
+          "name": "到 30% 位置",
+          "target": {
+            "label": "button",
+            "text": "到 30%"
+          },
+          "when": [
+            {
+              "click": {
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            },
+            {
+              "wait": 2600
+            }
+          ],
+          "then": [
+            {
+              "kind": "color",
+              "target": {
+                "label": "interrupt-bar"
+              },
+              "frac": [
+                0.05,
+                0.25,
+                0.1,
+                0.5
+              ],
+              "expect": "#4682DC",
+              "tol": 12
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "interrupt-bar"
+              },
+              "frac": [
+                0.7,
+                0.25,
+                0.15,
+                0.5
+              ],
+              "expect": "#D2D7E1",
+              "tol": 12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Implicit / Tween",
+      "cases": [
+        {
+          "name": "Tween 中点与隐式目标文案",
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "label",
+                "text": "Tween(0.5)=122.7"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "label",
+                "text": "Implicit.Target=1.0"
+              }
+            }
+          ]
+        },
+        {
+          "name": "切换目标回 0",
+          "target": {
+            "label": "button",
+            "text": "切换目标"
+          },
+          "when": [
+            {
+              "click": {
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            },
+            {
+              "wait": 500
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "label",
+                "text": "Implicit.Target=0.0"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ReduceMotion 语义",
+      "cases": [
+        {
+          "name": "偏好文案可见",
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "label",
+                "text": "ReduceMotion="
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "label",
+                "text": "ctx.Motion(Slow)="
+              }
+            }
+          ]
+        },
+        {
+          "name": "播放后落满格（状态变更照走）",
+          "target": {
+            "label": "button",
+            "text": "播放 Slow"
+          },
+          "when": [
+            {
+              "click": {
+                "frac": [
+                  0.5,
+                  0.5
+                ]
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "color",
+              "target": {
+                "label": "reduce-bar"
+              },
+              "frac": [
+                0.7,
+                0.1,
+                0.25,
+                0.8
+              ],
+              "expect": "#4682DC",
+              "tol": 12
             }
           ]
         }

@@ -46,12 +46,50 @@ type Backend struct {
 	// textOps 记录本次绘制遇到的文字指令数（由文字通道执行，不计 degraded）。
 	textOps int
 
-	// mask 是路径裁剪蒙版（nil 表示无路径裁剪）；maskW 是行宽。
-	// 矩形裁剪走 scissor，不进这里——只有 OpClipPath 才会建蒙版。
-	mask  []uint8
-	maskW int
+	// mask 是当前裁剪蒙版（nil 表示无圆角/路径裁剪），只覆盖裁剪包围盒
+	// （盒式寻址：像素 (x,y) 命中 pix[(y-y0)*w+(x-x0)]）。矩形裁剪走
+	// scissor，不进这里——OpClipRRect/OpClipPath 才会建蒙版。
+	mask *clipMask
 	// maskStack 保存 Save/Restore 之间的蒙版（nil 也要能压栈）。
-	maskStack [][]uint8
+	maskStack []*clipMask
+	// maskTmp 是蒙版光栅化的暂存缓冲（按尺寸复用，避免逐帧分配）。
+	maskTmp *raster.Backing
+	// maskFill 是蒙版光栅化的扫描线填充器（复用，避免逐裁分配）。
+	maskFill filler
+	// maskPath 是圆角矩形裁剪的路径暂存（Reset 复用）。
+	maskPath render.Path
+	// maskCache 按（设备圆角矩形, scissor）缓存裁剪蒙版：静态布局下
+	// 逐帧动画的同一药丸复用同一蒙版（100 实例场景的关键）。
+	maskCache      map[maskKey]*clipMask
+	maskCacheBytes int
+}
+
+// maskKey 是圆角裁剪蒙版的缓存键（设备空间）。
+type maskKey struct {
+	rect   geom.Rect
+	clip   geom.Rect
+	radius float32
+}
+
+const maskCacheMax = 128
+
+// clipMask 是裁剪覆盖率蒙版（0..255），只覆盖包围盒 [x,x+w)×[y,y+h)。
+type clipMask struct {
+	pix  []uint8
+	x, y int
+	w, h int
+}
+
+// coverage 取像素覆盖率；盒外视为 0（裁掉了）。
+func (m *clipMask) coverage(x, y int) uint32 {
+	if m == nil {
+		return 255
+	}
+	fx, fy := x-m.x, y-m.y
+	if fx < 0 || fy < 0 || fx >= m.w || fy >= m.h {
+		return 0
+	}
+	return uint32(m.pix[fy*m.w+fx])
 }
 
 // New 创建软件后端。
@@ -63,6 +101,7 @@ func New(opts Options) *Backend {
 	b := &Backend{aa: !opts.DisableAA, tol: tol}
 	b.fill = *newFiller()
 	b.fill.aa = b.aa
+	b.maskFill = *newFiller()
 	return b
 }
 
@@ -108,6 +147,9 @@ func (b *Backend) Draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Re
 	if cur.IsEmpty() {
 		cur = dst.Bounds()
 	}
+	// 上帧不平衡的 Save 不能把蒙版漏到本帧。
+	b.mask = nil
+	b.maskStack = b.maskStack[:0]
 
 	for _, cmd := range dl.Commands() {
 		total.Ops++
@@ -129,12 +171,27 @@ func (b *Backend) Draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Re
 
 		case render.OpClipRect:
 			cur = cur.Intersect(cmd.Rect)
+		case render.OpClipRRect:
+			// 包围盒先收 scissor，圆角轮廓按覆盖率精确裁（盒式蒙版，
+			// 按（矩形, scissor）缓存——逐帧动的同一药丸只建一次）。
+			cur = cur.Intersect(cmd.Rect)
+			if cur.IsEmpty() {
+				// 空 scissor：本帧什么都画不出。绝不能走缓存（空盒蒙版
+				// 若以"含矩形"的规范键落下，之后的正常帧会命中它把填充
+				// 整块裁掉——滚动/局部脏帧后动画"消失"的根因）。
+				b.mask = &clipMask{}
+				break
+			}
+			b.mask = b.rrectMask(cmd.Rect, cmd.Radius, cur)
 		case render.OpClipPath:
 			// 包围盒先收 scissor（省掉大量无用像素），再叠一层精确路径蒙版。
 			cur = cur.Intersect(cmd.Rect)
+			if cur.IsEmpty() {
+				b.mask = &clipMask{}
+				break
+			}
 			if p := dl.Path(cmd.Path); p != nil {
-				b.mask = b.buildPathMask(p, cmd.Matrix, dst.W(), dst.H(), cur)
-				b.maskW = dst.W()
+				b.mask = b.buildPathMask(p, cmd.Matrix, cur)
 			}
 
 		case render.OpFillRect:
@@ -189,7 +246,7 @@ func (b *Backend) fillPath(dst *raster.Backing, path *render.Path, m geom.Matrix
 
 	b.fill.reset()
 	b.fill.aa = b.aa && paint.AntiAlias
-	b.fill.mask, b.fill.maskW = b.mask, b.maskW
+	b.fill.mask = b.mask
 	for _, pl := range polys {
 		b.fill.addPolyline(b.transform(pl.Pts, m))
 	}
@@ -219,7 +276,7 @@ func (b *Backend) strokePath(dst *raster.Backing, path *render.Path, m geom.Matr
 
 	b.fill.reset()
 	b.fill.aa = b.aa && paint.AntiAlias
-	b.fill.mask, b.fill.maskW = b.mask, b.maskW
+	b.fill.mask = b.mask
 	for i := 0; i < b.outline.count(); i++ {
 		b.fill.addPolyline(b.transform(b.outline.poly(i), m))
 	}
@@ -264,10 +321,19 @@ func (b *Backend) fillRect(dst *raster.Backing, r geom.Rect, m geom.Matrix, pain
 		return raster.Stats{Ops: 1}
 	}
 
-	// 有路径蒙版时不能走"批量铺内接块"的快速路径：逐像素覆盖率要乘蒙版。
+	// 有蒙版时不能走"批量铺内接块"的快速路径（覆盖率要逐像素乘蒙版），
+	// 但纯色矩形仍可用定点快路径（内接像素 = 蒙版覆盖率，直接存/混）。
 	if b.mask != nil {
-		p := render.NewPath().AddRect(r)
-		return b.fillPath(dst, p, m, paint, clip)
+		if paint.Shader != nil {
+			// 渐变 + 蒙版：r 已是设备坐标，fillPath 会再应用 m，先映射回局部。
+			local := r
+			if inv, ok := m.Invert(); ok {
+				local = inv.MapRect(r)
+			}
+			p := render.NewPath().AddRect(local)
+			return b.fillPath(dst, p, m, paint, clip)
+		}
+		return b.fillRectMasked(dst, r, paint)
 	}
 
 	var st raster.Stats
@@ -354,6 +420,88 @@ func (b *Backend) fillRect(dst *raster.Backing, r geom.Rect, m geom.Matrix, pain
 	for y := iy0; y < iy1; y++ {
 		coverRow(dst, r, y, x0, ix0, base, opaque, shader, inv, &st)
 		coverRow(dst, r, y, ix1, x1, base, opaque, shader, inv, &st)
+	}
+	return st
+}
+
+// fillRectMasked 画"纯色矩形 ∩ 裁剪蒙版"（蒙版激活时的 FillRect 快路径）。
+//
+// 内接像素覆盖率恒为 1，只需乘蒙版；边带按解析覆盖率再乘蒙版。源色
+// 不透明且蒙版满覆盖时直接存像素（进度条主体走这条），避免逐像素混合。
+func (b *Backend) fillRectMasked(dst *raster.Backing, r geom.Rect, paint *render.Paint) raster.Stats {
+	m := b.mask
+	if m == nil {
+		return raster.Stats{}
+	}
+	r = r.Intersect(geom.RectXYWH(float32(m.x), float32(m.y), float32(m.w), float32(m.h)))
+	if r.IsEmpty() {
+		return raster.Stats{}
+	}
+	x0 := clampInt(int(floorf(r.Min.X)), 0, dst.W())
+	x1 := clampInt(int(ceilf(r.Max.X)), 0, dst.W())
+	y0 := clampInt(int(floorf(r.Min.Y)), 0, dst.H())
+	y1 := clampInt(int(ceilf(r.Max.Y)), 0, dst.H())
+	if x0 >= x1 || y0 >= y1 {
+		return raster.Stats{}
+	}
+	base := paint.Color.PremulBGRA()
+	opaque := paint.IsOpaque()
+	sr0 := (base >> 16) & 0xFF
+	sg0 := (base >> 8) & 0xFF
+	sb0 := base & 0xFF
+	sa0 := base >> 24
+	fullAxis := !b.aa || !paint.AntiAlias
+	ix0, ix1, iy0, iy1 := x0, x1, y0, y1
+	if !fullAxis {
+		ix0 = clampInt(int(ceilf(r.Min.X)), x0, x1)
+		ix1 = clampInt(int(floorf(r.Max.X)), x0, x1)
+		iy0 = clampInt(int(ceilf(r.Min.Y)), y0, y1)
+		iy1 = clampInt(int(floorf(r.Max.Y)), y0, y1)
+	}
+	var st raster.Stats
+	for y := y0; y < y1; y++ {
+		row := dst.Row(y)
+		rowFull := fullAxis || (y >= iy0 && y < iy1)
+		cy := float32(1)
+		if !rowFull {
+			cy = coverageAxis(float32(y), r.Min.Y, r.Max.Y)
+			if cy <= 0 {
+				continue
+			}
+		}
+		for x := x0; x < x1; x++ {
+			a := uint32(m.coverage(x, y))
+			if a == 0 {
+				continue
+			}
+			if !rowFull {
+				a = uint32(cy*float32(a) + 0.5)
+				if a == 0 {
+					continue
+				}
+			}
+			if !fullAxis && (x < ix0 || x >= ix1) {
+				cx := coverageAxis(float32(x), r.Min.X, r.Max.X)
+				if cx <= 0 {
+					continue
+				}
+				a = uint32(cx*float32(a) + 0.5)
+				if a == 0 {
+					continue
+				}
+			}
+			if a == 255 {
+				if opaque {
+					row[x] = base
+				} else {
+					row[x] = blendPremul(row[x], sr0, sg0, sb0, sa0)
+				}
+			} else {
+				row[x] = blendPremul(row[x], sr0*a/255, sg0*a/255, sb0*a/255, sa0*a/255)
+			}
+			st.Pixels++
+		}
+		st.Spans++
 	}
 	return st
 }

@@ -53,10 +53,9 @@ type filler struct {
 	stats  raster.Stats
 	pixTol float32
 
-	// mask 是路径裁剪蒙版（nil 表示无）；maskW 是它的行宽。
-	// 只在有 OpClipPath 的指令流里非 nil，热路径用一次判空挡住。
-	mask  []uint8
-	maskW int
+	// mask 是裁剪蒙版（nil 表示无圆角/路径裁剪），盒式寻址；
+	// 热路径用一次判空挡住。
+	mask *clipMask
 
 	// rowFullOne：相干行里唯一跨度是否满覆盖 [0,w)（整行实心快路径判定用）。
 	rowFullOne bool
@@ -67,16 +66,12 @@ func newFiller() *filler {
 	return &filler{wmul: 1, aa: true}
 }
 
-// maskCoverage 取蒙版覆盖率；越界视为 0（裁掉了）。
-func maskCoverage(m []uint8, w, x, y int) uint32 {
-	if w <= 0 {
-		return 0
+// maskCoverage 取蒙版覆盖率；盒外视为 0（裁掉了）。
+func maskCoverage(m *clipMask, x, y int) uint32 {
+	if m == nil {
+		return 255
 	}
-	i := y*w + x
-	if i < 0 || i >= len(m) {
-		return 0
-	}
-	return uint32(m[i])
+	return m.coverage(x, y)
 }
 
 func (f *filler) reset() {
@@ -373,7 +368,7 @@ func (f *filler) fill(dst *raster.Backing, clip geom.Rect, rule render.FillRule,
 			px := x0 + i
 			// 路径裁剪：覆盖率再乘蒙版（矩形裁剪不会走到这里，mask 为 nil）。
 			if f.mask != nil {
-				ma := maskCoverage(f.mask, f.maskW, px, y)
+				ma := maskCoverage(f.mask, px, y)
 				if ma == 0 {
 					continue
 				}

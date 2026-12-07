@@ -158,6 +158,7 @@ func TestStyleOfCombines(t *testing.T) {
 func TestControllerWallClock(t *testing.T) {
 	c := NewController(100*time.Millisecond, func(p float32) float32 { return p }) // 线性
 	c.Forward(0)
+	c.Step(0) // 首帧锚定起点（Ticker 语义，progress 0）
 	if !c.Step(50 * time.Millisecond) {
 		t.Fatal("半程应仍在动")
 	}
@@ -170,6 +171,24 @@ func TestControllerWallClock(t *testing.T) {
 	}
 	if c.Value() != 1 || c.Status() != AnimCompleted {
 		t.Fatalf("终值 = %v 状态 = %v", c.Value(), c.Status())
+	}
+}
+
+// TestControllerStartAnchorsOnFirstTick 起点由首个 Step 的帧采样锚定：
+// 事件到首帧之间的调度延迟不产生开场跳变（Flutter Ticker 语义）。
+func TestControllerStartAnchorsOnFirstTick(t *testing.T) {
+	c := NewController(100*time.Millisecond, func(p float32) float32 { return p })
+	c.Forward(500 * time.Millisecond) // 事件时刻（例如上一帧快照）
+	if c.Value() != 0 {
+		t.Fatalf("起播即改变值：%v", c.Value())
+	}
+	c.Step(600 * time.Millisecond) // 首帧：锚定 600ms，progress 0
+	if c.Value() != 0 {
+		t.Fatalf("首帧值 = %v，应 0（起点锚定）", c.Value())
+	}
+	c.Step(650 * time.Millisecond) // 半程
+	if v := c.Value(); v < 0.49 || v > 0.51 {
+		t.Fatalf("半程 = %v", v)
 	}
 }
 
@@ -190,6 +209,7 @@ func TestControllerReverse(t *testing.T) {
 	c := NewController(100*time.Millisecond, nil)
 	c.SetValue(1)
 	c.Reverse(0)
+	c.Step(0)
 	c.Step(100 * time.Millisecond)
 	if c.Value() != 0 {
 		t.Fatalf("反向终值 = %v", c.Value())
@@ -200,6 +220,7 @@ func TestControllerCurveApplied(t *testing.T) {
 	ease := func(p float32) float32 { return p * p } // 慢进
 	c := NewController(100*time.Millisecond, ease)
 	c.Forward(0)
+	c.Step(0)
 	c.Step(50 * time.Millisecond)
 	if v := c.Value(); v < 0.24 || v > 0.26 {
 		t.Fatalf("曲线后值 = %v（线性会是 0.5）", v)
@@ -222,6 +243,7 @@ func TestTweenAt(t *testing.T) {
 func TestImplicitDoesNotRestartOnSameTarget(t *testing.T) {
 	im := NewImplicit(100*time.Millisecond, nil, 0)
 	im.To(1, 0)
+	im.Step(0)
 	im.Step(50 * time.Millisecond)
 	mid := im.Value()
 	im.To(1, 50*time.Millisecond) // 目标没变：不该重启
@@ -234,6 +256,135 @@ func TestImplicitDoesNotRestartOnSameTarget(t *testing.T) {
 	im.Step(100 * time.Millisecond)
 	if im.Value() != 1 {
 		t.Fatalf("终值 = %v", im.Value())
+	}
+}
+
+// ── CSS 过渡语义补充（antd 动画基底）────────────────────────────────
+
+// TestControllerSameTargetNoRestart：动画中重设相同目标不重启（否则每次
+// Forward 都按全时长重新计时，动画被拉长）。
+func TestControllerSameTargetNoRestart(t *testing.T) {
+	c := NewController(100*time.Millisecond, theme.Linear)
+	c.Forward(0)
+	c.Step(0)
+	c.Step(60 * time.Millisecond)
+	v := c.Value()
+	c.Forward(60 * time.Millisecond) // 同目标：no-op
+	if c.Status() != AnimForward || c.Value() != v {
+		t.Fatalf("同目标重设改变了状态：%v/%v，应保持 %v", c.Status(), c.Value(), v)
+	}
+	c.Step(100 * time.Millisecond) // 仍按原始起点计满 100ms
+	if c.Value() != 1 || c.Status() != AnimCompleted {
+		t.Fatalf("终态 = %v/%v，应 1/completed", c.Value(), c.Status())
+	}
+}
+
+// TestControllerRetargetFromCurrent：中断/反向从当前值出发，按全时长
+// 重定向（CSS transition 语义，不是剩余时长）。
+func TestControllerRetargetFromCurrent(t *testing.T) {
+	c := NewController(100*time.Millisecond, theme.Linear)
+	c.Forward(0)
+	c.Step(0)
+	c.Step(40 * time.Millisecond) // 0 → 0.4
+	c.To(0, 40*time.Millisecond)  // 反向：0.4 → 0，全时长 100ms
+	if c.Status() != AnimReverse {
+		t.Fatalf("状态 = %v，应 reverse", c.Status())
+	}
+	c.Step(40 * time.Millisecond) // 反向首帧锚定起点（值保持 0.4）
+	if v := c.Value(); v < 0.39 || v > 0.41 {
+		t.Fatalf("反向首帧值 = %v，应 0.4（起点锚定）", v)
+	}
+	c.Step(90 * time.Millisecond) // 反向 50ms / 100ms → 0.4 * 0.5
+	if v := c.Value(); v < 0.19 || v > 0.21 {
+		t.Fatalf("反向中点值 = %v，应 ≈0.2（从当前值全时长）", v)
+	}
+	c.Step(140 * time.Millisecond)
+	if c.Value() != 0 {
+		t.Fatalf("反向终值 = %v，应 0", c.Value())
+	}
+}
+
+// TestControllerNoUpdateWhenUnchanged：值不变不重复回调（CSS 无过渡不发
+// transitionend；调用方依赖 OnUpdate 的计数不能被空播放污染）。
+func TestControllerNoUpdateWhenUnchanged(t *testing.T) {
+	c := NewController(100*time.Millisecond, theme.Linear)
+	n := 0
+	c.OnUpdate = func(float32) { n++ }
+	c.Forward(0) // 起播不立刻回调（首个值由 Step 产出）
+	if n != 0 {
+		t.Fatalf("起播回调 %d 次，应 0", n)
+	}
+	c.Step(0) // 首帧锚定，值未变
+	if n != 0 {
+		t.Fatalf("首帧值未变仍回调，累计 %d 次", n)
+	}
+	c.Step(100 * time.Millisecond) // 完成回调一次
+	if n != 1 {
+		t.Fatalf("完成回调 %d 次，应 1", n)
+	}
+	c.Forward(100 * time.Millisecond) // 已在 1：目标=当前值
+	if n != 1 {
+		t.Fatalf("值未变仍回调，累计 %d 次", n)
+	}
+	c.SetDuration(0)
+	c.Forward(200 * time.Millisecond)
+	if n != 1 || c.Status() != AnimCompleted {
+		t.Fatalf("零时长同值播放：回调 %d 状态 %v", n, c.Status())
+	}
+}
+
+// TestControllerOvershootSnapsToTarget：Back 曲线中间帧允许过冲，终帧
+// 必须严格落在目标（CSS 终态）。
+func TestControllerOvershootSnapsToTarget(t *testing.T) {
+	c := NewController(100*time.Millisecond, theme.EaseOutBack)
+	c.Forward(0)
+	c.Step(0)
+	c.Step(50 * time.Millisecond)
+	if c.Value() <= 1.0 {
+		t.Fatalf("EaseOutBack 中点值 = %v，应过冲 >1", c.Value())
+	}
+	c.Step(100 * time.Millisecond)
+	if c.Value() != 1 || c.Status() != AnimCompleted {
+		t.Fatalf("终态 = %v/%v，应严格 1/completed", c.Value(), c.Status())
+	}
+}
+
+// TestImplicitReduceMotion：ReduceMotion 归零 → To 同帧落目标并完成。
+func TestImplicitReduceMotion(t *testing.T) {
+	im := NewImplicit(0, theme.EaseOut, 0)
+	im.To(1, 0)
+	if im.Value() != 1 {
+		t.Fatalf("值 = %v，应直落 1", im.Value())
+	}
+	if im.Controller().Status() != AnimCompleted {
+		t.Fatalf("状态 = %v，应 completed", im.Controller().Status())
+	}
+	if im.Step(0) {
+		t.Fatal("零时长不应继续动画")
+	}
+}
+
+// TestTweenCurveOvershoot：Tween 透传曲线过冲（Back 曲线是特性）。
+func TestTweenCurveOvershoot(t *testing.T) {
+	tw := Tween{From: 0, To: 10, Curve: theme.EaseOutBack}
+	if got := tw.At(0.5); got <= 10 {
+		t.Fatalf("Tween.At(0.5) = %v，EaseOutBack 应过冲 >10", got)
+	}
+	if tw.At(1) != 10 {
+		t.Fatalf("Tween.At(1) = %v，应 10", tw.At(1))
+	}
+}
+
+// TestNowFallback：无帧宿主的 Now 单调；有 FrameNow 时严格取快照。
+func TestNowFallback(t *testing.T) {
+	a := Now(nil)
+	b := Now(nil)
+	if b < a {
+		t.Fatalf("Now 回退不单调：%v → %v", a, b)
+	}
+	ctx := &BuildContext{FrameNow: func() time.Duration { return 42 * time.Second }}
+	if got := Now(ctx); got != 42*time.Second {
+		t.Fatalf("Now(ctx) = %v，应取 FrameNow 快照", got)
 	}
 }
 

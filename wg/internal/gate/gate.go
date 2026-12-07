@@ -138,6 +138,46 @@ func Run(ctx context.Context, root, tree string, opts Options) (*Report, error) 
 		report.Steps = append(report.Steps, runSteps(ctx, root, logDir, opts.Stdout, opts.Stderr, diagSteps(diagBin), opts.DefaultTimeout)...)
 	}
 
+	// §6A 探针在真窗审计**之前**跑：110 窗审计会打开大量窗口并产生
+	// 成批 I/O（截图/报告落盘），之后立刻测性能会被系统后台扫描/调度
+	// 抖动打穿 P95（实测 TextArea/Alert 探针偶发 1.5–4× 超时）。性能
+	// 数字应当在相对安静的阶段采集；审计的职责不变，顺序调整不影响
+	// 报告语义（allPass 与 audits 计数与顺序无关）。
+	if cfgErr != nil {
+		report.Steps = append(report.Steps, Step{ID: "probes:config", Status: StatusFail, Detail: cfgErr.Error()})
+	} else {
+		probeFiles, err := ChangedFilesForProbes(root, tree)
+		if err != nil {
+			probeFiles = files
+		}
+		missing := MissingProbeCoverage(cfg, probeFiles)
+		for _, file := range missing {
+			report.Steps = append(report.Steps, Step{
+				ID:     "probe-coverage:" + file,
+				Status: StatusFail,
+				Detail: "改动路径需要 §6A 性能探针，但 gate.probes.json 未覆盖",
+			})
+		}
+		if len(cfg.Probes) == 0 {
+			detail := "没有注册性能探针，且本次没有性能相关改动"
+			if len(missing) > 0 {
+				detail = "存在未注册性能探针的改动"
+			}
+			status := StatusPass
+			if len(missing) > 0 {
+				status = StatusFail
+			}
+			report.Steps = append(report.Steps, Step{ID: "probes", Status: status, Detail: detail})
+		} else {
+			for _, probe := range cfg.Probes {
+				step := runStep(ctx, root, logDir, opts.Stdout, opts.Stderr, StepSpec{
+					ID: "probe:" + probe.ID, Args: probe.Command, Timeout: probe.Timeout,
+				}, opts.DefaultTimeout)
+				report.Steps = append(report.Steps, step)
+			}
+		}
+	}
+
 	binDir := filepath.Join(tempDir, "examples")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		return nil, err
@@ -159,40 +199,6 @@ func Run(ctx context.Context, root, tree string, opts Options) (*Report, error) 
 				report.Audits.TimedOut++
 			default:
 				report.Audits.Failed++
-			}
-		}
-	}
-
-	if cfgErr != nil {
-		report.Steps = append(report.Steps, Step{ID: "probes:config", Status: StatusFail, Detail: cfgErr.Error()})
-	} else {
-		probeFiles, err := ChangedFilesForProbes(root, tree)
-		if err != nil {
-			probeFiles = files
-		}
-		missing := MissingProbeCoverage(cfg, probeFiles)
-		for _, file := range missing {
-			report.Steps = append(report.Steps, Step{
-				ID: "probe-coverage:" + file, Status: StatusFail,
-				Detail: "改动路径需要 §6A 性能探针，但 gate.probes.json 未覆盖",
-			})
-		}
-		if len(cfg.Probes) == 0 {
-			detail := "没有注册性能探针，且本次没有性能相关改动"
-			if len(missing) > 0 {
-				detail = "存在未注册性能探针的改动"
-			}
-			status := StatusPass
-			if len(missing) > 0 {
-				status = StatusFail
-			}
-			report.Steps = append(report.Steps, Step{ID: "probes", Status: status, Detail: detail})
-		} else {
-			for _, probe := range cfg.Probes {
-				step := runStep(ctx, root, logDir, opts.Stdout, opts.Stderr, StepSpec{
-					ID: "probe:" + probe.ID, Args: probe.Command, Timeout: probe.Timeout,
-				}, opts.DefaultTimeout)
-				report.Steps = append(report.Steps, step)
 			}
 		}
 	}

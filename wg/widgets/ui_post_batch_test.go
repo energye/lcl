@@ -164,24 +164,42 @@ func TestTypographyCopiedResetPostsToUI(t *testing.T) {
 	}
 }
 
-// TestTabsAnimEndPostsToUI 指示条动画结束落终态只投递。
-func TestTabsAnimEndPostsToUI(t *testing.T) {
-	r, ch := postChanRig()
+// TestTabsAnimEndsOnTicker 指示条动画由帧时钟判定结束：越过时长的那一帧
+// 关闭动画标志、注销 Ticker 并重建落终态（无墙钟定时器）。
+func TestTabsAnimEndsOnTicker(t *testing.T) {
+	r := newControlRig()
+	var tick func(time.Duration)
+	r.ctx.Ticker = func(owner any, fn func(time.Duration)) {
+		if fn == nil {
+			tick = nil
+			return
+		}
+		tick = fn
+	}
+	r.ctx.FrameNow = func() time.Duration { return 0 }
 	tabs := NewTabs(
 		Tab{Key: "a", Label: "AAAA"},
 		Tab{Key: "b", Label: "BB"},
 	)
-	r.mount(tabs)
+	tabs.prevActive = 0
+	tabs.Active = 1
 	tabs.animating = true
-	tabs.animDur = time.Millisecond
-	tabs.Build(r.ctx) // 构建期按 animating 安排"落终态"定时器
-	fn := waitPost(t, ch)
-	if !tabs.animating {
-		t.Fatal("落终态在定时器线程直接执行（竞态根因）")
+	tabs.animPending = true
+	tabs.animDur = 100 * time.Millisecond
+	r.mount(tabs) // Build 登记 Ticker；首帧锚定 animStart=0
+	if tick == nil {
+		t.Fatal("动画期应登记 Ticker")
 	}
-	fn()
+	tick(50 * time.Millisecond)
+	if !tabs.animating {
+		t.Fatal("中途不应结束")
+	}
+	tick(100 * time.Millisecond)
 	if tabs.animating {
-		t.Fatal("投递回调执行后应关闭动画标志")
+		t.Fatal("越过时长应结束")
+	}
+	if tick != nil {
+		t.Fatal("结束应注销 Ticker")
 	}
 }
 

@@ -59,15 +59,15 @@ type Tabs struct {
 	prevActive int
 	lastActive int
 
-	// 指示条切换动画（antd motionDurationMid 0.2s——line 型指示条在页签间
-	// 平滑滑动）。动画期用 CustomPaint 覆盖层按**墙钟**插值绘制（Spin 同款）：
+	// 指示条切换动画（antd ink-bar：motionDurationSlow 0.3s + CSS 默认
+	// ease——官方 transition 未指定 timing-function）。动画期用 CustomPaint
+	// 覆盖层按**帧时钟**插值绘制（Spin 同款）：
 	// SetAnimating 驱动 60Hz 重录、零重建、零每帧定时器、与帧泵天然同步。
 	animating bool
-	animStart time.Time     // 动画墙钟起点
+	animStart time.Duration // 帧时钟起点（首个动画帧锚定，Ticker 语义）
 	animDur   time.Duration // 动画时长（ReduceMotion 为 0）
-	// animTimer 是"落终态"一次性定时器：只投递，标志/标脏在 UI 线程执行
-	//（定时器 goroutine 直接 MarkDirty 会与帧线程并发）。
-	animTimer *time.Timer
+	// animPending 表示起点待首个动画帧锚定（事件到首帧的延迟不产生跳变）。
+	animPending bool
 	// indicator 静止态定位 Box（spec 断言其终态几何）。
 	indicator *scene.Node
 	indY      float32 // 指示条 y（bar 高-2）
@@ -141,11 +141,14 @@ func (t *Tabs) Build(ctx *ui.BuildContext) *scene.Node {
 		geomTo := t.barGeometry(t.Active, gap, m)
 		barW := t.barTotalWidth(gap, m)
 		t.indY = m.Height - 2
-		// 动画进行中：用**全条宽 CustomPaint 覆盖层**按墙钟插值绘制滑动指示条
-		// （Spin 同款：SetAnimating 驱动 60Hz 重录、闭包读墙钟算相位，零重建、
-		// 零额外定时器、与帧泵天然同步——消除此前 AfterFunc 自排程与帧泵错拍
-		// 造成的卡顿）。静止时用定位 Box 落终态（spec 断言其几何）。
+		// 动画进行中：用**全条宽 CustomPaint 覆盖层**按帧时钟插值绘制滑动
+		// 指示条。Ticker 逐帧回调只标覆盖层自身脏（伤害区=指示条矩形、
+		// 层缓存保留），结束按帧时钟判定并重建落终态（零每帧定时器）。
 		if t.animating {
+			if t.animPending {
+				t.animStart = ui.Now(ctx) // 首个动画帧锚定起点
+				t.animPending = false
+			}
 			from := t.barGeometry(t.prevActive, gap, m)
 			to := geomTo
 			start := t.animStart
@@ -154,14 +157,14 @@ func (t *Tabs) Build(ctx *ui.BuildContext) *scene.Node {
 			anim := scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
 				v := float32(1)
 				if dur > 0 {
-					v = float32(time.Since(start)) / float32(dur)
+					v = float32(ui.Now(ctx)-start) / float32(dur)
 					if v < 0 {
 						v = 0
 					}
 					if v > 1 {
 						v = 1
 					}
-					v = theme.EaseOut(v)
+					v = tabsInkEase(v)
 				}
 				x := ui.Lerp(from.x, to.x, v)
 				w := ui.Lerp(from.w, to.w, v)
@@ -172,17 +175,22 @@ func (t *Tabs) Build(ctx *ui.BuildContext) *scene.Node {
 			anim.SetHit(scene.HitSpec{Label: "tabs-indicator-anim"})
 			bar = scene.Stack(bar, anim)
 			bar.SetHit(scene.HitSpec{Label: "tabs-bar"})
-			// 单个"落终态"定时器（仅 1 次，不是每帧）：动画结束关动画标志、
-			// 释放 60Hz 动画声明、重建把 Box 指示条放到终态。
-			// 必须在回调里显式 SetAnimating(false)：否则声明残留会让帧泵
-			// 永久 60Hz 空转（点击 tabs 后 CPU 占用 14% 的根因）。
-			uiTimer(ctx, &t.animTimer, dur+8*time.Millisecond, func() {
-				t.animating = false
-				if ctx.SetAnimating != nil {
-					ctx.SetAnimating(t, false)
-				}
-				t.MarkDirty()
-			})
+			if ctx.Ticker != nil {
+				overlay := anim
+				ctx.Ticker(t, func(now time.Duration) {
+					if !t.animating {
+						return
+					}
+					if now-t.animStart >= dur {
+						// 帧时钟判定结束：释放回调并重建（Box 指示条落终态）。
+						t.animating = false
+						ctx.Ticker(t, nil)
+						t.MarkDirty()
+						return
+					}
+					overlay.MarkNeedsPaint()
+				})
+			}
 		} else {
 			ind := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Primary)}).SetSize2(geomTo.w, 2)
 			ind.SetPositionKeepSize(true)
@@ -198,12 +206,6 @@ func (t *Tabs) Build(ctx *ui.BuildContext) *scene.Node {
 		col.Add(c)
 	}
 	t.node = col
-	// 按当前动画状态**同步**声明（true 时驱动 60Hz 重录、false 时释放）。
-	// 必须无条件调用：只在 animating=true 时声明、结束时不释放，会让帧泵
-	// 永久 60Hz 空转（点击 tabs 后 CPU 14% 的根因）。
-	if ctx.SetAnimating != nil {
-		ctx.SetAnimating(t, t.animating)
-	}
 	return col
 }
 
@@ -220,8 +222,8 @@ func (t *Tabs) barTotalWidth(gap float32, m ui.Metrics) float32 {
 }
 
 // startIndicatorAnim 启动指示条切换动画（Active 已改后调用）。
-// 记录墙钟起点与时长：Build 里用 CustomPaint 覆盖层按墙钟插值绘制，
-// SetAnimating 驱动 60Hz 重录（零重建、零每帧定时器、与帧泵同步）。
+// 只置标志与时长；起点由首个动画帧锚定（Ticker 语义），Build 里登记
+// Ticker 逐帧标覆盖层脏并在帧时钟越过时长时落终态。
 func (t *Tabs) startIndicatorAnim(ctx *ui.BuildContext) {
 	if ctx == nil {
 		return
@@ -229,8 +231,8 @@ func (t *Tabs) startIndicatorAnim(ctx *ui.BuildContext) {
 	t.prevActive = t.lastActive
 	t.lastActive = t.Active
 	t.animating = true
-	t.animStart = time.Now()
-	t.animDur = ctx.Motion(200 * time.Millisecond) // ReduceMotion 归零直落
+	t.animPending = true
+	t.animDur = ctx.Motion(ctx.ThemeOr().Motion.Slow) // 官方 0.3s；ReduceMotion 归零直落
 	if t.animDur <= 0 {
 		t.animating = false // 减少动效：直接落终态
 	}
@@ -238,6 +240,11 @@ func (t *Tabs) startIndicatorAnim(ctx *ui.BuildContext) {
 		ctx.Scheduler.RequestFrame()
 	}
 }
+
+// tabsInkEase 是 antd ink-bar 过渡的曲线：官方
+// `transition: width/left/right 0.3s`（未指定 timing-function）→ CSS
+// 默认 ease = cubic-bezier(0.25, 0.1, 0.25, 1)。
+var tabsInkEase = theme.CubicBezier(0.25, 0.1, 0.25, 1)
 
 // tabHeader 是单个页签（内部组件，不导出）。
 type tabHeader struct {

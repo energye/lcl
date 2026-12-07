@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "id": "animation-antd-parity",
+  "title": "动画能力 antd 语义对齐（Motion token / Controller / ReduceMotion）",
+  "component": "animation",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "Motion token 与 antd 5.29.3 同值：Fast/Mid/Slow=100/200/300ms，8 条官方 cubic-bezier 逐值等价（浏览器 WAAPI 真值校验）；motion:false ≡ 时长归零",
+    "Controller/Implicit/Tween 采用 CSS 过渡语义：中断从当前值按全时长重定向、同目标 no-op、零时长同帧完成并回调、输出允许 overshoot、终帧钳到目标",
+    "帧驱动：单一帧时钟快照（BuildContext.FrameNow/ui.Now）、墙钟相位、续帧有界、结束即停（无 60Hz 空转）",
+    "ReduceMotion：系统显示动画关闭（SPI_GETCLIENTAREAANIMATION）→MediaQuery.ReduceMotion→ctx.Motion=0，状态变更与回调照走；WG_REDUCE_MOTION 覆盖",
+    "animation 示例窗升级为 token/曲线/中断/ReduceMotion 能力演示并更新 spec；§6A 100 实例动画帧 P95 达阈值",
+    "文档同步：对齐卡 + antd-parity/coverage + 04 §A4；Alert/Tabs 等消费端改用官方时长/曲线"
+  ],
+  "specs": [
+    "wg/examples/animation/spec.json"
+  ],
+  "probes": [
+    "animation-frame-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/animation-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-a9fe21a1754b5d05cce50a2b5155b7633f8f3c1b.json",
+    "verifiedTree": "405ab0ffd406aa483ea4cb1f892683b946fd3654"
+  },
+  "createdAt": "2026-12-07T10:17:51.5898892+08:00",
+  "updatedAt": "2026-12-07T18:24:16.6281735+08:00",
+  "closedAt": "2026-12-07T18:24:16.6276697+08:00"
+}

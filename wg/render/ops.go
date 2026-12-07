@@ -32,6 +32,8 @@ const (
 	OpConcat
 	// OpClipRect 与当前裁剪求交（矩形裁剪可精确执行）。
 	OpClipRect
+	// OpClipRRect 与当前裁剪求交（圆角矩形；精确覆盖率，轴对齐等比缩放）。
+	OpClipRRect
 	// OpClipPath 按路径裁剪（M1 降级为包围盒裁剪并计数）。
 	OpClipPath
 	// OpFillRect 轴对齐矩形填充快速路径。
@@ -57,6 +59,8 @@ func (o Op) String() string {
 		return "concat"
 	case OpClipRect:
 		return "clip-rect"
+	case OpClipRRect:
+		return "clip-rrect"
 	case OpClipPath:
 		return "clip-path"
 	case OpFillRect:

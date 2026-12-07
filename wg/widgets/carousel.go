@@ -18,9 +18,6 @@ import (
 	"github.com/energye/lcl/wg/ui"
 )
 
-// carouselAnimBase 是淡入动画的墙钟起点（Controller.Step 用绝对时间）。
-var carouselAnimBase = time.Now()
-
 // Carousel 走马灯。
 type Carousel struct {
 	controlBase
@@ -39,8 +36,8 @@ type Carousel struct {
 	cur      int
 	dots     []*scene.Node
 	autoplay *time.Timer
-	fadeTm   *time.Timer        // 淡入续帧定时器
-	showCtx  *ui.BuildContext   // 最近 Build ctx（程序化 Next/Prev、定时器投递用）
+	fadeTm   *time.Timer      // 淡入续帧定时器
+	showCtx  *ui.BuildContext // 最近 Build ctx（程序化 Next/Prev、定时器投递用）
 	// fade 动画（切页时新页透明度 0→1 插值）。
 	fadeAnim *ui.Controller
 	fadeNode *scene.Node
@@ -223,10 +220,10 @@ func (c *Carousel) startFade(ctx *ui.BuildContext) {
 	if c.fadeAnim == nil {
 		c.fadeAnim = ui.NewController(0, theme.EaseOut)
 	}
-	c.fadeAnim.SetDuration(ctx.Motion(300 * time.Millisecond))
+	c.fadeAnim.SetDuration(ctx.Motion(ctx.ThemeOr().Motion.Slow))
 	c.fadeAnim.SetValue(0)
 	c.fading = true
-	c.fadeAnim.Forward(time.Since(carouselAnimBase))
+	c.fadeAnim.Forward(ui.Now(ctx))
 	if ctx.Scheduler != nil {
 		ctx.Scheduler.RequestFrame()
 	}
@@ -238,7 +235,7 @@ func (c *Carousel) driveFade() {
 	if c.fadeAnim == nil {
 		return
 	}
-	if c.fadeAnim.Step(time.Since(carouselAnimBase)) {
+	if c.fadeAnim.Step(ui.Now(c.showCtx)) {
 		uiTimer(c.showCtx, &c.fadeTm, 16*time.Millisecond, func() {
 			if c.fading {
 				c.MarkDirty()

@@ -274,7 +274,7 @@ func TestAnchorClickScrollAnimation(t *testing.T) {
 		t.Fatal("动画期必须声明帧泵")
 	}
 	// 墙钟推进到中点（不 sleep）：位移应严格处于两端之间，高亮保持 #c。
-	a.animStart = time.Now().Add(-225 * time.Millisecond)
+	a.animStart = a.now() - 225*time.Millisecond
 	frame(t, c)
 	if sc.Offset <= 0 || sc.Offset >= 400 {
 		t.Fatalf("动画中点 offset=%v，应在 (0,400)", sc.Offset)
@@ -283,7 +283,7 @@ func TestAnchorClickScrollAnimation(t *testing.T) {
 		t.Fatalf("动画期高亮被中间滚动翻转：%q", a.ActiveHref())
 	}
 	// 越过时长：落终值、释放动画声明、只回调一次（#c）。
-	a.animStart = time.Now().Add(-time.Second)
+	a.animStart = a.now() - time.Second
 	frame(t, c)
 	if sc.Offset != 400 {
 		t.Fatalf("动画终点 offset=%v，应 400", sc.Offset)
@@ -324,7 +324,8 @@ func TestAnchorClickSameNoChangeButScrolls(t *testing.T) {
 	scrollTo(t, c, sc, 100) // #a 仍在阈值内（top=-100+? 区块顶 0 → -100）
 	base := n
 	a.activate("#a")
-	a.animStart = time.Now().Add(-time.Second)
+	a.animPending = false // 跳过首帧锚定，直接注入推进后的起点
+	a.animStart = a.now() - time.Second
 	frame(t, c)
 	if sc.Offset != 0 {
 		t.Fatalf("同项点击应滚回区块顶 0，实际 %v", sc.Offset)
@@ -499,7 +500,7 @@ func TestAnchorHorizontalGeometry(t *testing.T) {
 	}
 	// 点击 Part 2 → ink 平移到第二项。
 	a.activate("#b")
-	a.animStart = time.Now().Add(-time.Second)
+	a.animStart = a.now() - time.Second
 	frame(t, c)
 	ink = a.ink.BoundsInRoot()
 	title = a.titles[1].node.BoundsInRoot()

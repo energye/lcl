@@ -274,5 +274,11 @@
     "component": "Anchor",
     "state": "CLOSED",
     "updatedAt": "2026-12-07T09:01:37.8691376+08:00"
+  },
+  {
+    "taskId": "animation-antd-parity",
+    "component": "animation",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-07T18:24:16.6327647+08:00"
   }
 ]

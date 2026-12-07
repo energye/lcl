@@ -63,7 +63,7 @@ func main() {
 		ID: "tabs", Title: "Tabs 标签页", Group: doc.GroupControl,
 		What: []string{
 			"标签页：点击标签切换内容区，当前实现会重建内容子树",
-			"line 线型指示条为 bar 层单一元素（antd 真实形态）：切换时在页签间平滑滑动（motionDurationMid 0.2s EaseOut，ReduceMotion 归零直落）",
+			"line 线型指示条为 bar 层单一元素（antd 真实形态）：切换时在页签间平滑滑动（motionDurationSlow 0.3s + CSS 默认 ease，ReduceMotion 归零直落）",
 			"card 卡片型：灰底描边方块页签、选中白底+顶部主色线（antd type=card）",
 			"closable 可关闭：页签右侧 × 热区点击触发 OnEdit(remove)",
 		},
