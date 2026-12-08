@@ -27,7 +27,19 @@ var (
 	disabledRow []*widgets.Button
 	ghostRow    []*widgets.Button
 	iconRow     []*widgets.Button
+
+	// 官方 chinese-space / loading 对象 / danger+disabled 形态。
+	cnTight      *widgets.Button
+	cnSpaced     *widgets.Button
+	cnText       *widgets.Button
+	loadingCust  *widgets.Button
+	loadingDelay *widgets.Button
+	loadingCN    *widgets.Button
+	dangerDisRow []*widgets.Button
 )
+
+// boolPtr 取地址（AutoInsertSpace 是 antd undefined 语义：nil=默认 true）。
+func boolPtr(v bool) *bool { return &v }
 
 // btn 构造一个展示按钮（样式通过 fn 就地设置）。
 func btn(text string, fn func(*widgets.Button)) *widgets.Button {
@@ -100,6 +112,40 @@ func init() {
 			b.Icon, b.IconPosition = widgets.NewIcon("download"), widgets.IconEnd
 		}),
 		btn("", func(b *widgets.Button) { b.Icon = widgets.NewIcon("plus") }),
+		// 官方 icon-position demo：circle 文本钮（padding 0、minWidth=控件高）。
+		btn("A", func(b *widgets.Button) { b.Shape = widgets.ShapeCircle }),
+	}
+
+	// 官方 chinese-space：autoInsertSpace 关/开；text 变体不插空格。
+	cnTight = btn("确定", func(b *widgets.Button) {
+		b.Type, b.AutoInsertSpace = widgets.TypePrimary, boolPtr(false)
+	})
+	cnSpaced = btn("确定", func(b *widgets.Button) { b.Type = widgets.TypePrimary })
+	cnText = btn("确定", func(b *widgets.Button) { b.Type = widgets.TypeText })
+
+	// 官方 loading 对象形态：loading={{icon}} / loading={{delay}}。
+	loadingCust = btn("同步", func(b *widgets.Button) {
+		b.Type, b.Loading = widgets.TypePrimary, true
+		b.LoadingIcon = &widgets.Icon{Name: "redo", Spin: true}
+	})
+	loadingDelay = btn("延迟加载", func(b *widgets.Button) {
+		b.Type, b.Loading, b.LoadingDelay = widgets.TypePrimary, true, time.Second
+	})
+	loadingCN = btn("确定", func(b *widgets.Button) {
+		b.Type, b.Loading = widgets.TypePrimary, true
+	})
+
+	// danger+disabled：禁用优先（官方 :disabled 覆盖 color=danger）。
+	dangerDisRow = []*widgets.Button{
+		btn("危险禁用主", func(b *widgets.Button) {
+			b.Type, b.Danger, b.Disabled = widgets.TypePrimary, true, true
+		}),
+		btn("危险禁用虚线", func(b *widgets.Button) {
+			b.Type, b.Danger, b.Disabled = widgets.TypeDashed, true, true
+		}),
+		btn("危险禁用文字", func(b *widgets.Button) {
+			b.Type, b.Danger, b.Disabled = widgets.TypeText, true, true
+		}),
 	}
 }
 
@@ -108,10 +154,11 @@ func main() {
 		ID: "button", Title: "Button 按钮", Group: doc.GroupControl,
 		What: []string{
 			"触发一个即时操作的按钮；点击走 GestureDetector → Tap → OnClick",
-			"type 对齐 antd：primary / default / dashed / text / link 五种",
-			"danger 危险语义（实心/描边/文字三套配色）、loading 加载态（旋转指示并忽略点击）、block 占满、shape 圆形/胶囊",
-			"视觉对齐：hover 转主色、禁用专色不降透明度、paddingInline 15（small 7）、控件高 24/32/40",
-			"未实现：href 跳转、ghost 修饰符（如实标注）",
+			"type 对齐 antd 5.29.3：primary / default / dashed / text / link 五种；default/primary/danger 带官方 2px 实心底边投影",
+			"danger 危险语义全套交互态（描边 hover 边框 colorErrorBorderHover、text hover/active 底色、禁用优先）、loading 旋转指示（可 delay/自定义图标）、block 占满、shape 圆形/胶囊",
+			"两字中文 autoInsertSpace 自动插入空格（官方实测）、icon 颜色随状态、paddingInline 15（small 7）、控件高 24/32/40、large 圆角 8",
+			"点击反馈：antd Wave 6px 光晕（text/link 除外；主题 NoWave 可关，等价 ConfigProvider wave.disabled）",
+			"未实现（如实标注）：href 跳转、color×variant、Button.Group、hover 过渡、焦点环",
 		},
 		Demos: []doc.Demo{
 			{Title: "五种 type", Note: "primary / default / dashed / text / link", Build: func(ctx *ui.BuildContext) ui.Widget {
@@ -134,9 +181,9 @@ func main() {
 				row.Add(loading.Build(ctx))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
-			{Title: "图标 / 形状 / 尺寸 / block", Note: "icon 前置；circle 圆形；round 胶囊；small/large；block 占满", Build: func(ctx *ui.BuildContext) ui.Widget {
+			{Title: "图标 / 形状 / 尺寸 / block", Note: "icon 前置；circle 圆形；round 胶囊；small/large 垂直居中；block 占满父宽", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
-				row := scene.Flex(scene.Horizontal, 10)
+				row := scene.Flex(scene.Horizontal, 10).SetCrossAlign(scene.CrossCenter)
 				for _, b := range shapeRow {
 					row.Add(b.Build(ctx))
 				}
@@ -171,14 +218,38 @@ func main() {
 				}
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
+			{Title: "两字中文自动空格", Note: "autoInsertSpace 默认在两字间插入一个空格（官方实测 string 子节点无 letter-spacing）；可关闭；text 变体不插", Build: func(ctx *ui.BuildContext) ui.Widget {
+				row := scene.Flex(scene.Horizontal, 10)
+				row.Add(cnTight.Build(ctx))
+				row.Add(cnSpaced.Build(ctx))
+				row.Add(cnText.Build(ctx))
+				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
+			}},
+			{Title: "加载延迟与自定义图标", Note: "loading 对象形态：自定义图标 loading.icon / 延迟 1s loading.delay；加载中两字中文仍插空格", Build: func(ctx *ui.BuildContext) ui.Widget {
+				row := scene.Flex(scene.Horizontal, 10)
+				row.Add(loadingCust.Build(ctx))
+				row.Add(loadingDelay.Build(ctx))
+				row.Add(loadingCN.Build(ctx))
+				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
+			}},
+			{Title: "危险禁用", Note: "danger+disabled：禁用优先，全形态走禁用专色（官方 :disabled 覆盖 color=danger）", Build: func(ctx *ui.BuildContext) ui.Widget {
+				row := scene.Flex(scene.Horizontal, 10)
+				for _, b := range dangerDisRow {
+					row.Add(b.Build(ctx))
+				}
+				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
+			}},
 		},
 		API: []doc.APIRow{
 			{Name: "Type", Type: "widgets.ButtonType", Default: "TypeDefault", Desc: "primary/default/dashed/text/link（antd Button.type）"},
 			{Name: "Text", Type: "string", Desc: "按钮文字，改后需 MarkDirty"},
 			{Name: "Size", Type: "ui.Size", Default: "SizeMedium(32px)", Desc: "Small 24 / Medium 32 / Large 40 控件高度"},
 			{Name: "Shape", Type: "widgets.ButtonShape", Default: "ShapeDefault", Desc: "default/circle/round"},
-			{Name: "Danger", Type: "bool", Default: "false", Desc: "危险语义：实心=Error 实底，描边/文字=Error 前景"},
-			{Name: "Loading", Type: "bool", Default: "false", Desc: "加载中：旋转指示、忽略点击"},
+			{Name: "Danger", Type: "bool", Default: "false", Desc: "危险语义：实心=Error 实底，描边/文字=Error 前景（禁用优先于 danger）"},
+			{Name: "Loading", Type: "bool", Default: "false", Desc: "加载中：旋转指示（opacity 0.65）、忽略点击"},
+			{Name: "LoadingDelay", Type: "time.Duration", Default: "0", Desc: "延迟显示旋转指示（antd loading.delay）；延迟窗内点击仍有效"},
+			{Name: "LoadingIcon", Type: "*widgets.Icon", Desc: "自定义 loading 图标（antd loading.icon），颜色随前景"},
+			{Name: "AutoInsertSpace", Type: "*bool", Default: "nil(=true)", Desc: "两字中文自动插入空格（antd autoInsertSpace）；text/link/带图标不插"},
 			{Name: "Block", Type: "bool", Default: "false", Desc: "宽度占满父级交叉轴"},
 			{Name: "Icon", Type: "*widgets.Icon", Desc: "前置图标（Loading 时被旋转指示替代）"},
 			{Name: "Disabled", Type: "bool", Default: "false", Desc: "禁用态（antd disabled 专色）"},

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "button-antd-parity",
+  "title": "Button antd 对齐（现有实现收口）",
+  "component": "Widgets",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "现有 API 对齐 antd 5.29.3：两字中文=插1空格+autoInsertSpace；三类 2px 投影；danger 全交互态（hover bd #FFA39E、text 底 #FFF2F0/#FFCCC7、active fg 保持 hover 色）；disabled 优先且底 #F5F5F5；圆钮 padding0/minWidth=控件高；全类型 1px 边框盒；large 圆角 8；图标 currentColor 随态；loading 对象形态（delay/icon）与 default 光标"
+  ],
+  "specs": [
+    "wg/examples/button/spec.json"
+  ],
+  "probes": [
+    "button-perf-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/button-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-fb55bbc25ba0956ece8ae774769d151caf039919.json",
+    "verifiedTree": "7e6e8fcc69caae192cc9ffc0cdbe78e3de80f457"
+  },
+  "createdAt": "2026-12-08T14:30:00+08:00",
+  "updatedAt": "2026-12-08T21:13:35.7607831+08:00",
+  "closedAt": "2026-12-08T21:13:35.7607831+08:00"
+}

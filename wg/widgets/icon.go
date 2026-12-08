@@ -476,7 +476,10 @@ func (ic *Icon) Build(ctx *ui.BuildContext) *scene.Node {
 			return
 		}
 		k := sz.W / 24
-		m := geom.Scale(k, k).Concat(geom.Translate(1, 1))
+		// 图标路径按 24×24 视口设计、几何居中；只做等比缩放。曾误加
+		// Translate(1,1)（在缩放前生效 = +0.58px@14px 偏移，icon-only
+		// 按钮上肉眼可辨"+"偏右下），2026-12-08 复验移除。
+		m := geom.Scale(k, k)
 		if ic.Spin {
 			// Spin：相位在**录制时**按墙钟计算——纯 Build 时固定相位在静止窗
 			// 缓存下会永远静止（--audit 实测"加载图标不旋转"）。

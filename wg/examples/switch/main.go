@@ -33,6 +33,7 @@ func main() {
 		What: []string{
 			"两态开关：轨道+滑块全 scene 图元绘制；M8 对齐 antd——checkedChildren/unCheckedChildren 文案、loading 态、small 尺寸",
 			"文案显示在滑块对侧（OnPrimary 色）；loading 时显示旋转指示并忽略点击",
+			"点击波纹（antd Wave；loading 中点击仍有波纹）",
 		},
 		Demos: []doc.Demo{
 			{Title: "基本 / 尺寸", Note: "默认 44×22（antd trackMinWidth/trackHeight）；Small 28×16", Build: func(ctx *ui.BuildContext) ui.Widget {

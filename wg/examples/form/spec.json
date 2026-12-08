@@ -518,7 +518,7 @@
           "name": "空表单提交提示填写姓名",
           "target": {
             "label": "button",
-            "text": "提交"
+            "text": "提 交"
           },
           "when": [
             {

@@ -168,6 +168,19 @@
               "template": "disabled-no-op"
             }
           ]
+        },
+        {
+          "name": "点击出现 Wave 光晕（轨道下缘外环带）",
+          "target": {
+            "label": "switch",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "template",
+              "template": "wave-ripple"
+            }
+          ]
         }
       ]
     },

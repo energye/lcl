@@ -298,5 +298,11 @@
     "component": "Breadcrumb",
     "state": "CLOSED",
     "updatedAt": "2026-12-08T13:48:43.6441445+08:00"
+  },
+  {
+    "taskId": "button-antd-parity",
+    "component": "Widgets",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-08T21:13:35.770837+08:00"
   }
 ]

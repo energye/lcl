@@ -278,7 +278,7 @@ func (n *Node) placeStackLike() {
 		if ch.positioned {
 			continue // placeChildren 末尾统一处理
 		}
-		s := ch.Layout(LooseConstraints(inner))
+		s := ch.Layout(fillWidthCons(ch, LooseConstraints(inner), inner))
 		s = addMargin(ch, s)
 		p := n.align.AlignChild(inner.W, inner.H, s.W, s.H)
 		ch.offset = geom.Pt(ox+p.X+ch.margin.Left, oy+p.Y+ch.margin.Top)
@@ -438,6 +438,15 @@ func (n *Node) childConstraints(inner geom.Size, flex bool, share float32) Const
 	return NewConstraints(0, inner.W, 0, Inf)
 }
 
+// fillWidthCons 落实子项的 fillWidth（CSS width:100%）：容器内宽有界时
+// 把子项宽度钉到内容宽；无界保持原约束（百分比在不定宽包含块中按 auto）。
+func fillWidthCons(ch *Node, c Constraints, inner geom.Size) Constraints {
+	if ch.fillWidth && inner.W > 0 && inner.W < Inf {
+		c.MinW, c.MaxW = inner.W, inner.W
+	}
+	return c
+}
+
 // placeFlex 按最终尺寸分配主轴空间并定位。
 func (n *Node) placeFlex() {
 	if n.wrap {
@@ -462,7 +471,7 @@ func (n *Node) placeFlex() {
 			totalFlex += ch.flex
 			continue
 		}
-		s := ch.Layout(n.childConstraints(inner, false, 0))
+		s := ch.Layout(fillWidthCons(ch, n.childConstraints(inner, false, 0), inner))
 		used += mainOf(n.axis, addMargin(ch, s))
 	}
 	if visible > 1 {
@@ -611,8 +620,9 @@ func (n *Node) placeWrap() {
 		if !ch.visible {
 			continue
 		}
-		// 自然尺寸测量（同 desiredWrap：max-content 语义）。
-		s := ch.Layout(Unbounded())
+		// 自然尺寸测量（同 desiredWrap：max-content 语义）；fillWidth 子项
+		// 钉到内容宽（独占整行，CSS width:100%）。
+		s := ch.Layout(fillWidthCons(ch, Unbounded(), inner))
 		s = addMargin(ch, s)
 		m, cr := mainOf(n.axis, s), crossOf(n.axis, s)
 		need := m

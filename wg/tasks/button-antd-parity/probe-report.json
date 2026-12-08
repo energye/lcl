@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "button-antd-parity",
+  "treeHash": "7e6e8fcc69caae192cc9ffc0cdbe78e3de80f457",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "button-perf-100",
+      "status": "PASS",
+      "durationMs": 21585,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\button-antd-parity\\logs\\7e6e8fcc69caae192cc9ffc0cdbe78e3de80f457\\probe_button-perf-100.log"
+    }
+  ]
+}

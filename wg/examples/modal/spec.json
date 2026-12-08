@@ -46,7 +46,7 @@
               "click": {
                 "target": {
                   "label": "button", 
-                  "text": "确定"
+                  "text": "确 定"
                 }
               }
             }, 
@@ -79,7 +79,7 @@
               "click": {
                 "target": {
                   "label": "button", 
-                  "text": "取消"
+                  "text": "取 消"
                 }
               }
             }, 
@@ -275,7 +275,7 @@
           "name": "警告：图标圆底为 Warning 且单「知道了」按钮", 
           "target": {
             "label": "button", 
-            "text": "警告"
+            "text": "警 告"
           }, 
           "then": [
             {
@@ -321,7 +321,7 @@
           "name": "警告：点「知道了」关闭", 
           "target": {
             "label": "button", 
-            "text": "警告"
+            "text": "警 告"
           }, 
           "then": [
             {
@@ -353,7 +353,7 @@
           "name": "错误：图标圆底为 Danger 且单「知道了」按钮", 
           "target": {
             "label": "button", 
-            "text": "错误"
+            "text": "错 误"
           }, 
           "then": [
             {
@@ -399,7 +399,7 @@
           "name": "错误：点「知道了」关闭", 
           "target": {
             "label": "button", 
-            "text": "错误"
+            "text": "错 误"
           }, 
           "then": [
             {
@@ -443,28 +443,28 @@
               "kind": "exists", 
               "target": {
                 "label": "button", 
-                "text": "提交"
+                "text": "提 交"
               }
             }, 
             {
               "kind": "exists", 
               "target": {
                 "label": "button", 
-                "text": "帮助"
+                "text": "帮 助"
               }
             }, 
             {
               "kind": "absent", 
               "target": {
                 "label": "button", 
-                "text": "确定"
+                "text": "确 定"
               }
             }, 
             {
               "kind": "absent", 
               "target": {
                 "label": "button", 
-                "text": "取消"
+                "text": "取 消"
               }
             }
           ], 
@@ -501,7 +501,7 @@
               "click": {
                 "target": {
                   "label": "button", 
-                  "text": "提交"
+                  "text": "提 交"
                 }
               }
             }, 
@@ -526,14 +526,14 @@
               "kind": "absent", 
               "target": {
                 "label": "button", 
-                "text": "确定"
+                "text": "确 定"
               }
             }, 
             {
               "kind": "absent", 
               "target": {
                 "label": "button", 
-                "text": "提交"
+                "text": "提 交"
               }
             }
           ], 
@@ -573,14 +573,14 @@
               "kind": "absent",
               "target": {
                 "label": "button",
-                "text": "确定"
+                "text": "确 定"
               }
             },
             {
               "kind": "absent",
               "target": {
                 "label": "button",
-                "text": "取消"
+                "text": "取 消"
               }
             },
             {

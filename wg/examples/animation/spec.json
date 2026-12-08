@@ -51,7 +51,7 @@
           "name": "停止循环保留终态",
           "target": {
             "label": "button",
-            "text": "停止"
+            "text": "停 止"
           },
           "when": [
             {

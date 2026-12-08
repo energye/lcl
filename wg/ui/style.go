@@ -170,8 +170,9 @@ func ResolveStyle(t *theme.Data, v Variant, st Status) Style {
 	}
 	c := t.Color
 	out := Style{Opacity: 1, Radius: t.Radius.Base}
-	// antd disabled 专色（实色等价，见 theme.go 的换算说明）。
-	disBg := c.SurfaceHover // colorBgContainerDisabled ≈ fillQuaternary
+	// antd disabled 专色（实色等价，见 theme.go 的换算说明）：
+	// 底色 colorBgContainerDisabled rgba(0,0,0,.04)（白底 #F5F5F5）。
+	disBg := c.SurfaceDisabled
 	disFg := c.BorderStrong // colorTextDisabled rgba(0,0,0,.25) 实色等价
 	disBd := c.Border
 	switch v {
@@ -310,8 +311,12 @@ func StyleOf(t *theme.Data, v Variant, s Size, states StateSet) Style {
 	out := ResolveStyle(t, v, states.Status())
 	m := MetricsFor(t, s)
 	out.Padding = m.Padding
-	if s == SizeSmall {
+	// antd borderRadius 按尺寸档：small → 4 / middle → 6 / large → 8（LG）。
+	switch s {
+	case SizeSmall:
 		out.Radius = t.Radius.SM
+	case SizeLarge:
+		out.Radius = t.Radius.LG
 	}
 	return out
 }

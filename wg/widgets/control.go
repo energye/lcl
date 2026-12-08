@@ -206,6 +206,8 @@ type Checkbox struct {
 	// Transfer header 全选）时设成非通用标签，避免被自动化审计当
 	// 通用复选框枚举/撞车。
 	HitLabel string
+
+	wave waveState
 }
 
 // NewCheckbox 创建复选框。
@@ -264,6 +266,11 @@ func (b *Checkbox) Build(ctx *ui.BuildContext) *scene.Node {
 	box.SetHit(scene.HitSpec{Label: "checkbox-box"})
 	// opacity 仅 disabled 时可能非 1（专色方案下保持 1，见 input 轮结论）。
 	box.SetOpacity(1)
+	// Wave 波纹（antd：Checkbox 仅在"勾上"方向、wave-quick 0.3s，
+	// 光晕包小方盒；颜色随边框色）。
+	if wn, _ := b.wave.build(ctx, b, b.MarkDirty, geom.Sz(16, 16), 0, th.Radius.SM, borderColor); wn != nil {
+		box.Add(wn)
+	}
 
 	// Label 文字必须渲染（修复：Label 字段此前从未画出来）；整行可点。
 	root := scene.Flex(scene.Horizontal, 8).SetCrossAlign(scene.CrossCenter)
@@ -293,6 +300,10 @@ func (b *Checkbox) Build(ctx *ui.BuildContext) *scene.Node {
 			b.Checked = !b.Checked
 		}
 		b.MarkDirty()
+		// antd Checkbox 的 Wave 只在"变为勾选"的点击出现（取消勾选无波纹）。
+		if b.Checked && b.wave.press(th, true) {
+			b.MarkDirty()
+		}
 		if b.OnChange != nil {
 			b.OnChange(b.Checked)
 		}
@@ -316,6 +327,8 @@ type Radio struct {
 	Disabled bool
 	Label    string
 	OnChange func(bool)
+
+	wave waveState
 }
 
 // NewRadio 创建单选钮。
@@ -355,6 +368,11 @@ func (b *Radio) Build(ctx *ui.BuildContext) *scene.Node {
 	// 被动定位锚（同 checkbox-box）：断言采样打在圆钮上，不被 label 墨迹污染。
 	n.SetHit(scene.HitSpec{Label: "radio-box"})
 	n.SetOpacity(1)
+	// Wave 波纹（antd Radio/Radio.Button：wave-quick 0.3s，每次点击都出现，
+	// 已选中项同样有波纹；颜色随边框色）。
+	if wn, _ := b.wave.build(ctx, b, b.MarkDirty, geom.Sz(16, 16), 0, 8, border); wn != nil {
+		n.Add(wn)
+	}
 
 	// Label 文字（修复同 Checkbox 的丢字 bug）；整行可点。
 	root := scene.Flex(scene.Horizontal, 8).SetCrossAlign(scene.CrossCenter)
@@ -369,7 +387,14 @@ func (b *Radio) Build(ctx *ui.BuildContext) *scene.Node {
 	root.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "radio", Cursor: scene.CursorPointer, Disabled: b.Disabled})
 
 	selectIt := func() {
-		if b.Disabled || b.Checked {
+		if b.Disabled {
+			return
+		}
+		// antd：点击已选中项不改变状态，但 Wave 波纹照常出现。
+		if b.wave.press(th, true) {
+			b.MarkDirty()
+		}
+		if b.Checked {
 			return
 		}
 		b.Checked = true
@@ -394,6 +419,8 @@ type Switch struct {
 	Small             bool   // antd size="small"（24×12）
 	Disabled          bool
 	OnChange          func(bool)
+
+	wave waveState
 }
 
 // NewSwitch 创建开关。
@@ -455,6 +482,12 @@ func (b *Switch) Build(ctx *ui.BuildContext) *scene.Node {
 		track.Add(k)
 	}
 	track.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "switch", Cursor: scene.CursorPointer, Disabled: b.Disabled})
+	// Wave 波纹（antd Switch：正常时长；颜色随轨道色；loading 中点击仍有
+	// 波纹——antd Wave 只被 disabled 关闭）。
+	if wn, _ := b.wave.build(ctx, b, b.MarkDirty, geom.Sz(trackW, trackH), 0, trackH/2,
+		bgOf(th, b.On, b.hover, b.Disabled || b.Loading)); wn != nil {
+		track.Add(wn)
+	}
 
 	toggle := func() {
 		if b.Disabled || b.Loading {
@@ -466,7 +499,13 @@ func (b *Switch) Build(ctx *ui.BuildContext) *scene.Node {
 			b.OnChange(b.On)
 		}
 	}
-	h := b.tapHandler(ctx, b.Disabled || b.Loading, toggle)
+	// 点击波纹在加载中也出现（antd 语义），toggle 内部自行拦截。
+	h := b.tapHandler(ctx, b.Disabled, func() {
+		if b.wave.press(th, false) {
+			b.MarkDirty()
+		}
+		toggle()
+	})
 	b.attach(ctx, track, h, !b.Disabled)
 	return track
 }

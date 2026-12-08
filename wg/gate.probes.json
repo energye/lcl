@@ -1,1140 +1,1174 @@
 {
-  "version": 1,
-  "requireProbeFor": [
-    "wg/widgets/",
-    "wg/ui/",
-    "wg/scene/",
-    "wg/render/",
-    "wg/raster/",
-    "wg/composite/",
-    "wg/frame/",
-    "wg/host/"
-  ],
-  "probes": [
-    {
-      "id": "ime-backend-select",
-      "covers": [
-        "wg/host/winver_windows.go",
-        "wg/host/winver_other.go",
-        "wg/host/textinput_windows.go",
-        "wg/host/clipboard_windows.go",
-        "wg/host/clipboard_other.go",
-        "wg/container_textinput_windows.go",
-        "wg/ui/textinput.go",
-        "wg/ui/widget.go",
-        "wg/ui/shortcut.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "./wg/host",
-        "./wg/ui",
-        "-run",
-        "^(TestAtLeastWindows10|TestClipboardRoundTrip|TestShortcutsWrapperMerges)$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "drawer-default-width",
-      "covers": [
-        "wg/widgets/feedback.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeDrawerDefaultWidth$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "font-size-align",
-      "covers": [
-        "wg/widgets/table.go",
-        "wg/widgets/display.go",
-        "wg/widgets/descriptions.go",
-        "wg/widgets/select.go",
-        "wg/widgets/tree.go",
-        "wg/widgets/statistic.go",
-        "wg/widgets/feedback.go",
-        "wg/widgets/upload.go",
-        "wg/widgets/autocomplete.go",
-        "wg/widgets/timepicker.go",
-        "wg/widgets/calendar.go",
-        "wg/widgets/transfer.go",
-        "wg/widgets/tour.go",
-        "wg/widgets/datepicker.go",
-        "wg/ui/style.go",
-        "wg/widgets/countdown.go",
-        "wg/widgets/image.go",
-        "wg/widgets/progress.go",
-        "wg/widgets/control.go",
-        "wg/widgets/affix.go",
-        "wg/widgets/anchor.go",
-        "wg/widgets/group.go",
-        "wg/widgets/qrcode.go",
-        "wg/widgets/timeline.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeFontSizeAlign$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "gate-task-reopen",
-      "covers": [
-        "wg/internal/gate/task.go",
-        "wg/cmd/wg-gate/taskcmd.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "./wg/internal/gate",
-        "-run",
-        "^TestReopenTask$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "datepicker-showtime",
-      "covers": [
-        "wg/widgets/datepicker.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeDatePicker(ShowTime|RangeShowTime)$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "timepicker-disabledtime",
-      "covers": [
-        "wg/widgets/timepicker.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeTimePicker(DisabledTime|FormatColumns)$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "timepicker-rangepicker",
-      "covers": [
-        "wg/widgets/timerange.go",
-        "wg/widgets/timepicker.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeTimeRangePicker$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "inputnumber-precision",
-      "covers": [
-        "wg/widgets/inputnumber.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeInputNumberPrecision$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "input-autosize",
-      "covers": [
-        "wg/widgets/input.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeInputAutoSize$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "typography-copyable",
-      "covers": [
-        "wg/widgets/typography_copyable.go",
-        "wg/widgets/typography.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeCopyableText$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "image-preview-toolbar",
-      "covers": [
-        "wg/widgets/image.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeImagePreviewToolbar$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "typography-editable",
-      "covers": [
-        "wg/widgets/typography_editable.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeEditableText$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "typography-ellipsis",
-      "covers": [
-        "wg/widgets/typography_ellipsis.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeEllipsisText$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "carousel-arrows-fade",
-      "covers": [
-        "wg/widgets/carousel.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeCarouselArrowsFade$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "grid-responsive",
-      "covers": [
-        "wg/widgets/grid.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeGridResponsive$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "skeleton-elements",
-      "covers": [
-        "wg/widgets/skeleton_elements.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeSkeletonElements$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "progress-railcolor",
-      "covers": [
-        "wg/widgets/progress.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeProgressRailColor$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "watermark-multiline",
-      "covers": [
-        "wg/widgets/watermark.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeWatermarkMultiline$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "image-preview-group",
-      "covers": [
-        "wg/widgets/imagegroup.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeImageGroup$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "form-layout",
-      "covers": [
-        "wg/widgets/tree.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeFormLayout$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "form-list",
-      "covers": [
-        "wg/widgets/formlist.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeFormList$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "ledger-audit-erratum",
-      "covers": [
-        "wg/widgets/display.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeLedgerErratum$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "scroll-blit",
-      "covers": [
-        "wg/container.go",
-        "wg/composite/compositor.go",
-        "wg/composite/draw.go",
-        "wg/composite/tree.go",
-        "wg/frame/stats.go",
-        "wg/raster/backing.go",
-        "wg/raster/gdi/painter_windows.go",
-        "wg/raster/software/backend.go",
-        "wg/raster/software/stroke.go",
-        "wg/scene/layout.go",
-        "wg/scene/node.go",
-        "wg/scene/paint.go",
-        "wg/widgets/basic.go",
-        "wg/widgets/scrollbar.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeScrollFrame$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "menu-performance",
-      "covers": [
-        "wg/widgets/menu.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeMenuPerformance$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "component-interactions",
-      "covers": [
-        "wg/widgets/chart/chart.go",
-        "wg/widgets/colorpicker.go",
-        "wg/widgets/nav.go",
-        "wg/widgets/treeselect.go",
-        "wg/widgets/dropdown.go",
-        "wg/widgets/cascader.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeComponentInteractions$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "fill-solid-run",
-      "covers": [
-        "wg/raster/software/fill.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeFillSolidRun$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "mentions-panel",
-      "covers": [
-        "wg/widgets/mentions.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeMentionsPanel$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "text-cache",
-      "covers": [
-        "wg/raster/textdraw/painter.go",
-        "wg/raster/textdraw/provider.go",
-        "wg/raster/textdraw/provider_default_windows.go",
-        "wg/raster/textdraw/provider_default_other.go",
-        "wg/raster/textdraw/preblend.go",
-        "wg/raster/textdraw/internal/dwrite/provider_windows.go",
-        "wg/raster/textdraw/internal/dwrite/outline_windows.go",
-        "wg/composite/cache.go",
-        "wg/text/font.go",
-        "wg/text/shape.go",
-        "wg/text/resolve.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeTextCache$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "text-glyph-clip",
-      "covers": [
-        "wg/render/recorder.go",
-        "wg/text/font.go",
-        "wg/text/shape.go",
-        "wg/raster/textdraw/painter.go",
-        "wg/raster/software/backend.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeTextGlyphClip$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "text-white-cache",
-      "covers": [
-        "wg/text/font.go",
-        "wg/text/shape.go",
-        "wg/raster/textdraw/painter.go",
-        "wg/raster/software/backend.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeTextWhiteCache$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "cursor-wiring",
-      "covers": [
-        "wg/container.go",
-        "wg/input/dispatch.go",
-        "wg/examples/affix/main.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeCursorWiring$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "cursor-semantics",
-      "covers": [
-        "wg/host/bind.go",
-        "wg/host/wndproc.go",
-        "wg/host/raw.go",
-        "wg/input/hit.go",
-        "wg/input/dispatch.go",
-        "wg/scene/node.go",
-        "wg/widgets/display.go",
-        "wg/widgets/carousel.go",
-        "wg/widgets/scrollbar.go",
-        "wg/widgets/descriptions.go",
-        "wg/widgets/select.go",
-        "wg/widgets/treeselect.go",
-        "wg/widgets/cascader.go",
-        "wg/widgets/splitter.go",
-        "wg/widgets/datepicker.go",
-        "wg/widgets/timepicker.go",
-        "wg/widgets/typography_editable.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeCursor",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "text-engine",
-      "covers": [
-        "wg/text/font.go",
-        "wg/text/resolve.go",
-        "wg/text/shape.go",
-        "wg/raster/textdraw/painter.go",
-        "wg/raster/software/backend.go",
-        "wg/raster/gdi/api_other.go",
-        "wg/raster/gdi/font_windows.go",
-        "wg/raster/gdi/painter_other.go",
-        "wg/raster/gdi/painter_windows.go",
-        "wg/raster/gdi/text.go",
-        "wg/raster/gdi/textcache_windows.go",
-        "wg/raster/gdi/api_windows.go",
-        "wg/raster/gdi/backend.go",
-        "wg/container.go",
-        "wg/host/bind.go",
-        "wg/host/bind_other.go",
-        "wg/host/present_other.go",
-        "wg/host/systemfont_windows.go",
-        "wg/host/systemfont_other.go",
-        "wg/render/recorder.go",
-        "wg/contracts/assert_m1.go",
-        "wg/contracts/table.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeTextEngine$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "ime-contracts",
-      "covers": [
-        "wg/textinput/",
-        "wg/container_textinput_windows.go",
-        "wg/host/textinput_windows.go",
-        "wg/host/winver_windows.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-count=1",
-        "./wg/textinput/..."
-      ],
-      "timeout": 180000000000
-    },
-    {
-      "id": "input-editing",
-      "covers": [
-        "wg/input/",
-        "wg/widgets/input.go",
-        "wg/ui/shortcut.go",
-        "wg/host/clipboard_windows.go",
-        "wg/host/clipboard_other.go",
-        "wg/widgets/textmenu.go",
-        "wg/widgets/icon.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-count=1",
-        "./wg/input/...",
-        "./wg/widgets",
-        "./wg/ui",
-        "./wg/host"
-      ],
-      "timeout": 300000000000
-    },
-    {
-      "id": "textarea-10k",
-      "covers": [
-        "wg/widgets/textarea.go",
-        "wg/input/textbuffer.go",
-        "wg/input/textinput.go",
-        "wg/examples/textarea/main.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "-count=1",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeTextArea10k$"
-      ],
-      "timeout": 300000000000
-    },
-    {
-      "id": "input-host-contracts",
-      "covers": [
-        "wg/host/bind.go",
-        "wg/host/raw.go",
-        "wg/host/wndproc.go",
-        "wg/textinput/method.go",
-        "wg/textinput/service.go",
-        "wg/textinput/client.go",
-        "wg/textinput/composition.go",
-        "wg/textinput/suppress.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "./wg/host",
-        "./wg/textinput",
-        "-run",
-        "^(TestWmCharSurrogatePairing|TestPrintableAllowsCRLF|TestSuppressQueue|TestCommitCompositionIfAny)$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "ime-contract-probe",
-      "covers": [
-        "wg/host/bind.go",
-        "wg/host/raw.go",
-        "wg/host/wndproc.go",
-        "wg/textinput/method.go",
-        "wg/textinput/service.go",
-        "wg/textinput/client.go",
-        "wg/textinput/composition.go",
-        "wg/textinput/suppress.go",
-        "wg/input/textinput.go",
-        "wg/input/textkeys.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "./wg/host",
-        "./wg/input",
-        "./wg/textinput",
-        "-run",
-        "^(TestWmCharSurrogatePairing|TestPrintableAllowsCRLF|TestSuppressQueue|TestCommitCompositionIfAny|TestEditListenerNotifications|TestCompositionOwnsEditingCommands|TestMaxLenModel)$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "textarea-damage-shadow",
-      "covers": [
-        "wg/scene/node.go",
-        "wg/input/textkeys.go",
-        "wg/widgets/textarea.go",
-        "wg/input/textinput.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "./wg/scene",
-        "./wg",
-        "-run",
-        "TestTextAreaScrollBlitPixelEqual",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "textarea-paste-shrink",
-      "covers": [
-        "wg/widgets/textarea.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "./wg/widgets",
-        "-run",
-        "TestTextAreaPasteShrinkHidesStaleLines",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "textarea-drag-ui-post",
-      "covers": [
-        "wg/widgets/textarea.go",
-        "wg/ui/widget.go",
-        "wg/container.go",
-        "wg/host/bind.go",
-        "wg/host/bind_other.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "./wg/widgets",
-        "-run",
-        "TestTextAreaDragAutoScrollPostsToUI",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "carousel-dropdown-timer-ui-post",
-      "covers": [
-        "wg/widgets/carousel.go",
-        "wg/widgets/dropdown.go",
-        "wg/container.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "./wg/widgets",
-        "-run",
-        "TestCarouselAutoplayPostsToUI|TestCarouselFadeTickPostsToUI|TestDropdownHideTimerPostsToUI",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "widget-timer-ui-post-batch",
-      "covers": [
-        "wg/widgets/cascader.go",
-        "wg/widgets/countdown.go",
-        "wg/widgets/datepicker.go",
-        "wg/widgets/menu.go",
-        "wg/widgets/nav.go",
-        "wg/widgets/tour.go",
-        "wg/widgets/transfer.go",
-        "wg/widgets/tree.go",
-        "wg/widgets/treeselect.go",
-        "wg/widgets/typography_copyable.go",
-        "wg/widgets/ui_post.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "./wg/widgets",
-        "-run",
-        "TestCascaderTogglePostsToUI|TestDatePickerShiftMonthPostsToUI|TestTreeSelectTogglePostsToUI|TestTreeAsyncLoadPostsToUI|TestTransferSearchPostsToUI|TestTourStepPostsToUI|TestCountdownTickPostsToUI|TestTypographyCopiedResetPostsToUI|TestTabsAnimEndsOnTicker|TestMenuHidePostsToUI",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "textarea-enter-hscroll",
-      "covers": [
-        "wg/widgets/textarea.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "./wg/widgets",
-        "./wg",
-        "-run",
-        "TestTextAreaEnterAfterHScrollResetsNodeX|TestTextAreaRebuildCaretKeepsCaretLine|TestTextAreaEnterAfterHScrollPixelEqual",
-        "-count=1"
-      ],
-      "timeout": 180000000000
-    },
-    {
-      "id": "widgets-timer-converge",
-      "covers": [
-        "wg/widgets/ui_post.go",
-        "wg/widgets/carousel.go",
-        "wg/widgets/dropdown.go",
-        "wg/widgets/menu.go",
-        "wg/widgets/nav.go",
-        "wg/widgets/countdown.go",
-        "wg/widgets/typography_copyable.go",
-        "wg/widgets/textarea.go",
-        "wg/widgets/countdown_test.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "./wg/widgets",
-        "-run",
-        "'TestCarouselAutoplayPostsToUI|TestCarouselFadeTickPostsToUI|TestDropdownHideTimerPostsToUI|TestTabsAnimEndsOnTicker|TestCountdownTickPostsToUI|TestTypographyCopiedResetPostsToUI|TestTextAreaDragAutoScrollPostsToUI|TestCountdownOnFinish'",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "affix-perf-100",
-      "covers": [
-        "wg/ui/widget.go",
-        "wg/ui/scroll_scope.go",
-        "wg/container.go",
-        "wg/scene/node.go",
-        "wg/widgets/basic.go",
-        "wg/widgets/scroll_scope.go",
-        "wg/widgets/scroll_fixed.go",
-        "wg/widgets/affix.go",
-        "wg/examples/doc/page.go",
-        "wg/examples/affix/main.go",
-        "wg/examples/affix/spec.json",
-        "wg/examples/internal/audit/spec.go",
-        "wg/internal/gate/probes/affix_test.go",
-        "wg/widgets/affix_test.go",
-        "wg/widgets/affix_hit_test.go",
-        "wg/widgets/affix_visual_test.go",
-        "wg/widgets/scroll_fixed_test.go",
-        "wg/widgets/scroll_scope_test.go",
-        "wg/container_layout_hooks_test.go",
-        "wg/affix_blit_test.go",
-        "wg/examples/doc/page_scope_test.go",
-        "wg/scene/scroll_fixed_test.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeAffix100$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "alert-perf-100",
-      "covers": [
-        "wg/widgets/feedback.go",
-        "wg/theme/theme.go",
-        "wg/theme/theme_test.go",
-        "wg/widgets/alert_test.go",
-        "wg/examples/alert/main.go",
-        "wg/examples/alert/spec.json",
-        "wg/examples/app/main.go",
-        "wg/widget_test.go",
-        "wg/internal/gate/probes/alert_test.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeAlert100$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "anchor-perf-100",
-      "covers": [
-        "wg/ui/scroll_scope.go",
-        "wg/ui/widget.go",
-        "wg/widgets/basic.go",
-        "wg/widgets/scroll_scope.go",
-        "wg/widgets/anchor.go",
-        "wg/widgets/anchor_test.go",
-        "wg/widgets/anchor_visual_test.go",
-        "wg/widgets/anchor_scope_test.go",
-        "wg/theme/theme.go",
-        "wg/theme/theme_test.go",
-        "wg/examples/anchor/main.go",
-        "wg/examples/anchor/spec.json",
-        "wg/examples/internal/audit/spec.go",
-        "wg/internal/gate/probes/anchor_test.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeAnchor100$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "animation-frame-100",
-      "covers": [
-        "wg/theme/theme.go",
-        "wg/theme/theme_test.go",
-        "wg/ui/animation.go",
-        "wg/ui/widget.go",
-        "wg/ui/ui_test.go",
-        "wg/container.go",
-        "wg/containertime_test.go",
-        "wg/host/systemanim_windows.go",
-        "wg/host/systemanim_other.go",
-        "wg/render/ops.go",
-        "wg/render/canvas.go",
-        "wg/render/recorder.go",
-        "wg/raster/software/backend.go",
-        "wg/raster/software/image.go",
-        "wg/raster/software/fill.go",
-        "wg/raster/software/backend_test.go",
-        "wg/raster/gdi/backend.go",
-        "wg/scene/paint.go",
-        "wg/widgets/progress.go",
-        "wg/widgets/progress_test.go",
-        "wg/widgets/feedback.go",
-        "wg/widgets/nav.go",
-        "wg/widgets/anchor.go",
-        "wg/widgets/carousel.go",
-        "wg/widgets/anchor_test.go",
-        "wg/widgets/ui_post_timers_test.go",
-        "wg/widgets/ui_post_batch_test.go",
-        "wg/widgets/scroll_pause_cache_test.go",
-        "wg/examples/animation/main.go",
-        "wg/examples/animation/spec.json",
-        "wg/examples/alert/main.go",
-        "wg/internal/gate/probes/animation_test.go",
-        "wg/internal/gate/probes/alert_test.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeAnimation100$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "autocomplete-perf-100",
-      "covers": [
-        "wg/widgets/autocomplete.go",
-        "wg/widgets/input.go",
-        "wg/widgets/basic.go",
-        "wg/widgets/autocomplete_test.go",
-        "wg/overlay/host.go",
-        "wg/overlay/host_test.go",
-        "wg/examples/auto-complete/main.go",
-        "wg/examples/auto-complete/spec.json",
-        "wg/examples/internal/audit/spec.go",
-        "wg/internal/gate/probes/autocomplete_test.go",
-        "wg/container.go",
-        "wg/widgets/control.go",
-        "wg/widgets/input_test.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeAutoComplete100$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "avatar-perf-100",
-      "covers": [
-        "wg/widgets/display.go",
-        "wg/widgets/avatar_test.go",
-        "wg/widgets/avatar_visual_test.go",
-        "wg/examples/internal/audit/spec.go",
-        "wg/examples/avatar/main.go",
-        "wg/examples/avatar/spec.json",
-        "wg/internal/gate/probes/avatar_test.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeAvatar100$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    },
-    {
-      "id": "breadcrumb-perf-100",
-      "covers": [
-        "wg/widgets/display.go",
-        "wg/widgets/display_test.go",
-        "wg/widgets/breadcrumb_visual_test.go",
-        "wg/scene/layout.go",
-        "wg/theme/theme.go",
-        "wg/examples/breadcrumb/main.go",
-        "wg/examples/breadcrumb/spec.json",
-        "wg/internal/gate/probes/breadcrumb_test.go"
-      ],
-      "command": [
-        "go",
-        "test",
-        "-tags",
-        "gateprobe",
-        "./wg/internal/gate/probes",
-        "-run",
-        "^TestProbeBreadcrumb100$",
-        "-count=1"
-      ],
-      "timeout": 120000000000
-    }
-  ]
+    "version": 1,
+    "requireProbeFor": [
+        "wg/widgets/",
+        "wg/ui/",
+        "wg/scene/",
+        "wg/render/",
+        "wg/raster/",
+        "wg/composite/",
+        "wg/frame/",
+        "wg/host/"
+    ],
+    "probes": [
+        {
+            "id": "ime-backend-select",
+            "covers": [
+                "wg/host/winver_windows.go",
+                "wg/host/winver_other.go",
+                "wg/host/textinput_windows.go",
+                "wg/host/clipboard_windows.go",
+                "wg/host/clipboard_other.go",
+                "wg/container_textinput_windows.go",
+                "wg/ui/textinput.go",
+                "wg/ui/widget.go",
+                "wg/ui/shortcut.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "./wg/host",
+                "./wg/ui",
+                "-run",
+                "^(TestAtLeastWindows10|TestClipboardRoundTrip|TestShortcutsWrapperMerges)$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "drawer-default-width",
+            "covers": [
+                "wg/widgets/feedback.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeDrawerDefaultWidth$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "font-size-align",
+            "covers": [
+                "wg/widgets/table.go",
+                "wg/widgets/display.go",
+                "wg/widgets/descriptions.go",
+                "wg/widgets/select.go",
+                "wg/widgets/tree.go",
+                "wg/widgets/statistic.go",
+                "wg/widgets/feedback.go",
+                "wg/widgets/upload.go",
+                "wg/widgets/autocomplete.go",
+                "wg/widgets/timepicker.go",
+                "wg/widgets/calendar.go",
+                "wg/widgets/transfer.go",
+                "wg/widgets/tour.go",
+                "wg/widgets/datepicker.go",
+                "wg/ui/style.go",
+                "wg/widgets/countdown.go",
+                "wg/widgets/image.go",
+                "wg/widgets/progress.go",
+                "wg/widgets/control.go",
+                "wg/widgets/affix.go",
+                "wg/widgets/anchor.go",
+                "wg/widgets/group.go",
+                "wg/widgets/qrcode.go",
+                "wg/widgets/timeline.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeFontSizeAlign$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "gate-task-reopen",
+            "covers": [
+                "wg/internal/gate/task.go",
+                "wg/cmd/wg-gate/taskcmd.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "./wg/internal/gate",
+                "-run",
+                "^TestReopenTask$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "datepicker-showtime",
+            "covers": [
+                "wg/widgets/datepicker.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeDatePicker(ShowTime|RangeShowTime)$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "timepicker-disabledtime",
+            "covers": [
+                "wg/widgets/timepicker.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeTimePicker(DisabledTime|FormatColumns)$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "timepicker-rangepicker",
+            "covers": [
+                "wg/widgets/timerange.go",
+                "wg/widgets/timepicker.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeTimeRangePicker$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "inputnumber-precision",
+            "covers": [
+                "wg/widgets/inputnumber.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeInputNumberPrecision$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "input-autosize",
+            "covers": [
+                "wg/widgets/input.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeInputAutoSize$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "typography-copyable",
+            "covers": [
+                "wg/widgets/typography_copyable.go",
+                "wg/widgets/typography.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeCopyableText$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "image-preview-toolbar",
+            "covers": [
+                "wg/widgets/image.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeImagePreviewToolbar$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "typography-editable",
+            "covers": [
+                "wg/widgets/typography_editable.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeEditableText$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "typography-ellipsis",
+            "covers": [
+                "wg/widgets/typography_ellipsis.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeEllipsisText$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "carousel-arrows-fade",
+            "covers": [
+                "wg/widgets/carousel.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeCarouselArrowsFade$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "grid-responsive",
+            "covers": [
+                "wg/widgets/grid.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeGridResponsive$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "skeleton-elements",
+            "covers": [
+                "wg/widgets/skeleton_elements.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeSkeletonElements$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "progress-railcolor",
+            "covers": [
+                "wg/widgets/progress.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeProgressRailColor$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "watermark-multiline",
+            "covers": [
+                "wg/widgets/watermark.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeWatermarkMultiline$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "image-preview-group",
+            "covers": [
+                "wg/widgets/imagegroup.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeImageGroup$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "form-layout",
+            "covers": [
+                "wg/widgets/tree.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeFormLayout$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "form-list",
+            "covers": [
+                "wg/widgets/formlist.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeFormList$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "ledger-audit-erratum",
+            "covers": [
+                "wg/widgets/display.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeLedgerErratum$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "scroll-blit",
+            "covers": [
+                "wg/container.go",
+                "wg/composite/compositor.go",
+                "wg/composite/draw.go",
+                "wg/composite/tree.go",
+                "wg/frame/stats.go",
+                "wg/raster/backing.go",
+                "wg/raster/gdi/painter_windows.go",
+                "wg/raster/software/backend.go",
+                "wg/raster/software/stroke.go",
+                "wg/scene/layout.go",
+                "wg/scene/node.go",
+                "wg/scene/paint.go",
+                "wg/widgets/basic.go",
+                "wg/widgets/scrollbar.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeScrollFrame$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "menu-performance",
+            "covers": [
+                "wg/widgets/menu.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeMenuPerformance$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "component-interactions",
+            "covers": [
+                "wg/widgets/chart/chart.go",
+                "wg/widgets/colorpicker.go",
+                "wg/widgets/nav.go",
+                "wg/widgets/treeselect.go",
+                "wg/widgets/dropdown.go",
+                "wg/widgets/cascader.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeComponentInteractions$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "fill-solid-run",
+            "covers": [
+                "wg/raster/software/fill.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeFillSolidRun$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "mentions-panel",
+            "covers": [
+                "wg/widgets/mentions.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeMentionsPanel$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "text-cache",
+            "covers": [
+                "wg/raster/textdraw/painter.go",
+                "wg/raster/textdraw/provider.go",
+                "wg/raster/textdraw/provider_default_windows.go",
+                "wg/raster/textdraw/provider_default_other.go",
+                "wg/raster/textdraw/preblend.go",
+                "wg/raster/textdraw/internal/dwrite/provider_windows.go",
+                "wg/raster/textdraw/internal/dwrite/outline_windows.go",
+                "wg/composite/cache.go",
+                "wg/text/font.go",
+                "wg/text/shape.go",
+                "wg/text/resolve.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeTextCache$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "text-glyph-clip",
+            "covers": [
+                "wg/render/recorder.go",
+                "wg/text/font.go",
+                "wg/text/shape.go",
+                "wg/raster/textdraw/painter.go",
+                "wg/raster/software/backend.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeTextGlyphClip$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "text-white-cache",
+            "covers": [
+                "wg/text/font.go",
+                "wg/text/shape.go",
+                "wg/raster/textdraw/painter.go",
+                "wg/raster/software/backend.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeTextWhiteCache$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "cursor-wiring",
+            "covers": [
+                "wg/container.go",
+                "wg/input/dispatch.go",
+                "wg/examples/affix/main.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeCursorWiring$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "cursor-semantics",
+            "covers": [
+                "wg/host/bind.go",
+                "wg/host/wndproc.go",
+                "wg/host/raw.go",
+                "wg/input/hit.go",
+                "wg/input/dispatch.go",
+                "wg/scene/node.go",
+                "wg/widgets/display.go",
+                "wg/widgets/carousel.go",
+                "wg/widgets/scrollbar.go",
+                "wg/widgets/descriptions.go",
+                "wg/widgets/select.go",
+                "wg/widgets/treeselect.go",
+                "wg/widgets/cascader.go",
+                "wg/widgets/splitter.go",
+                "wg/widgets/datepicker.go",
+                "wg/widgets/timepicker.go",
+                "wg/widgets/typography_editable.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeCursor",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "text-engine",
+            "covers": [
+                "wg/text/font.go",
+                "wg/text/resolve.go",
+                "wg/text/shape.go",
+                "wg/raster/textdraw/painter.go",
+                "wg/raster/software/backend.go",
+                "wg/raster/gdi/api_other.go",
+                "wg/raster/gdi/font_windows.go",
+                "wg/raster/gdi/painter_other.go",
+                "wg/raster/gdi/painter_windows.go",
+                "wg/raster/gdi/text.go",
+                "wg/raster/gdi/textcache_windows.go",
+                "wg/raster/gdi/api_windows.go",
+                "wg/raster/gdi/backend.go",
+                "wg/container.go",
+                "wg/host/bind.go",
+                "wg/host/bind_other.go",
+                "wg/host/present_other.go",
+                "wg/host/systemfont_windows.go",
+                "wg/host/systemfont_other.go",
+                "wg/render/recorder.go",
+                "wg/contracts/assert_m1.go",
+                "wg/contracts/table.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeTextEngine$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "ime-contracts",
+            "covers": [
+                "wg/textinput/",
+                "wg/container_textinput_windows.go",
+                "wg/host/textinput_windows.go",
+                "wg/host/winver_windows.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-count=1",
+                "./wg/textinput/..."
+            ],
+            "timeout": 180000000000
+        },
+        {
+            "id": "input-editing",
+            "covers": [
+                "wg/input/",
+                "wg/widgets/input.go",
+                "wg/ui/shortcut.go",
+                "wg/host/clipboard_windows.go",
+                "wg/host/clipboard_other.go",
+                "wg/widgets/textmenu.go",
+                "wg/widgets/icon.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-count=1",
+                "./wg/input/...",
+                "./wg/widgets",
+                "./wg/ui",
+                "./wg/host"
+            ],
+            "timeout": 300000000000
+        },
+        {
+            "id": "textarea-10k",
+            "covers": [
+                "wg/widgets/textarea.go",
+                "wg/input/textbuffer.go",
+                "wg/input/textinput.go",
+                "wg/examples/textarea/main.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "-count=1",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeTextArea10k$"
+            ],
+            "timeout": 300000000000
+        },
+        {
+            "id": "input-host-contracts",
+            "covers": [
+                "wg/host/bind.go",
+                "wg/host/raw.go",
+                "wg/host/wndproc.go",
+                "wg/textinput/method.go",
+                "wg/textinput/service.go",
+                "wg/textinput/client.go",
+                "wg/textinput/composition.go",
+                "wg/textinput/suppress.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "./wg/host",
+                "./wg/textinput",
+                "-run",
+                "^(TestWmCharSurrogatePairing|TestPrintableAllowsCRLF|TestSuppressQueue|TestCommitCompositionIfAny)$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "ime-contract-probe",
+            "covers": [
+                "wg/host/bind.go",
+                "wg/host/raw.go",
+                "wg/host/wndproc.go",
+                "wg/textinput/method.go",
+                "wg/textinput/service.go",
+                "wg/textinput/client.go",
+                "wg/textinput/composition.go",
+                "wg/textinput/suppress.go",
+                "wg/input/textinput.go",
+                "wg/input/textkeys.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "./wg/host",
+                "./wg/input",
+                "./wg/textinput",
+                "-run",
+                "^(TestWmCharSurrogatePairing|TestPrintableAllowsCRLF|TestSuppressQueue|TestCommitCompositionIfAny|TestEditListenerNotifications|TestCompositionOwnsEditingCommands|TestMaxLenModel)$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "textarea-damage-shadow",
+            "covers": [
+                "wg/scene/node.go",
+                "wg/input/textkeys.go",
+                "wg/widgets/textarea.go",
+                "wg/input/textinput.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "./wg/scene",
+                "./wg",
+                "-run",
+                "TestTextAreaScrollBlitPixelEqual",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "textarea-paste-shrink",
+            "covers": [
+                "wg/widgets/textarea.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "./wg/widgets",
+                "-run",
+                "TestTextAreaPasteShrinkHidesStaleLines",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "textarea-drag-ui-post",
+            "covers": [
+                "wg/widgets/textarea.go",
+                "wg/ui/widget.go",
+                "wg/container.go",
+                "wg/host/bind.go",
+                "wg/host/bind_other.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "./wg/widgets",
+                "-run",
+                "TestTextAreaDragAutoScrollPostsToUI",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "carousel-dropdown-timer-ui-post",
+            "covers": [
+                "wg/widgets/carousel.go",
+                "wg/widgets/dropdown.go",
+                "wg/container.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "./wg/widgets",
+                "-run",
+                "TestCarouselAutoplayPostsToUI|TestCarouselFadeTickPostsToUI|TestDropdownHideTimerPostsToUI",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "widget-timer-ui-post-batch",
+            "covers": [
+                "wg/widgets/cascader.go",
+                "wg/widgets/countdown.go",
+                "wg/widgets/datepicker.go",
+                "wg/widgets/menu.go",
+                "wg/widgets/nav.go",
+                "wg/widgets/tour.go",
+                "wg/widgets/transfer.go",
+                "wg/widgets/tree.go",
+                "wg/widgets/treeselect.go",
+                "wg/widgets/typography_copyable.go",
+                "wg/widgets/ui_post.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "./wg/widgets",
+                "-run",
+                "TestCascaderTogglePostsToUI|TestDatePickerShiftMonthPostsToUI|TestTreeSelectTogglePostsToUI|TestTreeAsyncLoadPostsToUI|TestTransferSearchPostsToUI|TestTourStepPostsToUI|TestCountdownTickPostsToUI|TestTypographyCopiedResetPostsToUI|TestTabsAnimEndsOnTicker|TestMenuHidePostsToUI",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "textarea-enter-hscroll",
+            "covers": [
+                "wg/widgets/textarea.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "./wg/widgets",
+                "./wg",
+                "-run",
+                "TestTextAreaEnterAfterHScrollResetsNodeX|TestTextAreaRebuildCaretKeepsCaretLine|TestTextAreaEnterAfterHScrollPixelEqual",
+                "-count=1"
+            ],
+            "timeout": 180000000000
+        },
+        {
+            "id": "widgets-timer-converge",
+            "covers": [
+                "wg/widgets/ui_post.go",
+                "wg/widgets/carousel.go",
+                "wg/widgets/dropdown.go",
+                "wg/widgets/menu.go",
+                "wg/widgets/nav.go",
+                "wg/widgets/countdown.go",
+                "wg/widgets/typography_copyable.go",
+                "wg/widgets/textarea.go",
+                "wg/widgets/countdown_test.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "./wg/widgets",
+                "-run",
+                "'TestCarouselAutoplayPostsToUI|TestCarouselFadeTickPostsToUI|TestDropdownHideTimerPostsToUI|TestTabsAnimEndsOnTicker|TestCountdownTickPostsToUI|TestTypographyCopiedResetPostsToUI|TestTextAreaDragAutoScrollPostsToUI|TestCountdownOnFinish'",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "affix-perf-100",
+            "covers": [
+                "wg/ui/widget.go",
+                "wg/ui/scroll_scope.go",
+                "wg/container.go",
+                "wg/scene/node.go",
+                "wg/widgets/basic.go",
+                "wg/widgets/scroll_scope.go",
+                "wg/widgets/scroll_fixed.go",
+                "wg/widgets/affix.go",
+                "wg/examples/doc/page.go",
+                "wg/examples/affix/main.go",
+                "wg/examples/affix/spec.json",
+                "wg/examples/internal/audit/spec.go",
+                "wg/internal/gate/probes/affix_test.go",
+                "wg/widgets/affix_test.go",
+                "wg/widgets/affix_hit_test.go",
+                "wg/widgets/affix_visual_test.go",
+                "wg/widgets/scroll_fixed_test.go",
+                "wg/widgets/scroll_scope_test.go",
+                "wg/container_layout_hooks_test.go",
+                "wg/affix_blit_test.go",
+                "wg/examples/doc/page_scope_test.go",
+                "wg/scene/scroll_fixed_test.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeAffix100$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "alert-perf-100",
+            "covers": [
+                "wg/widgets/feedback.go",
+                "wg/theme/theme.go",
+                "wg/theme/theme_test.go",
+                "wg/widgets/alert_test.go",
+                "wg/examples/alert/main.go",
+                "wg/examples/alert/spec.json",
+                "wg/examples/app/main.go",
+                "wg/widget_test.go",
+                "wg/internal/gate/probes/alert_test.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeAlert100$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "anchor-perf-100",
+            "covers": [
+                "wg/ui/scroll_scope.go",
+                "wg/ui/widget.go",
+                "wg/widgets/basic.go",
+                "wg/widgets/scroll_scope.go",
+                "wg/widgets/anchor.go",
+                "wg/widgets/anchor_test.go",
+                "wg/widgets/anchor_visual_test.go",
+                "wg/widgets/anchor_scope_test.go",
+                "wg/theme/theme.go",
+                "wg/theme/theme_test.go",
+                "wg/examples/anchor/main.go",
+                "wg/examples/anchor/spec.json",
+                "wg/examples/internal/audit/spec.go",
+                "wg/internal/gate/probes/anchor_test.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeAnchor100$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "animation-frame-100",
+            "covers": [
+                "wg/theme/theme.go",
+                "wg/theme/theme_test.go",
+                "wg/ui/animation.go",
+                "wg/ui/widget.go",
+                "wg/ui/ui_test.go",
+                "wg/container.go",
+                "wg/containertime_test.go",
+                "wg/host/systemanim_windows.go",
+                "wg/host/systemanim_other.go",
+                "wg/render/ops.go",
+                "wg/render/canvas.go",
+                "wg/render/recorder.go",
+                "wg/raster/software/backend.go",
+                "wg/raster/software/image.go",
+                "wg/raster/software/fill.go",
+                "wg/raster/software/backend_test.go",
+                "wg/raster/gdi/backend.go",
+                "wg/scene/paint.go",
+                "wg/widgets/progress.go",
+                "wg/widgets/progress_test.go",
+                "wg/widgets/feedback.go",
+                "wg/widgets/nav.go",
+                "wg/widgets/anchor.go",
+                "wg/widgets/carousel.go",
+                "wg/widgets/anchor_test.go",
+                "wg/widgets/ui_post_timers_test.go",
+                "wg/widgets/ui_post_batch_test.go",
+                "wg/widgets/scroll_pause_cache_test.go",
+                "wg/examples/animation/main.go",
+                "wg/examples/animation/spec.json",
+                "wg/examples/alert/main.go",
+                "wg/internal/gate/probes/animation_test.go",
+                "wg/internal/gate/probes/alert_test.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeAnimation100$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "autocomplete-perf-100",
+            "covers": [
+                "wg/widgets/autocomplete.go",
+                "wg/widgets/input.go",
+                "wg/widgets/basic.go",
+                "wg/widgets/autocomplete_test.go",
+                "wg/overlay/host.go",
+                "wg/overlay/host_test.go",
+                "wg/examples/auto-complete/main.go",
+                "wg/examples/auto-complete/spec.json",
+                "wg/examples/internal/audit/spec.go",
+                "wg/internal/gate/probes/autocomplete_test.go",
+                "wg/container.go",
+                "wg/widgets/control.go",
+                "wg/widgets/input_test.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeAutoComplete100$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "avatar-perf-100",
+            "covers": [
+                "wg/widgets/display.go",
+                "wg/widgets/avatar_test.go",
+                "wg/widgets/avatar_visual_test.go",
+                "wg/examples/internal/audit/spec.go",
+                "wg/examples/avatar/main.go",
+                "wg/examples/avatar/spec.json",
+                "wg/internal/gate/probes/avatar_test.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeAvatar100$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "breadcrumb-perf-100",
+            "covers": [
+                "wg/widgets/display.go",
+                "wg/widgets/display_test.go",
+                "wg/widgets/breadcrumb_visual_test.go",
+                "wg/scene/layout.go",
+                "wg/theme/theme.go",
+                "wg/examples/breadcrumb/main.go",
+                "wg/examples/breadcrumb/spec.json",
+                "wg/internal/gate/probes/breadcrumb_test.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeBreadcrumb100$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        },
+        {
+            "id": "button-perf-100",
+            "covers": [
+                "wg/widgets/button.go",
+                "wg/widgets/button_test.go",
+                "wg/widgets/button_visual_test.go",
+                "wg/widgets/icon.go",
+                "wg/scene/node.go",
+                "wg/scene/layout.go",
+                "wg/scene/layout_test.go",
+                "wg/ui/style.go",
+                "wg/ui/ui_test.go",
+                "wg/theme/theme.go",
+                "wg/theme/theme_test.go",
+                "wg/examples/button/main.go",
+                "wg/examples/button/spec.json",
+                "wg/internal/gate/probes/button_test.go",
+                "wg/widgets/wave.go",
+                "wg/widgets/control.go",
+                "wg/widgets/group.go",
+                "wg/widgets/wave_test.go"
+            ],
+            "command": [
+                "go",
+                "test",
+                "-tags",
+                "gateprobe",
+                "./wg/internal/gate/probes",
+                "-run",
+                "^TestProbeButton100$",
+                "-count=1"
+            ],
+            "timeout": 120000000000
+        }
+    ]
 }

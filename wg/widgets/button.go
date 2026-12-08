@@ -12,17 +12,21 @@ import (
 	"github.com/energye/lcl/wg/ui"
 )
 
-// ── Button（M8 对齐 antd v5）────────────────────────────────────────
+// ── Button（对齐 antd v5.29.3）──────────────────────────────────────
 //
-// antd：<Button type="primary|default|dashed|text|link" danger size
+// antd：<Button type="primary|default|dashed|text|link" danger size shape
+//	loading block icon iconPosition autoInsertSpace ghost onClick>
 //
-//	loading block shape icon onClick>
-//
-// 视觉对齐点：主色三态/hover 转主色的描边/dashed 虚线边框/text 按钮的
-// fill 底/link 的主色文字/danger 系（bg #FF4D4F、hover #FF7875、
-// active #D9363E、default-danger 悬停底 #FFF1F0）/禁用专色不降透明度/
-// paddingInline 15（small 7）/loading 旋转指示。
-// 未实现（如实标注）：href 链接跳转、ghost 修饰符、图标两态按钮。
+// 视觉对齐点（2026-12-08 官方 UMD DOM/token 实测）：主色三态、hover 转
+// 主色的描边、text 按钮 0.04 填充底、link 主色文字、danger 系全套交互态
+// （outlined hover 边框 colorErrorBorderHover、text hover/active 底色
+// colorErrorBg/colorErrorBgActive 且 active 前景保持 hover 色——官方 quirk）、
+// 三类 2px 实心底边投影（default rgba(0,0,0,.02) / primary rgba(5,145,255,.1)
+// / danger rgba(255,38,5,.06)；text/link/ghost/disabled 无）、禁用专色不降
+// 透明度、paddingInline 15（small 7）、两字中文自动插入一个空格（5.29.3
+// string 子节点实测无 letter-spacing）、loading 旋转指示。
+// 未实现（如实标注）：href 跳转、color×variant、Button.Group、Wave 波纹、
+// hover 颜色过渡、:focus-visible 焦点环。
 
 // ButtonType 是按钮类型（antd Button.type）。
 type ButtonType uint8
@@ -55,21 +59,35 @@ const (
 // Button 是按钮。点击与 Enter/Space 走同一个 OnClick。
 type Button struct {
 	controlBase
-	Text     string
-	Type     ButtonType
-	Size     ui.Size
-	Shape    ButtonShape
-	Danger   bool // 危险按钮（语义色整体切到 Danger 系）
-	Loading  bool // 加载中：显示旋转指示并忽略点击
-	Block    bool // 宽度占满父级交叉轴
-	Disabled bool
+	Text    string
+	Type    ButtonType
+	Size    ui.Size
+	Shape   ButtonShape
+	Danger  bool // 危险按钮（语义色整体切到 Danger 系）
+	Loading bool // 加载中：显示旋转指示并忽略点击
+	// LoadingDelay 延迟显示旋转指示（antd loading={{delay}}，毫秒）。
+	// >0 时展示前的延迟窗内仍可点击（官方 innerLoading 语义）。
+	LoadingDelay time.Duration
+	// LoadingIcon 自定义 loading 图标（antd loading={{icon}}）；nil 用内置
+	// 旋转指示。图标颜色跟随按钮前景。
+	LoadingIcon *Icon
+	Block       bool // 宽度占满父级交叉轴
+	Disabled    bool
 	// Ghost 透明背景（antd background-ghost）：文字/边框按类型取色，
 	// 背景恒透明；text/link 变体不允许（忽略，同 antd warn 后不生效）。
 	Ghost bool
 	// IconPosition 图标位于文字之前（默认）或之后（antd iconPosition）。
 	IconPosition ButtonIconPosition
 	Icon         *Icon // 图标（Loading 时被旋转指示替代）
-	OnClick      func()
+	// AutoInsertSpace 两字中文自动插入空格（antd autoInsertSpace）。
+	// nil = 默认开启；显式 false 关闭（官方 chinese-space demo）。
+	AutoInsertSpace *bool
+	OnClick         func()
+
+	wave waveState
+
+	loadAt time.Time
+	loadTm *time.Timer
 }
 
 // ButtonIconPosition 是图标位置（antd Button.iconPosition）。
@@ -82,7 +100,7 @@ const (
 	IconEnd
 )
 
-// isTwoCNChars 判定恰为两个汉字（antd two-chinese-chars 的 letter-spacing 规则）。
+// isTwoCNChars 判定恰为两个汉字（antd two-chinese-chars 规则）。
 func isTwoCNChars(s string) bool {
 	r := []rune(s)
 	if len(r) != 2 {
@@ -99,7 +117,7 @@ func isTwoCNChars(s string) bool {
 // NewButton 创建默认按钮。
 func NewButton(text string) *Button { return &Button{Text: text, Size: ui.SizeMedium} }
 
-// buttonBase 供 ControlGroup/auxiliary 逻辑复用
+// buttonSpinBase 供 ControlGroup/auxiliary 逻辑复用
 var buttonSpinBase = time.Now()
 
 // variantOf 把 antd type 映射到样式系统的 Variant。
@@ -117,10 +135,56 @@ func (b *Button) variantOf() ui.Variant {
 	return ui.VariantOutline
 }
 
-// dangerize 把解析后的配色整体切到 Danger 系（antd danger 语义）。
-// 规则：实心=Error 实底；描边/虚线=Error 文字与边框；文字/链接=Error 文字。
+// autoSpace 报告是否启用两字中文自动空格（antd autoInsertSpace 默认 true）。
+func (b *Button) autoSpace() bool {
+	return b.AutoInsertSpace == nil || *b.AutoInsertSpace
+}
+
+// loadingNow 报告当前是否处于"旋转指示已显示"的加载态。
+//
+// antd loading.delay：delay>0 时展示延迟、延迟窗内点击仍有效；本函数是
+// 点击/键盘/动画的唯一判定源（Build 侧负责到点标脏重建）。
+func (b *Button) loadingNow() bool {
+	if !b.Loading {
+		return false
+	}
+	if b.LoadingDelay <= 0 {
+		return true
+	}
+	return !b.loadAt.IsZero() && time.Since(b.loadAt) >= b.LoadingDelay
+}
+
+// loadingView 结算延迟显示并在需要时排定到点重建，返回本次渲染是否显示
+// 旋转指示（UI 线程定时器，见 uiTimer）。
+func (b *Button) loadingView(ctx *ui.BuildContext) bool {
+	if !b.Loading {
+		b.loadAt = time.Time{}
+		if b.loadTm != nil {
+			b.loadTm.Stop()
+			b.loadTm = nil
+		}
+		return false
+	}
+	if b.LoadingDelay <= 0 {
+		return true
+	}
+	if b.loadAt.IsZero() {
+		b.loadAt = time.Now()
+		uiTimer(ctx, &b.loadTm, b.LoadingDelay, b.MarkDirty)
+	}
+	return time.Since(b.loadAt) >= b.LoadingDelay
+}
+
+// dangerize 把解析后的配色整体切到 Danger 系（antd color=danger 语义）。
+// 规则照 5.29.3：禁用优先（全灰）；实心=solid 只换底；描边/虚线 hover
+// 前景 colorErrorHover、边框 colorErrorBorderHover、底保持白；text hover/
+// active 带 colorErrorBg/colorErrorBgActive 底且 active 前景保持 hover 色
+// （官方 quirk）；link 只换前景。
 func (b *Button) dangerize(th *theme.Data, st ui.Style, v ui.Variant, s ui.Status) ui.Style {
 	c := th.Color
+	if s == ui.StatusDisabled {
+		return st
+	}
 	switch v {
 	case ui.VariantSolid:
 		st.Background, st.Foreground, st.Border = c.Danger, c.OnDanger, c.Danger
@@ -130,48 +194,74 @@ func (b *Button) dangerize(th *theme.Data, st ui.Style, v ui.Variant, s ui.Statu
 		case ui.StatusActive:
 			st.Background = c.DangerActive
 		}
-	default:
-		st.Foreground = c.Danger
-		if st.BorderWidth > 0 {
-			st.Border = c.Danger
+	case ui.VariantOutline, ui.VariantDashed:
+		st.Foreground, st.Border = c.Danger, c.Danger
+		switch s {
+		case ui.StatusHover:
+			st.Foreground, st.Border = c.DangerHover, c.DangerBorderHover
+		case ui.StatusActive:
+			st.Foreground, st.Border = c.DangerActive, c.DangerActive
 		}
+	case ui.VariantGhost: // antd type=text
+		st.Foreground = c.Danger
+		switch s {
+		case ui.StatusHover:
+			st.Foreground, st.Background = c.DangerHover, c.DangerBg
+		case ui.StatusActive:
+			st.Foreground, st.Background = c.DangerHover, c.DangerBgActive
+		}
+	case ui.VariantLink:
+		st.Foreground = c.Danger
 		switch s {
 		case ui.StatusHover:
 			st.Foreground = c.DangerHover
-			if st.BorderWidth > 0 {
-				st.Border = c.DangerHover
-			}
-			if v == ui.VariantOutline || v == ui.VariantDashed {
-				st.Background = c.DangerBg
-			}
 		case ui.StatusActive:
 			st.Foreground = c.DangerActive
-			if st.BorderWidth > 0 {
-				st.Border = c.DangerActive
-			}
 		}
 	}
 	return st
+}
+
+// shadowOf 返回 antd 按钮投影（box-shadow `0 2px 0 <色>`：dy=2、0 模糊、
+// 0 spread 的实心底边）；text/link/ghost/disabled 无投影。
+func (b *Button) shadowOf(th *theme.Data, v ui.Variant, s ui.Status) *scene.ShadowSpec {
+	if s == ui.StatusDisabled || v == ui.VariantGhost || v == ui.VariantLink {
+		return nil
+	}
+	if b.Ghost {
+		return nil
+	}
+	col := th.Color.ControlTmpOutline // default（含 dashed）
+	switch {
+	case b.Danger:
+		col = th.Color.ErrorOutline
+	case v == ui.VariantSolid:
+		col = th.Color.ControlOutline
+	}
+	return &scene.ShadowSpec{Dy: 2, Color: col}
 }
 
 // Build 实现 ui.Widget。
 func (b *Button) Build(ctx *ui.BuildContext) *scene.Node {
 	th := ctx.ThemeOr()
 	v := b.variantOf()
-	// antd loading 不是禁用态：保持类型色，仅 opacity 0.65 + 忽略点击。
+	// antd loading 不是禁用态：保持类型色，仅 opacity 0.65 + 忽略点击
+	//（延迟窗内 innerLoading 未生效，点击仍有效）。
 	st := ui.StyleOf(th, v, b.Size, b.states(b.Disabled))
+	status := st2status(b.states(b.Disabled))
 	if b.Danger {
-		st = b.dangerize(th, st, v, st2status(b.states(b.Disabled)))
+		st = b.dangerize(th, st, v, status)
 	}
-	if b.Loading {
+	loading := b.loadingView(ctx)
+	if loading {
 		st.Opacity = 0.65
 	}
-	// antd ghost：背景恒透明；text/link 变体忽略 ghost。
+	// antd ghost：背景恒透明；text/link 变体忽略 ghost。禁用专色来自
+	// antd ghost 分支（colorTextDisabled/colorBorder），loading 不参与。
 	if b.Ghost && v != ui.VariantGhost && v != ui.VariantLink {
-		status := st2status(b.states(b.Disabled || b.Loading))
 		st.Background = geom.Color{}
 		switch {
-		case b.Disabled || b.Loading:
+		case b.Disabled:
 			st.Foreground, st.Border = th.Color.BorderStrong, th.Color.Border
 		case b.Danger:
 			st.Foreground, st.Border = th.Color.Danger, th.Color.Danger
@@ -195,44 +285,49 @@ func (b *Button) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 	}
 	m := ui.MetricsFor(th, b.Size)
-	font := text.DefaultFont(m.Font)
+	font := ui.FontOf(th, m.Font)
 
-	// 内容宽度：图标(或 loading) + 间距 + 文本。
-	// antd 5.29.3：图标 1em（=contentFontSize），iconGap = marginXS(8) 所有尺寸一致。
+	// 两字中文（antd two-chinese-chars 实测）：string 单子节点、无 icon、
+	// 非 text/link、autoInsertSpace 开 → 两字之间插入 1 个 ASCII 空格；
+	// 5.29.3 真实 DOM 的 letter-spacing 为 normal（0.34em 规则因 textContent
+	// 已含空格永不触发，官方 quirk），wg 不做字距。
+	needInserted := b.Icon == nil && v != ui.VariantGhost && v != ui.VariantLink
+	label := b.Text
+	if needInserted && b.autoSpace() && isTwoCNChars(b.Text) {
+		r := []rune(b.Text)
+		label = string(r[0]) + " " + string(r[1])
+	}
+	layout := text.LayoutText(label, font, text.Options{})
+	textW := layout.Size.W
+
+	// 内容宽度：图标(或 loading) + 间距 + 文本。antd：图标 1em（=contentFontSize），
+	// iconGap = marginXS(8) 所有尺寸一致。
 	var iconW float32
-	if b.Loading || b.Icon != nil {
+	if loading || b.Icon != nil {
 		iconW = m.Font
 	}
 	gap := float32(0)
 	if iconW > 0 && b.Text != "" {
 		gap = th.Space.MD
 	}
-	// antd icon-only：无文字且带图标时宽 = 控件高。
+	innerW := iconW + gap + textW
+	// antd icon-only：无文字且带图标时宽 = 控件高（含 1px 边框盒）。
 	iconOnly := b.Text == "" && iconW > 0
-	// antd two-chinese-chars：无图标、恰两个汉字、非 text/link。
-	twoCN := iconW == 0 && isTwoCNChars(b.Text) && b.Type != TypeText && b.Type != TypeLink
-	layout := text.LayoutText(b.Text, font, text.Options{})
-	textW := layout.Size.W
-	var cnSpacing float32
-	if twoCN {
-		r := []rune(b.Text)
-		l1 := text.LayoutText(string(r[0]), font, text.Options{})
-		l2 := text.LayoutText(string(r[1]), font, text.Options{})
-		cnSpacing = 0.34 * m.Font
-		textW = l1.Size.W + cnSpacing + l2.Size.W
-	}
-
-	w := textW + iconW + gap + m.Padding.Min.X + m.Padding.Max.X
 	h := m.Height
-	if iconOnly {
+	// 所有类型含 1px 边框盒（text/link 为透明边框，仍占位——官方实测）。
+	const bw = float32(1)
+	var w float32
+	switch {
+	case iconOnly:
 		w = h
-	}
-	switch b.Shape {
-	case ShapeCircle:
+	case b.Shape == ShapeCircle:
+		// antd circle：padding-inline 0、min-width = 控件高。
+		w = innerW + 2*bw
 		if w < h {
 			w = h
 		}
-	case ShapeRound:
+	default:
+		w = innerW + m.Padding.Min.X + m.Padding.Max.X + 2*bw
 	}
 	spec := scene.BoxSpec{Fill: scene.Solid(st.Background), Radius: st.Radius}
 	switch b.Shape {
@@ -246,70 +341,84 @@ func (b *Button) Build(ctx *ui.BuildContext) *scene.Node {
 			spec.Border = scene.Stroke(st.Border, st.BorderWidth)
 		}
 	}
+	spec.Shadow = b.shadowOf(th, v, status)
 	n := scene.Box(spec)
 	if b.Block {
-		n.SetFlex(1, scene.FlexTight)
+		// antd block：width:100%（与父级主轴方向无关；flex 权重在纵向
+		// 容器里分配高度，会把按钮压成 0 高——用 fillWidth 表达宽度语义）。
+		n.SetFillWidth(true)
 	} else {
 		n.SetWidth(w)
 	}
 	n.SetHeight(h)
 	n.SetOpacity(st.Opacity)
-	n.SetHit(scene.HitSpec{
+	// 内容区 = 边框内 + 水平内距；内容行由布局居中（见下），垂直居中
+	// 由 Box 对齐负责（内容行高 = 行高，不占满按钮高）。
+	padX := m.Padding.Min.X
+	if iconOnly || b.Shape == ShapeCircle {
+		padX = 0 // antd：icon-only 与 circle 的 padding-inline 为 0
+	}
+	n.SetPadding(geom.InLTRB(bw+padX, 0, bw+padX, 0))
+	n.SetAlign(scene.Center)
+	hit := scene.HitSpec{
 		Behavior: scene.HitOpaque, Label: "button", Cursor: scene.CursorPointer,
-		Disabled: b.Disabled || b.Loading,
-	})
+		Disabled: b.Disabled,
+	}
+	if loading && !b.Disabled {
+		// antd -loading：cursor default（显式箭头声明，交互自检认可）。
+		hit.Cursor = scene.CursorArrow
+	}
+	n.SetHit(hit)
 
-	// 内容水平居中（内容宽 < 按钮宽时），垂直绝对居中。
-	// 钳制只在内容溢出边框盒（contentX<0，被外部挤压）时贴 padding 兜底；
-	// icon-only 的 w=32 < 内容+双 padding，(32-14)/2=9 是正确居中，
-	// 不能按 padding 钳（否则左 15px 右 3px，加号明显偏右）。
-	contentX := (w - textW - iconW - gap) / 2
-	if contentX < 0 {
-		contentX = m.Padding.Min.X
-	}
-	textX := contentX
-	iconX := contentX
-	if iconW > 0 {
-		if b.IconPosition == IconEnd {
-			iconX = contentX + textW + gap // 图标在右
-		} else {
-			textX = contentX + iconW + gap // 图标在左
+	// 内容行：图标 + 文字交给布局居中（antd inline-flex justify-content:
+	// center + gap）。居中必须发生在**布局时**——Block/被拉伸后的最终宽
+	// 由布局给出，Build 时按自然宽手算偏移会让文字贴左（真窗复验 bug）。
+	content := scene.Flex(scene.Horizontal, gap)
+	content.SetMainAlign(scene.MainCenter)
+	content.SetCrossAlign(scene.CrossCenter)
+	content.SetFillWidth(true)
+	addIcon := func() {
+		if iconW == 0 {
+			return
 		}
-		ic := b.iconFor(ctx)
-		in := ic.Build(ctx)
-		in.SetPositionKeepSize(true)
-		in.SetStackPosition(geom.Pt(iconX, (h-iconW)/2))
-		n.Add(in)
+		ic := b.iconFor(ctx, loading, st.Foreground)
+		content.Add(ic.Build(ctx))
 	}
-	if twoCN {
-		// 两字中文：逐字排版，中间 0.34em 字距（GDI 无 letter-spacing）。
-		r := []rune(b.Text)
-		l1 := text.LayoutText(string(r[0]), font, text.Options{})
-		l2 := text.LayoutText(string(r[1]), font, text.Options{})
-		t1 := scene.Text(scene.TextSpec{Src: string(r[0]), Layout: l1, Color: st.Foreground})
-		t1.SetMargin(geom.InLTRB(textX, (h-l1.Size.H)/2, 0, 0))
-		n.Add(t1)
-		t2 := scene.Text(scene.TextSpec{Src: string(r[1]), Layout: l2, Color: st.Foreground})
-		t2.SetMargin(geom.InLTRB(textX+l1.Size.W+cnSpacing, (h-l2.Size.H)/2, 0, 0))
-		n.Add(t2)
-	} else if b.Text != "" {
-		label := scene.Text(scene.TextSpec{Src: b.Text, Layout: layout, Color: st.Foreground})
-		label.SetMargin(geom.InLTRB(textX, (h-layout.Size.H)/2, 0, 0))
-		label.SetHit(scene.HitSpec{Label: "button-label"}) // 定位锚（DeferToChild）
-		n.Add(label)
+	addLabel := func() {
+		if label == "" {
+			return
+		}
+		lab := scene.Text(scene.TextSpec{Src: label, Layout: layout, Color: st.Foreground})
+		lab.SetHit(scene.HitSpec{Label: "button-label"}) // 定位锚（DeferToChild）
+		content.Add(lab)
+	}
+	if b.IconPosition == IconEnd && iconW > 0 && label != "" {
+		addLabel()
+		addIcon()
+	} else {
+		addIcon()
+		addLabel()
+	}
+	n.Add(content)
+	// Wave 波纹（antd：text/link 不包 Wave；loading/禁用由 activate 拦截）。
+	if wn, _ := b.wave.build(ctx, b, b.MarkDirty, geom.Sz(w, h), bw+padX, spec.Radius, waveColorOf(st, th)); wn != nil {
+		n.Add(wn)
 	}
 
 	activate := func() {
-		if b.Disabled || b.Loading {
+		if b.Disabled || b.loadingNow() {
 			return
+		}
+		if v != ui.VariantGhost && v != ui.VariantLink && b.wave.press(th, false) {
+			b.MarkDirty()
 		}
 		if b.OnClick != nil {
 			b.OnClick()
 		}
 	}
-	h2 := b.tapHandlerPressed(ctx, b.Disabled || b.Loading, activate)
+	h2 := b.tapHandlerPressed(ctx, b.Disabled || loading, activate)
 	h2.Key = func(e *input.KeyEvent) bool {
-		if e.Kind == input.KeyUp || b.Disabled || b.Loading {
+		if e.Kind == input.KeyUp || b.Disabled || b.loadingNow() {
 			return false
 		}
 		if e.Code == input.CodeEnter || e.Code == input.CodeSpace {
@@ -326,35 +435,32 @@ func (b *Button) Build(ctx *ui.BuildContext) *scene.Node {
 	// Loading 旋转：声明活跃动画——容器 60Hz 标脏**重录**（不重建），
 	// 图标相位在录制时按墙钟计算，因此每个重录帧角度都在推进。
 	if ctx.SetAnimating != nil {
-		ctx.SetAnimating(b, b.Loading)
+		ctx.SetAnimating(b, loading)
 	}
 	return n
 }
 
-// iconFor 返回前置图标：Loading 时用旋转的 loading 图标，否则用户图标。
-func (b *Button) iconFor(ctx *ui.BuildContext) *Icon {
-	if b.Loading {
-		m := ui.MetricsFor(ctx.ThemeOr(), b.Size)
-		return &Icon{Name: "loading", Size: m.Font, Color: b.dangerFg(ctx), Spin: true}
+// iconFor 返回图标：Loading 时用自定义/内置旋转指示，否则用户图标；
+// 颜色一律取当帧解析后的前景（antd currentColor 语义）。
+func (b *Button) iconFor(ctx *ui.BuildContext, loading bool, fg geom.Color) *Icon {
+	m := ui.MetricsFor(ctx.ThemeOr(), b.Size)
+	if loading {
+		if b.LoadingIcon != nil {
+			ic := *b.LoadingIcon
+			if ic.Size <= 0 {
+				ic.Size = m.Font
+			}
+			ic.Color = fg
+			return &ic
+		}
+		return &Icon{Name: "loading", Size: m.Font, Color: fg, Spin: true}
 	}
-	ic := b.Icon
-	ic.Size = m0size(ctx, ic.Size)
-	ic.Color = b.dangerFg(ctx)
-	return ic
-}
-
-func (b *Button) dangerFg(ctx *ui.BuildContext) geom.Color {
-	if b.Danger {
-		return ctx.ThemeOr().Color.Danger
+	ic := *b.Icon
+	if ic.Size <= 0 {
+		ic.Size = m.Font
 	}
-	return ui.StyleOf(ctx.ThemeOr(), b.variantOf(), b.Size, b.states(b.Disabled || b.Loading)).Foreground
-}
-
-func m0size(ctx *ui.BuildContext, s float32) float32 {
-	if s > 0 {
-		return s
-	}
-	return ui.MetricsFor(ctx.ThemeOr(), ui.SizeMedium).Font
+	ic.Color = fg
+	return &ic
 }
 
 // st2status 把状态位集折成单值（避免在外部重复优先级逻辑）。

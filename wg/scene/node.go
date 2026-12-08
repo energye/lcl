@@ -334,11 +334,17 @@ type Node struct {
 	// flex 是 Flex 主轴权重（0 = 不参与分配）。
 	flex    float32
 	flexFit FlexFit
+	// fillWidth 表示宽度铺满父级内容宽（CSS width:100%）。父级内宽无界
+	// 或不定时退化为自然宽度（百分比在不定宽包含块中按 auto 处理）。
+	fillWidth bool
 	// position 是 Stack 内的绝对定位偏移（positioned=true 时生效）。
 	position   geom.Point
 	positioned bool
 	// keepSize 表示绝对定位子节点保持自身尺寸（不拉满父内容区）。
 	keepSize bool
+	// paintOverscan 是绘制外扩量：节点在自身 bounds 之外还会绘制多少像素
+	// （如波纹光晕）。伤害/PaintBoundsInRoot 需按此扩边，否则外溢墨迹残留。
+	paintOverscan float32
 	// span 是 Grid 跨列数（0/1 = 一列）。
 	span int
 
@@ -896,34 +902,44 @@ func (n *Node) AnyDirty() Dirty {
 	return d
 }
 
+// SetPaintOverscan 声明节点在 bounds 外的绘制外扩量（伤害按此扩边）。
+// 典型场景：antd Wave 的 6px 光晕、需要画到父级内容区之外的装饰。
+func (n *Node) SetPaintOverscan(pad float32) *Node {
+	n.paintOverscan = pad
+	n.MarkNeedsPaint()
+	return n
+}
+
 // PaintBoundsInRoot 返回节点的**绘制**包围盒：在 bounds 基础上外扩阴影
-// （Dx/Dy/Spread/Blur）。阴影画在节点边界之外，脏区若只按 bounds 算会
-// 漏掉外扩像素——局部重绘/blit 帧里表现为"焦点光晕只在全量帧出现"、
-// 边缘残留旧像素。
+// （Dx/Dy/Spread/Blur）与 paintOverscan。阴影/光晕画在节点边界之外，
+// 脏区若只按 bounds 算会漏掉外扩像素——局部重绘/blit 帧里表现为
+// "焦点光晕只在全量帧出现"、边缘残留旧像素。
 func (n *Node) PaintBoundsInRoot() geom.Rect {
 	r := n.BoundsInRoot()
-	if n.box == nil || n.box.Shadow == nil {
-		return r
+	if n.box != nil && n.box.Shadow != nil {
+		sh := n.box.Shadow
+		pad := sh.Spread
+		if sh.Blur > 0 {
+			pad += sh.Blur
+		}
+		dx, dy := sh.Dx, sh.Dy
+		if dx < 0 {
+			dx = -dx
+		}
+		if dy < 0 {
+			dy = -dy
+		}
+		if pad > 0 || dx != 0 || dy != 0 {
+			r = geom.Rect{
+				Min: geom.Pt(r.Min.X-pad-dx, r.Min.Y-pad-dy),
+				Max: geom.Pt(r.Max.X+pad+dx, r.Max.Y+pad+dy),
+			}
+		}
 	}
-	sh := n.box.Shadow
-	pad := sh.Spread
-	if sh.Blur > 0 {
-		pad += sh.Blur
+	if n.paintOverscan > 0 {
+		r = r.Expand(n.paintOverscan)
 	}
-	dx, dy := sh.Dx, sh.Dy
-	if dx < 0 {
-		dx = -dx
-	}
-	if dy < 0 {
-		dy = -dy
-	}
-	if pad <= 0 && dx == 0 && dy == 0 {
-		return r
-	}
-	return geom.Rect{
-		Min: geom.Pt(r.Min.X-pad-dx, r.Min.Y-pad-dy),
-		Max: geom.Pt(r.Max.X+pad+dx, r.Max.Y+pad+dy),
-	}
+	return r
 }
 
 // DirtyRect 返回脏节点在根空间的包围盒并集（无脏时为零矩形）。
@@ -1187,6 +1203,17 @@ func (n *Node) SetAspectRatio(r float32) *Node { n.ratio = r; n.MarkNeedsLayout(
 // SetFlex 设置 flex 权重与 fit。
 func (n *Node) SetFlex(f float32, fit FlexFit) *Node {
 	n.flex, n.flexFit = f, fit
+	n.MarkNeedsLayout()
+	return n
+}
+
+// SetFillWidth 让节点宽度铺满父级内容宽（CSS width:100%）。
+//
+// 与 SetFlex 的区别：填充是**交叉于父级主轴**的宽度语义——纵向 Flex/Box
+// 容器里同样生效（flex 权重在纵向容器里分配的是高度，Block 按钮会塌成 0）。
+// 父级内容宽无界时退化为自然宽度。
+func (n *Node) SetFillWidth(on bool) *Node {
+	n.fillWidth = on
 	n.MarkNeedsLayout()
 	return n
 }

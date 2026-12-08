@@ -169,6 +169,40 @@ func TestScrollClampAndFollow(t *testing.T) {
 	}
 }
 
+// TestFillWidth 锁定 fillWidth 的 CSS width:100% 语义：纵向 Flex 与 Box
+// 容器内均铺满父内容宽（SetFlex 在纵向容器里分配的是高度，会塌成 0）；
+// 父宽无界时退化为自然宽度。
+func TestFillWidth(t *testing.T) {
+	// 纵向 Flex：行 + 填充块。
+	row := Flex(Horizontal, 0, Box(BoxSpec{}).SetSize2(120, 20))
+	blk := Box(BoxSpec{}).SetFillWidth(true).SetHeight(30)
+	col := Flex(Vertical, 0, row, blk)
+	col.Layout(TightConstraints(geom.Sz(300, 200)))
+	if !approxf(blk.Size().W, 300) {
+		t.Fatalf("纵向 Flex 内 fillWidth 宽 = %v，期望父内容宽 300", blk.Size().W)
+	}
+	if !approxf(blk.Size().H, 30) {
+		t.Fatalf("fillWidth 不应改变高度，实际 %v", blk.Size().H)
+	}
+	// Box 容器（Stack 叠放）：同样铺满内容区（扣除 padding）。
+	box := Box(BoxSpec{}).SetSize2(200, 100)
+	box.SetPadding(geom.InLTRB(10, 10, 10, 10))
+	child := Box(BoxSpec{}).SetFillWidth(true).SetHeight(8)
+	box.Add(child)
+	box.Layout(TightConstraints(geom.Sz(200, 100)))
+	if !approxf(child.Size().W, 180) {
+		t.Fatalf("Box 内 fillWidth 宽 = %v，期望内容区 180", child.Size().W)
+	}
+	// 父宽无界：退化为自然宽度（0），不得出现 Inf。
+	st := Stack()
+	lonely := Box(BoxSpec{}).SetFillWidth(true).SetHeight(8)
+	st.Add(lonely)
+	st.Layout(Unbounded())
+	if lonely.Size().W != 0 {
+		t.Fatalf("无界父宽下 fillWidth 宽 = %v，期望自然宽 0", lonely.Size().W)
+	}
+}
+
 // TestConstraintsInvariants 守住 Constraints 的不变式。
 func TestConstraintsInvariants(t *testing.T) {
 	c := NewConstraints(50, 10, 30, 20) // 故意倒置

@@ -1,7 +1,7 @@
 {
   "id": "button",
   "structure": {
-    "apiRows": 11,
+    "apiRows": 14,
     "sections": [
       "五种 type",
       "danger 危险按钮",
@@ -9,7 +9,10 @@
       "图标 / 形状 / 尺寸 / block",
       "禁用",
       "ghost 透明按钮",
-      "图标位置与纯图标"
+      "图标位置与纯图标",
+      "两字中文自动空格",
+      "加载延迟与自定义图标",
+      "危险禁用"
     ]
   },
   "sections": [
@@ -248,6 +251,19 @@
               "template": "button-press"
             }
           ]
+        },
+        {
+          "name": "点击 Default 出现 Wave 光晕（下缘外环带）",
+          "target": {
+            "label": "button",
+            "text": "Default"
+          },
+          "then": [
+            {
+              "kind": "template",
+              "template": "wave-ripple"
+            }
+          ]
         }
       ]
     },
@@ -275,6 +291,60 @@
               "tol": 14
             }
           ]
+        },
+        {
+          "name": "Danger Default hover 边框转 colorErrorBorderHover",
+          "target": {
+            "label": "button",
+            "text": "Danger Default"
+          },
+          "when": [
+            {
+              "hover": {}
+            },
+            {
+              "wait": 200
+            }
+          ],
+          "then": [
+            {
+              "kind": "borderColor",
+              "expect": {
+                "token": "DangerBorderHover"
+              },
+              "tol": 30
+            }
+          ]
+        },
+        {
+          "name": "Danger Text hover 底色为 colorErrorBg",
+          "target": {
+            "label": "button",
+            "text": "Danger Text"
+          },
+          "when": [
+            {
+              "hover": {}
+            },
+            {
+              "wait": 200
+            }
+          ],
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.12,
+                0.12,
+                0.76,
+                0.13
+              ],
+              "expect": {
+                "token": "DangerBg"
+              },
+              "tol": 6
+            }
+          ]
         }
       ]
     },
@@ -285,7 +355,7 @@
           "name": "点击「点我」文案回显",
           "target": {
             "label": "button",
-            "text": "点我"
+            "text": "点 我"
           },
           "when": [
             {
@@ -315,6 +385,41 @@
       ]
     },
     {
+      "name": "图标 / 形状 / 尺寸 / block",
+      "cases": [
+        {
+          "name": "Small 与 Large 垂直居中对齐（行交叉轴居中）",
+          "target": {
+            "label": "button",
+            "text": "Small"
+          },
+          "then": [
+            {
+              "kind": "vAlign",
+              "ref": {
+                "label": "button",
+                "text": "Large"
+              },
+              "tol": 2
+            }
+          ]
+        },
+        {
+          "name": "Block 占满父级内容宽（纵向容器同样生效）",
+          "target": {
+            "label": "button",
+            "text": "Block 占满"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthAtLeast": 300
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "禁用",
       "cases": [
         {
@@ -334,9 +439,9 @@
                 0.13
               ],
               "expect": {
-                "token": "SurfaceHover"
+                "token": "SurfaceDisabled"
               },
-              "tol": 14
+              "tol": 3
             }
           ]
         },
@@ -484,6 +589,173 @@
                 "text": "搜索"
               },
               "tol": 2
+            }
+          ]
+        },
+        {
+          "name": "circle 文本钮宽=控件高 32（padding 0 + minWidth）",
+          "target": {
+            "label": "button",
+            "text": "A"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                31,
+                33
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "两字中文自动空格",
+      "cases": [
+        {
+          "name": "关闭自动空格：紧凑排版（宽=内容+双向内距+边框）",
+          "target": {
+            "label": "button",
+            "text": "确定",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                58,
+                64
+              ]
+            }
+          ]
+        },
+        {
+          "name": "默认自动插入一个空格（宽=紧凑+空格宽）",
+          "target": {
+            "label": "button",
+            "text": "确 定",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                62,
+                69
+              ]
+            }
+          ]
+        },
+        {
+          "name": "text 变体不插空格（与关闭同宽）",
+          "target": {
+            "label": "button",
+            "text": "确定",
+            "index": 1
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                58,
+                64
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "加载延迟与自定义图标",
+      "cases": [
+        {
+          "name": "自定义 loading 图标持续旋转",
+          "target": {
+            "label": "button",
+            "text": "同 步"
+          },
+          "then": [
+            {
+              "kind": "template",
+              "template": "spinner-spin",
+              "text": "no-still"
+            }
+          ]
+        },
+        {
+          "name": "延迟按钮到点后出现旋转指示",
+          "target": {
+            "label": "button",
+            "text": "延迟加载"
+          },
+          "when": [
+            {
+              "wait": 1200
+            }
+          ],
+          "then": [
+            {
+              "kind": "template",
+              "template": "spinner-spin",
+              "text": "no-still"
+            }
+          ]
+        },
+        {
+          "name": "加载中两字中文仍插空格（spinner+gap+空格文本）",
+          "target": {
+            "label": "button",
+            "text": "确 定",
+            "index": 1
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                82,
+                92
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "危险禁用",
+      "cases": [
+        {
+          "name": "危险主按钮禁用为禁用灰（danger 不覆盖 disabled）",
+          "target": {
+            "label": "button",
+            "text": "危险禁用主"
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.12,
+                0.12,
+                0.76,
+                0.13
+              ],
+              "expect": {
+                "token": "SurfaceDisabled"
+              },
+              "tol": 3
+            }
+          ]
+        },
+        {
+          "name": "危险禁用点击无反馈",
+          "target": {
+            "label": "button",
+            "text": "危险禁用主"
+          },
+          "then": [
+            {
+              "kind": "template",
+              "template": "disabled-no-op"
             }
           ]
         }

@@ -88,6 +88,8 @@ func TestDefaultTokenColors(t *testing.T) {
 	want(t, c(col.DangerHover), [3]int{255, 120, 117}, "DangerHover #FF7875")
 	want(t, c(col.DangerActive), [3]int{217, 54, 62}, "DangerActive #D9363E")
 	want(t, c(col.DangerBg), [3]int{255, 242, 240}, "DangerBg #FFF2F0")
+	want(t, c(col.DangerBgActive), [3]int{255, 204, 199}, "DangerBgActive #FFCCC7")
+	want(t, c(col.DangerBorderHover), [3]int{255, 163, 158}, "DangerBorderHover #FFA39E")
 	// Alert 语义底色/边框（antd 5.29.3 官方值）。
 	want(t, c(col.InfoBg), [3]int{230, 244, 255}, "InfoBg #E6F4FF")
 	want(t, c(col.SuccessBg), [3]int{246, 255, 237}, "SuccessBg #F6FFED")
@@ -107,6 +109,14 @@ func TestDefaultTokenColors(t *testing.T) {
 	// 浮层遮罩 rgba(0,0,0,.45) 原值。
 	want(t, c(col.Overlay), [3]int{0, 0, 0}, "Overlay 原始 RGB（黑底等价 rgba(0,0,0,.45)）")
 	wantAlpha(t, col.Overlay, 115, "Overlay alpha（≈.45）")
+
+	// Button 投影 alias（antd 5.29.3 getDesignToken 实测原始 RGBA）。
+	want(t, c(col.ControlOutline), [3]int{5, 145, 255}, "ControlOutline 原始 RGB")
+	wantAlpha(t, col.ControlOutline, 26, "ControlOutline alpha（≈.1）")
+	want(t, c(col.ControlTmpOutline), [3]int{0, 0, 0}, "ControlTmpOutline 原始 RGB")
+	wantAlpha(t, col.ControlTmpOutline, 5, "ControlTmpOutline alpha（≈.02）")
+	want(t, c(col.ErrorOutline), [3]int{255, 38, 5}, "ErrorOutline 原始 RGB")
+	wantAlpha(t, col.ErrorOutline, 15, "ErrorOutline alpha（≈.06）")
 }
 
 // TestDefaultTokenRadiusFont：圆角与字号与官方值逐值相等。
@@ -163,6 +173,8 @@ func TestDarkTokenColors(t *testing.T) {
 	want(t, c(col.SuccessBg), [3]int{22, 35, 18}, "Dark SuccessBg #162312")
 	want(t, c(col.WarningBg), [3]int{43, 33, 17}, "Dark WarningBg #2B2111")
 	want(t, c(col.DangerBg), [3]int{44, 22, 24}, "Dark DangerBg #2C1618")
+	want(t, c(col.DangerBgActive), [3]int{91, 37, 38}, "Dark DangerBgActive #5B2526")
+	want(t, c(col.DangerBorderHover), [3]int{126, 46, 47}, "Dark DangerBorderHover #7E2E2F")
 	want(t, c(col.InfoBorder), [3]int{21, 50, 91}, "Dark InfoBorder #15325B")
 	want(t, c(col.SuccessBorder), [3]int{39, 73, 22}, "Dark SuccessBorder #274916")
 	want(t, c(col.WarningBorder), [3]int{89, 66, 20}, "Dark WarningBorder #594214")
@@ -179,6 +191,15 @@ func TestDarkTokenColors(t *testing.T) {
 	// dark 遮罩 rgba(0,0,0,.65) 原值。
 	want(t, c(col.Overlay), [3]int{0, 0, 0}, "Dark Overlay 原始 RGB")
 	wantAlpha(t, col.Overlay, 166, "Dark Overlay alpha（≈.65）")
+
+	// dark Button 投影 alias（实测）：rgba(23,117,249,.31) /
+	// rgba(255,255,255,.04) / rgba(238,38,56,.11)。
+	want(t, c(col.ControlOutline), [3]int{23, 117, 249}, "Dark ControlOutline 原始 RGB")
+	wantAlpha(t, col.ControlOutline, 79, "Dark ControlOutline alpha（≈.31）")
+	want(t, c(col.ControlTmpOutline), [3]int{255, 255, 255}, "Dark ControlTmpOutline 原始 RGB")
+	wantAlpha(t, col.ControlTmpOutline, 10, "Dark ControlTmpOutline alpha（≈.04）")
+	want(t, c(col.ErrorOutline), [3]int{238, 38, 56}, "Dark ErrorOutline 原始 RGB")
+	wantAlpha(t, col.ErrorOutline, 28, "Dark ErrorOutline alpha（≈.11）")
 }
 
 // TestDarkSameRadiusFontSpace：几何 token 双主题一致（同键同值）。

@@ -216,7 +216,7 @@
           "name": "Dot 角标包裹 Button 存在",
           "target": {
             "label": "button",
-            "text": "消息"
+            "text": "消 息"
           },
           "then": [
             {

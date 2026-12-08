@@ -152,21 +152,21 @@
               "kind": "exists",
               "target": {
                 "label": "button",
-                "text": "\u91cd\u7f6e"
+                "text": "\u91cd \u7f6e"
               }
             },
             {
               "kind": "exists",
               "target": {
                 "label": "button",
-                "text": "\u5e2e\u52a9"
+                "text": "\u5e2e \u52a9"
               }
             },
             {
               "kind": "exists",
               "target": {
                 "label": "button",
-                "text": "\u63d0\u4ea4"
+                "text": "\u63d0 \u4ea4"
               }
             }
           ],
@@ -200,7 +200,7 @@
               "click": {
                 "target": {
                   "label": "button",
-                  "text": "\u63d0\u4ea4"
+                  "text": "\u63d0 \u4ea4"
                 }
               }
             }

@@ -95,7 +95,7 @@
         },
         {
           "name": "页头刷新按钮弹全局消息",
-          "target": { "label": "button", "text": "刷新" },
+          "target": { "label": "button", "text": "刷 新" },
           "when": [
             { "click": {} },
             { "wait": 300 }
@@ -107,7 +107,7 @@
         },
         {
           "name": "页头导出按钮弹全局消息",
-          "target": { "label": "button", "text": "导出" },
+          "target": { "label": "button", "text": "导 出" },
           "when": [
             { "click": {} },
             { "wait": 300 }

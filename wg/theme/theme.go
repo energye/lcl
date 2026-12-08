@@ -233,7 +233,14 @@ type ColorTokens struct {
 	Danger       geom.Color
 	DangerHover  geom.Color // antd colorErrorHover #FF7875
 	DangerActive geom.Color // antd colorErrorActive #D9363E
-	DangerBg     geom.Color // antd colorErrorBg #FFF2F0（default-danger 悬停底）
+	DangerBg     geom.Color // antd colorErrorBg #FFF2F0（danger text 悬停底）
+	// DangerBgActive 是 danger text 按下底（antd colorErrorBgActive
+	// #FFCCC7 / dark #5B2526）。
+	DangerBgActive geom.Color
+	// DangerBorderHover 是 danger 描边按钮悬停边框（antd
+	// colorErrorBorderHover #FFA39E / dark #7E2E2F；hover 前景仍是
+	// DangerHover，二者不同档）。
+	DangerBorderHover geom.Color
 	// Alert 语义底色（antd colorXxxBg）：Alert/Notification 浅底形态用。
 	InfoBg    geom.Color // antd colorPrimaryBg #E6F4FF
 	SuccessBg geom.Color // antd colorSuccessBg #F6FFED
@@ -253,6 +260,13 @@ type ColorTokens struct {
 
 	// Overlay 是模态遮罩色（带 alpha）
 	Overlay geom.Color
+
+	// Button 投影色（antd alias token：controlOutline / controlTmpOutline /
+	// colorErrorOutline）。官方按钮 box-shadow 是 `0 2px 0 <色>`——0 模糊的
+	// 实心底边，不是柔光；值取 theme.getDesignToken 5.29.3 实测。
+	ControlOutline    geom.Color // 主色按钮投影
+	ControlTmpOutline geom.Color // 默认按钮投影
+	ErrorOutline      geom.Color // 危险按钮投影
 
 	// Shadow 是默认阴影色（带 alpha）
 	Shadow geom.Color
@@ -353,6 +367,10 @@ type Data struct {
 	Motion    MotionTokens
 	Elevation []ShadowSpec
 	Z         ZTokens
+	// NoWave 关闭点击波纹（antd `ConfigProvider wave={{disabled:true}}`
+	// 的等价开关）。零值 = 启用，与 antd 默认一致；局部关闭用
+	// ui.ThemeProvider 的子主题（等价 ConfigProvider 嵌套）。
+	NoWave bool
 }
 
 func defaultZ() ZTokens {
@@ -425,27 +443,37 @@ func Light() *Data {
 			IconHover:       geom.RGBA(31, 31, 31),    // colorIconHover rgba(0,0,0,.88) 实色等价
 
 			// #52C41A / #FAAD14 / #FF4D4F / #1677FF
-			Danger:        geom.RGBA(255, 77, 79),
-			DangerHover:   geom.RGBA(255, 120, 117), // #FF7875
-			DangerActive:  geom.RGBA(217, 54, 62),   // #D9363E
-			DangerBg:      geom.RGBA(255, 242, 240), // #FFF2F0（antd 5.29.3 实测）
-			InfoBg:        geom.RGBA(230, 244, 255), // colorPrimaryBg #E6F4FF
-			SuccessBg:     geom.RGBA(246, 255, 237), // colorSuccessBg #F6FFED
-			WarningBg:     geom.RGBA(255, 251, 230), // colorWarningBg #FFFBE6
-			InfoBorder:    geom.RGBA(145, 202, 255), // #91CAFF
-			SuccessBorder: geom.RGBA(183, 235, 143), // #B7EB8F
-			WarningBorder: geom.RGBA(255, 229, 143), // #FFE58F
-			DangerBorder:  geom.RGBA(255, 163, 158), // #FFA39E
-			OnDanger:      geom.RGBA(255, 255, 255),
-			Warning:       geom.RGBA(250, 173, 20),
-			WarningHover:  geom.RGBA(255, 197, 61), // colorWarningHover #FFC53D
-			Success:       geom.RGBA(82, 196, 26),
-			Info:          geom.RGBA(22, 119, 255),
-			FocusRing:     geom.RGBA(22, 119, 255),
-			Selection:     geom.RGBA(186, 224, 255), // antd blue-2 #BAE0FF
+			Danger:            geom.RGBA(255, 77, 79),
+			DangerHover:       geom.RGBA(255, 120, 117), // #FF7875
+			DangerActive:      geom.RGBA(217, 54, 62),   // #D9363E
+			DangerBg:          geom.RGBA(255, 242, 240), // #FFF2F0（antd 5.29.3 实测）
+			DangerBgActive:    geom.RGBA(255, 204, 199), // colorErrorBgActive #FFCCC7
+			DangerBorderHover: geom.RGBA(255, 163, 158), // colorErrorBorderHover #FFA39E
+			InfoBg:            geom.RGBA(230, 244, 255), // colorPrimaryBg #E6F4FF
+			SuccessBg:         geom.RGBA(246, 255, 237), // colorSuccessBg #F6FFED
+			WarningBg:         geom.RGBA(255, 251, 230), // colorWarningBg #FFFBE6
+			InfoBorder:        geom.RGBA(145, 202, 255), // #91CAFF
+			SuccessBorder:     geom.RGBA(183, 235, 143), // #B7EB8F
+			WarningBorder:     geom.RGBA(255, 229, 143), // #FFE58F
+			DangerBorder:      geom.RGBA(255, 163, 158), // #FFA39E
+			OnDanger:          geom.RGBA(255, 255, 255),
+			Warning:           geom.RGBA(250, 173, 20),
+			WarningHover:      geom.RGBA(255, 197, 61), // colorWarningHover #FFC53D
+			Success:           geom.RGBA(82, 196, 26),
+			Info:              geom.RGBA(22, 119, 255),
+			FocusRing:         geom.RGBA(22, 119, 255),
+			Selection:         geom.RGBA(186, 224, 255), // antd blue-2 #BAE0FF
 
 			Overlay: geom.RGBAa(0, 0, 0, 115), // colorBgMask rgba(0,0,0,.45)
-			Shadow:  geom.RGBAa(0, 0, 0, 40),  // boxShadow 色
+
+			// antd 按钮投影 alias（5.29.3 getDesignToken 实测）：
+			// controlOutline rgba(5,145,255,.1)、controlTmpOutline
+			// rgba(0,0,0,.02)、colorErrorOutline rgba(255,38,5,.06)。
+			ControlOutline:    geom.RGBAa(5, 145, 255, 26),
+			ControlTmpOutline: geom.RGBAa(0, 0, 0, 5),
+			ErrorOutline:      geom.RGBAa(255, 38, 5, 15),
+
+			Shadow: geom.RGBAa(0, 0, 0, 40), // boxShadow 色
 		},
 		Radius: RadiusTokens{SM: 4, Base: 6, LG: 8, Pill: 999}, // antd borderRadiusSM/Base/LG
 		Space:  SpaceTokens{XS: 2, SM: 4, MD: 8, LG: 12, XL: 16, XXL: 24},
@@ -502,27 +530,36 @@ func Dark() *Data {
 			IconHover:       geom.RGBA(219, 219, 219), // dark colorIconHover .85
 
 			// dark 算法：#49AA19 / #D89614 / #DC4446 / #1668DC
-			Danger:        geom.RGBA(220, 68, 70),
-			DangerHover:   geom.RGBA(228, 96, 97), // dark colorErrorHover
-			DangerActive:  geom.RGBA(166, 39, 40), // dark colorErrorActive
-			DangerBg:      geom.RGBA(44, 22, 24),  // dark colorErrorBg #2C1618
-			InfoBg:        geom.RGBA(17, 26, 44),  // dark colorInfoBg #111A2C
-			SuccessBg:     geom.RGBA(22, 35, 18),  // dark colorSuccessBg #162312
-			WarningBg:     geom.RGBA(43, 33, 17),  // dark colorWarningBg #2B2111
-			InfoBorder:    geom.RGBA(21, 50, 91),  // #15325B
-			SuccessBorder: geom.RGBA(39, 73, 22),  // #274916
-			WarningBorder: geom.RGBA(89, 66, 20),  // #594214
-			DangerBorder:  geom.RGBA(91, 37, 38),  // #5B2526
-			OnDanger:      geom.RGBA(255, 255, 255),
-			Warning:       geom.RGBA(216, 150, 20),
-			WarningHover:  geom.RGBA(228, 172, 60), // dark colorWarningHover 实色等价
-			Success:       geom.RGBA(73, 170, 25),
-			Info:          geom.RGBA(22, 104, 220),
-			FocusRing:     geom.RGBA(22, 104, 220),
-			Selection:     geom.RGBA(20, 41, 70), // primary 25% 实色等价
+			Danger:            geom.RGBA(220, 68, 70),
+			DangerHover:       geom.RGBA(228, 96, 97), // dark colorErrorHover
+			DangerActive:      geom.RGBA(166, 39, 40), // dark colorErrorActive
+			DangerBg:          geom.RGBA(44, 22, 24),  // dark colorErrorBg #2C1618
+			DangerBgActive:    geom.RGBA(91, 37, 38),  // dark colorErrorBgActive #5B2526
+			DangerBorderHover: geom.RGBA(126, 46, 47), // dark colorErrorBorderHover #7E2E2F
+			InfoBg:            geom.RGBA(17, 26, 44),  // dark colorInfoBg #111A2C
+			SuccessBg:         geom.RGBA(22, 35, 18),  // dark colorSuccessBg #162312
+			WarningBg:         geom.RGBA(43, 33, 17),  // dark colorWarningBg #2B2111
+			InfoBorder:        geom.RGBA(21, 50, 91),  // #15325B
+			SuccessBorder:     geom.RGBA(39, 73, 22),  // #274916
+			WarningBorder:     geom.RGBA(89, 66, 20),  // #594214
+			DangerBorder:      geom.RGBA(91, 37, 38),  // #5B2526
+			OnDanger:          geom.RGBA(255, 255, 255),
+			Warning:           geom.RGBA(216, 150, 20),
+			WarningHover:      geom.RGBA(228, 172, 60), // dark colorWarningHover 实色等价
+			Success:           geom.RGBA(73, 170, 25),
+			Info:              geom.RGBA(22, 104, 220),
+			FocusRing:         geom.RGBA(22, 104, 220),
+			Selection:         geom.RGBA(20, 41, 70), // primary 25% 实色等价
 
 			Overlay: geom.RGBAa(0, 0, 0, 166), // colorBgMask rgba(0,0,0,.65)
-			Shadow:  geom.RGBAa(0, 0, 0, 102),
+
+			// dark 投影 alias（实测）：rgba(23,117,249,.31) /
+			// rgba(255,255,255,.04) / rgba(238,38,56,.11)。
+			ControlOutline:    geom.RGBAa(23, 117, 249, 79),
+			ControlTmpOutline: geom.RGBAa(255, 255, 255, 10),
+			ErrorOutline:      geom.RGBAa(238, 38, 56, 28),
+
+			Shadow: geom.RGBAa(0, 0, 0, 102),
 		},
 		Radius: RadiusTokens{SM: 4, Base: 6, LG: 8, Pill: 999},
 		Space:  SpaceTokens{XS: 2, SM: 4, MD: 8, LG: 12, XL: 16, XXL: 24},

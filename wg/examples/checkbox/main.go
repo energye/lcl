@@ -30,6 +30,7 @@ func main() {
 		What: []string{
 			"二态勾选：点击或按 Space 切换；M8 对齐 antd：indeterminate 半选态、Checkbox.Group 组",
 			"勾选态为主色底 + 对勾图标（antd 视觉）；禁用专色",
+			"点击波纹（antd Wave，勾上时 0.3s 快速光晕）",
 		},
 		Demos: []doc.Demo{
 			{Title: "基本 / 半选 / 禁用", Note: "Indeterminate 横杠态由父级聚合状态驱动", Build: func(ctx *ui.BuildContext) ui.Widget {

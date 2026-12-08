@@ -102,12 +102,12 @@ func TestResolveStyleVariants(t *testing.T) {
 	}
 
 	// M8 对齐 antd：禁用不再用透明度降维，改用 disabled 专色
-	//（bg=fillQuaternary 等价、文字 rgba(0,0,0,.25) 实色等价）。
+	//（bg=colorBgContainerDisabled #F5F5F5、文字 rgba(0,0,0,.25) 实色等价）。
 	disabled := ResolveStyle(th, VariantSolid, StatusDisabled)
 	if disabled.Opacity != 1 {
 		t.Fatal("antd 禁用态不降不透明度（用专色）")
 	}
-	if disabled.Background != c.SurfaceHover || disabled.Foreground != c.BorderStrong {
+	if disabled.Background != c.SurfaceDisabled || disabled.Foreground != c.BorderStrong {
 		t.Fatalf("禁用专色错误: %+v", disabled)
 	}
 
@@ -146,6 +146,10 @@ func TestStyleOfCombines(t *testing.T) {
 	}
 	if st.Radius != th.Radius.SM {
 		t.Fatalf("小尺寸圆角 = %v", st.Radius)
+	}
+	// antd borderRadius 按档：large 走 borderRadiusLG(8)，此前误用 Base(6)。
+	if lg := StyleOf(th, VariantOutline, SizeLarge, 0); lg.Radius != th.Radius.LG {
+		t.Fatalf("大尺寸圆角 = %v，应 BorderRadiusLG %v", lg.Radius, th.Radius.LG)
 	}
 	// antd 5.29.3：default 按钮 hover 是文字/边框转 colorPrimaryHover，底色不变。
 	if st.Border != th.Color.PrimaryHover || st.Foreground != th.Color.PrimaryHover {

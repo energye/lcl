@@ -605,6 +605,30 @@ func allAssertionsNotContains(then []SpecAssertion) bool {
 	return len(then) > 0
 }
 
+// settleWaves 等上一条用例点击的 Wave 波纹结束（≤1.4s；无波纹时零等待）。
+//
+// 波纹是 1.2s 的真实动画：残留光晕会污染下一条"无视觉变化/颜色"断言
+// （switch loading no-op 实测 0.058 假失败）。按场景树上的 wave 锚判定，
+// 活跃期间泵帧推进动画。
+func (r *specRunner) settleWaves() {
+	deadline := time.Now().Add(1400 * time.Millisecond)
+	for {
+		found := false
+		r.c.Walk(func(n *scene.Node) bool {
+			if n.HitSpec().Label == "wave" {
+				found = true
+				return false
+			}
+			return true
+		})
+		if !found || time.Now().After(deadline) {
+			return
+		}
+		settleFrames(r.c, 100*time.Millisecond)
+		time.Sleep(40 * time.Millisecond)
+	}
+}
+
 func (r *specRunner) runCase(cs SpecCase) {
 	name := cs.Name
 	if cs.Target != nil {
@@ -613,6 +637,7 @@ func (r *specRunner) runCase(cs SpecCase) {
 	r.closeOverlays()
 	injectLeave(r.c)
 	time.Sleep(120 * time.Millisecond)
+	r.settleWaves()
 
 	// 目标默认滚入可视域；记录初始位置（点击可能改变文本，文本锚会失效）。
 	// 纯 notContains 用例外（折叠收起后内容节点不存在本身就是通过态，
@@ -1589,6 +1614,8 @@ func (r *specRunner) runTemplate(caseName string, def *SpecTarget, as SpecAssert
 		r.tplCollapseToggle(caseName, *def)
 	case "button-press":
 		r.tplButtonPress(caseName, *def)
+	case "wave-ripple":
+		r.tplWaveRipple(caseName, *def)
 	case "spinner-spin":
 		r.tplSpinnerSpin(caseName, *def, as)
 	case "animate":
@@ -1596,6 +1623,51 @@ func (r *specRunner) runTemplate(caseName string, def *SpecTarget, as SpecAssert
 	default:
 		r.add(caseName, "template:"+as.Template, false, "未实现的模板")
 	}
+}
+
+// tplWaveRipple 验证点击出现 antd Wave 光晕：点击后在目标下缘外 6px 环带
+// 密采样（~900ms 窗口），任意一帧变色 ≥1% 即通过。
+//
+// 必须模板内自采样：runCase 在 then 前有固定的 400+400ms 落帧等待，而
+// 波纹寿命 1.2s——用普通 colorDelta 断言会与寿命赛跑（真窗实测 0.000）。
+func (r *specRunner) tplWaveRipple(caseName string, t SpecTarget) {
+	n, ok := r.locate(t)
+	if !ok {
+		r.add(caseName, "template:wave-ripple", false, "目标不存在")
+		return
+	}
+	// 清 hover 残留，拿稳定基线。
+	injectLeave(r.c)
+	settleFrames(r.c, 100*time.Millisecond)
+	if n2, ok2 := r.locate(t); ok2 {
+		n = n2
+	}
+	rect := n.BoundsInRoot()
+	p := clickPoint(rect, nil)
+	before := grab(r.c)
+	// 环带：下缘外 1..7px，横向避开圆角。
+	band := geom.Rect{
+		Min: geom.Pt(rect.Min.X+rect.W()*0.15, rect.Max.Y+1),
+		Max: geom.Pt(rect.Max.X-rect.W()*0.15, rect.Max.Y+7),
+	}
+	injectDown(r.c, p.X, p.Y)
+	time.Sleep(40 * time.Millisecond)
+	injectUp(r.c, p.X, p.Y)
+	best := 0.0
+	deadline := time.Now().Add(900 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		settleFrames(r.c, 60*time.Millisecond)
+		img := grab(r.c)
+		if ratio := regionChangedThresh(before, img, band, 3); ratio > best {
+			best = ratio
+			if best >= 0.01 {
+				break
+			}
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	r.add(caseName, "template:wave-ripple", best >= 0.01,
+		fmt.Sprintf("波纹环带最大变化 %.3f ≥ 0.010", best))
 }
 
 // tplToggle：切换后视觉变化，再点同一位置切回后画面复原（验证 toggle 语义）。

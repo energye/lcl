@@ -35,6 +35,7 @@ func main() {
 			"单选项：M8 对齐 antd——Radio.Group 管互斥（options/value/onChange）",
 			"选中态为主色实心圆点（antd 视觉）；散用 Radio 时互斥仍由调用方维护",
 			"optionType=button：按钮组形态（相连方框、选中主色实底白字）",
+			"点击波纹（antd Wave，0.3s 快速光晕；已选中项点击同样出现）",
 		},
 		Demos: []doc.Demo{
 			{Title: "Radio.Group", Note: "组管互斥与选中值", Build: func(ctx *ui.BuildContext) ui.Widget {

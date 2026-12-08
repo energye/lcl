@@ -85,14 +85,28 @@ const (
 
 type RadioGroup struct {
 	controlBase
-	Options    []string
-	Value      string
-	Disabled   bool
+	Options  []string
+	Value    string
+	Disabled bool
 	// OptionType 选项形态（默认圆点组）。
 	OptionType RadioOptionType
 	OnChange   func(string)
 
-	radios map[string]*Radio
+	radios   map[string]*Radio
+	btnWaves map[string]*waveState
+}
+
+// btnWave 返回按钮组选项的波纹状态（跨 Build 持久）。
+func (g *RadioGroup) btnWave(opt string) *waveState {
+	if g.btnWaves == nil {
+		g.btnWaves = map[string]*waveState{}
+	}
+	w, ok := g.btnWaves[opt]
+	if !ok {
+		w = &waveState{}
+		g.btnWaves[opt] = w
+	}
+	return w
 }
 
 // Build 实现 ui.Widget。
@@ -162,10 +176,26 @@ func (g *RadioGroup) buildButtons(ctx *ui.BuildContext) *scene.Node {
 		_ = anchor
 		n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "radio-button", Cursor: scene.CursorPointer})
 		n.SetKey("radio-btn-" + opt)
+		// Wave 波纹（antd Radio.Button：wave-quick 0.3s；颜色 = 选中主色 /
+		// 未选边框灰）。
+		wcol := th.Color.Border
+		if selected {
+			wcol = th.Color.Primary
+		}
+		if wn, _ := g.btnWave(opt).build(ctx, g, g.MarkDirty, geom.Sz(w, h), 0, 0, wcol); wn != nil {
+			n.Add(wn)
+		}
 		if ctx.Input != nil {
 			choice := opt
 			g2 := &ui.GestureDetector{OnTap: func(geom.Point) {
-				if g.Disabled || g.Value == choice {
+				if g.Disabled {
+					return
+				}
+				// antd：点击已选中项不改变状态，但波纹照常出现。
+				if g.btnWave(choice).press(th, true) {
+					g.MarkDirty()
+				}
+				if g.Value == choice {
 					return
 				}
 				g.Value = choice
