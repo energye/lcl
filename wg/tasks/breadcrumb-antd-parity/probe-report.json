@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "breadcrumb-antd-parity",
+  "treeHash": "8032ac3c2b5dd06df2ec33edc9a6803559442887",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "breadcrumb-perf-100",
+      "status": "PASS",
+      "durationMs": 21630,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\breadcrumb-antd-parity\\logs\\8032ac3c2b5dd06df2ec33edc9a6803559442887\\probe_breadcrumb-perf-100.log"
+    }
+  ]
+}

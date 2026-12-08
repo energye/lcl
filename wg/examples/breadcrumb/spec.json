@@ -1,57 +1,97 @@
 {
   "id": "breadcrumb",
   "structure": {
-    "apiRows": 4,
+    "apiRows": 6,
     "sections": [
-      "三级路径",
-      "下拉菜单"
+      "基本路径",
+      "自定义分隔符",
+      "下拉菜单",
+      "带图标",
+      "换行"
     ]
   },
   "sections": [
     {
-      "name": "三级路径",
+      "name": "基本路径",
       "cases": [
         {
           "name": "末项为当前页深色文字",
           "target": {
             "label": "breadcrumb-item",
-            "text": "渲染引擎"
+            "text": "当前应用"
           },
           "then": [
             {
               "kind": "colorRatio",
-              "frac": [
-                0.1,
-                0.2,
-                0.8,
-                0.6
-              ],
-              "expect": {
-                "token": "Text"
-              },
+              "frac": [0.1, 0.2, 0.8, 0.6],
+              "expect": { "token": "Text" },
               "minRatio": 0.05,
               "tol": 24
             }
           ]
         },
         {
-          "name": "可点项为 TextMuted 次级色",
+          "name": "可点项为 colorTextDescription 次级色",
           "target": {
             "label": "breadcrumb",
-            "text": "资源管理"
+            "text": "首页"
           },
           "then": [
             {
               "kind": "colorRatio",
-              "frac": [
-                0.1,
-                0.2,
-                0.8,
-                0.6
-              ],
-              "expect": {
-                "token": "TextMuted"
-              },
+              "frac": [0.1, 0.2, 0.8, 0.6],
+              "expect": { "token": "TextDescription" },
+              "minRatio": 0.05,
+              "tol": 24
+            }
+          ]
+        },
+        {
+          "name": "链接盒高 22（antd fontHeight）",
+          "target": {
+            "label": "breadcrumb",
+            "text": "首页"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "heightBetween": [22, 22]
+            }
+          ]
+        },
+        {
+          "name": "分隔符与项间距 8（marginXS；盒含 4 内距 → 边距 4）",
+          "target": {
+            "label": "breadcrumb",
+            "text": "首页"
+          },
+          "then": [
+            {
+              "kind": "gapBetween",
+              "ref": { "label": "breadcrumb-separator", "text": "/" },
+              "gapExpect": 4
+            }
+          ]
+        },
+        {
+          "name": "悬停可点项转深色（linkHoverColor）",
+          "target": {
+            "label": "breadcrumb",
+            "text": "首页"
+          },
+          "when": [
+            {
+              "hover": {
+                "target": { "label": "breadcrumb", "text": "首页" }
+              }
+            },
+            { "wait": 200 }
+          ],
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [0.1, 0.2, 0.8, 0.6],
+              "expect": { "token": "Text" },
               "minRatio": 0.05,
               "tol": 24
             }
@@ -66,20 +106,54 @@
           "when": [
             {
               "click": {
-                "target": {
-                  "label": "breadcrumb",
-                  "text": "首页"
-                }
+                "target": { "label": "breadcrumb", "text": "应用中心" }
               }
             },
-            {
-              "wait": 250
-            }
+            { "wait": 250 }
           ],
           "then": [
             {
               "kind": "text",
-              "text": "点击了：首页"
+              "text": "点击了：应用中心"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自定义分隔符",
+      "cases": [
+        {
+          "name": "分隔符渲染为 >（antd separator demo）",
+          "target": {
+            "label": "breadcrumb",
+            "text": "应用中心"
+          },
+          "then": [
+            {
+              "kind": "exists",
+              "target": { "label": "breadcrumb-separator", "text": ">" }
+            }
+          ]
+        },
+        {
+          "name": "点击非末项回调回显（自定义分隔符卡）",
+          "target": {
+            "label": "button",
+            "index": 1
+          },
+          "when": [
+            {
+              "click": {
+                "target": { "label": "breadcrumb", "text": "构建中心" }
+              }
+            },
+            { "wait": 250 }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "点击了：构建中心"
             }
           ]
         }
@@ -89,87 +163,79 @@
       "name": "下拉菜单",
       "cases": [
         {
-          "name": "点击带菜单项弹出下拉面板（子项可见）",
+          "name": "悬停带菜单项弹出下拉面板（子项可见）",
           "target": {
             "label": "breadcrumb",
             "text": "控制台"
           },
+          "given": [{ "closeOverlays": true }],
           "when": [
             {
-              "click": {
-                "target": {
-                  "label": "breadcrumb",
-                  "text": "控制台"
-                }
+              "hover": {
+                "target": { "label": "breadcrumb", "text": "控制台" }
               }
             },
-            {
-              "wait": 300
-            }
+            { "wait": 300 }
           ],
           "then": [
+            { "kind": "overlay", "count": 1 },
             {
-              "kind": "overlay",
-              "count": 1
+              "kind": "exists",
+              "target": { "label": "breadcrumb-menu-item", "text": "General" }
             },
             {
               "kind": "exists",
-              "target": {
-                "label": "breadcrumb-menu-item",
-                "text": "General"
-              }
-            },
-            {
-              "kind": "exists",
-              "target": {
-                "label": "breadcrumb-menu-item",
-                "text": "Navigation"
-              }
+              "target": { "label": "breadcrumb-menu-item", "text": "Navigation" }
             }
+          ]
+        },
+        {
+          "name": "移出关闭面板（mouseLeaveDelay 100ms）",
+          "target": {
+            "label": "breadcrumb",
+            "text": "控制台"
+          },
+          "given": [{ "closeOverlays": true }],
+          "when": [
+            {
+              "hover": {
+                "target": { "label": "breadcrumb", "text": "控制台" }
+              }
+            },
+            { "wait": 300 },
+            { "moveOut": true },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 0 }
           ]
         },
         {
           "name": "子项 down 即执行回调回显且面板关",
           "target": {
-            "label": "breadcrumb",
-            "text": "控制台"
+            "label": "button",
+            "index": 2
           },
+          "given": [{ "closeOverlays": true }],
           "when": [
             {
-              "click": {
-                "target": {
-                  "label": "breadcrumb",
-                  "text": "控制台"
-                }
+              "hover": {
+                "target": { "label": "breadcrumb", "text": "控制台" }
               }
             },
-            {
-              "wait": 300
-            },
+            { "wait": 300 },
             {
               "click": {
-                "target": {
-                  "label": "breadcrumb-menu-item",
-                  "text": "Layout"
-                }
+                "target": { "label": "breadcrumb-menu-item", "text": "Layout" }
               }
             },
-            {
-              "wait": 300
-            }
+            { "wait": 300 }
           ],
           "then": [
-            {
-              "kind": "overlay",
-              "count": 0
-            },
+            { "kind": "overlay", "count": 0 },
             {
               "kind": "text",
-              "text": "菜单：控制台 / Layout",
-              "target": {
-                "label": "button",
-                "index": 1
-              }
+              "text": "菜单：控制台 / Layout"
             }
           ]
         },
@@ -179,64 +245,166 @@
             "label": "breadcrumb",
             "text": "控制台"
           },
+          "given": [{ "closeOverlays": true }],
+          "when": [
+            {
+              "hover": {
+                "target": { "label": "breadcrumb", "text": "控制台" }
+              }
+            },
+            { "wait": 300 },
+            { "key": "escape" },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 0 }
+          ]
+        },
+        {
+          "name": "点击带菜单项同样弹出（wg 点击开合补充）",
+          "target": {
+            "label": "breadcrumb",
+            "text": "控制台"
+          },
+          "given": [{ "closeOverlays": true }],
           "when": [
             {
               "click": {
-                "target": {
-                  "label": "breadcrumb",
-                  "text": "控制台"
-                }
+                "target": { "label": "breadcrumb", "text": "控制台" }
               }
             },
-            {
-              "wait": 300
-            },
-            {
-              "key": "escape"
-            },
-            {
-              "wait": 300
-            }
+            { "wait": 300 }
           ],
           "then": [
+            { "kind": "overlay", "count": 1 },
             {
-              "kind": "overlay",
-              "count": 0
+              "kind": "exists",
+              "target": { "label": "breadcrumb-menu-item", "text": "General" }
             }
           ]
         },
         {
-          "name": "无菜单项点击仍走 OnClick（应用中心回显）",
+          "name": "末项菜单悬停弹出（antd 允许当前页菜单）",
           "target": {
             "label": "breadcrumb",
-            "text": "应用中心"
+            "text": "路由管理"
+          },
+          "given": [{ "closeOverlays": true }],
+          "when": [
+            {
+              "hover": {
+                "target": { "label": "breadcrumb", "text": "路由管理" }
+              }
+            },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 },
+            {
+              "kind": "exists",
+              "target": { "label": "breadcrumb-menu-item", "text": "Layer" }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "带图标",
+      "cases": [
+        {
+          "name": "前置图标 14×14（iconFontSize）",
+          "target": {
+            "label": "breadcrumb-icon",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [14, 14],
+              "heightBetween": [14, 14]
+            }
+          ]
+        },
+        {
+          "name": "图标+文本链接为 colorTextDescription",
+          "target": {
+            "label": "breadcrumb",
+            "text": "Application List"
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [0.1, 0.2, 0.8, 0.6],
+              "expect": { "token": "TextDescription" },
+              "minRatio": 0.05,
+              "tol": 24
+            }
+          ]
+        },
+        {
+          "name": "末项当前页深色（图标卡）",
+          "target": {
+            "label": "breadcrumb-item",
+            "text": "Application"
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [0.1, 0.2, 0.8, 0.6],
+              "expect": { "token": "Text" },
+              "minRatio": 0.03,
+              "tol": 24
+            }
+          ]
+        },
+        {
+          "name": "点击纯图标链接回显",
+          "target": {
+            "label": "button",
+            "index": 3
           },
           "when": [
             {
               "click": {
-                "target": {
-                  "label": "breadcrumb",
-                  "text": "应用中心"
-                }
+                "target": { "label": "breadcrumb", "index": 9 }
               }
             },
-            {
-              "wait": 300
-            }
+            { "wait": 250 }
           ],
           "then": [
             {
-              "kind": "overlay",
-              "count": 0
-            },
-            {
               "kind": "text",
-              "text": "点击了：应用中心",
-              "target": {
-                "label": "button",
-                "index": 1
-              }
+              "text": "点击了：home"
             }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "换行",
+      "cases": [
+        {
+          "name": "第二行 y 锚定首行 + 22（flex-wrap）",
+          "target": {
+            "label": "breadcrumb-item",
+            "text": "布局系统"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yAnchor": { "label": "breadcrumb-item", "text": "首页" },
+              "yDelta": 22
+            }
+          ]
+        },
+        {
+          "name": "换行后全部项可见",
+          "target": {
+            "label": "breadcrumb-item",
+            "text": "动画系统"
+          },
+          "then": [
+            { "kind": "exists" }
           ]
         }
       ]

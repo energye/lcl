@@ -364,10 +364,21 @@ func (n *Node) desiredFlex(c Constraints) geom.Size {
 }
 
 // desiredWrap 需要真正跑一遍换行，才知道有几行、最宽一行多宽。
+//
+// 子项按无界约束测自然尺寸（CSS flex-wrap 的 max-content 语义）：
+// 有界宽会让文本节点把自身宽回填成整行（desiredText 的右对齐填充），
+// 每个子项占满一行、换行彻底失效。
 func (n *Node) desiredWrap(inner Constraints) geom.Size {
 	maxMain := mainOf(n.axis, inner.MaxSize())
 	if !hasBoundedMain(n.axis, inner) {
 		maxMain = Inf
+	}
+	// 节点显式主轴尺寸（SetWidth/SetHeight）优先于父级可用空间：
+	// CSS 里 width 固定时按自身宽换行（否则先按父宽算行数，高度差）。
+	if n.axis == Horizontal && isSet(n.fixedW) {
+		maxMain = maxf(0, n.fixedW-n.padding.Horizontal())
+	} else if n.axis == Vertical && isSet(n.fixedH) {
+		maxMain = maxf(0, n.fixedH-n.padding.Vertical())
 	}
 	var runMain, runCross, maxRunMain, totalCross float32
 	runs := 1
@@ -375,7 +386,7 @@ func (n *Node) desiredWrap(inner Constraints) geom.Size {
 		if !ch.visible {
 			continue
 		}
-		s := ch.Layout(inner.Loosen())
+		s := ch.Layout(Unbounded())
 		s = addMargin(ch, s)
 		m, cr := mainOf(n.axis, s), crossOf(n.axis, s)
 		need := m
@@ -600,7 +611,8 @@ func (n *Node) placeWrap() {
 		if !ch.visible {
 			continue
 		}
-		s := ch.Layout(LooseConstraints(inner))
+		// 自然尺寸测量（同 desiredWrap：max-content 语义）。
+		s := ch.Layout(Unbounded())
 		s = addMargin(ch, s)
 		m, cr := mainOf(n.axis, s), crossOf(n.axis, s)
 		need := m

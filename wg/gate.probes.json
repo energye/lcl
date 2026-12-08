@@ -1111,6 +1111,30 @@
         "-count=1"
       ],
       "timeout": 120000000000
+    },
+    {
+      "id": "breadcrumb-perf-100",
+      "covers": [
+        "wg/widgets/display.go",
+        "wg/widgets/display_test.go",
+        "wg/widgets/breadcrumb_visual_test.go",
+        "wg/scene/layout.go",
+        "wg/theme/theme.go",
+        "wg/examples/breadcrumb/main.go",
+        "wg/examples/breadcrumb/spec.json",
+        "wg/internal/gate/probes/breadcrumb_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeBreadcrumb100$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
     }
   ]
 }

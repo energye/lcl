@@ -1656,21 +1656,52 @@ func (b *pageButton) Build(ctx *ui.BuildContext) *scene.Node {
 
 // ── Breadcrumb ─────────────────────────────────────────────────────
 
-// Breadcrumb 是面包屑导航。最后一项为当前项（高亮且不可点）。
+// antd 5.29.3 面包屑盒模型（style/index.ts 计算样式）：
+// 行盒 = fontSize 14 × lineHeight 1.5714 = 22；链接 padding 0 4（paddingXXS）、
+// margin-inline -4（marginXXS）、radius 4（borderRadiusSM）；分隔符
+// margin-inline 8（marginXS）；overlay-link 的 down 图标 12（fontSizeIcon）
+// 且与文本间距 4（marginXXS）。
+const (
+	antdBreadcrumbLineMul    = 22.0 / 14.0
+	antdBreadcrumbItemH      = float32(22)
+	antdBreadcrumbPadX       = float32(4)
+	antdBreadcrumbSepMargin  = float32(8)
+	antdBreadcrumbEnterDelay = 150 * time.Millisecond // Dropdown mouseEnterDelay 0.15s
+	antdBreadcrumbLeaveDelay = 100 * time.Millisecond // Dropdown mouseLeaveDelay 0.1s
+)
+
+// Breadcrumb 是面包屑导航。最后一项为当前页（高亮且不可点）。
+//
+// 对齐 antd 5.29.3：默认分隔符 "/"（Separator 可自定义）；非末项且
+// （OnClick 或 menu）为链接语义——hover 前景 colorText + 底
+// colorBgTextHover + 4 圆角（antd `<a class="ant-breadcrumb-link">` /
+// `-overlay-link`）；菜单为 hover 触发（进入 150ms / 离开 100ms，
+// 同 Dropdown 默认 trigger），Esc/外点关闭，末项允许菜单。
 type Breadcrumb struct {
 	Items   []string
 	OnClick func(int)
 	// OnMenuClick 下拉菜单子项点击回调（参数=面包屑项下标+子项 label）。
 	OnMenuClick func(itemIndex int, label string)
-	// Menus 按项下标挂下拉菜单（antd items[].menu——overlay）：非空时
-	// 该项渲染 down 图标（antd dropdownIcon 默认 DownOutlined），点击弹
-	// BandPopup 浮层（Dropdown 同款白底圆角+阴影），子项 down 即执行
-	// （浮层 tap 配对不可靠结论）选中回调并关面板。
+	// Menus 按项下标挂下拉菜单（antd items[].menu）：非空时该项渲染
+	// down 图标（12px，继承当前文字色）并成为 overlay-link（hover 触发
+	// 开层）。
 	Menus [][]string
+	// Icons 按项下标挂前置图标（antd items[].icon——官方 withIcon demo
+	// 直译）：wg 图标名（Icon 组件集），14px（iconFontSize）继承当前
+	// 文字色、与文本间距 4；标题留空=纯图标项。
+	Icons []string
+	// Separator 自定义分隔符（antd separator，默认 "/"；空=默认）。
+	Separator string
+
 	node  *scene.Node
-	taps  []*ui.GestureDetector // 跨 Build 存活，避免回调闭包被 GC
-	// handles 浮层句柄（Menus 多面板：每项一个；0=未开）。
-	handles map[int]overlay.Handle
+	items []*crumbItem // 跨重建持稳（hover/手势实例不能每帧新建）
+	// handles 浮层句柄（同一时刻至多一个；OnClose 清记录）。
+	handles   map[int]overlay.Handle
+	openIdx   int // 已开面板项下标（-1=无）
+	showIdx   int // 待开项下标（-1=无）
+	ready     bool
+	showTimer *time.Timer
+	hideTimer *time.Timer
 }
 
 // Node 返回最近一次构建出的场景节点。
@@ -1678,14 +1709,41 @@ func (b *Breadcrumb) Node() *scene.Node { return b.node }
 
 // menuOf 取第 i 项的菜单项列表（越界/未设返回 nil）。
 func (b *Breadcrumb) menuOf(i int) []string {
-	if i < len(b.Menus) {
+	if i >= 0 && i < len(b.Menus) {
 		return b.Menus[i]
 	}
 	return nil
 }
 
-// closeMenus 关闭全部已开菜单面板。
-func (b *Breadcrumb) closeMenus(ctx *ui.BuildContext) {
+// iconOf 取第 i 项的前置图标名（越界/未设返回空）。
+func (b *Breadcrumb) iconOf(i int) string {
+	if i >= 0 && i < len(b.Icons) {
+		return b.Icons[i]
+	}
+	return ""
+}
+
+// separator 返回生效的分隔符（空=antd 默认 "/"）。
+func (b *Breadcrumb) separator() string {
+	if b.Separator != "" {
+		return b.Separator
+	}
+	return "/"
+}
+
+// stopTimer 取消并清空定时器槽。
+func stopTimer(slot **time.Timer) {
+	if *slot != nil {
+		(*slot).Stop()
+		*slot = nil
+	}
+}
+
+// closeMenu 关闭全部已开菜单面板并清空计时。
+func (b *Breadcrumb) closeMenu(ctx *ui.BuildContext) {
+	stopTimer(&b.showTimer)
+	stopTimer(&b.hideTimer)
+	b.showIdx = -1
 	if ctx != nil && ctx.Overlay != nil {
 		for _, h := range b.handles {
 			if h != 0 {
@@ -1694,23 +1752,80 @@ func (b *Breadcrumb) closeMenus(ctx *ui.BuildContext) {
 		}
 	}
 	b.handles = nil
+	b.openIdx = -1
 }
 
-// showMenu 弹出第 i 项的下拉菜单浮层（Dropdown 同款形态）。
-func (b *Breadcrumb) showMenu(ctx *ui.BuildContext, anchor *scene.Node, idx int) {
+// hoverMenu 是带菜单项的 Enter：取消延迟隐藏，150ms（antd
+// mouseEnterDelay）后开层；已展示本项则保持。
+func (b *Breadcrumb) hoverMenu(ctx *ui.BuildContext, c *crumbItem) {
+	stopTimer(&b.hideTimer)
+	if b.openIdx == c.index || b.showIdx == c.index {
+		return
+	}
+	stopTimer(&b.showTimer)
+	idx := c.index
+	b.showIdx = idx
+	uiTimer(ctx, &b.showTimer, antdBreadcrumbEnterDelay, func() {
+		b.showIdx = -1
+		if idx != c.index || b.openIdx == idx || len(b.menuOf(idx)) == 0 {
+			return
+		}
+		b.showMenu(ctx, c)
+	})
+}
+
+// toggleMenu 是带菜单项的点击开合（wg 补充语义：antd hover trigger 下
+// 点击触发区经弹层外 mousedown 关闭；wg 让点击在关闭态直接开层）。
+// 面板开着时 down 已被弹层吞掉，不会走到这里——天然只做"开"。
+func (b *Breadcrumb) toggleMenu(ctx *ui.BuildContext, c *crumbItem) {
+	stopTimer(&b.showTimer)
+	b.showIdx = -1
+	if b.openIdx == c.index {
+		b.closeMenu(ctx)
+		return
+	}
+	b.showMenu(ctx, c)
+}
+
+// leaveMenu 是带菜单项的 Leave：未开层则取消待开；已开层 100ms
+// （antd mouseLeaveDelay）后关——进入面板会取消。
+func (b *Breadcrumb) leaveMenu(ctx *ui.BuildContext, c *crumbItem) {
+	if b.showIdx == c.index {
+		stopTimer(&b.showTimer)
+		b.showIdx = -1
+	}
+	if b.openIdx == c.index {
+		uiTimer(ctx, &b.hideTimer, antdBreadcrumbLeaveDelay, func() { b.closeMenu(ctx) })
+	}
+}
+
+// cancelHide 在指针进入面板时取消延迟关闭（rc-trigger 弹层保持语义）。
+func (b *Breadcrumb) cancelHide() { stopTimer(&b.hideTimer) }
+
+// scheduleHide 在指针离开面板后延迟关闭。
+func (b *Breadcrumb) scheduleHide(ctx *ui.BuildContext) {
+	uiTimer(ctx, &b.hideTimer, antdBreadcrumbLeaveDelay, func() { b.closeMenu(ctx) })
+}
+
+// showMenu 弹出第 i 项的下拉菜单浮层（antd Dropdown 菜单同款形态与
+// 度量：面板内距 4 / 圆角 8 / 次级阴影；行高 32（22 行盒 + 上下 5）、
+// 横内距 12、圆角 4、hover FillHover 底）。
+func (b *Breadcrumb) showMenu(ctx *ui.BuildContext, c *crumbItem) {
 	if ctx == nil || ctx.Overlay == nil {
 		return
 	}
-	menu := b.menuOf(idx)
-	if len(menu) == 0 {
+	menu := b.menuOf(c.index)
+	anchor := c.Node()
+	if len(menu) == 0 || anchor == nil {
 		return
 	}
 	th := ctx.ThemeOr()
-	b.closeMenus(ctx)
-	col := scene.Flex(scene.Vertical, 2)
+	// 切换分支：关掉旧面板（antd 每项独立 Dropdown，视觉上等同切换）。
+	b.closeMenu(ctx)
+	col := scene.Flex(scene.Vertical, 0)
 	col.SetBox(scene.BoxSpec{
 		Fill:   scene.Solid(th.Color.Surface),
-		Radius: th.Radius.Base,
+		Radius: th.Radius.LG,
 		Shadow: func() *scene.ShadowSpec {
 			if len(th.Elevation) > 1 {
 				e := th.Elevation[1]
@@ -1720,112 +1835,225 @@ func (b *Breadcrumb) showMenu(ctx *ui.BuildContext, anchor *scene.Node, idx int)
 		}(),
 	})
 	col.SetPadding(geom.InLTRB(4, 4, 4, 4))
+	font := ui.FontOf(th, th.Font.SizeBase)
+	layouts := make([]*text.Layout, len(menu))
 	maxW := float32(0)
-	for _, label := range menu {
-		layout := text.LayoutText(label, ui.FontOf(th, th.Font.SizeBase), text.Options{})
-		w := layout.Size.W + 40
-		if w > maxW {
+	for i, label := range menu {
+		layouts[i] = text.LayoutText(label, font, text.Options{MaxLines: 1})
+		if w := layouts[i].Size.W + 24; w > maxW {
 			maxW = w
 		}
 	}
-	for _, label := range menu {
-		label := label
-		row := scene.Flex(scene.Horizontal, th.Space.SM).SetCrossAlign(scene.CrossCenter)
-		row.SetHeight(32).SetWidth(maxW)
-		row.SetPadding(geom.InLTRB(10, 0, 10, 0))
-		row.Add(scene.Text(scene.TextSpec{Src: label, Layout: text.LayoutText(label, ui.FontOf(th, th.Font.SizeBase), text.Options{}), Color: th.Color.Text}))
+	lead := (32 - antdBreadcrumbItemH) / 2
+	for i, label := range menu {
+		idx, lbl, layout := c.index, label, layouts[i]
+		row := scene.Box(scene.BoxSpec{Radius: th.Radius.SM}).SetSize2(maxW, 32)
+		row.SetPadding(geom.InLTRB(12, 0, 12, 0))
+		tn := scene.Text(scene.TextSpec{Src: lbl, Layout: layout, Color: th.Color.Text, MaxLines: 1, LayoutFont: font})
+		tn.SetMargin(geom.InLTRB(0, lead+(antdBreadcrumbItemH-layout.Size.H)/2, 0, 0))
+		row.Add(tn)
 		row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "breadcrumb-menu-item", Cursor: scene.CursorPointer})
 		if ctx.Input != nil {
-			ctx.Input.Set(row, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-				if !ev.Down() {
-					return false
-				}
-				b.closeMenus(ctx)
-				if b.OnMenuClick != nil {
-					b.OnMenuClick(idx, label)
-				}
-				return true
-			}})
+			// down 即执行（浮层 tap 配对在延迟隐藏时序下不可靠——
+			// Dropdown 同款结论）：关面板 → OnMenuClick。
+			ctx.Input.Set(row, input.Handler{
+				Pointer: func(ev *input.PointerEvent) bool {
+					if !ev.Down() {
+						return false
+					}
+					b.closeMenu(ctx)
+					if b.OnMenuClick != nil {
+						b.OnMenuClick(idx, lbl)
+					}
+					return true
+				},
+				Enter: func(*input.PointerEvent) {
+					b.cancelHide()
+					row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover), Radius: th.Radius.SM})
+					row.MarkNeedsPaint()
+				},
+				Leave: func(*input.PointerEvent) {
+					row.SetBox(scene.BoxSpec{Radius: th.Radius.SM})
+					row.MarkNeedsPaint()
+					b.scheduleHide(ctx)
+				},
+			})
 		}
 		col.Add(row)
 	}
-	if b.handles == nil {
-		b.handles = make(map[int]overlay.Handle)
+	// 面板级 Enter/Leave：指针停在 4px 内距（行外）也保持/延迟关闭。
+	if ctx.Input != nil {
+		ctx.Input.Set(col, input.Handler{
+			Enter: func(*input.PointerEvent) { b.cancelHide() },
+			Leave: func(*input.PointerEvent) { b.scheduleHide(ctx) },
+		})
 	}
-	b.handles[idx] = ctx.Overlay.Show(overlay.Entry{
-		Band:      theme.BandPopup,
-		Anchor:    overlay.NodeAnchor(anchor),
-		Placement: overlay.PlacementBottomStart,
-		Size:      geom.Size{W: maxW, H: 0}, // 高自适应
-		Dismiss:   overlay.DismissOutsideClick | overlay.DismissEsc,
-		Tag:       "breadcrumb-menu",
-		OnClose: func() {
-			if b.handles != nil {
-				delete(b.handles, idx)
+	idx := c.index
+	b.openIdx = idx
+	b.handles = map[int]overlay.Handle{
+		idx: ctx.Overlay.Show(overlay.Entry{
+			Band:      theme.BandPopup,
+			Anchor:    overlay.NodeAnchor(anchor),
+			Placement: overlay.PlacementBottomStart,
+			Size:      geom.Size{W: maxW + 8, H: 0}, // 高自适应（+面板 4×2 内距）
+			Dismiss:   overlay.DismissOutsideClick | overlay.DismissEsc,
+			Tag:       "breadcrumb-menu",
+			OnClose: func() {
+				stopTimer(&b.showTimer)
+				stopTimer(&b.hideTimer)
+				if b.handles != nil {
+					delete(b.handles, idx)
+				}
+				if b.openIdx == idx {
+					b.openIdx = -1
+				}
+			},
+			Build: func() *scene.Node { return col },
+		}),
+	}
+}
+
+// crumbItem 是单个面包屑项（内部组件）。
+type crumbItem struct {
+	controlBase
+	bc    *Breadcrumb
+	index int
+	label string
+}
+
+// Build 实现 ui.Widget。
+func (c *crumbItem) Build(ctx *ui.BuildContext) *scene.Node {
+	th := ctx.ThemeOr()
+	last := c.index == len(c.bc.Items)-1
+	hasMenu := len(c.bc.menuOf(c.index)) > 0
+	clickable := !last && c.bc.OnClick != nil
+
+	font := ui.FontOf(th, th.Font.SizeBase)
+	layout := text.LayoutText(c.label, font, text.Options{MaxLines: 1})
+	// antd 22px 行盒 = 内容自然高 + 半行距上移。引擎的行盒把字形从行盒
+	// **顶部**排起（不加半行距），直接用 22 行高 Layout 会让字形比 antd
+	// 高约 2px（末项/分隔符实测偏上）；统一用自然布局 + 半行距偏移。
+	// 纯图标项（标题空）内容高 = 图标 14。
+	contentH := layout.Size.H
+	if c.label == "" {
+		contentH = 14
+	}
+	lead := (antdBreadcrumbItemH - contentH) / 2
+	if lead < 0 {
+		lead = 0
+	}
+
+	// 色阶：itemColor=colorTextDescription（0.45）→ 末项 colorText（0.88）；
+	// 链接/overlay-link hover 前景 colorText。
+	fg := th.Color.TextDescription
+	if last {
+		fg = th.Color.Text
+	}
+	if (hasMenu || clickable) && c.hover {
+		fg = th.Color.Text
+	}
+
+	// 内容行：图标 + 文本 +（菜单）down 图标，间距 4（antd
+	// `.anticon + span` margin-inline-start 4 / overlay-link 图标 4；
+	// 图标 14 = iconFontSize）。整体半行距下移，盒内垂直居中。
+	content := scene.Flex(scene.Horizontal, antdBreadcrumbPadX).SetCrossAlign(scene.CrossCenter)
+	content.SetMargin(geom.InLTRB(0, lead, 0, 0))
+	if iconName := c.bc.iconOf(c.index); iconName != "" {
+		ic := (&Icon{Name: iconName, Size: 14, Color: fg}).Build(ctx)
+		ic.SetHit(scene.HitSpec{Label: "breadcrumb-icon"})
+		content.Add(ic)
+	}
+	if c.label != "" {
+		content.Add(scene.Text(scene.TextSpec{Src: c.label, Layout: layout, Color: fg, MaxLines: 1, LayoutFont: font}))
+	}
+	if hasMenu {
+		content.Add((&Icon{Name: "down", Size: 12, Color: fg}).Build(ctx))
+	}
+
+	if hasMenu || clickable {
+		// ant-breadcrumb-link（`<a>`）/ overlay-link：22 高、padding 0 4、
+		// margin-inline -4、radius 4；hover 底 colorBgTextHover。
+		spec := scene.BoxSpec{Radius: th.Radius.SM}
+		if c.hover {
+			spec.Fill = scene.Solid(th.Color.BgTextHover)
+		}
+		box := scene.Box(spec)
+		box.SetHeight(antdBreadcrumbItemH)
+		box.SetPadding(geom.InLTRB(antdBreadcrumbPadX, 0, antdBreadcrumbPadX, 0))
+		box.SetMargin(geom.InLTRB(-antdBreadcrumbPadX, 0, -antdBreadcrumbPadX, 0))
+		box.Add(content)
+		box.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "breadcrumb", Cursor: scene.CursorPointer})
+		idx := c.index
+		h := c.tapHandler(ctx, false, func() {
+			switch {
+			case hasMenu:
+				// 悬停为主触发（antd 默认）；点击亦可开合（用户诉求补充）。
+				c.bc.toggleMenu(ctx, c)
+			case c.bc.OnClick != nil:
+				c.bc.OnClick(idx)
 			}
-		},
-		Build: func() *scene.Node { return col },
-	})
+		})
+		if hasMenu {
+			prevEnter, prevLeave := h.Enter, h.Leave
+			h.Enter = func(e *input.PointerEvent) {
+				prevEnter(e)
+				c.bc.hoverMenu(ctx, c)
+			}
+			h.Leave = func(e *input.PointerEvent) {
+				prevLeave(e)
+				c.bc.leaveMenu(ctx, c)
+			}
+		}
+		c.attach(ctx, box, h, false)
+		return box
+	}
+	// 纯文本项（span 语义）：22 盒、无内距/外边距/悬停；被动定位锚
+	// （末项当前页同样走这里）。
+	box := scene.Box(scene.BoxSpec{})
+	box.SetHeight(antdBreadcrumbItemH)
+	box.Add(content)
+	box.SetHit(scene.HitSpec{Label: "breadcrumb-item"})
+	return box
 }
 
 // Build 实现 ui.Widget。
 func (b *Breadcrumb) Build(ctx *ui.BuildContext) *scene.Node {
 	th := ctx.ThemeOr()
-	row := scene.Flex(scene.Horizontal, th.Space.SM)
-	b.taps = b.taps[:0]
-	for i, label := range b.Items {
+	if !b.ready {
+		b.openIdx, b.showIdx = -1, -1
+		b.ready = true
+	}
+	if len(b.items) != len(b.Items) {
+		b.items = make([]*crumbItem, len(b.Items))
+		for i := range b.items {
+			b.items[i] = &crumbItem{bc: b, index: i}
+		}
+	}
+	for i, it := range b.items {
+		it.label = b.Items[i]
+	}
+	font := ui.FontOf(th, th.Font.SizeBase)
+	sepText := b.separator()
+	sepLayout := text.LayoutText(sepText, font, text.Options{MaxLines: 1})
+	sepLead := (antdBreadcrumbItemH - sepLayout.Size.H) / 2
+	if sepLead < 0 {
+		sepLead = 0
+	}
+	// antd `ol { display:flex; flex-wrap: wrap }`：scene.Wrap 换行语义。
+	row := scene.Wrap(scene.Horizontal, 0, 0)
+	for i, it := range b.items {
 		if i > 0 {
-			sep := text.LayoutText("›", ui.FontOf(th, th.Font.SizeBase), text.Options{})
-			row.Add(scene.Text(scene.TextSpec{Src: "›", Layout: sep, Color: th.Color.TextFaint}))
+			// 分隔符：22 行盒（自然布局 + 半行距），margin-inline 8。
+			sepBox := scene.Box(scene.BoxSpec{})
+			sepBox.SetHeight(antdBreadcrumbItemH)
+			sepBox.SetMargin(geom.InLTRB(antdBreadcrumbSepMargin, 0, antdBreadcrumbSepMargin, 0))
+			sep := scene.Text(scene.TextSpec{Src: sepText, Layout: sepLayout, Color: th.Color.TextDescription, MaxLines: 1, LayoutFont: font})
+			sep.SetMargin(geom.InLTRB(0, sepLead, 0, 0))
+			sepBox.Add(sep)
+			sepBox.SetHit(scene.HitSpec{Label: "breadcrumb-separator"})
+			row.Add(sepBox)
 		}
-		color := th.Color.TextMuted
-		last := i == len(b.Items)-1
-		if last {
-			color = th.Color.Text
-		}
-		layout := text.LayoutText(label, ui.FontOf(th, th.Font.SizeBase), text.Options{})
-		item := scene.Text(scene.TextSpec{Src: label, Layout: layout, Color: color})
-		if last {
-			// 末项（当前页）被动定位锚：末项不可点、原本无 hit spec，
-			// 颜色断言永远无法采样——加锚只此一处，不碰可点项。
-			item.SetHit(scene.HitSpec{Label: "breadcrumb-item"})
-		}
-		if menu := b.menuOf(i); len(menu) > 0 && !last {
-			// 菜单项：文本 + down 图标（antd dropdownIcon 默认 DownOutlined），
-			// 点击开/关下拉浮层（antd dropdownProps.trigger click 语义；
-			// headless 审计 click 可靠）。
-			idx := i
-			wrap := scene.Flex(scene.Horizontal, 4).SetCrossAlign(scene.CrossCenter)
-			wrap.Add(item)
-			ic := (&Icon{Name: "down", Size: 10, Color: th.Color.TextFaint}).Build(ctx)
-			wrap.Add(ic)
-			wrap.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "breadcrumb", Cursor: scene.CursorPointer})
-			g := &ui.GestureDetector{OnTap: func(geom.Point) {
-				if b.handles != nil && b.handles[idx] != 0 {
-					b.closeMenus(ctx)
-					return
-				}
-				b.showMenu(ctx, wrap, idx)
-			}}
-			b.taps = append(b.taps, g)
-			if ctx.Input != nil {
-				ctx.Input.Set(wrap, g.Handler())
-			}
-			row.Add(wrap)
-		} else {
-			if !last && (b.OnClick != nil || len(b.menuOf(i)) > 0) {
-				idx := i
-				item.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "breadcrumb", Cursor: scene.CursorPointer})
-				if b.OnClick != nil {
-					g := &ui.GestureDetector{OnTap: func(geom.Point) { b.OnClick(idx) }}
-					b.taps = append(b.taps, g)
-					if ctx.Input != nil {
-						ctx.Input.Set(item, g.Handler())
-					}
-				}
-			}
-			row.Add(item)
-		}
+		row.Add(it.Build(ctx))
 	}
 	b.node = row
 	return row

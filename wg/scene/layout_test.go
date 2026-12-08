@@ -213,3 +213,48 @@ func TestScrollOffsetClampsToFixedContentGrowth(t *testing.T) {
 		t.Fatalf("内容应立刻上移 400，实际 %v", content.Offset().Y)
 	}
 }
+
+// TestWrapTextNaturalWidth 锁定 CSS flex-wrap 语义：子项主轴取
+// max-content（自然宽），不得被父级有界宽拉伸成整行。
+//
+// 真窗症状（Breadcrumb 换行）：placeWrap/desiredWrap 以 LooseConstraints
+// 有界宽测文本子节点，desiredText 对"有界宽 + 无显式 MaxWidth"回填整行宽
+// ——每个面包屑项被拉成一整行，换行布局完全失效。
+func TestWrapTextNaturalWidth(t *testing.T) {
+	font := text.DefaultFont(14)
+	mk := func(s string) *Node {
+		return Text(TextSpec{Src: s, Layout: text.LayoutText(s, font, text.Options{}), Color: geom.RGBA(0, 0, 0)})
+	}
+	a, b, c := mk("首页"), mk("/"), mk("资源管理")
+	wa, wb, wc := a.Text().Layout.Size.W, b.Text().Layout.Size.W, c.Text().Layout.Size.W
+
+	// 宽 400：三项同行，各自自然宽。
+	w := Wrap(Horizontal, 0, 0, a, b, c)
+	root := Stack(w).SetSize2(400, 100)
+	root.Layout(TightConstraints(geom.Size{W: 400, H: 100}))
+	if !approxf(a.Bounds().W(), wa) || !approxf(b.Bounds().W(), wb) || !approxf(c.Bounds().W(), wc) {
+		t.Fatalf("同行 items 宽 = (%.1f,%.1f,%.1f)，应自然宽 (%.1f,%.1f,%.1f)",
+			a.Bounds().W(), b.Bounds().W(), c.Bounds().W(), wa, wb, wc)
+	}
+	if !approxf(a.Bounds().Min.Y, b.Bounds().Min.Y) || !approxf(b.Bounds().Min.Y, c.Bounds().Min.Y) {
+		t.Fatalf("同行 y 应一致：%v %v %v", a.Bounds().Min.Y, b.Bounds().Min.Y, c.Bounds().Min.Y)
+	}
+	if !approxf(b.Bounds().Min.X, a.Bounds().Max.X) || !approxf(c.Bounds().Min.X, b.Bounds().Max.X) {
+		t.Fatalf("同行 x 应紧密相接：a=%v b=%v c=%v", a.Bounds(), b.Bounds(), c.Bounds())
+	}
+	if !approxf(w.Size().W, wa+wb+wc) {
+		t.Fatalf("wrap 自然宽 = %.1f，应三自然宽之和 %.1f", w.Size().W, wa+wb+wc)
+	}
+
+	// 宽 40：首页(28)+"/"(6) 一行；资源管理(56) 单独一行（自然宽超过
+	// 容器，溢出而不是被压成 40）。
+	w.SetWidth(40)
+	root.Relayout(TightConstraints(geom.Size{W: 40, H: 100}))
+	if !approxf(a.Bounds().Min.Y, b.Bounds().Min.Y) || b.Bounds().Min.Y >= c.Bounds().Min.Y {
+		t.Fatalf("宽 40 应两行：a.y=%.1f b.y=%.1f c.y=%.1f",
+			a.Bounds().Min.Y, b.Bounds().Min.Y, c.Bounds().Min.Y)
+	}
+	if !approxf(c.Bounds().W(), wc) {
+		t.Fatalf("超宽项宽 = %.1f，应保持自然宽 %.1f（overflow 而非压缩）", c.Bounds().W(), wc)
+	}
+}

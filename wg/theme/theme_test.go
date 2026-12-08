@@ -67,6 +67,8 @@ func TestDefaultTokenColors(t *testing.T) {
 	wantAlpha(t, col.FillHover, 10, "FillHover alpha（=rgba(0,0,0,.04)）")
 	want(t, c(col.FillActive), [3]int{0, 0, 0}, "FillActive 原始 RGB")
 	wantAlpha(t, col.FillActive, 38, "FillActive alpha（=rgba(0,0,0,.15)）")
+	want(t, c(col.BgTextHover), [3]int{0, 0, 0}, "BgTextHover 原始 RGB")
+	wantAlpha(t, col.BgTextHover, 15, "BgTextHover alpha（=rgba(0,0,0,.06)）")
 	want(t, c(col.Border), [3]int{217, 217, 217}, "Border #D9D9D9")
 	want(t, c(col.BorderStrong), [3]int{191, 191, 191}, "BorderStrong #BFBFBF")
 	want(t, c(col.Split), [3]int{240, 240, 240}, "Split #F0F0F0（colorSplit rgba(5,5,5,.06) 白底等价）")
@@ -75,6 +77,7 @@ func TestDefaultTokenColors(t *testing.T) {
 	want(t, c(col.Text), [3]int{31, 31, 31}, "Text 实色等价 #1F1F1F（rgba(0,0,0,.88) 白底）")
 	want(t, c(col.TextMuted), [3]int{89, 89, 89}, "TextMuted #595959")
 	want(t, c(col.TextFaint), [3]int{140, 140, 140}, "TextFaint #8C8C8C")
+	want(t, c(col.TextDescription), [3]int{140, 140, 140}, "TextDescription #8C8C8C（colorTextDescription .45 白底）")
 	want(t, c(col.TextPlaceholder), [3]int{191, 191, 191}, "TextPlaceholder #BFBFBF")
 
 	// 语义色：#52C41A / #FAAD14 / #FF4D4F 系（含 hover/active/底色）。
@@ -169,6 +172,9 @@ func TestDarkTokenColors(t *testing.T) {
 	// 背景基底 #141414；文字 rgba(255,255,255,.85) 白底混合等价。
 	want(t, c(col.Surface), [3]int{20, 20, 20}, "Dark Surface #141414")
 	want(t, c(col.Text), [3]int{219, 219, 219}, "Dark Text 实色等价 #DBDBDB")
+	want(t, c(col.TextDescription), [3]int{126, 126, 126}, "Dark TextDescription #7E7E7E（rgba(255,255,255,.45) 在 #141414 等价）")
+	want(t, c(col.BgTextHover), [3]int{255, 255, 255}, "Dark BgTextHover 原始 RGB")
+	wantAlpha(t, col.BgTextHover, 31, "Dark BgTextHover alpha（≈.12）")
 	want(t, c(col.Split), [3]int{48, 48, 48}, "Dark Split #303030（rgba(255,255,255,.12) 在 #141414 等价）")
 	// dark 遮罩 rgba(0,0,0,.65) 原值。
 	want(t, c(col.Overlay), [3]int{0, 0, 0}, "Dark Overlay 原始 RGB")

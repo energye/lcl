@@ -203,6 +203,10 @@ type ColorTokens struct {
 	// Fill 系列带 alpha，铺在任何底色上都有对比。
 	FillHover  geom.Color // ≈ rgba(0,0,0,.06)
 	FillActive geom.Color // ≈ rgba(0,0,0,.15)
+	// BgTextHover 是文字链接悬停底色（antd colorBgTextHover =
+	// colorFillSecondary：light rgba(0,0,0,.06) / dark rgba(255,255,255,.12)；
+	// 比 FillHover（colorFillTertiary .04/.08）重一档，Breadcrumb 链接用）。
+	BgTextHover geom.Color
 
 	// 描边
 	Border       geom.Color
@@ -212,9 +216,12 @@ type ColorTokens struct {
 	Split geom.Color
 
 	// 文字
-	Text            geom.Color
-	TextMuted       geom.Color
-	TextFaint       geom.Color
+	Text      geom.Color
+	TextMuted geom.Color
+	TextFaint geom.Color
+	// TextDescription 是 antd colorTextDescription（=.45，明暗同义；
+	// TextMuted/TextFaint 在暗色下语义漂移，描述级文字用它）。
+	TextDescription geom.Color
 	TextPlaceholder geom.Color // 占位文本（colorTextPlaceholder #BFBFBF）
 	OnDark          geom.Color
 
@@ -400,6 +407,7 @@ func Light() *Data {
 			SurfaceDisabled: geom.RGBA(245, 245, 245), // colorBgContainerDisabled rgba(0,0,0,.04)
 			FillHover:       geom.RGBAa(0, 0, 0, 10),  // colorFillTertiary rgba(0,0,0,.04)
 			FillActive:      geom.RGBAa(0, 0, 0, 38),  // rgba(0,0,0,.15)
+			BgTextHover:     geom.RGBAa(0, 0, 0, 15),  // colorBgTextHover=colorFillSecondary rgba(0,0,0,.06)
 
 			// colorBorder rgba(5,5,5,.15) 与 borderHover 的实色等价
 			Border:       geom.RGBA(217, 217, 217), // #D9D9D9
@@ -410,6 +418,7 @@ func Light() *Data {
 			Text:            geom.RGBA(31, 31, 31),    // #1F1F1F
 			TextMuted:       geom.RGBA(89, 89, 89),    // #595959
 			TextFaint:       geom.RGBA(140, 140, 140), // #8C8C8C
+			TextDescription: geom.RGBA(140, 140, 140), // colorTextDescription .45 白底实色等价 #8C8C8C
 			TextPlaceholder: geom.RGBA(191, 191, 191), // colorTextPlaceholder #BFBFBF
 			OnDark:          geom.RGBA(255, 255, 255),
 			Icon:            geom.RGBA(140, 140, 140), // colorIcon rgba(0,0,0,.45) 实色等价 #8C8C8C
@@ -477,6 +486,7 @@ func Dark() *Data {
 			SurfaceDisabled: geom.RGBA(29, 29, 29),         // dark colorBgContainerDisabled 实色等价
 			FillHover:       geom.RGBAa(255, 255, 255, 20), // rgba(255,255,255,.08)
 			FillActive:      geom.RGBAa(255, 255, 255, 41), // rgba(255,255,255,.16)
+			BgTextHover:     geom.RGBAa(255, 255, 255, 31), // dark colorBgTextHover rgba(255,255,255,.12)
 
 			Border:       geom.RGBA(48, 48, 48), // rgba(253,253,253,.12) 实色等价
 			BorderStrong: geom.RGBA(57, 57, 57), // .16
@@ -485,6 +495,7 @@ func Dark() *Data {
 			Text:            geom.RGBA(219, 219, 219), // rgba(255,255,255,.85) 实色等价
 			TextMuted:       geom.RGBA(126, 126, 126), // .45
 			TextFaint:       geom.RGBA(90, 90, 90),    // .30
+			TextDescription: geom.RGBA(126, 126, 126), // colorTextDescription .45 在 #141414 的实色等价
 			TextPlaceholder: geom.RGBA(93, 93, 93),    // dark colorTextPlaceholder .25 实色等价
 			OnDark:          geom.RGBA(255, 255, 255),
 			Icon:            geom.RGBA(126, 126, 126), // dark colorIcon rgba(255,255,255,.45)

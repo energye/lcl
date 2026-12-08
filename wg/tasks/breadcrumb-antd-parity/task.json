@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "breadcrumb-antd-parity",
+  "title": "Breadcrumb antd 对齐（分隔符/链接悬停/下拉菜单悬停触发/换行）",
+  "component": "Breadcrumb",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "默认分隔符 / 与自定义 Separator；item/link/separator 颜色与 22px 行盒、4/8 内距；链接与 overlay-link 悬停（colorBgTextHover 底 + colorText 前景 + 4 圆角）；下拉菜单 hover 触发（150ms 进入/100ms 离开延迟、Esc/外点关闭、面板 antd 度量）、允许末项菜单；Flex 换行语义（scene.Wrap 文本自然宽）；示例/审计 hover+几何断言；§6A 100 实例探针"
+  ],
+  "specs": [
+    "wg/examples/breadcrumb/spec.json"
+  ],
+  "probes": [
+    "breadcrumb-perf-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/breadcrumb-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-ef024e4b3f3740d3cd4d8fc7b014a61dda7eee0e.json",
+    "verifiedTree": "8032ac3c2b5dd06df2ec33edc9a6803559442887"
+  },
+  "createdAt": "2026-12-08T08:37:24.4363129+08:00",
+  "updatedAt": "2026-12-08T13:48:43.6377404+08:00",
+  "closedAt": "2026-12-08T13:48:43.6377404+08:00"
+}

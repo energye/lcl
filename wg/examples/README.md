@@ -22,7 +22,7 @@ go run ./wg/examples/<id> --audit  # 真窗审计（报告在 .shots/audit/<id>/
 | [auto-complete](./auto-complete) | AutoComplete 自动完成 | 输入关键字时弹出联想建议面板 |
 | [avatar](./avatar) | Avatar 头像 | 官方 5 demo：基本（圆/方×5 档）/类型（完整文本+缩放）/自动调整字符大小/带徽标/Avatar.Group（重叠+组边框+max 尾项浮层） |
 | [badge](./badge) | Badge 徽标 | 计数/文本/圆点角标与 status 语义点 |
-| [breadcrumb](./breadcrumb) | Breadcrumb 面包屑 | 层级路径导航与下拉菜单 |
+| [breadcrumb](./breadcrumb) | Breadcrumb 面包屑 | 层级路径导航、自定义分隔符、前置图标与下拉菜单（hover/点击、末项菜单） |
 | [button](./button) | Button 按钮 | 类型、图标、形状、尺寸、加载、禁用、ghost 与 block |
 | [calendar](./calendar) | Calendar 日历 | 全屏日历、年面板与可选范围限制 |
 | [canvas-primitives](./canvas-primitives) | 画布图元 | 矩形、圆角、椭圆、线、弧与路径七种图元 |
