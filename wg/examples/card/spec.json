@@ -109,7 +109,7 @@
           ]
         },
         {
-          "name": "cover 内图标圆为 SurfaceActive 灰（64 头像）",
+          "name": "cover 内图标圆为 TextPlaceholder 灰（64 头像）",
           "target": {
             "label": "card-cover"
           },
@@ -123,7 +123,7 @@
                 0.3
               ],
               "expect": {
-                "token": "SurfaceActive"
+                "token": "TextPlaceholder"
               },
               "minRatio": 0.15,
               "tol": 24

@@ -1088,6 +1088,29 @@
         "-count=1"
       ],
       "timeout": 120000000000
+    },
+    {
+      "id": "avatar-perf-100",
+      "covers": [
+        "wg/widgets/display.go",
+        "wg/widgets/avatar_test.go",
+        "wg/widgets/avatar_visual_test.go",
+        "wg/examples/internal/audit/spec.go",
+        "wg/examples/avatar/main.go",
+        "wg/examples/avatar/spec.json",
+        "wg/internal/gate/probes/avatar_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeAvatar100$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
     }
   ]
 }

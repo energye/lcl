@@ -20,7 +20,7 @@ go run ./wg/examples/<id> --audit  # 真窗审计（报告在 .shots/audit/<id>/
 | [app](./app) | 应用工作台（最大化） | 真实后台界面，压测全屏复杂布局的滚动与交互手感 |
 | [app-container](./app-container) | App 应用容器 | 应用级容器骨架与外部消息注入 |
 | [auto-complete](./auto-complete) | AutoComplete 自动完成 | 输入关键字时弹出联想建议面板 |
-| [avatar](./avatar) | Avatar 头像 | 三种尺寸、图片、图标与头像组 |
+| [avatar](./avatar) | Avatar 头像 | 官方 5 demo：基本（圆/方×5 档）/类型（完整文本+缩放）/自动调整字符大小/带徽标/Avatar.Group（重叠+组边框+max 尾项浮层） |
 | [badge](./badge) | Badge 徽标 | 计数/文本/圆点角标与 status 语义点 |
 | [breadcrumb](./breadcrumb) | Breadcrumb 面包屑 | 层级路径导航与下拉菜单 |
 | [button](./button) | Button 按钮 | 类型、图标、形状、尺寸、加载、禁用、ghost 与 block |

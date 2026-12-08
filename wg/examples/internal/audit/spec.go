@@ -1341,11 +1341,16 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 		// 不足时轮询多等几帧（最多 1.5s）：hover 触发的转色重建在高负载下
 		// 可能晚于固定 sleep（button hover 文字转主色偶发 0.010 实证）。
 		// 只在不足方向等待，不削弱阈值。
+		//
+		// 每轮重新定位取 rect：ensureVisible 的滚动动画在 case 开始后仍可能
+		// 继续，复用首拍矩形会永远采在旧位置（滚动深处头像偶发 0.167
+		// 实证——采样矩形整体偏出目标）。
 		deadline := time.Now().Add(1500 * time.Millisecond)
 		for ratio < minRatio && time.Now().Before(deadline) {
 			settleFrames(r.c, 200*time.Millisecond)
 			time.Sleep(80 * time.Millisecond)
 			img = grab(r.c)
+			rect = r.sampleRect(at, as.Frac)
 			ratio = colorRatioOf(img, rect, expect, tol)
 		}
 		r.add(caseName, "colorRatio", ratio >= minRatio,

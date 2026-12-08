@@ -165,23 +165,24 @@ func (b Badge) Build(ctx *ui.BuildContext) *scene.Node {
 		return badge
 	}
 	// 包裹形态（antd Badge 核心用法）：Stack = Child + 角标叠右上角。
+	//
+	// 定位前必须先测量：Build 期节点尚未 Layout，Size() 恒为 0——直接
+	// 读会把容器退化成 16×16 兜底、角标落点偏到盒中点（真窗实证：头像
+	// 包裹在容器内错位、圆点/数字位置全错）。Layout(Unbounded) 取自然
+	// 尺寸后再定位，子节点随后按 Stack 约束重排，无副作用。
 	child := buildChild(ctx, b.Child)
+	child.Layout(scene.Unbounded())
+	badge.Layout(scene.Unbounded())
 	cw, ch := child.Size().W, child.Size().H
-	if cw < 16 {
-		cw = 16
-	}
-	if ch < 16 {
-		ch = 16
-	}
+	bw, bh := badge.Size().W, badge.Size().H
 	stack := scene.Stack().SetSize2(cw, ch)
 	child.SetPositionKeepSize(true)
 	child.SetStackPosition(geom.Pt(0, 0))
 	stack.Add(child)
 	badge.SetPositionKeepSize(true)
-	// 角标出血：右上角 (childW-badgeW*0.4, -badgeH*0.4)（badge 自身尺寸
-	// 在布局后才知，Dot 8/文本条按实测 size 折算偏移）。
-	bw, bh := badge.Size().W, badge.Size().H
-	badge.SetStackPosition(geom.Pt(cw-bw*0.4, -bh*0.4))
+	// antd 5.29.3：absolute; top:0; right:0; transform: translate(50%,-50%)
+	// ——角标中心落在子元素右上角。
+	badge.SetStackPosition(geom.Pt(cw-bw/2, -bh/2))
 	stack.Add(badge)
 	stack.SetHit(scene.HitSpec{Label: "badge-wrap", Behavior: scene.HitDeferToChild})
 	return stack
@@ -356,112 +357,494 @@ func (t *Tag) Build(ctx *ui.BuildContext) *scene.Node {
 
 // ── Avatar ─────────────────────────────────────────────────────────
 
-// Avatar 是圆形头像：文字取首字符，或 Icon 图标（组合复用）。
+// AvatarSize 是预设尺寸档（antd Avatar size="small"|"default"|"large"）。
+//
+// 与数值 Size 的区别不只是大小而是字号语义（antd 5.29.3 双通道，
+// 5x.ant.design 计算样式实测）：命名尺寸文字恒 14px、图标 14/18/24px；
+// 数值尺寸文字固定 18px、图标 size/2。
+type AvatarSize uint8
+
+const (
+	// AvatarSizeUnset 未设：按数值 Size 或 Group 上下文，最后默认 32。
+	AvatarSizeUnset AvatarSize = iota
+	// AvatarSizeSmall 小号 24（antd controlHeightSM）。
+	AvatarSizeSmall
+	// AvatarSizeDefault 默认 32（antd controlHeight）。
+	AvatarSizeDefault
+	// AvatarSizeLarge 大号 40（antd controlHeightLG）。
+	AvatarSizeLarge
+)
+
+// avatarSizePx 返回预设档直径（antd containerSize/SM/LG）。
+func avatarSizePx(p AvatarSize) float32 {
+	switch p {
+	case AvatarSizeSmall:
+		return 24
+	case AvatarSizeLarge:
+		return 40
+	}
+	return 32
+}
+
+// AvatarShape 是头像形状（antd shape）。
+type AvatarShape uint8
+
+const (
+	// AvatarShapeUnset 未设：继承 Group，最后圆形。
+	AvatarShapeUnset AvatarShape = iota
+	// AvatarShapeCircle 圆形（半径 50%）。
+	AvatarShapeCircle
+	// AvatarShapeSquare 方形（圆角按尺寸档 6/8/4）。
+	AvatarShapeSquare
+)
+
+// avatarCtxKey 是 AvatarGroup 向子头像下传上下文的 Inherited 键
+// （antd AvatarContext 等价：组尺寸/形状与"是否在组内"）。
+type avatarCtxKey struct{}
+
+// avatarCtx 是组上下文值。
+type avatarCtx struct {
+	size    float32 // 数值尺寸（>0 生效）
+	preset  AvatarSize
+	shape   AvatarShape
+	inGroup bool // 组内头像画 1px colorBorderBg 边框（重叠分隔环）
+}
+
+// avatarCtxFrom 读取当前 Build 作用域内的组上下文。
+func avatarCtxFrom(ctx *ui.BuildContext) (avatarCtx, bool) {
+	if ctx == nil || ctx.Inherited == nil {
+		return avatarCtx{}, false
+	}
+	v, ok := ctx.Inherited(avatarCtxKey{}).(avatarCtx)
+	return v, ok
+}
+
+// Avatar 是圆形/方形头像：文字、图标或图片（antd Avatar）。
 type Avatar struct {
-	Text  string
-	Size  float32
+	controlBase
+	// Text 头像文字（antd children）：**完整渲染**，超宽时按 Gap 等比
+	// 缩小（antd transform: scale() 语义），不做首字符截断。
+	Text string
+	// Size 数值直径（antd size={number}）；0 时按 SizePreset/组上下文/
+	// 默认 32 解析。
+	Size float32
+	// SizePreset 预设尺寸档（antd size="small"|"default"|"large"）。
+	SizePreset AvatarSize
+	// Shape 形状（antd shape，默认圆形）。
+	Shape AvatarShape
+	// Gap 文字距左右边界（antd gap，默认 4）：文字宽于 size-2×Gap 时
+	// 缩放让位，始终保留 Gap 边距。
+	Gap float32
+	// Color 底色（零值 = colorTextPlaceholder 灰 #BFBFBF）。
 	Color geom.Color
-	// TextColor 头像文字色（零值按底色取反色：默认灰底配深字，显式主色
-	// 底配 OnPrimary 白字）。
+	// TextColor 文字/图标色（零值 = colorTextLightSolid 白；antd 不随
+	// 自定义底色自动反色——浅底深字请显式设置）。
 	TextColor geom.Color
-	// Icon 图标头像（antd Avatar.icon）：设置后优先于 Text（组合复用
-	// Icon 组件，颜色随文字语义）。
+	// Icon 图标头像（antd icon）：Icon 组件组合复用，优先于 Text。
 	Icon string
-	// Src 图片头像（antd Avatar.src）：内存位图（image.Image），圆形
-	// 裁剪 CustomPaint 绘制；非空时优先于 Icon/Text（引擎位图通道
-	// render.ImageFrom 现成——Image 组件同款）。
+	// Src 图片头像（antd src）：宿主解码后的位图（引擎无文件 IO）。
+	// 非空时优先于 Icon/Text；按 Shape 裁剪。alt/srcSet/crossOrigin/
+	// onError 等 DOM 语义 N/A（错误回退由宿主解码方负责）。
 	Src image.Image
-	// FullText 整体显示 Text 不截首字符（"+N" 尾项等短语义文本用）。
-	FullText bool
+	// OnClick 点击回调（antd onClick；canvas 无 DOM 光标/焦点语义）。
+	OnClick func()
+}
+
+// effSize 解析生效尺寸与尺寸类别（自身数值 > 自身预设 > 组上下文 >
+// 默认 32；antd customSize ?? avatarCtx?.size ?? 'default'）。
+func (a *Avatar) effSize(actx avatarCtx, grouped bool) (px float32, preset AvatarSize, named bool) {
+	switch {
+	case a.Size > 0:
+		return a.Size, AvatarSizeUnset, false
+	case a.SizePreset != AvatarSizeUnset:
+		return avatarSizePx(a.SizePreset), a.SizePreset, true
+	case grouped && actx.size > 0:
+		return actx.size, AvatarSizeUnset, false
+	case grouped && actx.preset != AvatarSizeUnset:
+		return avatarSizePx(actx.preset), actx.preset, true
+	}
+	return 32, AvatarSizeDefault, true
 }
 
 // Build 实现 ui.Widget。
 //
-// antd Avatar 默认形态：**灰底 #F0F0F0 + 深色文字**（colorText）；显式
-// Color 时按预设色语义（主色底配 OnPrimary 白字）。文字字号 ≈ size×0.375
-// （antd 32px 头像字号 14）。此前默认主色实底+白字，与官方对照不符。
+// 颜色/字号/缩放按 antd 5.29.3（Avatar.tsx + style/index.ts）：
+// 底色 colorTextPlaceholder、字色 colorTextLightSolid；命名尺寸文字 14、
+// 数值尺寸文字 18；图标 14/18/24 或 size/2。
 func (a *Avatar) Build(ctx *ui.BuildContext) *scene.Node {
 	th := ctx.ThemeOr()
-	s := a.Size
-	if s <= 0 {
-		s = 32
+	actx, grouped := avatarCtxFrom(ctx)
+	px, preset, named := a.effSize(actx, grouped)
+
+	shape := a.Shape
+	if shape == AvatarShapeUnset {
+		shape = AvatarShapeCircle
+		if grouped && actx.shape != AvatarShapeUnset {
+			shape = actx.shape
+		}
 	}
 	fill := a.Color
-	fg := a.TextColor
 	if fill == (geom.Color{}) {
-		// 默认：灰底 + 深字（colorFillTertiary 实色 + colorText）。
-		fill = th.Color.SurfaceActive
-		if fg == (geom.Color{}) {
-			fg = th.Color.Text
-		}
-	} else if fg == (geom.Color{}) {
-		fg = th.Color.OnPrimary
+		fill = th.Color.TextPlaceholder // avatarBg = colorTextPlaceholder
 	}
-	n := scene.Box(scene.BoxSpec{Fill: scene.Solid(fill), Radius: s / 2}).SetSize2(s, s)
-	switch {
-	case a.Src != nil:
-		// 图片头像：圆形裁剪位图（render.ImageFrom 双线性；clip 圆形
-		// 路径——Image 组件矩形绘制不同，头像圆口语义）。
+	fg := a.TextColor
+	if fg == (geom.Color{}) {
+		fg = th.Color.OnPrimary // avatarColor = colorTextLightSolid
+	}
+	// 方形圆角：命名尺寸 sm/lg 走 4/8，default 与数值尺寸走 6
+	// （antd 只有 -sm/-lg class 覆盖圆角，数值尺寸恒 borderRadius）。
+	radius := th.Radius.Base
+	if shape == AvatarShapeCircle {
+		radius = px / 2
+	} else if named {
+		switch preset {
+		case AvatarSizeSmall:
+			radius = th.Radius.SM
+		case AvatarSizeLarge:
+			radius = th.Radius.LG
+		}
+	}
+
+	var n *scene.Node
+	if a.Src != nil {
+		// 图片头像：按形状裁剪 + antd border-box 语义（1px 透明边框 →
+		// 图片内容盒内缩 1px）；组内再画 1px colorBorderBg 环带。
 		ref := render.ImageFrom(a.Src)
-		return scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
-			cv.Save()
-			clip := render.NewPath().AddCircle(s/2, s/2, s/2)
-			cv.ClipPath(clip)
-			cv.DrawImage(ref, geom.RectXYWH(0, 0, s, s), render.ImageBilinear)
-			cv.Restore()
-		}).SetSize2(s, s).SetHit(scene.HitSpec{Label: "avatar"})
-	case a.Icon != "":
-		// 图标头像：Icon 组件居中（尺寸 ≈ size×0.5，antd 语义）。
-		ic := (&Icon{Name: a.Icon, Size: s * 0.5, Color: fg}).Build(ctx)
-		ic.SetMargin(geom.InLTRB((s-s*0.5)/2, (s-s*0.5)/2, 0, 0))
-		n.Add(ic)
-	case a.Text != "":
-		label := a.Text
-		if !a.FullText {
-			r := []rune(a.Text)
-			label = string(r[:1])
+		border := float32(0)
+		if grouped && actx.inGroup {
+			border = 1
 		}
-		font := text.DefaultFont(s * 0.375)
-		layout := text.LayoutText(label, font, text.Options{})
-		t := scene.Text(scene.TextSpec{Src: label, Layout: layout, Color: fg})
-		t.SetMargin(geom.InLTRB((s-layout.Size.W)/2, (s-layout.Size.H)/2, 0, 0))
-		n.Add(t)
+		bc := th.Color.Surface
+		n = scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
+			cv.Save()
+			if shape == AvatarShapeCircle {
+				cv.ClipPath(render.NewPath().AddCircle(px/2, px/2, px/2))
+			} else {
+				cv.ClipRRect(geom.RectXYWH(0, 0, px, px), radius)
+			}
+			cv.DrawImage(ref, geom.RectXYWH(1, 1, px-2, px-2), render.ImageBilinear)
+			cv.Restore()
+			if border > 0 {
+				if shape == AvatarShapeCircle {
+					cv.StrokePath(render.NewPath().AddCircle(px/2, px/2, px/2-border/2),
+						render.Stroke(bc, border))
+				} else {
+					cv.StrokePath(render.NewPath().AddRRect(
+						geom.RectXYWH(border/2, border/2, px-border, px-border), radius-border/2),
+						render.Stroke(bc, border))
+				}
+			}
+		}).SetSize2(px, px)
+	} else {
+		spec := scene.BoxSpec{Fill: scene.Solid(fill), Radius: radius}
+		if grouped && actx.inGroup {
+			spec.Border = scene.Stroke(th.Color.Surface, 1) // colorBorderBg 分隔环
+		}
+		n = scene.Box(spec).SetSize2(px, px)
+		switch {
+		case a.Icon != "":
+			// 图标尺寸：命名 14/18/24，数值 size/2（antd JSX 双通道）。
+			iconPx := px / 2
+			if named {
+				switch preset {
+				case AvatarSizeSmall:
+					iconPx = th.Font.SizeBase // 14
+				case AvatarSizeLarge:
+					iconPx = th.Font.SizeTitle // 24（fontSizeHeading3）
+				default:
+					iconPx = float32(math.Round(float64((th.Font.SizeLG + th.Font.SizeXL) / 2))) // 18
+				}
+			}
+			ic := (&Icon{Name: a.Icon, Size: iconPx, Color: fg}).Build(ctx)
+			ic.SetMargin(geom.InLTRB((px-iconPx)/2, (px-iconPx)/2, 0, 0))
+			n.Add(ic)
+		case a.Text != "":
+			// 文字字号：命名 14，数值 18（antd 对数值尺寸固定 18）。
+			fontSize := th.Font.SizeBase
+			if !named {
+				fontSize = 18
+			}
+			font := ui.FontOf(th, fontSize)
+			layout := text.LayoutText(a.Text, font, text.Options{})
+			w, h := layout.Size.W, layout.Size.H
+			gap := a.Gap
+			if gap <= 0 {
+				gap = 4
+			}
+			// antd setScaleParam：(size-2×gap)/文字宽，始终完整显示文本。
+			scale := float32(1)
+			if gap*2 < px && w > 0 && w > px-2*gap {
+				scale = (px - 2*gap) / w
+			}
+			t := scene.Text(scene.TextSpec{
+				Src: a.Text, Layout: layout, Color: fg,
+				// 排版宽度钉死自然宽：父级有界约束不得触发按盒宽重排换行
+				//（超宽缩放由 Transform 承担，antd overflow:hidden 不换行）。
+				MaxWidth: w, LayoutW: w, LayoutFont: font,
+			})
+			mx, my := (px-w)/2, (px-h)/2
+			if scale < 1 {
+				tr := scene.Transform(geom.ScaleUniform(scale), t)
+				tr.SetMargin(geom.InLTRB(mx, my, 0, 0))
+				n.Add(tr)
+			} else {
+				t.SetMargin(geom.InLTRB(mx, my, 0, 0))
+				n.Add(t)
+			}
+		}
 	}
-	n.SetHit(scene.HitSpec{Label: "avatar"})
+	// 头像自身可命中（antd 是普通元素）：Tooltip/Group 尾项挂的
+	// Enter/Click 依赖命中路径到节点，DeferToChild 会让处理器永不触发。
+	// 光标语义：交互但保持系统箭头（antd 头像无 cursor:pointer）。
+	n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "avatar", Cursor: scene.CursorArrow})
+	if a.OnClick != nil {
+		// 无 hover 视觉态：Enter/Leave 走原地空回调，避免整树重建。
+		a.setHoverVisual(func(*scene.Node, bool) {})
+		h := a.tapHandler(ctx, false, a.OnClick)
+		a.attach(ctx, n, h, false)
+	}
 	return n
 }
 
-// AvatarGroup 是头像组（antd Avatar.Group）：横向排布，max 控制显示
-// 个数，超出部分合并为 "+N" 尾项（灰底深字）。
+// AvatarPopoverTrigger 是组尾项浮层的触发方式（antd max.popover.trigger）。
+type AvatarPopoverTrigger uint8
+
+const (
+	// AvatarPopoverHover 悬停触发（antd 默认；离开延迟 100ms，进入浮层保持）。
+	AvatarPopoverHover AvatarPopoverTrigger = iota
+	// AvatarPopoverClick 点击触发（再次点击或外部点击关闭）。
+	AvatarPopoverClick
+)
+
+// AvatarPopoverPlacement 是组尾项浮层方位（antd max.popover.placement 子集）。
+type AvatarPopoverPlacement uint8
+
+const (
+	// AvatarPopoverTop 上方居中（antd 默认）。
+	AvatarPopoverTop AvatarPopoverPlacement = iota
+	// AvatarPopoverBottom 下方居中。
+	AvatarPopoverBottom
+)
+
+// AvatarGroup 是头像组（antd Avatar.Group）：相邻头像重叠 8px，组内
+// 头像带 1px colorBorderBg 边框作分隔环；max 截断为 "+N" 尾项，悬停/
+// 点击尾项浮层展示被隐藏成员。
 type AvatarGroup struct {
-	Avatars []*Avatar
-	// Max 最多显示个数（超出部分合并为 "+N" 尾项；0=全部显示）。
+	// Children 组内头像（antd children：可包 Tooltip/链接等组合组件）。
+	Children []ui.Widget
+	// Size / SizePreset 组内默认尺寸（子头像自身未设时生效；antd
+	// AvatarContext size 等价）。
+	Size       float32
+	SizePreset AvatarSize
+	// Shape 组内默认形状（子头像自身未设时生效）。
+	Shape AvatarShape
+	// Max 最多显示个数（antd max.count）：超出合并为 "+N" 尾项；0=全部。
 	Max int
+	// MaxColor / MaxTextColor 尾项底/字色（antd max.style 的 canvas 子集）。
+	MaxColor, MaxTextColor geom.Color
+	// MaxPopoverTrigger 尾项浮层触发（antd max.popover.trigger，默认 hover）。
+	MaxPopoverTrigger AvatarPopoverTrigger
+	// MaxPopoverPlacement 尾项浮层方位（默认上方居中）。
+	MaxPopoverPlacement AvatarPopoverPlacement
+
+	handle    overlay.Handle
+	hideTimer *time.Timer
 }
 
 // Build 实现 ui.Widget。
 func (g *AvatarGroup) Build(ctx *ui.BuildContext) *scene.Node {
-	th := ctx.ThemeOr()
-	row := scene.Flex(scene.Horizontal, th.Space.XS)
-	n := len(g.Avatars)
-	if g.Max <= 0 || g.Max >= n {
-		for _, a := range g.Avatars {
-			row.Add(a.Build(ctx))
+	// 组作用域：克隆 BuildContext 局部包装 Inherited（容器级 SetInherited
+	// 不动——只有本子树看见组上下文，等价 antd AvatarContext.Provider）。
+	gctx := *ctx
+	prev := ctx.Inherited
+	groupVal := avatarCtx{size: g.Size, preset: g.SizePreset, shape: g.Shape, inGroup: true}
+	gctx.Inherited = func(key any) any {
+		if _, ok := key.(avatarCtxKey); ok {
+			return groupVal
 		}
-		return row
+		if prev != nil {
+			return prev(key)
+		}
+		return nil
 	}
-	for _, a := range g.Avatars[:g.Max] {
-		row.Add(a.Build(ctx))
+	row := scene.Flex(scene.Horizontal, 0)
+	n := len(g.Children)
+	showN := n
+	var hidden []ui.Widget
+	if g.Max > 0 && g.Max < n {
+		showN = g.Max
+		hidden = g.Children[g.Max:]
 	}
-	size := g.Avatars[0].Size
-	if size <= 0 {
-		size = 32
+	shown := 0
+	for i := 0; i < showN; i++ {
+		cn := buildChild(&gctx, g.Children[i])
+		if cn == nil {
+			continue
+		}
+		if shown > 0 {
+			// antd '> *:not(:first-child)' margin-inline-start: -8
+			// （groupOverlapping = -marginXS）。
+			cn.SetMargin(geom.InLTRB(-8, 0, 0, 0))
+		}
+		shown++
+		row.Add(cn)
 	}
-	tail := &Avatar{Text: fmt.Sprintf("+%d", n-g.Max), Size: size, FullText: true}
-	tail.TextColor = th.Color.Text
-	row.Add(tail.Build(ctx))
+	if len(hidden) > 0 {
+		tail := &Avatar{Text: fmt.Sprintf("+%d", len(hidden)), Color: g.MaxColor, TextColor: g.MaxTextColor}
+		tn := tail.Build(&gctx)
+		if shown > 0 {
+			tn.SetMargin(geom.InLTRB(-8, 0, 0, 0))
+		}
+		row.Add(tn)
+		g.wireTail(&gctx, tn, hidden)
+	}
+	row.SetHit(scene.HitSpec{Label: "avatar-group"})
 	return row
 }
+
+// wireTail 给尾项挂浮层触发（antd max.popover：hover 默认 / click）。
+func (g *AvatarGroup) wireTail(ctx *ui.BuildContext, tail *scene.Node, hidden []ui.Widget) {
+	if ctx.Input == nil || tail == nil {
+		return
+	}
+	h := input.Handler{}
+	if old, ok := ctx.Input.Handler(tail); ok {
+		h = old
+	}
+	switch g.MaxPopoverTrigger {
+	case AvatarPopoverClick:
+		oldPointer := h.Pointer
+		h.Pointer = func(ev *input.PointerEvent) bool {
+			if ev.Down() {
+				if g.handle != 0 {
+					g.hide(ctx)
+				} else {
+					g.show(ctx, tail, hidden)
+				}
+				return true
+			}
+			if oldPointer != nil {
+				return oldPointer(ev)
+			}
+			return false
+		}
+	default:
+		oldEnter, oldLeave := h.Enter, h.Leave
+		h.Enter = func(e *input.PointerEvent) {
+			g.cancelHide()
+			g.show(ctx, tail, hidden)
+			if oldEnter != nil {
+				oldEnter(e)
+			}
+		}
+		h.Leave = func(e *input.PointerEvent) {
+			if oldLeave != nil {
+				oldLeave(e)
+			}
+			g.scheduleHide(ctx)
+		}
+	}
+	ctx.Input.Set(tail, h)
+}
+
+// cancelHide 取消延迟隐藏。
+func (g *AvatarGroup) cancelHide() {
+	if g.hideTimer != nil {
+		g.hideTimer.Stop()
+		g.hideTimer = nil
+	}
+}
+
+// scheduleHide 排定离开延迟隐藏（antd mouseLeaveDelay 0.1s；指针在延迟
+// 窗口内进入浮层则取消——Dropdown 同款机制）。
+func (g *AvatarGroup) scheduleHide(ctx *ui.BuildContext) {
+	if g.MaxPopoverTrigger != AvatarPopoverHover {
+		return
+	}
+	uiTimer(ctx, &g.hideTimer, 100*time.Millisecond, func() { g.hide(ctx) })
+}
+
+// show 显示尾项浮层：被隐藏成员行（间距 4、不带组边框、继承组尺寸/形状）。
+func (g *AvatarGroup) show(ctx *ui.BuildContext, anchor *scene.Node, hidden []ui.Widget) {
+	if ctx == nil || ctx.Overlay == nil || g.handle != 0 || anchor == nil || len(hidden) == 0 {
+		return
+	}
+	th := ctx.ThemeOr()
+	// 浮层在官方是 portal（group DOM 之外）：成员不画组边框，但 AvatarContext
+	// 仍下传尺寸/形状。
+	hctx := *ctx
+	prev := ctx.Inherited
+	inner := avatarCtx{size: g.Size, preset: g.SizePreset, shape: g.Shape}
+	hctx.Inherited = func(key any) any {
+		if _, ok := key.(avatarCtxKey); ok {
+			return inner
+		}
+		if prev != nil {
+			return prev(key)
+		}
+		return nil
+	}
+	row := scene.Flex(scene.Horizontal, th.Space.SM) // groupSpace = marginXXS = 4
+	for _, w := range hidden {
+		row.Add(buildChild(&hctx, w))
+	}
+	row.Layout(scene.Unbounded())
+	width := row.Size().W + th.Space.LG*2 // antd popover inner padding 12
+	if width < 177 {                      // antd Popover min-width
+		width = 177
+	}
+	if ctx.Input != nil {
+		ctx.Input.Set(row, input.Handler{
+			Enter: func(*input.PointerEvent) { g.cancelHide() },
+			Leave: func(*input.PointerEvent) { g.scheduleHide(ctx) },
+		})
+	}
+	card := scene.Box(scene.BoxSpec{
+		Fill:   scene.Solid(th.Color.Surface),
+		Radius: th.Radius.LG,
+		Shadow: func() *scene.ShadowSpec {
+			if len(th.Elevation) > 1 {
+				e := th.Elevation[1]
+				return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
+			}
+			return nil
+		}(),
+	}, row)
+	card.SetPadding(geom.InLTRB(th.Space.LG, th.Space.LG, th.Space.LG, th.Space.LG))
+	card.SetWidth(width)
+	card.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "avatar-group-popover"})
+	placement := overlay.PlacementTop
+	if g.MaxPopoverPlacement == AvatarPopoverBottom {
+		placement = overlay.PlacementBottom
+	}
+	dismiss := overlay.Dismiss(0) // hover：只由 Enter/Leave 管，不参与点击路由
+	if g.MaxPopoverTrigger == AvatarPopoverClick {
+		// 锚点（尾项）点击交给自身 handler 做 toggle，不算"外部点击"。
+		dismiss = overlay.DismissOutsideClick | overlay.DismissOutsideKeepAnchor
+	}
+	g.handle = ctx.Overlay.Show(overlay.Entry{
+		Band:      theme.BandPopup,
+		Anchor:    overlay.NodeAnchor(anchor),
+		Placement: placement,
+		Size:      geom.Size{W: width, H: 0},
+		Dismiss:   dismiss,
+		Tag:       "avatar-group-popover",
+		OnClose:   func() { g.handle = 0 },
+		Build:     func() *scene.Node { return card },
+	})
+}
+
+// hide 关闭尾项浮层。
+func (g *AvatarGroup) hide(ctx *ui.BuildContext) {
+	g.cancelHide()
+	if ctx == nil || ctx.Overlay == nil || g.handle == 0 {
+		return
+	}
+	ctx.Overlay.Close(g.handle) // OnClose 复位句柄
+}
+
+// IsOpen 返回尾项浮层是否打开。
+func (g *AvatarGroup) IsOpen() bool { return g.handle != 0 }
 
 // ── Empty / Skeleton / Spin ────────────────────────────────────────
 

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "avatar-antd-parity",
+  "treeHash": "9ad9195416e4eb62396561b4c28c6ba51455b787",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "avatar-perf-100",
+      "status": "PASS",
+      "durationMs": 14078,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\avatar-antd-parity\\logs\\9ad9195416e4eb62396561b4c28c6ba51455b787\\probe_avatar-perf-100.log"
+    }
+  ]
+}

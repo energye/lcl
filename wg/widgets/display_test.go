@@ -294,3 +294,32 @@ var (
 	_ ui.Widget = (*Breadcrumb)(nil)
 	_ ui.Widget = (*Collapse)(nil)
 )
+
+// TestBadgeWrapCorner 包裹形态：容器=子元素自然尺寸，角标中心落在子元素
+// 右上角（antd absolute top:0 right:0 translate(50%,-50%)）。
+func TestBadgeWrapCorner(t *testing.T) {
+	wrap := func(b Badge, child ui.Widget) (*scene.Node, *scene.Node) {
+		n := b.Build(testCtx())
+		n.Layout(scene.Unbounded())
+		if len(n.Children()) != 2 {
+			t.Fatalf("包裹形态应有子元素+角标两个节点，实际 %d", len(n.Children()))
+		}
+		return n, n.Children()[1]
+	}
+	// 计数角标 + 40 头像。
+	n, badge := wrap(Badge{Count: 5, Child: &Avatar{Icon: "user", Size: 40}}, nil)
+	if n.Size().W != 40 || n.Size().H != 40 {
+		t.Fatalf("包裹容器尺寸 = %v，应随子元素 40×40", n.Size())
+	}
+	if c := badge.BoundsInRoot().Center(); !approx(c.X, 40) || !approx(c.Y, 0) {
+		t.Fatalf("计数角标中心 = %v，应子元素右上角 (40,0)", c)
+	}
+	// 圆点角标 + 32 方形头像。
+	n2, dot := wrap(Badge{Dot: true, Child: &Avatar{Icon: "user", Shape: AvatarShapeSquare}}, nil)
+	if n2.Size().W != 32 || n2.Size().H != 32 {
+		t.Fatalf("包裹容器尺寸 = %v，应 32×32", n2.Size())
+	}
+	if c := dot.BoundsInRoot().Center(); !approx(c.X, 32) || !approx(c.Y, 0) {
+		t.Fatalf("圆点中心 = %v，应 (32,0)", c)
+	}
+}

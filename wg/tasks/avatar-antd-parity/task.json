@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "id": "avatar-antd-parity",
+  "title": "Avatar antd 对齐（尺寸/形状/色彩/字符缩放/头像组浮层）",
+  "component": "Widgets",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "antd 5.29.3 语义：数值/预设尺寸（small24/default32/large40）与字号规则（命名14、数值18、图标14/18/24与size/2）、gap 文字缩放、圆形/方形（6/8/4）、默认色 colorTextPlaceholder+colorTextLightSolid、完整文本渲染（不截首字符）",
+    "Avatar.Group：Children 组合（Tooltip/链接）、-8 重叠、1px 组边框 colorBorderBg、size/shape 上下文、max.count+尾项样式+隐藏成员浮层（hover 100ms/click、placement）",
+    "示例 5 demo 对应官方（basic/type/dynamic/badge/group），spec 全绿、真窗审计 failed=0",
+    "§6A 100 实例 mount/首帧≤50ms、稳态≤2ms、失效重绘≤16ms、浮层开≤16ms",
+    "文档同步：antd-parity 勘误（默认色旧结论错误）、对齐卡 avatar-*.md、coverage、README"
+  ],
+  "specs": [
+    "wg/examples/avatar/spec.json"
+  ],
+  "probes": [
+    "avatar-perf-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/avatar-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-94ca8b99ad5b79e227fc0a8268394cb200f1124d.json",
+    "verifiedTree": "9ad9195416e4eb62396561b4c28c6ba51455b787"
+  },
+  "createdAt": "2026-12-07T23:06:10.1748378+08:00",
+  "updatedAt": "2026-12-08T03:17:49.1254468+08:00",
+  "closedAt": "2026-12-08T03:17:49.1254468+08:00"
+}

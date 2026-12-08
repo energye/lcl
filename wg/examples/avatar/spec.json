@@ -1,243 +1,845 @@
 {
-  "id": "avatar", 
+  "id": "avatar",
+  "structure": {
+    "apiRows": 10,
+    "sections": [
+      "基本",
+      "类型",
+      "自动调整字符大小",
+      "带徽标的头像",
+      "Avatar.Group"
+    ]
+  },
   "sections": [
     {
+      "name": "基本",
       "cases": [
         {
-          "name": "\u4e09\u6863\u5934\u50cf\u5b58\u5728", 
+          "name": "图标头像 5 档尺寸（64/large40/default32/small24/14）",
           "target": {
-            "label": "avatar"
-          }, 
+            "label": "avatar",
+            "index": 0
+          },
           "then": [
             {
-              "count": 3, 
-              "kind": "exists"
-            }
-          ]
-        }, 
-        {
-          "name": "36 \u6863\u5c3a\u5bf8\u76f4\u5f84 36", 
-          "target": {
-            "index": 1, 
-            "label": "avatar"
-          }, 
-          "then": [
-            {
-              "kind": "geometry", 
+              "kind": "geometry",
               "widthBetween": [
-                36, 
-                36
+                64,
+                64
+              ]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "avatar",
+                "index": 1
+              },
+              "widthBetween": [
+                40,
+                40
+              ]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "avatar",
+                "index": 2
+              },
+              "widthBetween": [
+                32,
+                32
+              ]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "avatar",
+                "index": 3
+              },
+              "widthBetween": [
+                24,
+                24
+              ]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "avatar",
+                "index": 4
+              },
+              "widthBetween": [
+                14,
+                14
               ]
             }
           ]
-        }, 
+        },
         {
-          "name": "\u9ed8\u8ba4\u5934\u50cf\u4e3a\u7070\u5e95\uff08colorFillTertiary\uff09", 
+          "name": "方形行 5 档尺寸",
           "target": {
-            "index": 0, 
-            "label": "avatar"
-          }, 
+            "label": "avatar",
+            "index": 5
+          },
           "then": [
             {
-              "expect": {
-                "token": "SurfaceActive"
-              }, 
-              "frac": [
-                0.25, 
-                0.15, 
-                0.5, 
-                0.2
-              ], 
-              "kind": "colorRatio", 
-              "minRatio": 0.5, 
-              "tol": 14
+              "kind": "geometry",
+              "widthBetween": [
+                64,
+                64
+              ]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "avatar",
+                "index": 6
+              },
+              "widthBetween": [
+                40,
+                40
+              ]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "avatar",
+                "index": 7
+              },
+              "widthBetween": [
+                32,
+                32
+              ]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "avatar",
+                "index": 8
+              },
+              "widthBetween": [
+                24,
+                24
+              ]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "avatar",
+                "index": 9
+              },
+              "widthBetween": [
+                14,
+                14
+              ]
             }
           ]
-        }, 
+        },
         {
-          "name": "\u9ed8\u8ba4\u5934\u50cf\u6587\u5b57\u4e3a\u6df1\u8272\uff08colorText\uff09", 
+          "name": "圆形头像角落透出页面底",
           "target": {
-            "index": 0, 
-            "label": "avatar"
-          }, 
+            "label": "avatar",
+            "index": 0
+          },
           "then": [
             {
-              "expect": {
-                "token": "Text"
-              }, 
+              "kind": "colorRatio",
               "frac": [
-                0.3, 
-                0.3, 
-                0.4, 
-                0.4
-              ], 
-              "kind": "colorRatio", 
-              "minRatio": 0.05, 
+                0.02,
+                0.02,
+                0.08,
+                0.08
+              ],
+              "expect": {
+                "hex": "#FFFFFF"
+              },
+              "minRatio": 0.8,
+              "tol": 10
+            }
+          ]
+        },
+        {
+          "name": "方形头像角落填充底色（圆角外透底）",
+          "target": {
+            "label": "avatar",
+            "index": 5
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.02,
+                0.02,
+                0.1,
+                0.1
+              ],
+              "expect": {
+                "token": "TextPlaceholder"
+              },
+              "minRatio": 0.7,
+              "tol": 12
+            },
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0,
+                0,
+                0.02,
+                0.02
+              ],
+              "expect": {
+                "hex": "#FFFFFF"
+              },
+              "minRatio": 0.6,
+              "tol": 10
+            }
+          ]
+        },
+        {
+          "name": "图标墨迹为白色（OnPrimary）",
+          "target": {
+            "label": "avatar",
+            "index": 2
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.32,
+                0.32,
+                0.36,
+                0.36
+              ],
+              "expect": {
+                "token": "OnPrimary"
+              },
+              "minRatio": 0.05,
               "tol": 24
             }
           ]
-        }, 
+        }
+      ]
+    },
+    {
+      "name": "类型",
+      "cases": [
         {
-          "name": "48 \u6863\u5c3a\u5bf8\u76f4\u5f84 48", 
+          "name": "图标/文字/数值 40 尺寸与完整文本",
           "target": {
-            "index": 2, 
-            "label": "avatar"
-          }, 
+            "label": "avatar",
+            "index": 10
+          },
           "then": [
             {
-              "kind": "geometry", 
+              "kind": "geometry",
               "widthBetween": [
-                48, 
-                48
+                32,
+                32
+              ]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "avatar",
+                "index": 11
+              },
+              "widthBetween": [
+                32,
+                32
+              ]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "avatar",
+                "index": 12
+              },
+              "widthBetween": [
+                40,
+                40
+              ]
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "avatar",
+                "index": 12
+              },
+              "text": "USER"
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "avatar",
+                "index": 11
+              },
+              "text": "U"
+            }
+          ]
+        },
+        {
+          "name": "图片头像渲染（渐变非纯色底）",
+          "target": {
+            "label": "avatar",
+            "index": 13
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.35,
+                0.35,
+                0.3,
+                0.3
+              ],
+              "expect": {
+                "hex": "#9084A8"
+              },
+              "minRatio": 0.25,
+              "tol": 40
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "avatar",
+                "index": 14
+              },
+              "widthBetween": [
+                32,
+                32
               ]
             }
           ]
-        }
-      ], 
-      "name": "\u4e09\u6863\u5c3a\u5bf8"
-    }, 
-    {
-      "cases": [
+        },
         {
-          "name": "\u56fe\u7247\u5934\u50cf\u6e32\u67d3\uff08\u4f4d\u56fe\u975e\u7eaf\u8272\u5e95\u2014\u2014\u4e2d\u5fc3\u91c7\u6837\u975e\u7070\u5e95\uff09", 
+          "name": "默认底色 colorTextPlaceholder 与白字 colorTextLightSolid",
           "target": {
-            "index": 3, 
-            "label": "avatar"
-          }, 
+            "label": "avatar",
+            "index": 11
+          },
           "then": [
             {
-              "expect": {
-                "hex": "#6F8CC4"
-              }, 
+              "kind": "colorRatio",
               "frac": [
-                0.35, 
-                0.35, 
-                0.3, 
-                0.3
-              ], 
-              "kind": "colorRatio", 
-              "minRatio": 0.25, 
-              "target": {
-                "index": 3, 
-                "label": "avatar"
-              }, 
-              "tol": 60
+                0.15,
+                0.6,
+                0.15,
+                0.12
+              ],
+              "expect": {
+                "token": "TextPlaceholder"
+              },
+              "minRatio": 0.7,
+              "tol": 12
+            },
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.35,
+                0.4,
+                0.3,
+                0.2
+              ],
+              "expect": {
+                "token": "OnPrimary"
+              },
+              "minRatio": 0.05,
+              "tol": 30
             }
           ]
-        }, 
+        },
         {
-          "name": "\u53cc\u5c3a\u5bf8\u56fe\u7247\u5934\u50cf\u5b58\u5728", 
+          "name": "自定义浅底深字（#FDE3CF/#F56A00）",
           "target": {
-            "label": "avatar"
-          }, 
+            "label": "avatar",
+            "index": 15
+          },
           "then": [
             {
-              "count": 2, 
-              "kind": "exists", 
+              "kind": "colorRatio",
+              "frac": [
+                0.15,
+                0.6,
+                0.15,
+                0.12
+              ],
+              "expect": {
+                "hex": "#FDE3CF"
+              },
+              "minRatio": 0.7,
+              "tol": 8
+            },
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.35,
+                0.4,
+                0.3,
+                0.2
+              ],
+              "expect": {
+                "hex": "#F56A00"
+              },
+              "minRatio": 0.05,
+              "tol": 30
+            }
+          ]
+        },
+        {
+          "name": "自定义绿底图标（#87D068）",
+          "target": {
+            "label": "avatar",
+            "index": 16
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.15,
+                0.6,
+                0.15,
+                0.12
+              ],
+              "expect": {
+                "hex": "#87D068"
+              },
+              "minRatio": 0.7,
+              "tol": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自动调整字符大小",
+      "cases": [
+        {
+          "name": "初始文本 U（large 40）",
+          "target": {
+            "label": "avatar",
+            "index": 17
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                40,
+                40
+              ]
+            },
+            {
+              "kind": "text",
+              "text": "U"
+            }
+          ]
+        },
+        {
+          "name": "ChangeUser 切换到 Lucy",
+          "target": {
+            "label": "button",
+            "text": "ChangeUser"
+          },
+          "when": [
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
               "target": {
-                "label": "avatar"
+                "label": "avatar",
+                "index": 17
+              },
+              "text": "Lucy"
+            }
+          ]
+        },
+        {
+          "name": "再次 ChangeUser 切换到 Tom",
+          "target": {
+            "label": "button",
+            "text": "ChangeUser"
+          },
+          "when": [
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "avatar",
+                "index": 17
+              },
+              "text": "Tom"
+            }
+          ]
+        },
+        {
+          "name": "changeGap 循环不改变文本（完整渲染）",
+          "target": {
+            "label": "button",
+            "text": "changeGap"
+          },
+          "when": [
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "avatar",
+                "index": 17
+              },
+              "text": "Tom"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "带徽标的头像",
+      "cases": [
+        {
+          "name": "数字角标 1",
+          "target": {
+            "label": "badge"
+          },
+          "then": [
+            {
+              "kind": "text",
+              "text": "1"
+            }
+          ]
+        },
+        {
+          "name": "方形图标头像 32（Badge 包裹）",
+          "target": {
+            "label": "avatar",
+            "index": 18
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                32,
+                32
+              ]
+            }
+          ]
+        },
+        {
+          "name": "数字+圆点两个角标存在",
+          "target": {
+            "label": "badge"
+          },
+          "then": [
+            {
+              "kind": "exists",
+              "count": 2
+            }
+          ]
+        },
+        {
+          "name": "包裹容器与头像同尺寸 32×32",
+          "target": {
+            "label": "badge-wrap",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                32,
+                32
+              ]
+            },
+            {
+              "kind": "geometry",
+              "heightBetween": [
+                32,
+                32
+              ]
+            }
+          ]
+        },
+        {
+          "name": "数字角标中心在头像右上角",
+          "target": {
+            "label": "badge-wrap",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.75,
+                -0.3,
+                0.5,
+                0.2
+              ],
+              "expect": {
+                "token": "Danger"
+              },
+              "minRatio": 0.3,
+              "tol": 20
+            }
+          ]
+        },
+        {
+          "name": "圆点角标中心在头像右上角",
+          "target": {
+            "label": "badge-wrap",
+            "index": 1
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.85,
+                -0.1,
+                0.25,
+                0.2
+              ],
+              "expect": {
+                "token": "Danger"
+              },
+              "minRatio": 0.4,
+              "tol": 20
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Avatar.Group",
+      "cases": [
+        {
+          "name": "基础组 -8 重叠（x 序列 0/24/48）",
+          "target": {
+            "label": "avatar",
+            "index": 20
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                32,
+                32
+              ]
+            },
+            {
+              "kind": "geometry",
+              "xAnchor": {
+                "label": "avatar",
+                "index": 20
+              },
+              "xDelta": 24,
+              "target": {
+                "label": "avatar",
+                "index": 21
+              }
+            },
+            {
+              "kind": "geometry",
+              "xAnchor": {
+                "label": "avatar",
+                "index": 20
+              },
+              "xDelta": 48,
+              "target": {
+                "label": "avatar",
+                "index": 22
               }
             }
           ]
-        }
-      ], 
-      "name": "\u56fe\u7247\u5934\u50cf"
-    }, 
-    {
-      "cases": [
+        },
         {
-          "name": "\u7070\u5e95 user \u56fe\u6807\u5934\u50cf\u5b58\u5728", 
+          "name": "尾项 +2 文本与浅橙样式",
           "target": {
-            "index": 0, 
-            "label": "avatar"
-          }, 
+            "label": "avatar",
+            "index": 26
+          },
           "then": [
             {
-              "kind": "exists"
-            }
-          ]
-        }, 
-        {
-          "name": "\u4e3b\u8272\u5e95\u5934\u50cf\u6587\u5b57\u4e3a\u767d\uff08OnPrimary\uff09", 
-          "target": {
-            "index": 1, 
-            "label": "avatar"
-          }, 
-          "then": [
-            {
-              "expect": {
-                "token": "OnPrimary"
-              }, 
-              "frac": [
-                0.4, 
-                0.35, 
-                0.3, 
-                0.3
-              ], 
-              "kind": "colorRatio", 
-              "minRatio": 0.05, 
-              "tol": 24
-            }
-          ]
-        }
-      ], 
-      "name": "\u56fe\u6807\u5934\u50cf"
-    }, 
-    {
-      "cases": [
-        {
-          "name": "\u5c3e\u9879\u6587\u672c\u4e3a +2\uff08\u552f\u4e00\u6587\u672c\u951a\uff09", 
-          "target": {
-            "label": "avatar", 
-            "text": "+"
-          }, 
-          "then": [
-            {
-              "kind": "text", 
+              "kind": "text",
               "text": "+2"
+            },
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.15,
+                0.6,
+                0.15,
+                0.12
+              ],
+              "expect": {
+                "hex": "#FDE3CF"
+              },
+              "minRatio": 0.7,
+              "tol": 8
+            },
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.35,
+                0.4,
+                0.3,
+                0.2
+              ],
+              "expect": {
+                "hex": "#F56A00"
+              },
+              "minRatio": 0.05,
+              "tol": 30
             }
           ]
-        }, 
+        },
         {
-          "name": "\u7ec4\u5185\u7b2c 3 \u6210\u5458\uff08Max \u5185\u6700\u540e\u4e00\u4f4d\uff09\u663e\u793a\u9996\u5b57", 
+          "name": "large 组上下文尺寸 40",
           "target": {
-            "label": "avatar", 
-            "text": "\u738b"
-          }, 
+            "label": "avatar",
+            "index": 27
+          },
           "then": [
             {
-              "kind": "text", 
-              "text": "\u738b"
-            }
-          ]
-        }, 
-        {
-          "name": "\u5c3e\u9879\u5c3a\u5bf8\u4e0e\u7ec4\u5458\u4e00\u81f4 32", 
-          "target": {
-            "label": "avatar", 
-            "text": "+"
-          }, 
-          "then": [
-            {
-              "kind": "geometry", 
+              "kind": "geometry",
               "widthBetween": [
-                30, 
-                34
+                40,
+                40
               ]
             }
           ]
+        },
+        {
+          "name": "悬停尾项浮层显示隐藏成员",
+          "target": {
+            "label": "avatar",
+            "index": 26
+          },
+          "when": [
+            {
+              "hover": {}
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "avatar-group-popover"
+              },
+              "count": 1
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "avatar"
+              },
+              "count": 39
+            }
+          ]
+        },
+        {
+          "name": "点击触发浮层（antd trigger=click）",
+          "target": {
+            "label": "avatar",
+            "index": 32
+          },
+          "when": [
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "name": "再次点击关闭浮层",
+          "target": {
+            "label": "avatar",
+            "index": 32
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 0
+            }
+          ]
+        },
+        {
+          "name": "方形组角落填充底色（自定义浅底）",
+          "target": {
+            "label": "avatar",
+            "index": 33
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.12,
+                0.55,
+                0.12,
+                0.18
+              ],
+              "expect": {
+                "hex": "#FDE3CF"
+              },
+              "minRatio": 0.8,
+              "tol": 8
+            }
+          ]
+        },
+        {
+          "name": "工具提示组合（Tooltip 包裹头像）",
+          "target": {
+            "label": "avatar",
+            "index": 22
+          },
+          "when": [
+            {
+              "hover": {}
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "tooltip"
+              },
+              "text": "Ant User"
+            }
+          ]
         }
-      ], 
-      "name": "\u5934\u50cf\u7ec4"
+      ]
     }
-  ], 
-  "structure": {
-    "apiRows": 7, 
-    "sections": [
-      "\u4e09\u6863\u5c3a\u5bf8", 
-      "\u56fe\u7247\u5934\u50cf", 
-      "\u56fe\u6807\u5934\u50cf", 
-      "\u5934\u50cf\u7ec4"
-    ]
-  }
+  ]
 }
