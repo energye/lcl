@@ -105,28 +105,56 @@ func (p *Path) AddRect(r geom.Rect) *Path {
 
 // AddRRect 追加圆角矩形。半径超过半边长时按半边长夹紧。
 func (p *Path) AddRRect(r geom.Rect, radius float32) *Path {
+	return p.AddCornerRRect(r, radius, radius, radius, radius)
+}
+
+// AddCornerRRect 追加分角圆角矩形（tl/tr/br/bl 依次为四角半径，
+// CSS border-radius 分角语义；各自夹紧到半边长）。
+func (p *Path) AddCornerRRect(r geom.Rect, tl, tr, br, bl float32) *Path {
 	if r.IsEmpty() {
 		return p
 	}
 	maxR := minf(r.W(), r.H()) * 0.5
-	radius = clampf(radius, 0, maxR)
-	if radius <= 0.01 {
+	tl = clampf(tl, 0, maxR)
+	tr = clampf(tr, 0, maxR)
+	br = clampf(br, 0, maxR)
+	bl = clampf(bl, 0, maxR)
+	if tl <= 0.01 && tr <= 0.01 && br <= 0.01 && bl <= 0.01 {
 		return p.AddRect(r)
 	}
 	// 用三次贝塞尔近似四分之一圆，kappa 为经典 0.5522847。
 	const k = 0.5522847
-	c := radius * k
 	x0, y0, x1, y1 := r.Min.X, r.Min.Y, r.Max.X, r.Max.Y
 
-	p.MoveTo(x0+radius, y0)
-	p.LineTo(x1-radius, y0)
-	p.CubicTo(x1-radius+c, y0, x1, y0+radius-c, x1, y0+radius)
-	p.LineTo(x1, y1-radius)
-	p.CubicTo(x1, y1-radius+c, x1-radius+c, y1, x1-radius, y1)
-	p.LineTo(x0+radius, y1)
-	p.CubicTo(x0+radius-c, y1, x0, y1-radius+c, x0, y1-radius)
-	p.LineTo(x0, y0+radius)
-	p.CubicTo(x0, y0+radius-c, x0+radius-c, y0, x0+radius, y0)
+	p.MoveTo(x0+tl, y0)
+	if tr > 0 {
+		c := tr * k
+		p.LineTo(x1-tr, y0)
+		p.CubicTo(x1-tr+c, y0, x1, y0+tr-c, x1, y0+tr)
+	} else {
+		p.LineTo(x1, y0)
+	}
+	if br > 0 {
+		c := br * k
+		p.LineTo(x1, y1-br)
+		p.CubicTo(x1, y1-br+c, x1-br+c, y1, x1-br, y1)
+	} else {
+		p.LineTo(x1, y1)
+	}
+	if bl > 0 {
+		c := bl * k
+		p.LineTo(x0+bl, y1)
+		p.CubicTo(x0+bl-c, y1, x0, y1-bl+c, x0, y1-bl)
+	} else {
+		p.LineTo(x0, y1)
+	}
+	if tl > 0 {
+		c := tl * k
+		p.LineTo(x0, y0+tl)
+		p.CubicTo(x0, y0+tl-c, x0+tl-c, y0, x0+tl, y0)
+	} else {
+		p.LineTo(x0, y0)
+	}
 	return p.Close()
 }
 

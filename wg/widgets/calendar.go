@@ -1,14 +1,20 @@
 package widgets
 
-// ── Calendar 日历（M12 长尾）─────────────────────────────────────
+// ── Calendar 日历（antd 5.29.3 全屏形态）────────────────────────────
 //
-// antd：<Calendar fullscreen value onSelect onPanelChange>
-// 整页日历：页头（年月标题 + 上月/今天/下月按钮）+ 星期表头 +
-// 6×7 日期格（Flex 行方案——DatePicker 轮实证的零歧义通道；页面级
-// 虽可用 Grid，但与浮层面板保持同一构建路径降低心智负担）。
-// 节点色：today 主色描边、选中主色实底；点击格 onSelect。
-// dateCellRender/validRange/Month-Year 模式已交付（第一百零九/
-// 一十五轮）；未实现（如实标注）：农历/节假日、locale。
+// antd：<Calendar value mode validRange cellRender onSelect onChange
+// onPanelChange>。全屏结构 = 页头（年 Select + 月 Select + 月/年
+// Radio.Button 组，右对齐）+ 顶部 1px 分割线 + 周日历面板。
+// 语义要点（官方 generateCalendar/Header 源码 + UMD 实测）：
+//   - value 即视图：面板月/年 = Value 所在月/年，无独立视图状态；
+//   - 未设 Value 时默认今天选中；
+//   - 日期面板恒 6×7=42 格，含上/下月日期（灰置可点、视图跟随）；
+//   - 三回调分流：OnSelect 每次点选（带 source）、OnChange 仅日期变化、
+//     OnPanelChange 仅面板月/年变化与模式切换；
+//   - 年面板 3×4，点月保持年面板（day 按 dayjs clamp）；
+//   - validRange：范围外禁用，年/月 Select 选项与年选择月份按范围钳制。
+// 不支持（如实标注）：fullscreen=false 迷你卡、showWeek、headerRender、
+// locale 切换、农历/节假日、键盘方向键面板导航、内容区滚动条（裁剪）。
 
 import (
 	"fmt"
@@ -26,260 +32,83 @@ import (
 // Calendar 是整页日历（全屏形态）。
 type Calendar struct {
 	controlBase
-	Value    time.Time // 选中日期（零值=未选）
-	OnSelect func(date time.Time)
-	// OnPanelChange 面板月份切换回调。
-	OnPanelChange func(month time.Time)
-	Width         float32
-	// DateCellRender 自定义日期格内容（antd cellRender 的"数字+追加"
-	// 形态）：非空时该格在日期数字下方渲染返回的 Widget；返回 nil =
-	// 无自定义内容。每次构建调用（与单元格 Render 同款契约）。
-	DateCellRender func(date time.Time) ui.Widget
-	// Mode 面板模式（antd mode：month 日历默认 / year 年面板——12
-	// 月格点选切月）。
+	// Value 选中日期（零值 = 初始化为今天）。面板月/年 = Value 的月/年。
+	Value time.Time
+	// Mode 面板模式：month 日期面板（默认）/ year 年面板（12 月格）。
 	Mode string
-	// ValidRange 有效范围（antd validRange：范围外日期灰置不可选、
-	// 月份切换钳制在范围内）。
+	// ValidRange 有效范围（antd validRange）：范围外日期禁用；年/月
+	// 选择按范围钳制。
 	ValidRange [2]time.Time
-
-	viewYear  int
-	viewMonth int
-	navInited bool
-	// navBtns 导航按钮池（教训⑨：Build 内新建按压态随重建丢失——
-	// 多实例页启发式审计逐一点击时 press=0 FAIL）。
-	navBtns [4]*Button
-	// yearBtn 年面板返回按钮池。
-	yearBtn *Button
-	// Now current moment source (injectable fixed value for audit/regression cross-day determinism; nil defaults to time.Now).
+	// DateCellRender 日期格内容（antd cellRender(date)，渲染在同格数字
+	// 下方；返回 nil = 无自定义内容）。
+	DateCellRender func(date time.Time) ui.Widget
+	// MonthCellRender 年面板月格内容（antd cellRender type=month）。
+	MonthCellRender func(date time.Time) ui.Widget
+	// OnSelect 每次点选回调；source ∈ "date" / "month" / "year"
+	//（antd SelectInfo.source； customize 仅 headerRender 支持）。
+	OnSelect func(date time.Time, source string)
+	// OnChange 选中日期（年月日）变化时回调（antd onChange）。
+	OnChange func(date time.Time)
+	// OnPanelChange 面板月/年变化或模式切换时回调（antd onPanelChange：
+	// 值=当前日期，mode=month/year）。
+	OnPanelChange func(date time.Time, mode string)
+	// Width 总宽；<=0 填充父级内容宽（官方全屏日历 width:100%）。
+	Width float32
+	// Now 当前时刻来源（审计/回归跨天确定性注入；nil = time.Now）。
 	Now func() time.Time
+
+	yearSel   *Select
+	monthSel  *Select
+	modeGroup *RadioButtons
 }
 
-// NewCalendar 创建整页日历（默认当前月）。
+// 日历选择来源（antd SelectInfo.source）。
+const (
+	CalendarSourceDate  = "date"
+	CalendarSourceMonth = "month"
+	CalendarSourceYear  = "year"
+)
+
+// 周表头（zh，周一首；antd locale zh_CN shortWeekDays 周一起排）。
+var calendarWeekdays = []string{"一", "二", "三", "四", "五", "六", "日"}
+
+// 月格短标签（antd zh_CN shortMonths）。
+var calendarShortMonths = []string{"1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"}
+
+// NewCalendar 创建整页日历（默认今天选中）。
 func NewCalendar() *Calendar {
-	return &Calendar{}
+	return &Calendar{Mode: "month"}
 }
 
-// SetView 设置初始视图年月（宿主跨天确定性注入用——viewYear/viewMonth
-// 私有，审计/回归经此固定面板月）。
-func (c *Calendar) SetView(year, month int) {
-	c.viewYear, c.viewMonth, c.navInited = year, month, true
+// sizeW 设置固定宽（Width>0 定宽布局路径）或铺满父宽（Width<=0 填充路径）。
+// 定宽路径下全子树每节点只布局一次（无 fillWidth 两阶段重排）；填充
+// 路径是宿主未给宽时的兜底（视觉等价，但页面级深嵌套下重排成本高）。
+func (c *Calendar) sizeW(n *scene.Node, w float32) *scene.Node {
+	if c.Width > 0 {
+		return n.SetWidth(w)
+	}
+	return n.SetFillWidth(true)
 }
 
-// Build 实现 ui.Widget。
-func (c *Calendar) Build(ctx *ui.BuildContext) *scene.Node {
-	ctx.BindState(c)
-	th := ctx.ThemeOr()
-	w := c.Width
-	if w <= 0 {
-		w = 640
+// cellW 设置栅格单元格（定宽：Width/cols；填充：flex 等分权重）。
+func (c *Calendar) cellW(n *scene.Node, cols float32) *scene.Node {
+	if c.Width > 0 {
+		return n.SetWidth(c.Width / cols)
 	}
-	now := c.NowNow()
-	if !c.navInited {
-		c.viewYear, c.viewMonth = now.Year(), int(now.Month())
-		// validRange 非空：初始视图钳进范围。
-		if !c.ValidRange[0].IsZero() && !c.ValidRange[1].IsZero() {
-			start, end := c.ValidRange[0], c.ValidRange[1]
-			cur := time.Date(c.viewYear, time.Month(c.viewMonth), 1, 0, 0, 0, 0, time.Local)
-			if cur.Before(time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, time.Local)) {
-				c.viewYear, c.viewMonth = start.Year(), int(start.Month())
-			} else if cur.After(time.Date(end.Year(), end.Month(), 1, 0, 0, 0, 0, time.Local)) {
-				c.viewYear, c.viewMonth = end.Year(), int(end.Month())
-			}
-		}
-		c.navInited = true
-	}
-	// year 模式：年面板（12 月格）独立构建路径。
-	if c.Mode == "year" {
-		return c.buildYearPanel(ctx, th, w)
-	}
-
-	col := scene.Flex(scene.Vertical, 0)
-	col.SetWidth(w)
-	col.SetBox(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Border: scene.Stroke(th.Color.Border, 1),
-		Radius: th.Radius.Base,
-	})
-	col.SetHit(scene.HitSpec{Label: "calendar"})
-
-	// 页头：年月大字 + 上月/今天/下月。
-	head := scene.Flex(scene.Horizontal, th.Space.SM).SetCrossAlign(scene.CrossCenter)
-	head.SetWidth(w)
-	head.SetPadding(geom.InLTRB(th.Space.MD, th.Space.SM, th.Space.MD, th.Space.SM))
-	title := fmt.Sprintf("%d年%d月", c.viewYear, c.viewMonth)
-	tl := text.LayoutText(title, ui.FontOf(th, th.Font.SizeLG), text.Options{})
-	ht := scene.Text(scene.TextSpec{Src: title, Layout: tl, Color: th.Color.Text})
-	ht.SetHit(scene.HitSpec{Label: "calendar-title"})
-	head.Add(ht)
-	head.Add(scene.Box(scene.BoxSpec{}).SetFlex(1, scene.FlexTight))
-	mkNav := func(label string, hit string, idx int, fn func()) {
-		if c.navBtns[idx] == nil {
-			c.navBtns[idx] = &Button{Size: ui.SizeSmall}
-		}
-		b := c.navBtns[idx]
-		b.Text = label
-		b.OnClick = fn
-		wrap := scene.Flex(scene.Horizontal, 0)
-		wrap.Add(b.Build(ctx))
-		wrap.SetHit(scene.HitSpec{Label: hit})
-		head.Add(wrap)
-	}
-	mkNav("上月", "calendar-nav-prev", 0, func() { c.shiftMonth(ctx, -1) })
-	mkNav("今天", "calendar-nav-today", 1, func() { c.goToday(ctx) })
-	mkNav("下月", "calendar-nav-next", 2, func() { c.shiftMonth(ctx, 1) })
-	// 模式切换（antd mode select）：月面板 ↔ 年面板。
-	modeLabel := "年面板"
-	if c.Mode == "year" {
-		modeLabel = "月面板"
-	}
-	mkNav(modeLabel, "calendar-nav-mode", 3, func() {
-		if c.Mode == "year" {
-			c.Mode = "month"
-		} else {
-			c.Mode = "year"
-		}
-		c.MarkDirty()
-	})
-	col.Add(head)
-
-	// 星期表头。
-	week := scene.Flex(scene.Horizontal, 0)
-	week.SetWidth(w)
-	week.SetPadding(geom.InLTRB(6, 0, 6, 0))
-	for _, wd := range []string{"一", "二", "三", "四", "五", "六", "日"} {
-		cell := scene.Box(scene.BoxSpec{}).SetFlex(1, scene.FlexTight).SetHeight(30)
-		l := text.LayoutText(wd, ui.FontOf(th, th.Font.SizeBase), text.Options{})
-		tv := scene.Text(scene.TextSpec{Src: wd, Layout: l, Color: th.Color.TextMuted})
-		tv.SetMargin(geom.InLTRB(8, (30-l.Size.H)/2, 0, 0))
-		cell.Add(tv)
-		week.Add(cell)
-	}
-	col.Add(week)
-
-	// 日期区：6 行 Flex（DatePicker 轮实证通道）。
-	first := time.Date(c.viewYear, time.Month(c.viewMonth), 1, 0, 0, 0, 0, time.Local)
-	offset := (int(first.Weekday()) + 6) % 7 // 周一首
-	daysInMonth := time.Date(c.viewYear, time.Month(c.viewMonth)+1, 0, 0, 0, 0, 0, time.Local).Day()
-	today := c.NowNow()
-	grid := scene.Flex(scene.Vertical, 0)
-	grid.SetWidth(w)
-	grid.SetPadding(geom.InLTRB(6, 0, 6, th.Space.XS))
-	weekRow := scene.Flex(scene.Horizontal, 0).SetWidth(w)
-	daysThisRow := offset
-	for i := 0; i < offset; i++ {
-		weekRow.Add(scene.Empty())
-	}
-	flushRow := func() {
-		if daysThisRow > 0 {
-			grid.Add(weekRow)
-		}
-		weekRow = scene.Flex(scene.Horizontal, 0).SetWidth(w)
-		daysThisRow = 0
-	}
-	for day := 1; day <= daysInMonth; day++ {
-		day := day
-		date := time.Date(c.viewYear, time.Month(c.viewMonth), day, 0, 0, 0, 0, time.Local)
-		isToday := today.Year() == date.Year() && today.Month() == date.Month() && today.Day() == date.Day()
-		isSel := !c.Value.IsZero() &&
-			c.Value.Year() == date.Year() && c.Value.Month() == date.Month() && c.Value.Day() == date.Day()
-
-		cellW := (w - 12) / 7
-		cell := scene.Box(scene.BoxSpec{
-			Fill: func() render.Paint {
-				if isSel {
-					return scene.Solid(th.Color.Primary)
-				}
-				return render.Paint{}
-			}(),
-			Border: func() render.Paint {
-				if isToday && !isSel {
-					return scene.Stroke(th.Color.Primary, 1)
-				}
-				return scene.Stroke(th.Color.Border, 1)
-			}(),
-		}).SetSize2(cellW, 52)
-		txtColor := th.Color.Text
-		if isSel {
-			txtColor = th.Color.OnPrimary
-		} else if isToday {
-			txtColor = th.Color.Primary
-		}
-		// validRange 范围外日期：灰置（TextFaint）不可选。
-		outOfRange := !c.ValidRange[0].IsZero() && !c.ValidRange[1].IsZero() &&
-			(date.Before(c.ValidRange[0]) || date.After(c.ValidRange[1]))
-		if outOfRange {
-			txtColor = th.Color.TextFaint
-		}
-		l := text.LayoutText(fmt.Sprintf("%d", day), ui.FontOf(th, th.Font.SizeBase), text.Options{})
-		num := scene.Text(scene.TextSpec{Src: fmt.Sprintf("%d", day), Layout: l, Color: txtColor})
-		num.SetMargin(geom.InLTRB(8, 6, 0, 0))
-		cell.Add(num)
-		// 自定义日期格内容：数字下方追加（antd cellRender 语义——数字
-		// 仍在，自定义内容渲染在其下）。nil 返回=纯数字格。
-		if c.DateCellRender != nil {
-			if wgt := c.DateCellRender(date); wgt != nil {
-				wn := wgt.Build(ctx)
-				wn.SetMargin(geom.InLTRB(8, 2, 2, 0))
-				cell.Add(wn)
-			}
-		}
-		cell.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "calendar-cell", Cursor: scene.CursorPointer})
-		if ctx.Input != nil {
-			ctx.Input.Set(cell, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-				if !ev.Down() {
-					return false
-				}
-				// validRange 范围外日期不可选（antd 语义）。
-				if outOfRange {
-					return true
-				}
-				c.Value = date
-				c.MarkDirty()
-				if c.OnSelect != nil {
-					c.OnSelect(date)
-				}
-				return true
-			}})
-		}
-		weekRow.Add(cell)
-		daysThisRow++
-		if daysThisRow == 7 {
-			flushRow()
-		}
-	}
-	flushRow()
-	col.Add(grid)
-	return col
+	return n.SetFlex(1, scene.FlexTight)
 }
 
-// shiftMonth 面板月份切换（±1，跨年进退位）；validRange 非空时钳制
-// 在范围内（antd 语义：面板切换不越界）。
-func (c *Calendar) shiftMonth(ctx *ui.BuildContext, dx int) {
-	m := c.viewMonth + dx
-	if m < 1 {
-		m = 12
-		c.viewYear--
-	} else if m > 12 {
-		m = 1
-		c.viewYear++
-	}
-	// validRange 钳制：目标月首越界则停在本月。
-	if !c.ValidRange[0].IsZero() && !c.ValidRange[1].IsZero() {
-		cand := time.Date(c.viewYear, time.Month(m), 1, 0, 0, 0, 0, time.Local)
-		start := time.Date(c.ValidRange[0].Year(), c.ValidRange[0].Month(), 1, 0, 0, 0, 0, time.Local)
-		end := time.Date(c.ValidRange[1].Year(), c.ValidRange[1].Month(), 1, 0, 0, 0, 0, time.Local)
-		if cand.Before(start) || cand.After(end) {
-			return
-		}
-	}
-	c.viewMonth = m
-	c.MarkDirty()
-	if c.OnPanelChange != nil {
-		c.OnPanelChange(time.Date(c.viewYear, time.Month(c.viewMonth), 1, 0, 0, 0, 0, time.Local))
-	}
+// innerW 盒宽（定宽路径：列宽 − 8 单元格内距）。
+func (c *Calendar) innerW(cols float32) float32 {
+	return c.Width/cols - 8
 }
 
-// NowNow current moment (Now injection or time.Now).
+// contentW 盒内容宽（定宽路径：列宽 − 8 单元格内距 − 16 盒内距）。
+func (c *Calendar) contentW(cols float32) float32 {
+	return c.Width/cols - 24
+}
+
+// NowNow 当前时刻（Now 注入或 time.Now）。
 func (c *Calendar) NowNow() time.Time {
 	if c.Now != nil {
 		return c.Now()
@@ -287,100 +116,488 @@ func (c *Calendar) NowNow() time.Time {
 	return time.Now()
 }
 
-// goToday 回当月并选中今天。
-func (c *Calendar) goToday(ctx *ui.BuildContext) {
-	now := c.NowNow()
-	c.viewYear, c.viewMonth = now.Year(), int(now.Month())
-	// validRange 钳制：今天不在范围内时回范围内首月。
-	if !c.ValidRange[0].IsZero() && !c.ValidRange[1].IsZero() && (now.Before(c.ValidRange[0]) || now.After(c.ValidRange[1])) {
-		c.viewYear, c.viewMonth = c.ValidRange[0].Year(), int(c.ValidRange[0].Month())
+// panelMode 返回 rc-picker 面板类型：month 模式=date 面板，year 模式=month 面板。
+func (c *Calendar) panelMode() string {
+	if c.Mode == "year" {
+		return "month"
 	}
-	c.Value = now
-	c.MarkDirty()
-	if c.OnSelect != nil {
-		c.OnSelect(now)
+	return "date"
+}
+
+func calDate(y int, m time.Month, d int) time.Time {
+	return time.Date(y, m, d, 0, 0, 0, 0, time.Local)
+}
+
+func calDaysIn(y int, m time.Month) int {
+	return time.Date(y, m+1, 0, 0, 0, 0, 0, time.Local).Day()
+}
+
+// calClampDay dayjs setter 语义：目标月天数不足时钳到月末（01-31 设 2 月
+// → 02-28，非 JS Date 溢出 03-03）。
+func calClampDay(y int, m time.Month, d int) time.Time {
+	if dm := calDaysIn(y, m); d > dm {
+		d = dm
 	}
-	if c.OnPanelChange != nil {
-		c.OnPanelChange(now)
+	return calDate(y, m, d)
+}
+
+func calSameDate(a, b time.Time) bool {
+	return a.Year() == b.Year() && a.Month() == b.Month() && a.Day() == b.Day()
+}
+
+func calSameMonth(a, b time.Time) bool {
+	return a.Year() == b.Year() && a.Month() == b.Month()
+}
+
+func calSameYear(a, b time.Time) bool {
+	return a.Year() == b.Year()
+}
+
+// rangeSet 返回有效范围（双端均已设置才算启用）。
+func (c *Calendar) rangeSet() (time.Time, time.Time, bool) {
+	s, e := c.ValidRange[0], c.ValidRange[1]
+	if s.IsZero() || e.IsZero() {
+		return s, e, false
+	}
+	return s, e, true
+}
+
+// outOfRange 日期是否在 validRange 之外。
+func (c *Calendar) outOfRange(date time.Time) bool {
+	s, e, ok := c.rangeSet()
+	if !ok {
+		return false
+	}
+	return date.Before(s) || date.After(e)
+}
+
+// triggerChange 官方 triggerChange：日期变化才发 OnChange；面板月/年
+// 变化时先发 OnPanelChange（值=新日期，mode=当前模式）。
+func (c *Calendar) triggerChange(date time.Time) {
+	if !calSameDate(c.Value, date) {
+		panel := c.panelMode()
+		needPanel := false
+		if panel == "date" && !calSameMonth(c.Value, date) {
+			needPanel = true
+		}
+		if panel == "month" && !calSameYear(c.Value, date) {
+			needPanel = true
+		}
+		if needPanel && c.OnPanelChange != nil {
+			c.OnPanelChange(date, c.Mode)
+		}
+		c.Value = date
+		if c.OnChange != nil {
+			c.OnChange(date)
+		}
 	}
 }
 
-// buildYearPanel 年面板（antd mode="year"）：4×3 月格网格，点选切到
-// 对应月的 month 面板；validRange 范围外月份灰置不可点。
-func (c *Calendar) buildYearPanel(ctx *ui.BuildContext, th *theme.Data, w float32) *scene.Node {
-	col := scene.Flex(scene.Vertical, th.Space.SM)
-	col.SetWidth(w)
-	col.SetBox(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Border: scene.Stroke(th.Color.Border, 1),
-		Radius: th.Radius.Base,
-	})
-	col.SetHit(scene.HitSpec{Label: "calendar"})
-
-	// 页头：年份大字 + 返回月面板。
-	head := scene.Flex(scene.Horizontal, th.Space.SM).SetCrossAlign(scene.CrossCenter)
-	head.SetWidth(w)
-	head.SetPadding(geom.InLTRB(th.Space.MD, th.Space.SM, th.Space.MD, th.Space.SM))
-	title := fmt.Sprintf("%d年", c.viewYear)
-	tl := text.LayoutText(title, ui.FontOf(th, th.Font.SizeLG), text.Options{})
-	ht := scene.Text(scene.TextSpec{Src: title, Layout: tl, Color: th.Color.Text})
-	ht.SetHit(scene.HitSpec{Label: "calendar-year-title"})
-	head.Add(ht)
-	head.Add(scene.Box(scene.BoxSpec{}).SetFlex(1, scene.FlexTight))
-	if c.yearBtn == nil {
-		c.yearBtn = &Button{Size: ui.SizeSmall}
+// onInternalSelect 官方 onInternalSelect：triggerChange + OnSelect(source)。
+func (c *Calendar) onInternalSelect(date time.Time, source string) {
+	c.triggerChange(date)
+	if c.OnSelect != nil {
+		c.OnSelect(date, source)
 	}
-	c.yearBtn.Text = "月面板"
-	c.yearBtn.OnClick = func() {
-		c.Mode = "month"
-		c.MarkDirty()
-	}
-	head.Add(c.yearBtn.Build(ctx))
-	col.Add(head)
+	c.MarkDirty()
+}
 
-	// 4×3 月格。
-	grid := scene.Grid(4, th.Space.SM)
-	cur := time.Date(c.viewYear, time.Month(c.viewMonth), 1, 0, 0, 0, 0, time.Local)
-	for m := 1; m <= 12; m++ {
-		m := m
-		cell := scene.Box(scene.BoxSpec{
-			Fill:   scene.Solid(th.Color.Surface),
-			Border: scene.Stroke(th.Color.Border, 1),
-		}).SetHeight(64)
-		// validRange 范围外月份灰置不可点。
-		md := time.Date(c.viewYear, time.Month(m), 1, 0, 0, 0, 0, time.Local)
-		outOfRange := !c.ValidRange[0].IsZero() && !c.ValidRange[1].IsZero() &&
-			(md.Before(time.Date(c.ValidRange[0].Year(), c.ValidRange[0].Month(), 1, 0, 0, 0, 0, time.Local)) ||
-				md.After(time.Date(c.ValidRange[1].Year(), c.ValidRange[1].Month(), 1, 0, 0, 0, 0, time.Local)))
-		isCur := m == c.viewMonth
-		txtColor := th.Color.Text
-		if outOfRange {
-			txtColor = th.Color.TextFaint
-		} else if isCur {
-			txtColor = th.Color.Primary
+// switchMode 模式切换：只发 OnPanelChange(Value, newMode)。
+func (c *Calendar) switchMode(mode string) {
+	c.Mode = mode
+	c.MarkDirty()
+	if c.OnPanelChange != nil {
+		c.OnPanelChange(c.Value, mode)
+	}
+}
+
+// selectYear 年 Select 变更（含 validRange 边界钳制，dayjs clamp 语义）。
+func (c *Calendar) selectYear(year int) {
+	nd := calClampDay(year, c.Value.Month(), c.Value.Day())
+	if s, e, ok := c.rangeSet(); ok {
+		if year == e.Year() && int(nd.Month()) > int(e.Month()) {
+			nd = calClampDay(year, e.Month(), nd.Day())
 		}
-		l := text.LayoutText(fmt.Sprintf("%d月", m), ui.FontOf(th, th.Font.SizeBase), text.Options{})
-		tv := scene.Text(scene.TextSpec{Src: fmt.Sprintf("%d月", m), Layout: l, Color: txtColor})
-		tv.SetMargin(geom.InLTRB(12, (64-l.Size.H)/2, 0, 0))
-		cell.Add(tv)
-		cell.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "calendar-month-cell", Cursor: scene.CursorPointer})
-		if ctx.Input != nil && !outOfRange {
-			ctx.Input.Set(cell, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
+		if year == s.Year() && int(nd.Month()) < int(s.Month()) {
+			nd = calClampDay(year, s.Month(), nd.Day())
+		}
+	}
+	c.onInternalSelect(nd, CalendarSourceYear)
+}
+
+// selectMonth 月 Select 变更。
+func (c *Calendar) selectMonth(month time.Month) {
+	c.onInternalSelect(calClampDay(c.Value.Year(), month, c.Value.Day()), CalendarSourceMonth)
+}
+
+// Build 实现 ui.Widget。
+func (c *Calendar) Build(ctx *ui.BuildContext) *scene.Node {
+	ctx.BindState(c)
+	th := ctx.ThemeOr()
+	now := c.NowNow()
+	if c.Value.IsZero() {
+		c.Value = calDate(now.Year(), now.Month(), now.Day())
+	}
+	if c.Mode != "year" {
+		c.Mode = "month"
+	}
+
+	root := scene.Flex(scene.Vertical, 0)
+	c.sizeW(root, c.Width)
+	root.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface)})
+	root.SetHit(scene.HitSpec{Label: "calendar"})
+
+	root.Add(c.buildHeader(ctx, th))
+	// 面板顶部 1px 分割线（antd calendar-full panel border-top colorSplit）。
+	root.Add(c.sizeW(scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Split)}).SetHeight(1), c.Width))
+
+	body := scene.Flex(scene.Vertical, 0)
+	c.sizeW(body, c.Width)
+	body.SetPadding(geom.InLTRB(0, 8, 0, 8))
+	if c.Mode == "year" {
+		body.Add(c.buildMonthPanel(ctx, th))
+	} else {
+		body.Add(c.buildWeekHead(ctx, th))
+		body.Add(c.buildDateGrid(ctx, th))
+	}
+	root.Add(body)
+	return root
+}
+
+// buildHeader 页头：右对齐（justify-end），padding 12 0。
+func (c *Calendar) buildHeader(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
+	head := scene.Flex(scene.Horizontal, 0).SetMainAlign(scene.MainEnd)
+	c.sizeW(head, c.Width)
+	head.SetPadding(geom.InLTRB(0, 12, 0, 12))
+	head.SetHit(scene.HitSpec{Label: "calendar-header"})
+
+	// 年 Select：无范围 = value±10（20 项）；有范围 = 范围年。
+	year := c.Value.Year()
+	start, end := year-10, year+10
+	if s, e, ok := c.rangeSet(); ok {
+		start, end = s.Year(), e.Year()+1
+	}
+	opts := make([]string, 0, end-start)
+	for y := start; y < end; y++ {
+		opts = append(opts, fmt.Sprintf("%d年", y))
+	}
+	label := fmt.Sprintf("%d年", year)
+	yw := text.LayoutText(label, ui.FontOf(th, th.Font.SizeBase), text.Options{}).Size.W + 42
+	if yw < 80 {
+		yw = 80
+	}
+	if c.yearSel == nil {
+		c.yearSel = &Select{}
+	}
+	ys := c.yearSel
+	ys.OnChange = func(i int) { c.selectYear(start + i) }
+	ys.Options = opts
+	ys.Selected = year - start
+	ys.Width = yw
+	ys.MaxHeight = 256
+	head.Add(ys.Build(ctx))
+
+	// 月 Select（仅月模式）：12 项按短月名；边界年按范围钳制选项。
+	if c.Mode != "year" {
+		mStart, mEnd := 0, 11
+		if s, e, ok := c.rangeSet(); ok {
+			if e.Year() == year {
+				mEnd = int(e.Month()) - 1
+			}
+			if s.Year() == year {
+				mStart = int(s.Month()) - 1
+			}
+		}
+		mOpts := calendarShortMonths[mStart : mEnd+1]
+		mlabel := calendarShortMonths[int(c.Value.Month())-1]
+		mw := text.LayoutText(mlabel, ui.FontOf(th, th.Font.SizeBase), text.Options{}).Size.W + 42
+		if mw < 70 {
+			mw = 70
+		}
+		if c.monthSel == nil {
+			c.monthSel = &Select{}
+		}
+		ms := c.monthSel
+		ms.OnChange = func(i int) { c.selectMonth(time.Month(mStart + i + 1)) }
+		ms.Options = mOpts
+		ms.Selected = int(c.Value.Month()) - 1 - mStart
+		ms.Width = mw
+		ms.MaxHeight = 256
+		mn := ms.Build(ctx)
+		mn.SetMargin(geom.InLTRB(8, 0, 0, 0))
+		head.Add(mn)
+	}
+
+	// 模式组：Radio.Button「月 / 年」（outline，选中白底主色边字）。
+	if c.modeGroup == nil {
+		c.modeGroup = NewRadioButtons("月", "年")
+		c.modeGroup.OnChange = func(i int) {
+			if i == 0 {
+				c.switchMode("month")
+			} else {
+				c.switchMode("year")
+			}
+		}
+	}
+	mg := c.modeGroup
+	if c.Mode == "year" {
+		mg.Value = 1
+	} else {
+		mg.Value = 0
+	}
+	gn := mg.Build(ctx)
+	gn.SetMargin(geom.InLTRB(8, 0, 0, 0))
+	head.Add(gn)
+	return head
+}
+
+// buildWeekHead 星期表头：th 高 22（行高 18 + 底部 4），右对齐、右侧 12。
+func (c *Calendar) buildWeekHead(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
+	row := scene.Flex(scene.Horizontal, 0)
+	c.sizeW(row, c.Width)
+	row.SetHit(scene.HitSpec{Label: "calendar-week"})
+	font := ui.FontOf(th, th.Font.SizeBase)
+	for _, wd := range calendarWeekdays {
+		cell := scene.Flex(scene.Horizontal, 0).SetMainAlign(scene.MainEnd)
+		c.cellW(cell, 7)
+		cell.SetHeight(22)
+		cell.SetPadding(geom.InLTRB(0, 0, 12, 4))
+		l := text.LayoutText(wd, font, text.Options{LineHeight: 18.0 / th.Font.SizeBase})
+		cell.Add(scene.Text(scene.TextSpec{Src: wd, Layout: l, Color: th.Color.Text}))
+		row.Add(cell)
+	}
+	return row
+}
+
+// buildDateGrid 日期面板：恒 6 行 × 7 列（含相邻月日期）。
+func (c *Calendar) buildDateGrid(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
+	grid := scene.Flex(scene.Vertical, 0)
+	c.sizeW(grid, c.Width)
+	y, m := c.Value.Year(), c.Value.Month()
+	first := calDate(y, m, 1)
+	offset := (int(first.Weekday()) + 6) % 7 // 周一首
+	startDate := first.AddDate(0, 0, -offset)
+	for w := 0; w < 6; w++ {
+		row := scene.Flex(scene.Horizontal, 0)
+		c.sizeW(row, c.Width)
+		row.SetHeight(116)
+		for d := 0; d < 7; d++ {
+			date := startDate.AddDate(0, 0, w*7+d)
+			inMonth := date.Year() == y && date.Month() == m
+			row.Add(c.buildDateCell(ctx, th, date, inMonth))
+		}
+		grid.Add(row)
+	}
+	return grid
+}
+
+// buildDateCell 单个日期格：td 116 高，date 盒 margin 0 4、顶边 2、
+// 数字行 24 右对齐、内容区 86。
+func (c *Calendar) buildDateCell(ctx *ui.BuildContext, th *theme.Data, date time.Time, inMonth bool) *scene.Node {
+	selected := calSameDate(c.Value, date)
+	today := calSameDate(c.NowNow(), date)
+	outRange := c.outOfRange(date)
+
+	cell := scene.Flex(scene.Horizontal, 0).SetHeight(116)
+	c.cellW(cell, 7)
+	// antd date 盒 margin 0 4：横向内缩用单元格 padding 表达（fillWidth
+	// 是 width:100% 语义不扣 margin，margin+fillWidth 会外溢 4px/侧）。
+	cell.SetPadding(geom.InLTRB(4, 0, 4, 0))
+	label, cursor := "calendar-cell", scene.CursorPointer
+	switch {
+	case !inMonth:
+		// 相邻月格优先标 out（其中也可能因 validRange 禁用，点击数同禁）。
+		label = "calendar-cell-out"
+		if outRange {
+			cursor = scene.CursorNotAllowed
+		}
+	case outRange:
+		label, cursor = "calendar-cell-disabled", scene.CursorNotAllowed
+	}
+	cell.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: label, Cursor: cursor, Disabled: outRange})
+
+	baseFill := func() render.Paint {
+		if selected {
+			return scene.Solid(th.Color.InfoBg)
+		}
+		return render.Paint{}
+	}
+	bw := c.innerW(7) // 盒宽 = 列宽-8
+	box := scene.Flex(scene.Vertical, 0)
+	c.sizeW(box, bw)
+	box.SetHeight(116)
+	box.SetBox(scene.BoxSpec{Fill: baseFill()})
+	// 顶边 2：今天 = 主色，其余 = colorSplit（选中不改顶边）。
+	barColor := th.Color.Split
+	if today {
+		barColor = th.Color.Primary
+	}
+	box.Add(c.sizeW(scene.Box(scene.BoxSpec{Fill: scene.Solid(barColor)}).SetHeight(2), bw))
+
+	// 内层：盒内距 4 8 0（值行/内容区左右各 8），数字右对齐靠 MainEnd。
+	inner := scene.Flex(scene.Vertical, 0)
+	c.sizeW(inner, bw)
+	inner.SetPadding(geom.InLTRB(8, 4, 8, 0))
+	valueRow := scene.Flex(scene.Horizontal, 0).SetMainAlign(scene.MainEnd)
+	c.sizeW(valueRow, c.contentW(7))
+	valueRow.SetHeight(24)
+	num := fmt.Sprintf("%02d", date.Day())
+	fg := th.Color.Text
+	switch {
+	case outRange || !inMonth:
+		fg = th.Color.TextPlaceholder // antd colorTextDisabled rgba(0,0,0,.25)
+	case selected:
+		fg = th.Color.Primary
+	}
+	l := text.LayoutText(num, ui.FontOf(th, th.Font.SizeBase), text.Options{LineHeight: 24.0 / th.Font.SizeBase})
+	valueRow.Add(scene.Text(scene.TextSpec{Src: num, Layout: l, Color: fg}))
+	inner.Add(valueRow)
+
+	// 内容区：固定 86 高、左对齐、裁剪溢出（antd overflow-y:auto，见 D10）。
+	content := scene.Box(scene.BoxSpec{})
+	c.sizeW(content, c.contentW(7))
+	content.SetHeight(86)
+	content.SetClip(&scene.ClipSpec{})
+	if c.DateCellRender != nil {
+		if w := c.DateCellRender(date); w != nil {
+			content.Add(w.Build(ctx))
+		}
+	}
+	inner.Add(content)
+	box.Add(inner)
+	cell.Add(box)
+
+	if ctx.Input != nil {
+		ctx.Input.Set(cell, input.Handler{
+			Pointer: func(ev *input.PointerEvent) bool {
 				if !ev.Down() {
 					return false
 				}
-				c.viewMonth = m
-				c.Mode = "month" // 选中月回到日历面板（antd 语义）
-				c.MarkDirty()
-				if c.OnPanelChange != nil {
-					c.OnPanelChange(time.Date(c.viewYear, time.Month(m), 1, 0, 0, 0, 0, time.Local))
+				if outRange {
+					return true
 				}
+				c.onInternalSelect(date, CalendarSourceDate)
 				return true
-			}})
-		}
-		_ = cur
-		grid.Add(cell)
+			},
+			// antd 全屏格悬停：非选中格 date 盒转 controlItemBgHover
+			//（官方选择器未排除禁用格，禁用格同样有灰底——quirk 照抄）。
+			Enter: func(*input.PointerEvent) {
+				if !selected {
+					box.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover)})
+					box.MarkNeedsPaint()
+				}
+			},
+			Leave: func(*input.PointerEvent) {
+				box.SetBox(scene.BoxSpec{Fill: baseFill()})
+				box.MarkNeedsPaint()
+			},
+		})
 	}
-	col.Add(grid)
-	return col
+	return cell
+}
+
+// buildMonthPanel 年面板：3 列 × 4 行月格（格几何同日期格）。
+func (c *Calendar) buildMonthPanel(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
+	grid := scene.Flex(scene.Vertical, 0)
+	c.sizeW(grid, c.Width)
+	y := c.Value.Year()
+	now := c.NowNow()
+	for row := 0; row < 4; row++ {
+		r := scene.Flex(scene.Horizontal, 0)
+		c.sizeW(r, c.Width)
+		r.SetHeight(116)
+		for col := 0; col < 3; col++ {
+			m := time.Month(row*3 + col + 1)
+			date := calClampDay(y, m, c.Value.Day())
+			selected := calSameMonth(c.Value, date)
+			today := calSameYear(now, date) && now.Month() == m
+			outRange := c.outOfRange(date)
+
+			cell := scene.Flex(scene.Horizontal, 0).SetHeight(116)
+			c.cellW(cell, 3)
+			cell.SetPadding(geom.InLTRB(4, 0, 4, 0))
+			label, cursor := "calendar-month-cell", scene.CursorPointer
+			if outRange {
+				cursor = scene.CursorNotAllowed
+			}
+			cell.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: label, Cursor: cursor, Disabled: outRange})
+
+			baseFill := func() render.Paint {
+				if selected {
+					return scene.Solid(th.Color.InfoBg)
+				}
+				return render.Paint{}
+			}
+			bw := c.innerW(3)
+			box := scene.Flex(scene.Vertical, 0)
+			c.sizeW(box, bw)
+			box.SetHeight(116)
+			box.SetBox(scene.BoxSpec{Fill: baseFill()})
+			barColor := th.Color.Split
+			if today {
+				barColor = th.Color.Primary
+			}
+			box.Add(c.sizeW(scene.Box(scene.BoxSpec{Fill: scene.Solid(barColor)}).SetHeight(2), bw))
+
+			inner := scene.Flex(scene.Vertical, 0)
+			c.sizeW(inner, bw)
+			inner.SetPadding(geom.InLTRB(8, 4, 8, 0))
+			valueRow := scene.Flex(scene.Horizontal, 0).SetMainAlign(scene.MainEnd)
+			c.sizeW(valueRow, c.contentW(3))
+			valueRow.SetHeight(24)
+			txt := calendarShortMonths[int(m)-1]
+			fg := th.Color.Text
+			switch {
+			case outRange:
+				fg = th.Color.TextPlaceholder
+			case selected:
+				fg = th.Color.Primary
+			}
+			l := text.LayoutText(txt, ui.FontOf(th, th.Font.SizeBase), text.Options{LineHeight: 24.0 / th.Font.SizeBase})
+			valueRow.Add(scene.Text(scene.TextSpec{Src: txt, Layout: l, Color: fg}))
+			inner.Add(valueRow)
+
+			content := scene.Box(scene.BoxSpec{})
+			c.sizeW(content, c.contentW(3))
+			content.SetHeight(86)
+			content.SetClip(&scene.ClipSpec{})
+			if c.MonthCellRender != nil {
+				if w := c.MonthCellRender(date); w != nil {
+					content.Add(w.Build(ctx))
+				}
+			}
+			inner.Add(content)
+			box.Add(inner)
+			cell.Add(box)
+
+			if ctx.Input != nil {
+				ctx.Input.Set(cell, input.Handler{
+					Pointer: func(ev *input.PointerEvent) bool {
+						if !ev.Down() {
+							return false
+						}
+						if outRange {
+							return true
+						}
+						// 官方年面板点月：选中该月日期并**保持年面板**。
+						c.onInternalSelect(date, CalendarSourceMonth)
+						return true
+					},
+					Enter: func(*input.PointerEvent) {
+						if !selected {
+							box.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover)})
+							box.MarkNeedsPaint()
+						}
+					},
+					Leave: func(*input.PointerEvent) {
+						box.SetBox(scene.BoxSpec{Fill: baseFill()})
+						box.MarkNeedsPaint()
+					},
+				})
+			}
+			r.Add(cell)
+		}
+		grid.Add(r)
+	}
+	return grid
 }

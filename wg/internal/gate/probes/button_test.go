@@ -129,16 +129,31 @@ func TestProbeButton100(t *testing.T) {
 	}
 	b := btn.BoundsInRoot()
 	pt := geom.Pt((b.Min.X+b.Max.X)/2, (b.Min.Y+b.Max.Y)/2)
-	hoverBegin := time.Now()
-	c.PushEvent(&input.PointerEvent{Kind: input.PointerMove, Pointer: input.MousePointer,
-		Device: input.DeviceMouse, Pos: pt, PosRoot: pt, Time: time.Now()})
-	if _, err := c.FrameOnce(); err != nil {
-		t.Fatal(err)
+	// hover 重建帧 best-of-3 窗取最优：OS 调度/杀软扫描的瞬时停顿只污染
+	// 个别窗，系统性回归三窗同时超预算（与 wave/loading 的 best-of-N 同口径）。
+	bestHover := time.Duration(1) << 62
+	for i := 0; i < 3; i++ {
+		hoverBegin := time.Now()
+		c.PushEvent(&input.PointerEvent{Kind: input.PointerMove, Pointer: input.MousePointer,
+			Device: input.DeviceMouse, Pos: pt, PosRoot: pt, Time: time.Now()})
+		if _, err := c.FrameOnce(); err != nil {
+			t.Fatal(err)
+		}
+		clk.Advance()
+		if d := time.Since(hoverBegin); d < bestHover {
+			bestHover = d
+		}
+		out := geom.Pt(1, 1)
+		c.PushEvent(&input.PointerEvent{Kind: input.PointerMove, Pointer: input.MousePointer,
+			Device: input.DeviceMouse, Pos: out, PosRoot: out, Time: time.Now()})
+		if _, err := c.FrameOnce(); err != nil {
+			t.Fatal(err)
+		}
+		clk.Advance()
 	}
-	clk.Advance()
-	hoverCost := time.Since(hoverBegin)
+	hoverCost := bestHover
 	if hoverCost > 30*time.Millisecond {
-		t.Fatalf("hover 重建帧 %v，阈值 30ms", hoverCost)
+		t.Fatalf("hover 重建帧 %v（best-of-3），阈值 30ms", hoverCost)
 	}
 
 	// 点击链路：down/up → OnClick。

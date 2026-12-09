@@ -408,6 +408,146 @@ func (b *Radio) Build(ctx *ui.BuildContext) *scene.Node {
 	return root
 }
 
+// RadioButtons 是按钮形态单选组（antd Radio.Group optionType="button" 的
+// outline 默认风格）：相邻按钮共享 1px 边框（-1 重叠、选中项浮于上层），
+// 组首末外角圆角、内角方角；选中白底主色边与字、未选 hover 字转主色。
+// 互斥由 Value 单值维护（组内点击即切换）。
+type RadioButtons struct {
+	controlBase
+	Options  []string
+	Value    int // 选中下标；-1 = 无
+	Disabled bool
+	OnChange func(int)
+
+	waves    []waveState // 与 Options 等长（实例跨重建存活）
+	hoverIdx int         // -1 = 无
+}
+
+// NewRadioButtons 创建按钮组单选。
+func NewRadioButtons(options ...string) *RadioButtons {
+	return &RadioButtons{Options: options, Value: -1, hoverIdx: -1}
+}
+
+// Build 实现 ui.Widget。
+func (b *RadioButtons) Build(ctx *ui.BuildContext) *scene.Node {
+	th := ctx.ThemeOr()
+	font := ui.FontOf(th, th.Font.SizeBase)
+	// antd Radio.Button：高 32、padding 0 15、行高 30、字号 14；
+	// 宽 = 文本 + 30 padding + 2 边框（border-box）。
+	type seg struct {
+		lay   *text.Layout
+		w, x  float32
+		label string
+	}
+	segs := make([]seg, len(b.Options))
+	total := float32(0)
+	for i, opt := range b.Options {
+		lay := text.LayoutText(opt, font, text.Options{})
+		w := lay.Size.W + 32
+		segs[i] = seg{lay: lay, w: w, x: total, label: opt}
+		total += w
+	}
+	groupW := total - float32(len(segs)-1) // 相邻 -1 边框重叠
+	root := scene.Stack().SetSize2(groupW, 32)
+	root.SetHit(scene.HitSpec{Label: "radio-buttons"})
+	if len(b.waves) < len(segs) {
+		b.waves = make([]waveState, len(segs))
+	}
+
+	// 绘制顺序：未选中者在前、选中者在后（antd 选中项 z-index:1，
+	// 共享边框线上选中色覆盖相邻未选中色）。
+	order := make([]int, 0, len(segs))
+	for i := range segs {
+		if i != b.Value {
+			order = append(order, i)
+		}
+	}
+	if b.Value >= 0 && b.Value < len(segs) {
+		order = append(order, b.Value)
+	}
+	for _, i := range order {
+		s := segs[i]
+		checked := i == b.Value
+		hover := b.hoverIdx == i && !b.Disabled
+		fill := th.Color.Surface
+		border := th.Color.Border
+		fg := th.Color.Text
+		if b.Disabled {
+			fill = th.Color.SurfaceDisabled
+			border = th.Color.Border
+			fg = th.Color.TextPlaceholder // antd colorTextDisabled #BFBFBF
+		} else if checked {
+			border = th.Color.Primary
+			fg = th.Color.Primary
+			if hover {
+				border = th.Color.PrimaryHover
+				fg = th.Color.PrimaryHover
+			}
+		} else if hover {
+			fg = th.Color.Primary
+		}
+		corners := &scene.Corners{}
+		if i == 0 {
+			corners.TL, corners.BL = th.Radius.Base, th.Radius.Base
+		}
+		if i == len(segs)-1 {
+			corners.TR, corners.BR = th.Radius.Base, th.Radius.Base
+		}
+		box := scene.Box(scene.BoxSpec{
+			Fill:    scene.Solid(fill),
+			Border:  scene.Stroke(border, 1),
+			Corners: corners,
+		}).SetSize2(s.w, 32)
+		box.SetPositionKeepSize(true).SetStackPosition(geom.Pt(s.x-float32(i), 0))
+		tv := scene.Text(scene.TextSpec{Src: s.label, Layout: s.lay, Color: fg})
+		tv.SetPositionKeepSize(true)
+		tv.SetStackPosition(geom.Pt((s.w-s.lay.Size.W)/2, (32-s.lay.Size.H)/2))
+		box.Add(tv)
+		// Wave（antd Radio.Button 同 Radio 波源：wave-quick，颜色随边框色）。
+		if wn, _ := b.waves[i].build(ctx, &b.waves[i], b.MarkDirty, geom.Sz(s.w, 32), 0, th.Radius.Base, border); wn != nil {
+			box.Add(wn)
+		}
+		box.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "radio-button", Cursor: scene.CursorPointer, Disabled: b.Disabled})
+		if ctx.Input != nil {
+			wv, idx := &b.waves[i], i
+			g := &ui.GestureDetector{OnTap: func(geom.Point) {
+				if b.Disabled {
+					return
+				}
+				// antd：点击已选中项值不变，但 Wave 照常出现。
+				if wv.press(th, true) {
+					b.MarkDirty()
+				}
+				if b.Value == idx {
+					return
+				}
+				b.Value = idx
+				b.MarkDirty()
+				if b.OnChange != nil {
+					b.OnChange(idx)
+				}
+			}}
+			h := g.Handler()
+			h.Enter = func(*input.PointerEvent) {
+				if b.hoverIdx != idx {
+					b.hoverIdx = idx
+					b.MarkDirty()
+				}
+			}
+			h.Leave = func(*input.PointerEvent) {
+				if b.hoverIdx == idx {
+					b.hoverIdx = -1
+					b.MarkDirty()
+				}
+			}
+			ctx.Input.Set(box, h)
+		}
+		root.Add(box)
+	}
+	b.attach(ctx, root, input.Handler{}, false)
+	return root
+}
+
 // Switch 是开关（M8 对齐 antd：checkedChildren/unCheckedChildren 文案、
 // loading 态、small 尺寸）。
 type Switch struct {

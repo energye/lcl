@@ -347,6 +347,12 @@ func (n *Node) desiredFlex(c Constraints) geom.Size {
 			continue
 		}
 		if ch.flex > 0 {
+			// 权重子项主轴贡献 0（flex-basis 0，空间按权重分配）；但交叉轴
+			// 按自然尺寸参与容器固有尺寸（CSS flex 容器 auto 交叉尺寸 =
+			// max 子项 hypothetical cross size）——否则仅含权重子项的
+			// 行/列自然交叉尺寸恒 0，固定高/宽的子项被压成 0。
+			s := ch.Layout(Unbounded())
+			crossMax = maxf(crossMax, crossOf(n.axis, addMargin(ch, s)))
 			count++
 			continue
 		}

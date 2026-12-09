@@ -1,311 +1,388 @@
 {
-  "id": "calendar", 
+  "id": "calendar",
   "sections": [
     {
+      "name": "基础日历",
       "cases": [
         {
-          "name": "\u9875\u5934\u6807\u9898\u542b\u5f53\u524d\u5e74\u6708", 
-          "target": {
-            "label": "calendar-title"
-          }, 
+          "name": "页头：年/月 Select 与模式组（右对齐组件齐全）",
+          "target": { "label": "basic-calendar-header" },
           "then": [
-            {
-              "kind": "text", 
-              "target": {
-                "label": "calendar-title"
-              }, 
-              "text": "2026\u5e7411\u6708"
-            }
+            { "kind": "exists", "target": { "label": "basic-select", "text": "2026年" } },
+            { "kind": "exists", "target": { "label": "basic-select", "text": "11月" } },
+            { "kind": "exists", "target": { "label": "basic-radio-button", "text": "月" } },
+            { "kind": "exists", "target": { "label": "basic-radio-button", "text": "年" } },
+            { "kind": "exists", "target": { "label": "basic-calendar-week", "text": "一" } }
           ]
-        }, 
+        },
         {
-          "name": "\u65e5\u671f\u683c 30 \u4e2a\u5b58\u5728\uff0811 \u6708\uff09", 
-          "target": {
-            "label": "calendar-cell"
-          }, 
+          "name": "日历铺满卡片内容宽（fillWidth，860+）",
+          "target": { "label": "basic-calendar" },
           "then": [
-            {
-              "count": 30, 
-              "kind": "exists", 
-              "target": {
-                "label": "calendar-cell"
-              }
-            }
+            { "kind": "geometry", "target": { "label": "basic-calendar" }, "widthAtLeast": 860 }
           ]
-        }, 
+        },
         {
-          "name": "today \u683c\u4e3b\u8272\u63cf\u8fb9", 
-          "target": {
-            "label": "calendar-cell", 
-            "text": "21"
-          }, 
+          "name": "日期面板 6×7=42 格（30 当月 + 12 相邻月）",
+          "target": { "label": "basic-calendar" },
           "then": [
-            {
-              "expect": {
-                "token": "Primary"
-              }, 
-              "kind": "borderColor", 
-              "target": {
-                "label": "calendar-cell", 
-                "text": "21"
-              }, 
-              "tol": 24
-            }
+            { "kind": "exists", "count": 30, "target": { "label": "basic-calendar-cell" } },
+            { "kind": "exists", "count": 12, "target": { "label": "basic-calendar-cell-out" } }
           ]
-        }, 
+        },
         {
-          "name": "\u70b9\u51fb\u65e5\u671f\u683c\u9009\u4e2d\u5b9e\u5e95\u8fc1\u79fb", 
-          "target": {
-            "label": "calendar-cell", 
-            "text": "15"
-          }, 
+          "name": "今天（21 日）默认选中：浅蓝底 controlItemBgActive",
+          "target": { "label": "basic-calendar-cell", "text": "21" },
           "then": [
             {
-              "expect": {
-                "token": "Primary"
-              }, 
-              "frac": [
-                0.3, 
-                0.3, 
-                0.5, 
-                0.5
-              ], 
-              "kind": "colorRatio", 
-              "minRatio": 0.4, 
-              "target": {
-                "label": "calendar-cell", 
-                "text": "15"
-              }, 
+              "kind": "colorRatio",
+              "target": { "label": "basic-calendar-cell", "text": "21" },
+              "frac": [0.25, 0.3, 0.75, 0.8],
+              "expect": { "token": "InfoBg" },
+              "minRatio": 0.5,
               "tol": 14
             }
-          ], 
-          "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "calendar-cell", 
-                  "text": "15"
-                }
-              }
-            }, 
-            {
-              "wait": 300
-            }
           ]
-        }, 
+        },
         {
-          "name": "\u70b9\u4e0b\u6708\u5207\u5230 12 \u6708", 
-          "target": {
-            "label": "calendar-title"
-          }, 
+          "name": "点击 15 日：选中底迁移 + OnSelect source=date",
+          "target": { "label": "basic-calendar-cell", "text": "15" },
+          "when": [
+            { "click": { "target": { "label": "basic-calendar-cell", "text": "15" } } },
+            { "wait": 350 }
+          ],
           "then": [
             {
-              "kind": "text", 
-              "target": {
-                "label": "calendar-title"
-              }, 
-              "text": "2026\u5e7412\u6708"
-            }
-          ], 
-          "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "calendar-nav-next"
-                }
-              }
-            }, 
-            {
-              "wait": 300
-            }
+              "kind": "colorRatio",
+              "target": { "label": "basic-calendar-cell", "text": "15" },
+              "frac": [0.25, 0.3, 0.75, 0.8],
+              "expect": { "token": "InfoBg" },
+              "minRatio": 0.5,
+              "tol": 14
+            },
+            { "kind": "text", "target": { "label": "calendar-basic-log" }, "text": "select date 2026-11-15" }
           ]
-        }, 
+        },
         {
-          "name": "\u4eca\u5929\u6309\u94ae\u56de 11 \u6708\u5e76\u9009\u4e2d\u4eca\u5929", 
-          "target": {
-            "label": "calendar-title"
-          }, 
+          "name": "今天 21 未选中：顶边 2px 主色",
+          "target": { "label": "basic-calendar-cell", "text": "21" },
           "then": [
             {
-              "kind": "text", 
-              "target": {
-                "label": "calendar-title"
-              }, 
-              "text": "2026\u5e7411\u6708"
-            }, 
+              "kind": "colorRatio",
+              "target": { "label": "basic-calendar-cell", "text": "21" },
+              "frac": [0.3, 0.0, 0.7, 0.03],
+              "expect": { "token": "Primary" },
+              "minRatio": 0.25,
+              "tol": 20
+            }
+          ]
+        },
+        {
+          "name": "悬停 10 日：controlItemBgHover 灰底（移出恢复）",
+          "target": { "label": "basic-calendar-cell", "text": "10" },
+          "when": [
+            { "hover": { "target": { "label": "basic-calendar-cell", "text": "10" } } },
+            { "wait": 200 }
+          ],
+          "then": [
             {
-              "expect": {
-                "token": "Primary"
-              }, 
-              "frac": [
-                0.3, 
-                0.3, 
-                0.5, 
-                0.5
-              ], 
-              "kind": "colorRatio", 
-              "minRatio": 0.4, 
-              "target": {
-                "label": "calendar-cell", 
-                "text": "21"
-              }, 
+              "kind": "colorRatio",
+              "target": { "label": "basic-calendar-cell", "text": "10" },
+              "frac": [0.25, 0.3, 0.75, 0.8],
+              "expect": { "hex": "#F5F5F5" },
+              "minRatio": 0.5,
+              "tol": 6
+            }
+          ]
+        },
+        {
+          "name": "点相邻月 1 日：视图跟随到 12 月（value 即视图）",
+          "target": { "label": "basic-calendar-cell-out", "text": "01" },
+          "when": [
+            { "click": { "target": { "label": "basic-calendar-cell-out", "text": "01" } } },
+            { "wait": 450 },
+            { "moveOut": true },
+            { "wait": 150 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "basic-select", "text": "12月" } },
+            { "kind": "exists", "target": { "label": "basic-select", "text": "2026年" } },
+            { "kind": "text", "target": { "label": "calendar-basic-log" }, "text": "select date 2026-12-01" }
+          ]
+        },
+        {
+          "name": "月 Select 切回 11 月：OnSelect source=month",
+          "target": { "label": "basic-select", "text": "12月" },
+          "when": [
+            { "click": { "target": { "label": "basic-select", "text": "12月" } } },
+            { "wait": 350 },
+            { "click": { "target": { "label": "select-option", "text": "11月" } } },
+            { "wait": 450 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "basic-select", "text": "11月" } },
+            { "kind": "text", "target": { "label": "calendar-basic-log" }, "text": "select month 2026-11-01" }
+          ]
+        },
+        {
+          "name": "年 Select 切 2025 年：OnSelect source=year",
+          "target": { "label": "basic-select", "text": "2026年" },
+          "when": [
+            { "click": { "target": { "label": "basic-select", "text": "2026年" } } },
+            { "wait": 350 },
+            { "click": { "target": { "label": "select-option", "text": "2025年" } } },
+            { "wait": 450 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "basic-select", "text": "2025年" } },
+            { "kind": "exists", "target": { "label": "basic-select", "text": "11月" } },
+            { "kind": "text", "target": { "label": "calendar-basic-log" }, "text": "select year 2025-11-01" }
+          ]
+        },
+        {
+          "name": "模式组切年面板：12 月格 + 只发 OnPanelChange",
+          "target": { "label": "basic-radio-button", "text": "年" },
+          "when": [
+            { "click": { "target": { "label": "basic-radio-button", "text": "年" } } },
+            { "wait": 450 }
+          ],
+          "then": [
+            { "kind": "exists", "count": 12, "target": { "label": "basic-calendar-month-cell" } },
+            { "kind": "absent", "target": { "label": "basic-calendar-cell" } },
+            { "kind": "text", "target": { "label": "calendar-basic-log" }, "text": "panelChange year 2025-11-01" }
+          ]
+        },
+        {
+          "name": "年面板点 12 月：保持年面板 + 选中浅蓝底",
+          "target": { "label": "basic-calendar-month-cell", "text": "12月" },
+          "when": [
+            { "click": { "target": { "label": "basic-calendar-month-cell", "text": "12月" } } },
+            { "wait": 450 },
+            { "moveOut": true },
+            { "wait": 150 }
+          ],
+          "then": [
+            { "kind": "exists", "count": 12, "target": { "label": "basic-calendar-month-cell" } },
+            {
+              "kind": "colorRatio",
+              "target": { "label": "basic-calendar-month-cell", "text": "12月" },
+              "frac": [0.25, 0.3, 0.75, 0.8],
+              "expect": { "token": "InfoBg" },
+              "minRatio": 0.5,
+              "tol": 14
+            },
+            { "kind": "text", "target": { "label": "calendar-basic-log" }, "text": "select month 2025-12-01" }
+          ]
+        },
+        {
+          "name": "切回月面板：12 月日期格 31 天",
+          "target": { "label": "basic-radio-button", "text": "月" },
+          "when": [
+            { "click": { "target": { "label": "basic-radio-button", "text": "月" } } },
+            { "wait": 450 }
+          ],
+          "then": [
+            { "kind": "exists", "count": 31, "target": { "label": "basic-calendar-cell" } },
+            { "kind": "text", "target": { "label": "calendar-basic-log" }, "text": "panelChange month 2025-12-01" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "事件日历",
+      "cases": [
+        {
+          "name": "15 日 Badge 事件列表 + 数字共存（DateCellRender）",
+          "target": { "label": "notice-calendar-cell", "text": "15" },
+          "then": [
+            { "kind": "exists", "target": { "label": "notice-badge", "text": "评审提醒" } },
+            { "kind": "exists", "target": { "label": "notice-badge", "text": "故障复盘" } },
+            { "kind": "text", "target": { "label": "notice-calendar-cell", "text": "15" }, "text": "15" }
+          ]
+        },
+        {
+          "name": "年面板 9 月 Backlog（MonthCellRender）",
+          "target": { "label": "notice-radio-button", "text": "年" },
+          "when": [
+            { "click": { "target": { "label": "notice-radio-button", "text": "年" } } },
+            { "wait": 450 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "notice-calendar-month-cell", "text": "9月" } },
+            { "kind": "exists", "target": { "label": "notice-calendar-month-cell", "text": "1394" } },
+            { "kind": "exists", "target": { "label": "notice-calendar-month-cell", "text": "Backlog number" } }
+          ]
+        },
+        {
+          "name": "事件日历切回月面板",
+          "target": { "label": "notice-radio-button", "text": "月" },
+          "when": [
+            { "click": { "target": { "label": "notice-radio-button", "text": "月" } } },
+            { "wait": 450 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "notice-calendar-cell", "text": "08" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "受控值",
+      "cases": [
+        {
+          "name": "Alert 展示初始选中日期",
+          "target": { "label": "calendar-select-alert" },
+          "then": [
+            { "kind": "text", "target": { "label": "calendar-select-alert" }, "text": "已选日期：2026-11-21" }
+          ]
+        },
+        {
+          "name": "点击 9 日：Alert 同步 + 选中浅蓝底",
+          "target": { "label": "sel-calendar-cell", "text": "09" },
+          "when": [
+            { "click": { "target": { "label": "sel-calendar-cell", "text": "09" } } },
+            { "wait": 350 },
+            { "moveOut": true },
+            { "wait": 150 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "calendar-select-alert" }, "text": "已选日期：2026-11-09" },
+            {
+              "kind": "colorRatio",
+              "target": { "label": "sel-calendar-cell", "text": "09" },
+              "frac": [0.25, 0.3, 0.75, 0.8],
+              "expect": { "token": "InfoBg" },
+              "minRatio": 0.5,
               "tol": 14
             }
-          ], 
-          "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "calendar-nav-today"
-                }
-              }
-            }, 
-            {
-              "wait": 300
-            }
-          ]
-        }, 
-        {
-          "name": "DateCellRender\uff1a15 \u683c\u5b50\u8ffd\u52a0\u4e8b\u4ef6 Badge\uff08\u53d1\u5e03\u7a97\u53e3\uff09", 
-          "target": {
-            "label": "badge", 
-            "text": "\u53d1\u5e03\u7a97\u53e3"
-          }, 
-          "then": [
-            {
-              "kind": "exists", 
-              "target": {
-                "label": "badge", 
-                "text": "\u53d1\u5e03\u7a97\u53e3"
-              }
-            }
-          ]
-        }, 
-        {
-          "name": "DateCellRender\uff1a11 \u683c\u5b50\u8ffd\u52a0\u91cc\u7a0b\u7891\u8bc4\u5ba1 Badge", 
-          "target": {
-            "label": "badge", 
-            "text": "\u91cc\u7a0b\u7891\u8bc4\u5ba1"
-          }, 
-          "then": [
-            {
-              "kind": "exists", 
-              "target": {
-                "label": "badge", 
-                "text": "\u91cc\u7a0b\u7891\u8bc4\u5ba1"
-              }
-            }
-          ]
-        }, 
-        {
-          "name": "DateCellRender\uff1a\u4e8b\u4ef6\u683c\u6570\u5b57\u4ecd\u5728\uff08\u6570\u5b57+\u8ffd\u52a0\u5e76\u5b58\uff09", 
-          "target": {
-            "label": "calendar-cell", 
-            "text": "15"
-          }, 
-          "then": [
-            {
-              "kind": "text", 
-              "target": {
-                "label": "calendar-cell", 
-                "text": "15"
-              }, 
-              "text": "15"
-            }
           ]
         }
-      ], 
-      "name": "\u5168\u5c4f\u65e5\u5386"
-    }, 
+      ]
+    },
     {
+      "name": "有效范围",
       "cases": [
         {
-          "name": "\u5e74\u9762\u677f\u6807\u9898 2026 + 12 \u6708\u683c\u5b58\u5728", 
-          "target": {
-            "label": "calendar-title", 
-            "text": "2026"
-          }, 
+          "name": "范围外 9 格禁用（not-allowed）",
+          "target": { "label": "range-calendar-cell-disabled" },
           "then": [
-            {
-              "kind": "exists", 
-              "target": {
-                "label": "calendar-year-title", 
-                "text": "2026"
-              }
-            }, 
-            {
-              "count": 12, 
-              "kind": "exists", 
-              "target": {
-                "label": "calendar-month-cell"
-              }
-            }
-          ], 
-          "when": []
-        }, 
+            { "kind": "exists", "count": 9, "target": { "label": "range-calendar-cell-disabled" } },
+            { "kind": "exists", "target": { "label": "range-calendar-cell", "text": "15" } }
+          ]
+        },
         {
-          "name": "\u70b9 12 \u6708\u683c\u5207\u5230 12 \u6708\u65e5\u5386\u9762\u677f", 
-          "target": {
-            "label": "calendar-month-cell", 
-            "text": "12\u6708"
-          }, 
+          "name": "选中 15 日浅蓝底",
+          "target": { "label": "range-calendar-cell", "text": "15" },
           "then": [
             {
-              "kind": "exists", 
-              "target": {
-                "label": "calendar-title", 
-                "text": "2026\u5e7412\u6708"
-              }
-            }
-          ], 
-          "when": [
-            {
-              "click": {}
-            }, 
-            {
-              "wait": 300
+              "kind": "colorRatio",
+              "target": { "label": "range-calendar-cell", "text": "15" },
+              "frac": [0.25, 0.3, 0.75, 0.8],
+              "expect": { "token": "InfoBg" },
+              "minRatio": 0.5,
+              "tol": 14
             }
           ]
-        }
-      ], 
-      "name": "\u5e74\u9762\u677f"
-    }, 
-    {
-      "cases": [
+        },
         {
-          "name": "\u8303\u56f4\u5185 15 \u65e5\u53ef\u9009\uff08\u70b9\u51fb\u540e\u683c\u4ecd\u5728\uff09", 
-          "target": {
-            "label": "calendar-cell", 
-            "text": "15"
-          }, 
+          "name": "点禁用 1 日：选中不变（悬停灰底为官方 quirk）",
+          "target": { "label": "range-calendar-cell-disabled", "text": "01" },
+          "when": [
+            { "click": { "target": { "label": "range-calendar-cell-disabled", "text": "01" } } },
+            { "wait": 300 }
+          ],
           "then": [
             {
-              "kind": "exists", 
-              "target": {
-                "label": "calendar-cell", 
-                "text": "15"
-              }
-            }
-          ], 
-          "when": [
+              "kind": "colorRatio",
+              "target": { "label": "range-calendar-cell", "text": "15" },
+              "frac": [0.25, 0.3, 0.75, 0.8],
+              "expect": { "token": "InfoBg" },
+              "minRatio": 0.5,
+              "tol": 14
+            },
             {
-              "click": {}
-            }, 
-            {
-              "wait": 200
+              "kind": "color",
+              "target": { "label": "range-calendar-cell-disabled", "text": "01" },
+              "frac": [0.3, 0.6, 0.7, 0.9],
+              "expect": { "hex": "#F5F5F5" },
+              "tol": 8
             }
           ]
+        },
+        {
+          "name": "禁用格移出后恢复白底",
+          "target": { "label": "range-calendar-cell", "text": "15" },
+          "when": [
+            { "moveOut": true },
+            { "wait": 250 }
+          ],
+          "then": [
+            {
+              "kind": "color",
+              "target": { "label": "range-calendar-cell-disabled", "text": "01" },
+              "frac": [0.3, 0.6, 0.7, 0.9],
+              "expect": { "hex": "#FFFFFF" },
+              "tol": 6
+            }
+          ]
+        },
+        {
+          "name": "月选项钳制：仅 11 月",
+          "target": { "label": "range-select", "text": "11月" },
+          "when": [
+            { "click": { "target": { "label": "range-select", "text": "11月" } } },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "select-option", "text": "11月" } },
+            { "kind": "absent", "target": { "label": "select-option", "text": "10月" } }
+          ]
+        },
+        {
+          "name": "月选项点选关闭面板",
+          "target": { "label": "range-select", "text": "11月" },
+          "when": [
+            { "click": { "target": { "label": "range-select", "text": "11月" } } },
+            { "wait": 400 },
+            { "click": { "target": { "label": "select-option", "text": "11月" } } },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "absent", "target": { "label": "select-option", "text": "11月" } },
+            { "kind": "text", "target": { "label": "calendar-range-log" }, "text": "有效范围：2026-11-05 ~ 2026-11-25" }
+          ]
+        },
+        {
+          "name": "年选项钳制：仅 2026 年",
+          "target": { "label": "range-select", "text": "2026年" },
+          "when": [
+            { "click": { "target": { "label": "range-select", "text": "2026年" } } },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "select-option", "text": "2026年" } },
+            { "kind": "absent", "target": { "label": "select-option", "text": "2025年" } }
+          ]
+        },
+        {
+          "name": "年选项点选关闭面板",
+          "target": { "label": "range-select", "text": "2026年" },
+          "when": [
+            { "click": { "target": { "label": "range-select", "text": "2026年" } } },
+            { "wait": 400 },
+            { "click": { "target": { "label": "select-option", "text": "2026年" } } },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "absent", "target": { "label": "select-option", "text": "2026年" } },
+            { "kind": "exists", "target": { "label": "range-select", "text": "2026年" } }
+          ]
         }
-      ], 
-      "name": "\u6709\u6548\u8303\u56f4"
+      ]
     }
-  ], 
+  ],
   "structure": {
-    "apiRows": 8, 
-    "sections": [
-      "\u5168\u5c4f\u65e5\u5386", 
-      "\u5e74\u9762\u677f", 
-      "\u6709\u6548\u8303\u56f4"
-    ]
+    "apiRows": 11,
+    "sections": ["基础日历", "事件日历", "受控值", "有效范围"]
   }
 }

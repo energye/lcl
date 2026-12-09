@@ -58,6 +58,9 @@ type Select struct {
 	filter string                // 搜索词（popup 内输入）
 	// 弹出层的选项滚动（每次打开新建，位置归零；跨 popup 重建保留）。
 	listViewport float32
+	// triggerHover 触发框悬停态（antd Select 悬停边框 colorPrimaryHover；
+	// 展开时边框 colorPrimary，优先级高于悬停）。
+	triggerHover bool
 	listScroll   *Scroll
 }
 
@@ -292,7 +295,9 @@ func (s *Select) Build(ctx *ui.BuildContext) *scene.Node {
 		return n
 	}
 
-	h := float32(34)
+	// antd Select 单行触发框：高 32、内距 0 11、文字 14/22 左对齐、
+	// 箭头 chevron-down 12×12 colorTextQuaternary 右 11 垂直居中。
+	h := float32(32)
 	n.SetSize2(s.Width, h)
 	caption, picked := s.caption()
 	fg := th.Color.Text
@@ -303,14 +308,12 @@ func (s *Select) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	l := text.LayoutText(caption, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	tv := scene.Text(scene.TextSpec{Src: caption, Layout: l, Color: fg})
-	tv.SetMargin(geom.InLTRB(10, (h-l.Size.H)/2, 0, 0))
+	tv.SetMargin(geom.InLTRB(12, (h-l.Size.H)/2, 0, 0))
 	n.Add(tv)
-	// 箭头用浅灰（antd colorTextQuaternary 档，#BFBFBF）——TextMuted 偏深。
-	arrowFg := th.Color.BorderStrong
-	al := text.LayoutText(arrow, ui.FontOf(th, th.Font.SizeSM), text.Options{})
-	at := scene.Text(scene.TextSpec{Src: arrow, Layout: al, Color: arrowFg})
-	at.SetPositionKeepSize(true).SetStackPosition(geom.Pt(s.Width-20, (h-al.Size.H)/2))
-	n.Add(at)
+	// 箭头 chevron-down（antd anticon-down 12px，colorTextQuaternary #BFBFBF）。
+	ic := (&Icon{Name: "down", Size: 12, Color: th.Color.TextPlaceholder}).Build(ctx)
+	ic.SetPositionKeepSize(true).SetStackPosition(geom.Pt(s.Width-23, (h-12)/2))
+	n.Add(ic)
 
 	n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "select", Cursor: scene.CursorPointer, Disabled: s.Disabled})
 	g := &ui.GestureDetector{OnTap: func(geom.Point) {
@@ -320,8 +323,44 @@ func (s *Select) Build(ctx *ui.BuildContext) *scene.Node {
 	}}
 	s.taps = append(s.taps[:0], g)
 	s.attach(ctx, n, g.Handler(), false)
+	// 悬停/展开边框（antd：hover=colorPrimaryHover、开=colorPrimary）。
+	if ctx.Input != nil && !s.Disabled {
+		h0, _ := ctx.Input.Handler(n)
+		h0.Enter = func(*input.PointerEvent) {
+			if !s.triggerHover {
+				s.triggerHover = true
+				s.styleTrigger(th)
+			}
+		}
+		h0.Leave = func(*input.PointerEvent) {
+			if s.triggerHover {
+				s.triggerHover = false
+				s.styleTrigger(th)
+			}
+		}
+		ctx.Input.Set(n, h0)
+	}
 	s.node = n
 	return n
+}
+
+// styleTrigger 原地刷新触发框边框（本地编辑不重建）。
+func (s *Select) styleTrigger(th *theme.Data) {
+	if s.node == nil || th == nil {
+		return
+	}
+	border := th.Color.Border
+	if s.handle != 0 {
+		border = th.Color.Primary
+	} else if s.triggerHover {
+		border = th.Color.PrimaryHover
+	}
+	s.node.SetBox(scene.BoxSpec{
+		Fill:   scene.Solid(th.Color.Surface),
+		Border: scene.Stroke(border, 1),
+		Radius: th.Radius.Base,
+	})
+	s.node.MarkNeedsPaint()
 }
 
 // visibleIndexes 过滤后的可见项下标（ShowSearch 时 contains 匹配）。
@@ -351,7 +390,8 @@ func (s *Select) show(ctx *ui.BuildContext, anchor *scene.Node) {
 
 	mh := s.MaxHeight
 	if mh <= 0 {
-		mh = 240
+		// antd listHeight 默认 256（下拉可见列表高度）。
+		mh = 256
 	}
 	const rowH = float32(32)
 	vis := s.visibleIndexes()
@@ -377,34 +417,62 @@ func (s *Select) show(ctx *ui.BuildContext, anchor *scene.Node) {
 		searchH = 36
 	}
 	s.listViewport = listH - searchH
-	s.listScroll = &Scroll{Axis: scene.Vertical, Width: s.Width, Height: s.listViewport,
+	innerW := s.Width - 8 // 浮层内距 4×2
+	// 打开时滚动到选中项（rc-virtual-list 最小滚动语义：选中项完全可见，
+	// 未溢出则顶对齐）。年份列表 ±10 年时选中项常在视口外。
+	initOffset := float32(0)
+	if !s.Multiple && s.Selected >= 0 {
+		rowY := float32(0)
+		prev := ""
+		for _, i := range vis {
+			if len(s.Items) > 0 {
+				if g := s.Items[i].Group; g != "" && g != prev {
+					rowY += 26
+					prev = g
+				}
+			}
+			if i == s.Selected {
+				break
+			}
+			rowY += rowH
+		}
+		if rowY+rowH > s.listViewport {
+			initOffset = rowY + rowH - s.listViewport
+		}
+	}
+	s.listScroll = &Scroll{Axis: scene.Vertical, Width: innerW, Height: s.listViewport, Offset: initOffset,
 		Child: nodeFn(func(ctx *ui.BuildContext) *scene.Node { return s.optionsColumn(ctx, rowH) })}
 	s.filter = ""
+	th := ctx.ThemeOr()
 	s.handle = ctx.Overlay.Show(overlay.Entry{
 		Band:      theme.BandPopup,
 		Anchor:    overlay.NodeAnchor(anchor),
 		Placement: overlay.PlacementBottomStart,
-		Size:      geom.Size{W: s.Width, H: listH},
-		Dismiss: overlay.DismissOutsideClick | overlay.DismissEsc | overlay.DismissAnchorGone,
+		Size:      geom.Size{W: s.Width, H: listH + 8},
+		Dismiss:   overlay.DismissOutsideClick | overlay.DismissEsc | overlay.DismissAnchorGone,
 		Tag:       "select",
-		OnClose:   func() { s.handle = 0 },
+		OnClose: func() {
+			s.handle = 0
+			s.styleTrigger(th)
+		},
 		Build: func() *scene.Node {
 			return s.popupContent(ctx, rowH)
 		},
 	})
+	s.styleTrigger(th)
 }
 
 // popupContent 构建弹层内容（固定搜索行 + 可滚动选项列表）。
 func (s *Select) popupContent(ctx *ui.BuildContext, rowH float32) *scene.Node {
 	th := ctx.ThemeOr()
 	col := scene.Flex(scene.Vertical, 0).SetWidth(s.Width)
-	// 弹层底板：白底+边框+圆角+阴影（antd 下拉浮层）。此前根节点无背景，
-	// 选项行只画文字 → 浮层透明，后方正文透出与选项文字叠在一起（实测
-	// "下拉后除了菜单内容，背景文本也显示在里面没遮挡"）。
+	// 弹层底板：白底+边框+圆角+阴影（antd 下拉浮层：圆角 8、内距 4）。
+	// 此前根节点无背景，选项行只画文字 → 浮层透明，后方正文透出与选项
+	// 文字叠在一起（实测"下拉后除了菜单内容，背景文本也显示在里面没遮挡"）。
 	col.SetBox(scene.BoxSpec{
 		Fill:   scene.Solid(th.Color.Surface),
 		Border: scene.Stroke(th.Color.Border, 1),
-		Radius: th.Radius.SM,
+		Radius: th.Radius.LG,
 		Shadow: func() *scene.ShadowSpec {
 			if len(th.Elevation) > 1 {
 				e := th.Elevation[1]
@@ -413,11 +481,12 @@ func (s *Select) popupContent(ctx *ui.BuildContext, rowH float32) *scene.Node {
 			return nil
 		}(),
 	})
+	col.SetPadding(geom.InLTRB(4, 4, 4, 4))
 
 	if s.ShowSearch {
 		search := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface), Border: scene.Stroke(th.Color.Border, 1), Radius: th.Radius.SM}).
-			SetWidth(s.Width - 12).SetHeight(28)
-		search.SetMargin(geom.InLTRB(6, 4, 6, 4))
+			SetWidth(s.Width - 16).SetHeight(28)
+		search.SetMargin(geom.InLTRB(0, 0, 0, 4))
 		icon := (&Icon{Name: "search", Size: 13, Color: th.Color.TextFaint}).Build(ctx)
 		icon.SetPositionKeepSize(true).SetStackPosition(geom.Pt(8, 7))
 		search.Add(icon)
@@ -457,21 +526,23 @@ func (s *Select) optionsColumn(ctx *ui.BuildContext, rowH float32) *scene.Node {
 	col := scene.Flex(scene.Vertical, 0).SetWidth(s.Width)
 
 	prev := ""
+	innerW := s.Width - 8 // 浮层内距 4×2
 	for _, i := range s.visibleIndexes() {
 		label := ls[i]
 		if len(s.Items) > 0 {
 			if g := s.Items[i].Group; g != "" && g != prev {
 				prev = g
-				gh := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface)}).SetWidth(s.Width).SetHeight(26)
+				gh := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface)}).SetWidth(innerW).SetHeight(26)
 				gl := text.LayoutText(g, ui.FontOf(th, th.Font.SizeXS), text.Options{})
 				gt := scene.Text(scene.TextSpec{Src: g, Layout: gl, Color: th.Color.TextFaint})
-				gt.SetMargin(geom.InLTRB(10, (26-gl.Size.H)/2, 0, 0))
+				gt.SetMargin(geom.InLTRB(12, (26-gl.Size.H)/2, 0, 0))
 				gh.Add(gt)
 				col.Add(gh)
 			}
 		}
-		item := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface)}).SetWidth(s.Width).SetHeight(rowH)
+		item := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface), Radius: th.Radius.SM}).SetWidth(innerW).SetHeight(rowH)
 		fg := th.Color.Text
+		font := ui.FontOf(th, th.Font.SizeBase)
 		selected := false
 		if s.Multiple {
 			for _, v := range s.Values {
@@ -483,10 +554,12 @@ func (s *Select) optionsColumn(ctx *ui.BuildContext, rowH float32) *scene.Node {
 			selected = true
 		}
 		if selected {
-			item.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.Selection)})
-			fg = th.Color.Primary
+			// antd 选中项：底 controlItemBgActive #E6F4FF、字色 colorText、
+			// 加粗 600（非主色字）。
+			item.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.InfoBg), Radius: th.Radius.SM})
+			font = font.WithWeight(text.SemiBold)
 		}
-		indent := float32(10)
+		indent := float32(12)
 		if len(s.Items) > 0 && s.Items[i].Group != "" {
 			indent = 24
 		}
@@ -501,7 +574,7 @@ func (s *Select) optionsColumn(ctx *ui.BuildContext, rowH float32) *scene.Node {
 			item.Add(cb)
 			indent += 16
 		}
-		l := text.LayoutText(label, ui.FontOf(th, th.Font.SizeBase), text.Options{})
+		l := text.LayoutText(label, font, text.Options{})
 		t := scene.Text(scene.TextSpec{Src: label, Layout: l, Color: fg})
 		t.SetMargin(geom.InLTRB(indent, (rowH-l.Size.H)/2, 0, 0))
 		item.Add(t)
@@ -541,14 +614,14 @@ func (s *Select) optionsColumn(ctx *ui.BuildContext, rowH float32) *scene.Node {
 			// 悬停高亮（antd optionActiveBg 浅灰底）：原地刷不重建；选中项
 			// 保持 Selection 底不叠 hover（与 antd 一致）。
 			if !selected {
-				base := th.Color.Surface
-				item.SetBox(scene.BoxSpec{Fill: scene.Solid(base)})
+				base := scene.BoxSpec{Fill: scene.Solid(th.Color.Surface), Radius: th.Radius.SM}
+				item.SetBox(base)
 				h.Enter = func(*input.PointerEvent) {
-					item.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover)})
+					item.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover), Radius: th.Radius.SM})
 					item.MarkNeedsPaint()
 				}
 				h.Leave = func(*input.PointerEvent) {
-					item.SetBox(scene.BoxSpec{Fill: scene.Solid(base)})
+					item.SetBox(base)
 					item.MarkNeedsPaint()
 				}
 			}

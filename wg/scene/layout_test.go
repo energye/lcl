@@ -203,6 +203,38 @@ func TestFillWidth(t *testing.T) {
 	}
 }
 
+// TestFlexWeightChildrenIntrinsicCross 权重子项参与容器固有交叉尺寸：
+// 仅含权重子项的行/列，auto 高/宽 = 子项自然尺寸（CSS flex container
+// intrinsic cross size），不得塌成 0。
+func TestFlexWeightChildrenIntrinsicCross(t *testing.T) {
+	// 横向行：两个权重子项（固定高 22）→ 宽紧约束、高松约束下行自然高 22。
+	row := Flex(Horizontal, 0)
+	for i := 0; i < 2; i++ {
+		cell := Flex(Horizontal, 0).SetFlex(1, FlexTight).SetHeight(22)
+		row.Add(cell)
+	}
+	row.Layout(NewConstraints(900, 900, 0, 800))
+	if !approxf(row.Size().H, 22) {
+		t.Fatalf("权重子项行自然高 = %v，期望 22", row.Size().H)
+	}
+	if !approxf(row.Size().W, 900) {
+		t.Fatalf("权重子项行宽 = %v，期望 900（主轴分配）", row.Size().W)
+	}
+	if !approxf(row.Children()[0].Size().H, 22) {
+		t.Fatalf("权重子项高 = %v，期望不被压成 0", row.Children()[0].Size().H)
+	}
+	// 纵向列：两个权重子项（固定宽 40）→ 高紧约束、宽松约束下列自然宽 40。
+	col := Flex(Vertical, 0)
+	for i := 0; i < 2; i++ {
+		cell := Flex(Vertical, 0).SetFlex(1, FlexTight).SetWidth(40)
+		col.Add(cell)
+	}
+	col.Layout(NewConstraints(0, 300, 200, 200))
+	if !approxf(col.Size().W, 40) {
+		t.Fatalf("权重子项列自然宽 = %v，期望 40", col.Size().W)
+	}
+}
+
 // TestConstraintsInvariants 守住 Constraints 的不变式。
 func TestConstraintsInvariants(t *testing.T) {
 	c := NewConstraints(50, 10, 30, 20) // 故意倒置

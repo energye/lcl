@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "calendar-antd-parity",
+  "treeHash": "d5683f59760e0d0fa4a08fd8f4cb73f122e0072b",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "calendar-perf-100",
+      "status": "PASS",
+      "durationMs": 8956,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\calendar-antd-parity\\logs\\d5683f59760e0d0fa4a08fd8f4cb73f122e0072b\\probe_calendar-perf-100.log"
+    }
+  ]
+}

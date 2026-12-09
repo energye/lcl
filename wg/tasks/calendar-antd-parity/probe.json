@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "taskId": "calendar-antd-parity",
+  "probeId": "calendar-perf-100",
+  "covers": [
+    "wg/widgets/calendar.go",
+    "wg/widgets/calendar_test.go",
+    "wg/widgets/calendar_visual_test.go",
+    "wg/widgets/control.go",
+    "wg/widgets/select.go",
+    "wg/widgets/wave.go",
+    "wg/scene/node.go",
+    "wg/scene/paint.go",
+    "wg/scene/layout.go",
+    "wg/render/path.go",
+    "wg/examples/calendar/main.go",
+    "wg/examples/calendar/spec.json",
+    "wg/internal/gate/probes/calendar_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeCalendarBatch100$|^TestProbeCalendarSingle$",
+    "-count=1"
+  ],
+  "timeout": 300000000000
+}

@@ -140,8 +140,16 @@ type BoxSpec struct {
 	Fill   render.Paint
 	Border render.Paint
 	Radius float32
+	// Corners 非 nil 时分角覆盖 Radius（CSS border-radius 分角语义；
+	// 按钮组首末项外角圆、内角方的形态）。
+	Corners *Corners
 	// Shadow 是投影参数；nil 表示不投影。
 	Shadow *ShadowSpec
+}
+
+// Corners 是分角圆角半径（左上/右上/右下/左下）。
+type Corners struct {
+	TL, TR, BR, BL float32
 }
 
 // ShadowSpec 是阴影（dx,dy,blur,spread,color）。

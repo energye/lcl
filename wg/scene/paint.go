@@ -149,6 +149,9 @@ func (n *Node) recordBox(c render.Canvas) {
 	if b.Shadow != nil && b.Shadow.Color.A > 0 && b.Shadow.Blur <= 0 {
 		sr := r.Offset(b.Shadow.Dx, b.Shadow.Dy)
 		radius := b.Radius
+		if radius == 0 && b.Corners != nil {
+			radius = maxf(maxf(b.Corners.TL, b.Corners.TR), maxf(b.Corners.BR, b.Corners.BL))
+		}
 		if sp := b.Shadow.Spread; sp != 0 {
 			sr = sr.Expand(sp)
 			radius += sp
@@ -159,9 +162,13 @@ func (n *Node) recordBox(c render.Canvas) {
 		c.FillRRect(sr, radius, render.Fill(b.Shadow.Color))
 	}
 	if b.Fill.Shader != nil || !b.Fill.Color.IsTransparent() {
-		if b.Radius > 0 {
+		switch {
+		case b.Corners != nil:
+			c.FillPath(render.NewPath().AddCornerRRect(r,
+				b.Corners.TL, b.Corners.TR, b.Corners.BR, b.Corners.BL), b.Fill)
+		case b.Radius > 0:
 			c.FillRRect(r, b.Radius, b.Fill)
-		} else {
+		default:
 			c.FillRect(r, b.Fill)
 		}
 	}
@@ -204,7 +211,17 @@ func (n *Node) recordBox(c render.Canvas) {
 				r2 = geom.RectXYWH(x0, y0, x1-x0, y1-y0)
 			}
 		}
-		if b.Radius > 0 {
+		if b.Corners != nil {
+			shrink := func(v float32) float32 {
+				if v -= inset; v < 0 {
+					return 0
+				}
+				return v
+			}
+			c.StrokePath(render.NewPath().AddCornerRRect(r2,
+				shrink(b.Corners.TL), shrink(b.Corners.TR),
+				shrink(b.Corners.BR), shrink(b.Corners.BL)), b.Border)
+		} else if b.Radius > 0 {
 			radius := b.Radius - inset
 			if radius < 0 {
 				radius = 0

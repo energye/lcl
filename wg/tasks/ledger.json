@@ -304,5 +304,11 @@
     "component": "Widgets",
     "state": "CLOSED",
     "updatedAt": "2026-12-08T21:13:35.770837+08:00"
+  },
+  {
+    "taskId": "calendar-antd-parity",
+    "component": "Widgets",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-09T10:39:41.3991078+08:00"
   }
 ]

@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "id": "calendar-antd-parity",
+  "title": "Calendar antd 对齐（现有实现收口）",
+  "component": "Widgets",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "现有 API 对齐 antd 5.29.3 全屏日历语义：页头=年 Select(80+)/月 Select(70+)/月年 Radio.Button 组（右对齐 padding 12 0、面板顶部 1px colorSplit）；value 即视图（默认今天选中）；恒 6×7=42 格含相邻月日期（灰置可点，视图跟随）；三回调分流 onSelect(date,source)/onChange/onPanelChange 且模式切换只发 onPanelChange；年面板 3×4 点月保持年模式（选中月底 #E6F4FF+主色字）；validRange 禁用+年/月选项钳制+dayjs clamp；日期格 116 高（border-top 2 colorSplit/margin 0 4/padding 4 8 0/值行 24 右对齐/内容区 86）、hover rgba(0,0,0,.04)、选中底 #E6F4FF+主色字、今天 border-top 主色+colorText、非本月/范围外 colorTextDisabled；MonthCellRender 新增",
+    "官方 demo 映射：basic/notice-calendar/select 采用（+validRange 能力演示）；week/customize-header/card/component-token/lunar 如实标注不支持；示例与 spec 全量重写（真 Select 下拉/相邻月/年面板/今天态）；§6A 100 实例性能探针；全量门禁 audits=110/110"
+  ],
+  "specs": [
+    "wg/examples/calendar/spec.json"
+  ],
+  "probes": [
+    "calendar-perf-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/calendar-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-afdd8c970564320c26b473d298efd465b610d48a.json",
+    "verifiedTree": "d5683f59760e0d0fa4a08fd8f4cb73f122e0072b"
+  },
+  "createdAt": "2026-12-08T21:47:44.6116181+08:00",
+  "updatedAt": "2026-12-09T10:39:41.39266+08:00",
+  "closedAt": "2026-12-09T10:39:41.39266+08:00"
+}

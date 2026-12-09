@@ -24,7 +24,7 @@ go run ./wg/examples/<id> --audit  # 真窗审计（报告在 .shots/audit/<id>/
 | [badge](./badge) | Badge 徽标 | 计数/文本/圆点角标与 status 语义点 |
 | [breadcrumb](./breadcrumb) | Breadcrumb 面包屑 | 层级路径导航、自定义分隔符、前置图标与下拉菜单（hover/点击、末项菜单） |
 | [button](./button) | Button 按钮 | 类型、图标、形状、尺寸、加载（delay/自定义图标）、禁用、ghost、block、danger 全交互态、两字中文自动空格 |
-| [calendar](./calendar) | Calendar 日历 | 全屏日历、年面板与可选范围限制 |
+| [calendar](./calendar) | Calendar 日历 | 官方 basic/notice/select（+validRange）：年/月 Select+月·年模式组、42 格含相邻月、三回调分流、DateCellRender+MonthCellRender |
 | [canvas-primitives](./canvas-primitives) | 画布图元 | 矩形、圆角、椭圆、线、弧与路径七种图元 |
 | [canvas-transform](./canvas-transform) | 变换与裁剪 | Save/Translate/Rotate/Scale 与局部裁剪 |
 | [card](./card) | Card 卡片 | 标题/正文/底部、封面与 actions 操作区 |

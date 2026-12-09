@@ -146,6 +146,12 @@ func sectionTitle(ctx *ui.BuildContext, text string) *scene.Node {
 // 需要跨重建保状态的 demo（输入焦点/文本、开关勾选……）必须把控件
 // 实例持有在闭包外（包级变量或页结构体字段），闭包内只做
 // instance.Build(ctx) —— 这是 scroll 示例展示的既定模式。
+// StageWidth 返回演示舞台内容宽（块级 demo 组件定宽布局用：等于卡片
+// 内容宽 = 版心宽 − 卡片内距 32 − 舞台内距 32；边框不计入内容宽）。
+func StageWidth(ctx *ui.BuildContext) float32 {
+	return contentWidth(ctx) - 64
+}
+
 func (p *page) demoCard(ctx *ui.BuildContext, d Demo) *scene.Node {
 	w := contentWidth(ctx)
 	th := ctx.ThemeOr()
