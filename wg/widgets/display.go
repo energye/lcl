@@ -1044,6 +1044,9 @@ func (s Spin) Build(ctx *ui.BuildContext) *scene.Node {
 		if s.Spin {
 			const spinPeriod = 800 * time.Millisecond
 			phase = float32(time.Since(spinBase)%spinPeriod) / float32(spinPeriod)
+			if spinFrozen { // WG_FREEZE_SPIN=1（A/B 像素 oracle 确定性，见 icon.go）
+				phase = 0
+			}
 		}
 		p := render.NewPath()
 		p.AddArc(geom.RectXYWH(2, 2, sz.W-4, sz.H-4), phase*6.2831853, 4.7)

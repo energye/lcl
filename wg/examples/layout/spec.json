@@ -3,7 +3,8 @@
   "structure": {
     "apiRows": 5,
     "sections": [
-      "经典布局"
+      "经典布局",
+      "深 fill 链压测"
     ]
   },
   "sections": [
@@ -97,6 +98,69 @@
               "target": {
                 "label": "layout-content"
               }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "深 fill 链压测",
+      "cases": [
+        {
+          "name": "森林结构：4 实例与重建按钮",
+          "target": {
+            "label": "layout-stress"
+          },
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "layout-stress-stage"
+              },
+              "count": 4
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "layout-stress-btn"
+              }
+            },
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                208,
+                212
+              ],
+              "target": {
+                "label": "layout-stress-stage"
+              }
+            }
+          ]
+        },
+        {
+          "name": "点选整页重建保持森林结构",
+          "target": {
+            "label": "layout-stress-btn"
+          },
+          "when": [
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "点选整页重建 #",
+              "target": {
+                "label": "layout-stress-btn"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "layout-stress-stage"
+              },
+              "count": 4
             }
           ]
         }

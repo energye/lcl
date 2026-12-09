@@ -1,6 +1,7 @@
 package widgets
 
 import (
+	"os"
 	"time"
 
 	"github.com/energye/lcl/wg/geom"
@@ -457,6 +458,11 @@ func IconNames() []string {
 // iconBase 是墙钟起点（Spin 用绝对时间，与动画窗同约定）。
 var iconBase = time.Now()
 
+// spinFrozen 按 WG_FREEZE_SPIN=1 把旋转相位钉为常量：A/B 布局等价 oracle
+// 需要逐字节可比时使用（自旋动画依赖墙钟，跨进程抓帧不可复现）；正常
+// 运行不设置。
+var spinFrozen = os.Getenv("WG_FREEZE_SPIN") == "1"
+
 // Build 实现 ui.Widget。
 func (ic *Icon) Build(ctx *ui.BuildContext) *scene.Node {
 	size := ic.Size
@@ -484,6 +490,9 @@ func (ic *Icon) Build(ctx *ui.BuildContext) *scene.Node {
 			// Spin：相位在**录制时**按墙钟计算——纯 Build 时固定相位在静止窗
 			// 缓存下会永远静止（--audit 实测"加载图标不旋转"）。
 			spinPhase := float32(time.Since(iconBase)%spinPeriod) / float32(spinPeriod)
+			if spinFrozen {
+				spinPhase = 0
+			}
 			arc := render.NewPath().AddArc(geom.RectXYWH(4.5, 4.5, 15, 15),
 				spinPhase*2*3.14159265, 4.2) // AddArc 第二参是扫掠角（非结束角）：相位只动 start，弧长恒 240°
 			arc = arc.Transform(m) // Transform 返回新路径（不修改自身），必须接回

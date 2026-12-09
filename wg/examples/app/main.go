@@ -702,7 +702,7 @@ type statData struct {
 
 // statRow 一行统计卡，每卡 flex 均分整行宽度。
 //
-// 显式行高：横向 flex 里若子卡片全部 flex>0，desiredFlex 测量时跳过它们、
+// 显式行高：横向 flex 里若子卡片全部 flex>0，测量阶段权重子主轴记 0、
 // 行高（crossMax）会算成 0，导致整行塌陷、卡片叠到下方内容上。给行一个
 // 确定高度，卡片 FlexTight 再铺满它。
 func statRow(ctx *ui.BuildContext, cards ...statData) *scene.Node {

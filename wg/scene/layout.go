@@ -5,19 +5,16 @@ import (
 	"github.com/energye/lcl/wg/text"
 )
 
-// 布局是两趟：**约束下传（measure）→ 尺寸上传（arrange）**。
+// 布局协议（layout-single-pass 定稿）：**预测式 desired + place 收敛**。
 //
-// 实现上把"算自己的尺寸"和"放子节点"拆成 desiredSize / placeChildren 两步，
-// 而不是 Flutter 那样的 measure 递归 + 独立 arrange 递归。原因：
+//	布局前先判定"宽是否确定"（紧约束/fixedW），可预判处提前使用最终约束
+//	（fillWidth 钉宽、横向权重份额、紧交叉拉伸、Scroll 内容/视口、终宽
+//	补钉），使随后的 place 收敛重排命中约束缓存——嵌套 fill/权重链保持
+//	每节点 1 次（历史 2^k 重排的根因消除）。
 //
-//	容器的尺寸往往依赖子节点尺寸，而子节点的位置又依赖容器的最终尺寸
-//	（CrossStretch、MainSpaceBetween、Grid 列宽都是这样）。拆成"先定尺寸
-//	再摆放"会让这类容器必须两趟递归，代码量翻倍且容易写错顺序。
-//
-//	合成一个 Layout 方法后，每个容器只需要回答两个问题：我要多大？
-//	拿到最终尺寸后子节点放哪？子节点可能被测量两次（第一次拿自然尺寸，
-//	第二次拿 flex 分配或拉伸后的尺寸）——但那两次都是 Layout 调用，
-//	有约束缓存兜底，代价可接受。
+//	place 段（placeStackLike/placeFlex/…）保留"按最终尺寸给一套收敛约束
+//	再定位"的旧语义：文本终宽换行、shrink-to-fit 系、auto 交叉拉伸等
+//	不可预判处都在这里收敛，像素与旧协议逐字节一致（A/B diff=0）。
 //
 // 纪律（03-ENGINE.md §3）：measure 必须可重入、无副作用（除缓存）；
 // 布局全程 float32，不做像素取整；禁止在布局里读窗口尺寸或调 TextOut。
@@ -27,15 +24,21 @@ import (
 // 约束与上次相同且不脏时直接返回缓存——这是"改一个 hover 颜色不重排整棵树"
 // 的兜底（真正的保护是 MarkNeedsPaint 不冒泡 MarkNeedsLayout）。
 func (n *Node) Layout(c Constraints) geom.Size {
-	if n.laidOut && n.lastConstraints == c && !n.needsLayout {
+	hit := n.laidOut && n.lastConstraints == c && !n.needsLayout
+	if layoutCountOn.Load() {
+		if hit {
+			layoutCacheHits.Add(1)
+		} else {
+			layoutComputes.Add(1)
+			layoutByKind[n.kind].Add(1)
+		}
+	}
+	if hit {
 		return n.size
 	}
 	n.lastConstraints = c
 	n.constraints = c
-
-	desired := n.desiredSize(c)
-	n.size = c.Constrain(n.finishBox(c, desired))
-	n.placeChildren()
+	n.layoutNode(c)
 	n.laidOut = true
 	// 布局已经满足了这次的需要，就地消费掉 needsLayout。
 	// needsPaint / needsComposite 不在这里清——它们由帧末统一消费
@@ -93,52 +96,6 @@ func (n *Node) finishBox(c Constraints, desired geom.Size) geom.Size {
 		}
 	}
 	return geom.Sz(maxf(0, w), maxf(0, h))
-}
-
-// desiredSize 计算"不考虑父约束收口"时的自然尺寸。
-func (n *Node) desiredSize(c Constraints) geom.Size {
-	switch n.kind {
-	case KindText:
-		return n.desiredText(c)
-	case KindPath:
-		return n.desiredPath(c)
-	case KindImage:
-		return n.desiredImage(c)
-	case KindBox:
-		return n.desiredBox(c)
-	case KindStack:
-		return n.desiredStack(c)
-	case KindFlex:
-		return n.desiredFlex(c)
-	case KindGrid:
-		return n.desiredGrid(c)
-	case KindScroll:
-		return n.desiredScroll(c)
-	case KindClip, KindTransform, KindOpacity, KindEffect, KindSurface:
-		return n.desiredSingle(c)
-	case KindCustomPaint, KindEmpty:
-		return c.MinSize()
-	}
-	return c.MinSize()
-}
-
-// placeChildren 在最终尺寸已知后定位子节点。
-func (n *Node) placeChildren() {
-	if len(n.children) == 0 {
-		return
-	}
-	switch n.kind {
-	case KindBox, KindStack:
-		n.placeStackLike()
-	case KindFlex:
-		n.placeFlex()
-	case KindGrid:
-		n.placeGrid()
-	case KindScroll:
-		n.placeScroll()
-	case KindClip, KindTransform, KindOpacity, KindEffect, KindSurface:
-		n.placeSingle()
-	}
 }
 
 // ── 叶子 ────────────────────────────────────────────────────────────
@@ -212,27 +169,6 @@ func (n *Node) desiredImage(c Constraints) geom.Size {
 	return src
 }
 
-// desiredBox 是"背景 + 子节点按对齐叠放"的自然尺寸：内容区取子节点包围盒，
-// 加上 padding。
-func (n *Node) desiredBox(c Constraints) geom.Size {
-	inner := c.Deflate(n.padding)
-	var content geom.Size
-	for _, ch := range n.children {
-		if !ch.visible {
-			continue
-		}
-		cc := inner.Loosen()
-		s := ch.Layout(cc)
-		s = addMargin(ch, s)
-		content.W = maxf(content.W, s.W)
-		content.H = maxf(content.H, s.H)
-	}
-	if n.kind == KindBox && len(n.children) == 0 {
-		content = geom.Sz(0, 0)
-	}
-	return geom.Sz(content.W+n.padding.Horizontal(), content.H+n.padding.Vertical())
-}
-
 func (n *Node) desiredSingle(c Constraints) geom.Size {
 	if len(n.children) == 0 {
 		return c.MinSize()
@@ -250,25 +186,6 @@ func (n *Node) desiredSingle(c Constraints) geom.Size {
 }
 
 // ── Stack / Box ─────────────────────────────────────────────────────
-
-func (n *Node) desiredStack(c Constraints) geom.Size {
-	inner := c.Deflate(n.padding)
-	var content geom.Size
-	for _, ch := range n.children {
-		if !ch.visible {
-			continue
-		}
-		if ch.positioned {
-			// 绝对定位子节点不参与自然尺寸
-			continue
-		}
-		s := ch.Layout(inner.Loosen())
-		s = addMargin(ch, s)
-		content.W = maxf(content.W, s.W)
-		content.H = maxf(content.H, s.H)
-	}
-	return geom.Sz(content.W+n.padding.Horizontal(), content.H+n.padding.Vertical())
-}
 
 // placeStackLike 把子节点按 align 叠放在 padding 内容区。
 func (n *Node) placeStackLike() {
@@ -330,43 +247,6 @@ func ptOf(a Axis, main, cross float32) geom.Point {
 		return geom.Pt(main, cross)
 	}
 	return geom.Pt(cross, main)
-}
-
-// desiredFlex：非 flex 子节点按自然尺寸累加，flex 子节点先记 0——
-// 它们的尺寸必须等主轴可用空间确定后才知道，提前测只会浪费一次递归。
-func (n *Node) desiredFlex(c Constraints) geom.Size {
-	inner := c.Deflate(n.padding)
-	innerSize := inner.MaxSize()
-	if n.wrap {
-		return n.desiredWrap(inner)
-	}
-	var mainSum, crossMax float32
-	count := 0
-	for _, ch := range n.children {
-		if !ch.visible {
-			continue
-		}
-		if ch.flex > 0 {
-			// 权重子项主轴贡献 0（flex-basis 0，空间按权重分配）；但交叉轴
-			// 按自然尺寸参与容器固有尺寸（CSS flex 容器 auto 交叉尺寸 =
-			// max 子项 hypothetical cross size）——否则仅含权重子项的
-			// 行/列自然交叉尺寸恒 0，固定高/宽的子项被压成 0。
-			s := ch.Layout(Unbounded())
-			crossMax = maxf(crossMax, crossOf(n.axis, addMargin(ch, s)))
-			count++
-			continue
-		}
-		s := ch.Layout(n.childConstraints(innerSize, false, 0))
-		s = addMargin(ch, s)
-		mainSum += mainOf(n.axis, s)
-		crossMax = maxf(crossMax, crossOf(n.axis, s))
-		count++
-	}
-	if count > 1 {
-		mainSum += n.gap * float32(count-1)
-	}
-	s := sizeOf(n.axis, mainSum, crossMax)
-	return geom.Sz(s.W+n.padding.Horizontal(), s.H+n.padding.Vertical())
 }
 
 // desiredWrap 需要真正跑一遍换行，才知道有几行、最宽一行多宽。
@@ -811,47 +691,17 @@ func (n *Node) placeGrid() {
 
 // ── Scroll ──────────────────────────────────────────────────────────
 
-func (n *Node) desiredScroll(c Constraints) geom.Size {
-	// 视口在滚动轴上吃满约束，另一轴随内容（但有界时吃满）
-	if n.axis == Vertical {
-		h := c.MaxH
-		if !c.HasBoundedHeight() {
-			h = n.contentSize.H
-		}
-		w := c.MaxW
-		if !c.HasBoundedWidth() {
-			w = n.contentSize.W
-		}
-		return geom.Sz(w, h)
-	}
-	w := c.MaxW
-	if !c.HasBoundedWidth() {
-		w = n.contentSize.W
-	}
-	h := c.MaxH
-	if !c.HasBoundedHeight() {
-		h = n.contentSize.H
-	}
-	return geom.Sz(w, h)
-}
-
-// placeScroll 用无限约束测内容，记录内容尺寸，再按偏移平移。
+// placeScroll 按滚动偏移摆内容（纯定位）。
+//
+// 内容已在布局阶段按最终约束排定，这里只刷新量程（固定尺寸即时生效，
+// 见 contentExtent）并平移——不调用子 Layout（SetScrollOffset 高频路径
+// 零布局计算，纯滚动 blit 不被额外重排打断）。
 func (n *Node) placeScroll() {
 	if len(n.children) == 0 {
 		return
 	}
-	inner := n.ContentSize()
-	var cs Constraints
-	if n.axis == Vertical {
-		// 竖直滚动：宽度固定（内容不能横向溢出视口），高度无界
-		cs = NewConstraints(inner.W, inner.W, 0, Inf)
-	} else {
-		cs = NewConstraints(0, Inf, inner.H, inner.H)
-	}
 	ch := n.children[0]
-	s := ch.Layout(cs)
-	s = addMargin(ch, s)
-	n.contentSize = s
+	n.contentSize = n.contentExtent()
 	n.scrollOffset = clampf(n.scrollOffset, 0, n.maxScroll())
 	// 偏移量化到整像素：blit 搬运要求平移量与像素格对齐（否则残影/抖动），
 	// 顺带让文字落在整像素上更锐利。这是软件渲染滚动的既定做法。

@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -8,7 +9,107 @@ import (
 
 	"github.com/energye/lcl/wg"
 	"github.com/energye/lcl/wg/examples/doc"
+	"github.com/energye/lcl/wg/scene"
 )
+
+// dumpBacking 按 WG_DUMP_BACKING=<path> 把首帧合成缓冲写成裸像素文件
+// （8 字节头 W/H 小端 + RGBA 行序），供 A/B 布局等价 oracle 逐字节比较。
+// stdout 保持纯 JSON 供门禁解析；未设环境变量时零开销。
+func dumpBacking(id string, c *wg.Container) {
+	path := os.Getenv("WG_DUMP_BACKING")
+	if path == "" {
+		return
+	}
+	b := c.Backing()
+	if b == nil {
+		fmt.Fprintf(os.Stderr, "[dump-backing] id=%s 无合成缓冲\n", id)
+		return
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[dump-backing] %v\n", err)
+		return
+	}
+	defer f.Close()
+	var hdr [8]byte
+	binary.LittleEndian.PutUint32(hdr[:4], uint32(b.W()))
+	binary.LittleEndian.PutUint32(hdr[4:], uint32(b.H()))
+	if _, err := f.Write(hdr[:]); err != nil {
+		fmt.Fprintf(os.Stderr, "[dump-backing] %v\n", err)
+		return
+	}
+	buf := make([]byte, 0, b.W()*4)
+	for y := 0; y < b.H(); y++ {
+		buf = buf[:0]
+		for _, px := range b.Row(y) {
+			buf = append(buf, byte(px), byte(px>>8), byte(px>>16), byte(px>>24))
+		}
+		if _, err := f.Write(buf); err != nil {
+			fmt.Fprintf(os.Stderr, "[dump-backing] %v\n", err)
+			return
+		}
+	}
+}
+
+// dumpGeom 按 WG_DUMP_GEOM=<path> 导出场景树几何（种类/尺寸/偏移/文本
+// 排版宽，全精度），供 A/B 布局等价 oracle 定位首个分叉节点。
+func dumpGeom(id string, c *wg.Container) {
+	path := os.Getenv("WG_DUMP_GEOM")
+	if path == "" {
+		return
+	}
+	root := c.Scene()
+	if root == nil {
+		return
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[dump-geom] %v\n", err)
+		return
+	}
+	defer f.Close()
+	var walk func(n *scene.Node, depth int)
+	walk = func(n *scene.Node, depth int) {
+		for i := 0; i < depth; i++ {
+			f.WriteString(" ")
+		}
+		fmt.Fprintf(f, "%v s=%.4f,%.4f o=%.4f,%.4f",
+			n.Kind(), n.Size().W, n.Size().H, n.Offset().X, n.Offset().Y)
+		if t := n.Text(); t != nil {
+			fmt.Fprintf(f, " lw=%.4f src=%s", t.LayoutW, t.Src)
+		}
+		f.WriteString("\n")
+		for _, ch := range n.Children() {
+			walk(ch, depth+1)
+		}
+	}
+	walk(root, 0)
+	_ = id
+}
+
+// layoutCountProbe 按 WG_LAYOUT_COUNT=1 决定是否开启布局计数，
+// 返回收尾函数（nil = 未开启）。计数结果打到 stderr：stdout 必须保持
+// 纯 JSON 供门禁解析。
+func layoutCountProbe(id string, c *wg.Container) func() {
+	if os.Getenv("WG_LAYOUT_COUNT") != "1" {
+		return nil
+	}
+	scene.ResetLayoutStats()
+	scene.SetLayoutCountEnabled(true)
+	return func() {
+		scene.SetLayoutCountEnabled(false)
+		nodes := 0
+		if n := c.Scene(); n != nil {
+			nodes = n.Count()
+		}
+		surfaces := 0
+		if r := c.Root(); r != nil {
+			surfaces = r.Count()
+		}
+		fmt.Fprintf(os.Stderr, "[layout-count] id=%s nodes=%d surfaces=%d %s\n",
+			id, nodes, surfaces, scene.LayoutStatsSnapshot())
+	}
+}
 
 // SelfCheckReport 是 --selfcheck 的 JSON 摘要，也是枚举门禁的判定输入。
 type SelfCheckReport struct {
@@ -47,7 +148,13 @@ func selfcheck(meta doc.Meta, o options) int {
 	c := wg.NewHeadless(wg.DefaultOptions())
 	c.Resize(o.w, o.h)
 	c.MountWidget(doc.Page(meta))
+	finishCount := layoutCountProbe(meta.ID, c)
 	st, err := c.FrameOnce()
+	if finishCount != nil {
+		finishCount()
+	}
+	dumpBacking(meta.ID, c)
+	dumpGeom(meta.ID, c)
 	if err != nil {
 		return fail("出帧失败: " + err.Error())
 	}

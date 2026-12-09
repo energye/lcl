@@ -36,6 +36,7 @@ func main() {
 		benchFlag = flag.Bool("bench", false, "1440×880 无窗口性能基准")
 		damage    = flag.Bool("damage", false, "局部重绘面积断言")
 		layoutF   = flag.Bool("layout", false, "20 组约束布局断言")
+		layCountF = flag.Bool("layout-count", false, "布局计算计数诊断（深 fill 链/矩阵；单遍目标 computes≤2×节点）")
 		layersF   = flag.Bool("layers", false, "16 组层树/缓存断言")
 		schedF    = flag.Bool("schedtest", false, "14 组帧调度断言")
 		hitF      = flag.Bool("hit", false, "16 组命中断言（变换/裁剪/重叠）")
@@ -166,6 +167,16 @@ func main() {
 				fmt.Fprintf(os.Stderr, "layout 门禁未通过（需 ≥20 组全绿）\n")
 				exit = 1
 			}
+		}
+	}
+
+	if *layCountF {
+		ran = true
+		res, err := diag.LayoutCount(0)
+		fmt.Print(res.String())
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "wg-diag --layout-count:", err)
+			exit = 1
 		}
 	}
 

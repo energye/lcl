@@ -16,6 +16,7 @@ package dwrite
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -198,19 +199,29 @@ func (p *Provider) face(file string, index int) unsafe.Pointer {
 	return face
 }
 
-// glyphRunAnalysis 用给定渲染模式/纹理类型创建分析并取 bounds。
-func (p *Provider) glyphRunAnalysis(face unsafe.Pointer, gid uint16, emSize float32,
-	xf matrix, renderMode, textureType uint32) (analysis unsafe.Pointer, rc dwrect, ok bool) {
-	var advance float32
-	var off glyphOffset
+// glyphMaskStage 用给定渲染模式/纹理类型一次完成：创建分析 → 取 bounds →
+// 取纹理 → 释放。
+//
+// 生命周期关键（2026-12-09 修复）：IDWriteGlyphRunAnalysis 在
+// CreateAlphaTexture 时仍会读取创建它的 glyphRun 数据，而 run 的
+// 索引/步进/偏移数组若分配在**被调**函数栈上，返回后栈槽可能复用——
+// 表现为"同一字形两次栅格化的 bounds/相位偶发漂移"（text-engine 探针
+// 单像素 0xDE 级抖动、~3%/渲染 实证）。因此 run 缓冲与本函数同生命
+// 周期，并在两次 COM 调用后用 runtime.KeepAlive 显式保活。
+func (p *Provider) glyphMaskStage(face unsafe.Pointer, gid uint16, emSize float32,
+	xf matrix, renderMode, textureType uint32) (mask []uint8, w, h, xoff, yoff int, lcd, ok bool) {
+	gids := []uint16{gid}
+	advances := []float32{0}
+	offsets := []glyphOffset{{}}
 	run := glyphRun{
 		fontFace:      uintptr(face),
 		fontEmSize:    emSize,
 		glyphCount:    1,
-		glyphIndices:  &gid,
-		glyphAdvances: &advance,
-		glyphOffsets:  &off,
+		glyphIndices:  &gids[0],
+		glyphAdvances: &advances[0],
+		glyphOffsets:  &offsets[0],
 	}
+	var analysis unsafe.Pointer
 	hr := comCall(p.factory, vtCreateGlyphRunAnalysis,
 		uintptr(unsafe.Pointer(&run)),
 		f32bits(1.0), // pixelsPerDip
@@ -221,19 +232,36 @@ func (p *Provider) glyphRunAnalysis(face unsafe.Pointer, gid uint16, emSize floa
 		0, // baselineOriginY
 		uintptr(unsafe.Pointer(&analysis)))
 	if hr != 0 || analysis == nil {
-		return nil, dwrect{}, false
+		return nil, 0, 0, 0, 0, false, false
 	}
+	defer comRelease(analysis)
+
+	var rc dwrect
 	hr = comCall(analysis, vtGetAlphaTextureBounds, uintptr(textureType), uintptr(unsafe.Pointer(&rc)))
 	if hr != 0 {
-		comRelease(analysis)
-		return nil, dwrect{}, false
+		return nil, 0, 0, 0, 0, false, false
 	}
-	w, h := rc.right-rc.left, rc.bottom-rc.top
+	w, h = int(rc.right-rc.left), int(rc.bottom-rc.top)
 	if w <= 0 || h <= 0 || w > 4096 || h > 4096 {
-		comRelease(analysis)
-		return nil, dwrect{}, false
+		return nil, 0, 0, 0, 0, false, false
 	}
-	return analysis, rc, true
+	channels := 1
+	if textureType == textureClearType3x1 {
+		channels = 3
+	}
+	mask = make([]uint8, w*h*channels)
+	hr = comCall(analysis, vtCreateAlphaTexture,
+		uintptr(textureType), uintptr(unsafe.Pointer(&rc)),
+		uintptr(unsafe.Pointer(&mask[0])), uintptr(len(mask)))
+	// 纹理写完才允许 run 缓冲回收。
+	runtime.KeepAlive(&run)
+	runtime.KeepAlive(gids)
+	runtime.KeepAlive(advances)
+	runtime.KeepAlive(offsets)
+	if hr != 0 {
+		return nil, 0, 0, 0, 0, false, false
+	}
+	return mask, w, h, int(rc.left), int(rc.top), channels == 3, true
 }
 
 // GlyphMask 返回字形掩版。
@@ -266,28 +294,12 @@ func (p *Provider) GlyphMask(file string, faceIndex int, gid uint32, emSize floa
 	if emSize > 20 {
 		mode = renderingModeNaturalSym
 	}
-	if an, rc, okA := p.glyphRunAnalysis(face, gid16, emSize, xf, mode, textureClearType3x1); okA {
-		defer comRelease(an)
-		w, h = int(rc.right-rc.left), int(rc.bottom-rc.top)
-		mask = make([]uint8, w*h*3)
-		hr := comCall(an, vtCreateAlphaTexture,
-			textureClearType3x1, uintptr(unsafe.Pointer(&rc)),
-			uintptr(unsafe.Pointer(&mask[0])), uintptr(len(mask)))
-		if hr == 0 {
-			return mask, w, h, int(rc.left), int(rc.top), true, true
-		}
+	if m, mw, mh, mx, my, lcd2, okS := p.glyphMaskStage(face, gid16, emSize, xf, mode, textureClearType3x1); okS {
+		return m, mw, mh, mx, my, lcd2, true
 	}
 	// 回退一：ALIASED + ALIASED_1x1（Skia 同款；位图/难整形字形的常走项）。
-	if an, rc, okA := p.glyphRunAnalysis(face, gid16, emSize, xf, renderingModeAliased, textureAliased1x1); okA {
-		defer comRelease(an)
-		w, h = int(rc.right-rc.left), int(rc.bottom-rc.top)
-		mask = make([]uint8, w*h)
-		hr := comCall(an, vtCreateAlphaTexture,
-			textureAliased1x1, uintptr(unsafe.Pointer(&rc)),
-			uintptr(unsafe.Pointer(&mask[0])), uintptr(len(mask)))
-		if hr == 0 {
-			return mask, w, h, int(rc.left), int(rc.top), false, true
-		}
+	if m, mw, mh, mx, my, lcd2, okS := p.glyphMaskStage(face, gid16, emSize, xf, renderingModeAliased, textureAliased1x1); okS {
+		return m, mw, mh, mx, my, lcd2, true
 	}
 	// 回退二：轮廓路径光栅（平台纹理两档都空——不应留白）。
 	if m, mw, mh, mx, my, okO := p.outlineMask(face, gid16, emSize, xf); okO {
@@ -312,12 +324,11 @@ func (p *Provider) ProbeStages(file string, faceIndex int, gid uint32, emSize fl
 	if emSize > 20 {
 		mode = renderingModeNaturalSym
 	}
-	if an, rc, okA := p.glyphRunAnalysis(face, uint16(gid), emSize, xf, mode, textureClearType3x1); okA {
+	if _, mw, mh, _, _, _, okS := p.glyphMaskStage(face, uint16(gid), emSize, xf, mode, textureClearType3x1); okS {
 		clear = true
-		w, h = int(rc.right-rc.left), int(rc.bottom-rc.top)
-		comRelease(an)
+		w, h = mw, mh
 	}
-	if _, _, okA := p.glyphRunAnalysis(face, uint16(gid), emSize, xf, renderingModeAliased, textureAliased1x1); okA {
+	if _, _, _, _, _, _, okS := p.glyphMaskStage(face, uint16(gid), emSize, xf, renderingModeAliased, textureAliased1x1); okS {
 		alias = true
 	}
 	if _, mw, mh, _, _, okO := p.outlineMask(face, uint16(gid), emSize, xf); okO && mw > 0 && mh > 0 {

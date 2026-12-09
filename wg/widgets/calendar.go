@@ -81,7 +81,7 @@ func NewCalendar() *Calendar {
 }
 
 // sizeW 设置固定宽（Width>0 定宽布局路径）或铺满父宽（Width<=0 填充路径）。
-// 定宽路径下全子树每节点只布局一次（无 fillWidth 两阶段重排）；填充
+// 定宽路径下全子树每节点只布局一次（无 fillWidth 链的收敛重排）；填充
 // 路径是宿主未给宽时的兜底（视觉等价，但页面级深嵌套下重排成本高）。
 func (c *Calendar) sizeW(n *scene.Node, w float32) *scene.Node {
 	if c.Width > 0 {

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "layout-single-pass",
+  "treeHash": "3d66fd981e3b7afb76b0b157bcafee7c07642256",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "layout-single-pass",
+      "status": "PASS",
+      "durationMs": 18016,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\layout-single-pass\\logs\\3d66fd981e3b7afb76b0b157bcafee7c07642256\\probe_layout-single-pass.log"
+    }
+  ]
+}

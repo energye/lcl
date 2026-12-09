@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "layout-single-pass",
+  "title": "布局协议单遍化：desired/place 两阶段重构（fillWidth 嵌套链指数重排根治）",
+  "component": "Layout",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "单遍布局协议（Flutter 语义）：容器按确定性宽度传播只给子节点一套最终约束一次排定；fillWidth/flex 权重/CrossStretch/ratio/文本填充在单遍内闭合；fillWidth 在不定宽父级按 auto 回退（CSS 语义）",
+    "行为等价门禁：迁移期保留 WG_LAYOUT_TWOPASS=1 旧路径 A/B；scene 黄金用例 + 110 窗 audit 与 A/B 像素/几何 oracle 逐窗一致（diff=0）；wg-diag layout 矩阵新增布局计数/约束收敛检查",
+    "性能：嵌套 fillWidth 链每帧布局次数从指数（实测 680 万次/1512 节点）降为 O(节点)；布局计数诊断常驻（wg-diag）；stress 窗深层 fill 链点选帧 ≤8ms、最大化 ≤16ms；Calendar Width\u003c=0 填充路径与定宽路径同阶可用",
+    "迁移完成删除旧两阶段路径与开关；全量门禁（build/vet/checkdeps/test/diag 全矩阵/110 窗 audit/四目标交叉编译/全部探针）PASS；任务 layout-single-pass CLOSED"
+  ],
+  "specs": [
+    "wg/examples/layout/spec.json"
+  ],
+  "probes": [
+    "layout-single-pass"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/layout-single-pass/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-ad02cbdb2a9acf5ef3e75f42986abd8f239249e7.json",
+    "verifiedTree": "3d66fd981e3b7afb76b0b157bcafee7c07642256"
+  },
+  "createdAt": "2026-12-09T11:07:08.810855+08:00",
+  "updatedAt": "2026-12-09T20:12:19.0833901+08:00",
+  "closedAt": "2026-12-09T20:12:19.0833901+08:00"
+}

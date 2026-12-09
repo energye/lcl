@@ -258,6 +258,53 @@ func approxf(a, b float32) bool {
 	return d <= 0.01
 }
 
+// fillChainTreeTest 构建深 fillWidth 链（与 wg-diag --layout-count 的
+// fill-chain 同形）：横向行 / 纵向列 / 带内距盒 / 值行四类容器循环交替，
+// 每层 SetFillWidth，外包舞台 Box，叶子为固定排版文本。
+func fillChainTreeTest(depth int) *Node {
+	font := text.DefaultFont(13)
+	l := text.LayoutText("31", font, text.Options{})
+	cur := Text(TextSpec{Src: "31", Layout: l, Color: geom.RGBA(0, 0, 0)})
+	for i := 0; i < depth; i++ {
+		var n *Node
+		switch i % 4 {
+		case 0:
+			n = Flex(Horizontal, 0).SetHeight(116)
+		case 1:
+			n = Flex(Vertical, 0).SetPadding(geom.InLTRB(8, 0, 8, 0))
+		case 2:
+			n = Flex(Vertical, 0)
+		default:
+			n = Flex(Horizontal, 0).SetHeight(24)
+		}
+		n.Add(cur)
+		cur = n.SetFillWidth(true)
+	}
+	stage := Box(BoxSpec{}).SetPadding(geom.InLTRB(16, 16, 16, 16))
+	stage.Add(cur)
+	return stage
+}
+
+// TestLayoutCountLinear 是布局协议单遍化的 RED→GREEN 门禁：深 fillWidth 链
+// 单帧 computes ≤ 2×节点数。旧两阶段协议下该链按 2^深度 增长（14 节点实测
+// 16,383 次）；单遍协议每节点至多一次（Grid 行高例外不在链内）。
+func TestLayoutCountLinear(t *testing.T) {
+	root := fillChainTreeTest(12)
+	nodes := root.Count()
+	ResetLayoutStats()
+	SetLayoutCountEnabled(true)
+	root.Layout(TightConstraints(geom.Sz(1080, 1100)))
+	SetLayoutCountEnabled(false)
+	st := LayoutStatsSnapshot()
+	if st.Computes == 0 {
+		t.Fatal("布局计数未生效")
+	}
+	if st.Computes > uint64(2*nodes) {
+		t.Fatalf("深 fillWidth 链 computes=%d > 2×nodes=%d（比值 %.1f×，byKind %v）",
+			st.Computes, 2*nodes, float64(st.Computes)/float64(nodes), st.ByKind)
+	}
+}
+
 // TestScrollOffsetClampsToFixedContentGrowth 锁定：内容以固定尺寸增行
 // （SetSize2）后立即 SetScrollOffset（不等下一趟布局）必须按**新**量程
 // 钳制并立刻摆放内容。

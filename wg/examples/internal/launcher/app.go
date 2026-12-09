@@ -122,7 +122,13 @@ func selfcheckApp(meta AppMeta, o options) int {
 	c := wg.NewHeadless(wg.DefaultOptions())
 	c.Resize(w, h)
 	c.MountWidget(meta.Build())
+	finishCount := layoutCountProbe(meta.ID, c)
 	st, err := c.FrameOnce()
+	if finishCount != nil {
+		finishCount()
+	}
+	dumpBacking(meta.ID, c)
+	dumpGeom(meta.ID, c)
 	if err != nil {
 		return fail("出帧失败: " + err.Error())
 	}

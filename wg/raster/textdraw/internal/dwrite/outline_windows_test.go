@@ -47,8 +47,8 @@ func TestOutlineFallback(t *testing.T) {
 		if !ok || gid == 0 {
 			t.Fatalf("取 %q 的 GID 失败", r)
 		}
-		an, rc, okA := p.glyphRunAnalysis(face, gid, 14, xf, renderingModeNatural, textureClearType3x1)
-		if !okA {
+		_, tw, th, txo, tyo, _, okS := p.glyphMaskStage(face, gid, 14, xf, renderingModeNatural, textureClearType3x1)
+		if !okS {
 			// 平台纹理本就走不通的字形，回退正是为它准备的：
 			// 只要求轮廓可用。
 			m, w, h, _, _, okO := p.outlineMask(face, gid, 14, xf)
@@ -57,11 +57,6 @@ func TestOutlineFallback(t *testing.T) {
 			}
 			continue
 		}
-		mask := make([]uint8, int(rc.right-rc.left)*int(rc.bottom-rc.top)*3)
-		comCall(an, vtCreateAlphaTexture, textureClearType3x1,
-			uintptr(unsafe.Pointer(&rc)), uintptr(unsafe.Pointer(&mask[0])), uintptr(len(mask)))
-		comRelease(an)
-
 		m, w, h, xo, yo, okO := p.outlineMask(face, gid, 14, xf)
 		if !okO || w <= 0 || h <= 0 {
 			t.Fatalf("%q 轮廓回退失败", r)
@@ -69,17 +64,17 @@ func TestOutlineFallback(t *testing.T) {
 		if inkSum(m) == 0 {
 			t.Fatalf("%q 轮廓掩版无墨迹", r)
 		}
-		if dx := math.Abs(float64(xo - int(rc.left))); dx > 4 {
-			t.Fatalf("%q xoff 偏差 %.1f（纹理 %d vs 轮廓 %d）", r, dx, rc.left, xo)
+		if dx := math.Abs(float64(xo - txo)); dx > 4 {
+			t.Fatalf("%q xoff 偏差 %.1f（纹理 %d vs 轮廓 %d）", r, dx, txo, xo)
 		}
-		if dy := math.Abs(float64(yo - int(rc.top))); dy > 2 {
-			t.Fatalf("%q yoff 偏差 %.1f（纹理 %d vs 轮廓 %d）", r, dy, rc.top, yo)
+		if dy := math.Abs(float64(yo - tyo)); dy > 2 {
+			t.Fatalf("%q yoff 偏差 %.1f（纹理 %d vs 轮廓 %d）", r, dy, tyo, yo)
 		}
-		if dw := math.Abs(float64(w - int(rc.right-rc.left))); dw > 4 {
-			t.Fatalf("%q 宽偏差 %.1f（纹理 %d vs 轮廓 %d）", r, dw, rc.right-rc.left, w)
+		if dw := math.Abs(float64(w - tw)); dw > 4 {
+			t.Fatalf("%q 宽偏差 %.1f（纹理 %d vs 轮廓 %d）", r, dw, tw, w)
 		}
-		if dh := math.Abs(float64(h - int(rc.bottom-rc.top))); dh > 4 {
-			t.Fatalf("%q 高偏差 %.1f（纹理 %d vs 轮廓 %d）", r, dh, rc.bottom-rc.top, h)
+		if dh := math.Abs(float64(h - th)); dh > 4 {
+			t.Fatalf("%q 高偏差 %.1f（纹理 %d vs 轮廓 %d）", r, dh, th, h)
 		}
 	}
 }

@@ -145,6 +145,7 @@ func diagSteps(diag string) []StepSpec {
 		{id: "contracts", args: []string{"--contracts"}},
 		{id: "selftest", args: []string{"--selftest"}},
 		{id: "layout", args: []string{"--layout"}},
+		{id: "layout-count", args: []string{"--layout-count"}},
 		{id: "layers", args: []string{"--layers"}},
 		{id: "schedtest", args: []string{"--schedtest"}},
 		{id: "hit", args: []string{"--hit"}},

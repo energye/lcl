@@ -646,6 +646,7 @@
         "wg/text/resolve.go",
         "wg/text/shape.go",
         "wg/raster/textdraw/painter.go",
+        "wg/raster/textdraw/internal/dwrite/provider_windows.go",
         "wg/raster/software/backend.go",
         "wg/raster/gdi/api_other.go",
         "wg/raster/gdi/font_windows.go",
@@ -1195,6 +1196,41 @@
         "./wg/internal/gate/probes",
         "-run",
         "^TestProbeCalendarBatch100$|^TestProbeCalendarSingle$",
+        "-count=1"
+      ],
+      "timeout": 300000000000
+    },
+    {
+      "id": "layout-single-pass",
+      "covers": [
+        "wg/scene/layout.go",
+        "wg/scene/layout_single.go",
+        "wg/scene/layoutcount.go",
+        "wg/scene/layout_single_test.go",
+        "wg/scene/layout_test.go",
+        "wg/scene/node.go",
+        "wg/scene/paint.go",
+        "wg/container.go",
+        "wg/diag/layoutcount.go",
+        "wg/cmd/wg-diag/main.go",
+        "wg/examples/layout/main.go",
+        "wg/examples/layout/spec.json",
+        "wg/examples/internal/launcher/selfcheck.go",
+        "wg/examples/internal/launcher/app.go",
+        "wg/widgets/icon.go",
+        "wg/widgets/display.go",
+        "wg/widgets/calendar.go",
+        "wg/internal/gate/commands.go",
+        "wg/internal/gate/probes/layout_single_pass_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeLayoutFillChainStress$|^TestProbeLayoutCalendarFillPath$",
         "-count=1"
       ],
       "timeout": 300000000000
