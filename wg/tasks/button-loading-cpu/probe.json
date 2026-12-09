@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "taskId": "button-loading-cpu",
+  "probeId": "button-loading-anim",
+  "covers": [
+    "wg/widgets/button.go",
+    "wg/internal/gate/probes/button_loading_anim_test.go",
+    "wg/ui/widget.go",
+    "wg/container.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeButtonLoadingAnim$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

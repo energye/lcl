@@ -102,6 +102,9 @@ func (b SkeletonButton) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	n := skelBar(ctx, th, w, h, skelRadius(b.Shape, h), b.Animated)
 	n.SetHit(scene.HitSpec{Label: "skeleton-button"})
+	if b.Animated {
+		nodeTicker(ctx, n, []*scene.Node{n})
+	}
 	return n
 }
 
@@ -122,6 +125,9 @@ func (s SkeletonInput) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	n := skelBar(ctx, th, w, h, 4, s.Animated)
 	n.SetHit(scene.HitSpec{Label: "skeleton-input"})
+	if s.Animated {
+		nodeTicker(ctx, n, []*scene.Node{n})
+	}
 	return n
 }
 
@@ -143,5 +149,8 @@ func (s SkeletonImage) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	n := skelBar(ctx, th, w, h, 8, s.Animated)
 	n.SetHit(scene.HitSpec{Label: "skeleton-image"})
+	if s.Animated {
+		nodeTicker(ctx, n, []*scene.Node{n})
+	}
 	return n
 }

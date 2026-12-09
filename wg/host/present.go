@@ -16,7 +16,7 @@ import (
 // composite 把一帧合成为 BGRA32 预乘像素（raster.Backing），但"合成完"
 // 不等于"画到屏幕"：Backing 只是一块 Go 内存。真正让像素出现在窗口上的
 // 是 Presenter —— 它在帧泵线程记下最新帧，在主线程 WM_PAINT 里把像素
-// 提交到窗口 DC（Windows 走 GDI StretchDIBits，单次不透明拷贝）。
+// 提交到窗口 DC（Windows：持久 24bpp DIB section + 逐帧脏区 BitBlt）。
 //
 // 为什么必须有它：Router 接管了全部消息，WM_PAINT 被吞掉后 LCL 不会画，
 // 于是窗口永远是空白的（只看"进程没退出"会误判为真窗可用）。
@@ -29,7 +29,7 @@ type Presenter struct {
 	host *Host // 用于校验帧尺寸与当前客户区一致（同包，不构成外部循环）
 	mu   sync.RWMutex
 
-	// plat 是平台私有状态（Windows：LCL 24bpp 离屏位图）。
+	// plat 是平台私有状态（Windows：持久 24bpp DIB section + 内存 DC）。
 	plat presentPlatform
 
 	// canvas 返回当前可绘制的窗口画布（LCL TCanvas）。
@@ -39,11 +39,11 @@ type Presenter struct {
 	repaint func()
 
 	// staged 是 24bpp BGR 的最新帧副本（紧凑 stride = w*3）：帧泵 goroutine
-	// 把合成缓冲（BGRA32）转换进来，主线程 Paint 只做行 memcpy + 位图装载。
+	// 把合成缓冲（BGRA32）转换进来，主线程提交时只做行 memcpy + 脏区 BitBlt。
 	//
-	// 为什么转换不能在主线程：全窗逐像素转换 + LoadFromIntfImage 实测
+	// 为什么转换不能在主线程：全窗逐像素转换（+旧实现的整位图回灌）实测
 	// 20–37ms（2200×1200），正好落在 WM_SIZE/模态尺寸循环里，窗口边框都
-	// 跟不上鼠标。转换下放到帧线程后，主线程每次提交只剩几 ms。
+	// 跟不上鼠标。转换下放到帧线程后，主线程每次提交只剩行拷贝与位块传输。
 	staged []byte
 	sw, sh int
 

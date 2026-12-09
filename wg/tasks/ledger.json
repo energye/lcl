@@ -316,5 +316,23 @@
     "component": "Layout",
     "state": "CLOSED",
     "updatedAt": "2026-12-09T20:12:19.0878607+08:00"
+  },
+  {
+    "taskId": "button-loading-cpu",
+    "component": "Button",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-10T03:45:12.8481854+08:00"
+  },
+  {
+    "taskId": "anim-scope-sweep",
+    "component": "Button",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-10T03:45:36.7130039+08:00"
+  },
+  {
+    "taskId": "anim-dirty-subtree-record",
+    "component": "Layout",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-10T03:45:44.2394983+08:00"
   }
 ]

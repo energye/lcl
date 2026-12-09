@@ -1,6 +1,7 @@
 package wg
 
 import (
+	"os"
 	"time"
 
 	"github.com/energye/lcl/wg/geom"
@@ -44,6 +45,13 @@ type Options struct {
 	CacheBytes int64
 	// MaxLayers 是单帧合成层数上限（0 = 默认 64），超出时按 Reason 优先级降级。
 	MaxLayers int
+
+	// DisableSubtreeCache 关闭**子树录制复用**（dirty-subtree picture cache）。
+	//
+	// 默认开启：动画帧只重录"根→脏节点"路径与新脏子树，其余子树复用缓存
+	// 指令（像素等价由 ON/OFF oracle 门禁守护）。置 true 用于 A/B 对照与
+	// 像素等价测试（整树回放基线）。
+	DisableSubtreeCache bool
 
 	// FrameInterval 是目标帧间隔（0 = 跟随显示器刷新率）。
 	FrameInterval time.Duration
@@ -97,6 +105,10 @@ func (o Options) normalized() Options {
 	}
 	if o.MaxLayers <= 0 {
 		o.MaxLayers = 64
+	}
+	if os.Getenv("WG_PIC_CACHE") == "0" {
+		// A/B 与像素等价 oracle：整树回放基线。
+		o.DisableSubtreeCache = true
 	}
 	if o.FrameInterval < 0 {
 		o.FrameInterval = 0

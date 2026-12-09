@@ -22,6 +22,14 @@ func (c *Compositor) drawLayer(l *Layer, dst *raster.Backing, ox, oy int, clip g
 	}
 	switch l.kind {
 	case LayerPicture:
+		// 段整体不相交即整层跳过：动画帧的伤害是单个小矩形，其余子树
+		// （复用缓存段）只做一次包围盒判定，不再逐指令回放。
+		// 包围盒在段内坐标里，按当前累计层原点换算到 dst 空间（与 drawPicture
+		// 的 OffsetBy 同口径）。
+		if !l.bounds.Offset(float32(ox), float32(oy)).Intersects(clip) {
+			c.st.layerSkip++
+			return
+		}
 		st := c.drawPicture(dst, l.picture, ox, oy, clip, alpha)
 		c.st.ops += st.Ops
 		c.st.degraded += st.Degraded

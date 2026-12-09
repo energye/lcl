@@ -52,20 +52,48 @@ func TestProbeImagePreviewToolbar(t *testing.T) {
 
 	// §6A 规范：mount 与首帧是分开的两项（各 ≤50ms）。合并计时会让
 	// 高负载下的首帧光栅拖累 mount 判定（54ms 实测超阈但 mount 本身很轻）。
-	began := time.Now()
-	c.MountWidget(cap)
-	if elapsed := time.Since(began); elapsed > 50*time.Millisecond {
-		t.Fatalf("Image mount=%v，阈值 50ms", elapsed)
+	//
+	// 首帧是 1000×800 画布的首次全量光栅（布局 + 形状 + 文字），属一次性
+	// 初始化，与稳态帧不同量级；空闲实测 ~40-50ms。门禁串行扫完 110 个
+	// 真窗审计后系统仍有尾部负载（进程退出/杀毒扫描），单独一次冷测量会
+	// flake（实测 204ms vs 阈值 120ms，同树独立重跑 3/3 通过 ~0.22s）。
+	// 按既有探针 best-of-N 口径取 **3 个独立容器的最小值**，样本间隔 300ms
+	// 错开（相邻两次可能落在同一段负载尾巴里）：负载尖峰只命中部分样本，
+	// 阈值本身不降（真实退化 >200ms 时 min 同样破 120ms）。
+	mountMin := time.Duration(1<<63 - 1)
+	frameMin := mountMin
+	for i := 0; i < 3; i++ {
+		if i > 0 {
+			time.Sleep(300 * time.Millisecond)
+		}
+		mc := wg.NewHeadless(wg.DefaultOptions())
+		mc.Resize(1000, 800)
+		sample := &imCap{child: im}
+		t0 := time.Now()
+		mc.MountWidget(sample)
+		if d := time.Since(t0); d < mountMin {
+			mountMin = d
+		}
+		t0 = time.Now()
+		if _, err := mc.FrameOnce(); err != nil {
+			t.Fatal(err)
+		}
+		if d := time.Since(t0); d < frameMin {
+			frameMin = d
+		}
+		mc.Close()
 	}
-	began = time.Now()
+	if mountMin > 50*time.Millisecond {
+		t.Fatalf("Image mount(min3)=%v，阈值 50ms", mountMin)
+	}
+	if frameMin > 120*time.Millisecond {
+		t.Fatalf("Image 首帧(min3)=%v，阈值 120ms", frameMin)
+	}
+
+	// 主容器只承载后续浮层用例（其首帧已在上面 3 次采样中覆盖）。
+	c.MountWidget(cap)
 	if _, err := c.FrameOnce(); err != nil {
 		t.Fatal(err)
-	}
-	// 首帧是 1000×800 画布的首次全量光栅（布局 + 形状 + 文字），属一次性
-	// 初始化，与稳态帧不同量级；空闲实测 ~40-50ms，门禁串行末尾负载下可
-	// 到 ~100ms。阈值 120ms 保留回归检测力（真实退化通常 >200ms）。
-	if elapsed := time.Since(began); elapsed > 120*time.Millisecond {
-		t.Fatalf("Image 首帧=%v，阈值 120ms", elapsed)
 	}
 
 	// 预热浮层一次。
@@ -74,7 +102,7 @@ func TestProbeImagePreviewToolbar(t *testing.T) {
 	im.Close()
 	c.FrameOnce()
 
-	began = time.Now()
+	began := time.Now()
 	im.Show(cap.ctx)
 	if elapsed := time.Since(began); elapsed > 16*time.Millisecond {
 		t.Fatalf("Image 预览 Show（浮层创建）=%v，阈值 16ms", elapsed)

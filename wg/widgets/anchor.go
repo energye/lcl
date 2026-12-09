@@ -76,9 +76,10 @@ type Anchor struct {
 	Label string
 
 	// ── 运行时状态 ────────────────────────────────────────────────
-	scope ui.ScrollScope
-	req   func()
-	setAn func(any, bool)
+	scope  ui.ScrollScope
+	req    func()
+	setAn  func(any, bool)
+	ticker func(any, func(time.Duration))
 
 	computed  string // 官方 activeLink（滚动/点击计算值）
 	displayed string // GetCurrentAnchor 之后（高亮/ink 显示值）
@@ -165,10 +166,20 @@ func (a *Anchor) Build(ctx *ui.BuildContext) *scene.Node {
 	a.scope = ctx.Scroll
 	a.req = ctx.RequestFrame
 	a.setAn = ctx.SetAnimating
+	a.ticker = ctx.Ticker
 	a.timeNow = func() time.Duration { return ui.Now(ctx) }
 	a.animDur = ctx.Motion(antdAnchorScroll)
-	if a.setAn != nil {
-		// 每轮重建续声明（否则 pruneClaims 会把点击起动的 60Hz 声明清掉）。
+	if a.ticker != nil {
+		// 节点级通道：滑动动画逐帧推进 ScrollTo（滚动视口自身伤害，保层
+		// 缓存）；仅在动画期间登记，落终值注销。重建后此处续登记（未续
+		// 登记的会被容器按代清理）。
+		if a.animating {
+			a.ticker(a, a.tickFrame)
+		} else {
+			a.ticker(a, nil)
+		}
+	} else if a.setAn != nil {
+		// 旧宿主（无 Ticker）：粗通道兜底（每轮重建续声明）。
 		a.setAn(a, a.animating)
 	}
 	if ctx.AfterLayout != nil {
@@ -384,7 +395,9 @@ func (a *Anchor) stepScroll() {
 	a.scope.ScrollTo(y)
 	if t >= 1 {
 		a.animating = false
-		if a.setAn != nil {
+		if a.ticker != nil {
+			a.ticker(a, nil)
+		} else if a.setAn != nil {
 			a.setAn(a, false)
 		}
 		// 动画落终值后重建一次：宿主状态文案（offset 等）与高亮同帧一致。
@@ -488,13 +501,18 @@ func (a *Anchor) startScroll(to float32) {
 	a.animFrom, a.animTo = from, to
 	a.animPending = true
 	a.animating = true
-	if a.setAn != nil {
+	if a.ticker != nil {
+		a.ticker(a, a.tickFrame) // 逐帧推进（节点级通道）
+	} else if a.setAn != nil {
 		a.setAn(a, true)
 	}
 	if a.req != nil {
 		a.req()
 	}
 }
+
+// tickFrame 是 Ticker 逐帧回调：推进点击滚动动画。
+func (a *Anchor) tickFrame(time.Duration) { a.stepScroll() }
 
 // updateInk 按标题几何落位 ink/轨/底线（paint-only；局部矩形不变即跳过）。
 func (a *Anchor) updateInk() {

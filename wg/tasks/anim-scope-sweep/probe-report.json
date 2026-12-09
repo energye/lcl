@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "anim-scope-sweep",
+  "treeHash": "72d917a2605a964c4019485feefcac941c2cfc80",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "anim-scope-sweep",
+      "status": "PASS",
+      "durationMs": 12000,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\anim-scope-sweep\\logs\\72d917a2605a964c4019485feefcac941c2cfc80\\probe_anim-scope-sweep.log"
+    }
+  ]
+}

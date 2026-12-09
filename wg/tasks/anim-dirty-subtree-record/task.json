@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "anim-dirty-subtree-record",
+  "title": "动画帧子树录制复用（dirty-subtree picture cache）",
+  "component": "Layout",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "动画面板残差：composite.Build 每脏帧整树回放（1500 节点 doc 页≈3ms/帧@60Hz，与动画面积无关；spin/skeleton/icon 页 1.5–3%）。实现按子树内容哈希 + 帧上下文（绝对矩阵/裁剪/结构）复用的 picture 缓存：脏帧只重录「根→脏节点」路径与新脏子树，其余子树复用缓存指令；像素与全量重建逐字节一致（ON/OFF oracle）；无层子树才可缓存（层边界正常录制）；缓存有 LRU/容量约束。验收（复验勘误 2026-12-09）：真窗稳态实测 spin/skeleton/icon = 1.05/0.93/0.83%（较迁移后 2.2–3.0% 降 ~60%）；≤0.5% 受 60Hz 帧流水线+呈现地板限制不可达，记 OPEN-01 另立项；动画帧 ON/OFF oracle 8 帧逐字节 diff=0（1617 节点页 3.11ms vs 9.12ms）；呈现同步缺陷（LCL 整位图回灌 1.6–3.2ms/帧）已同轮根修（持久 DIB + BitBlt）；全量门禁绿"
+  ],
+  "specs": [
+    "wg/examples/layout/spec.json"
+  ],
+  "probes": [
+    "anim-dirty-subtree-record"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/anim-dirty-subtree-record/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-ad4ff7b141eecc628161dfcbcbd35ce93bf7d8a9.json",
+    "verifiedTree": "b582e864e560c9906bf60550dd2e2bc515097fbf"
+  },
+  "createdAt": "2026-12-09T21:24:52.3885222+08:00",
+  "updatedAt": "2026-12-10T03:45:44.2337144+08:00",
+  "closedAt": "2026-12-10T03:45:44.2337144+08:00"
+}

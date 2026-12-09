@@ -513,5 +513,11 @@ func (ic *Icon) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 	}).SetSize2(size, size)
 	n.SetHit(scene.HitSpec{Label: "icon"})
+	// 旋转动画自持（单一职责）：任何宿主（Button loading/Switch/独立示例）
+	// 拿到的 Icon{Spin} 都会自转——Ticker 逐帧只标本节点脏（伤害区=图标
+	// 矩形、保层缓存；被裁剪出视口时零标脏零呈现）。
+	if ic.Spin {
+		nodeTicker(ctx, n, []*scene.Node{n})
+	}
 	return n
 }

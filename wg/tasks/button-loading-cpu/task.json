@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "button-loading-cpu",
+  "title": "Button loading 旋转动画帧成本根治",
+  "component": "Button",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "Button loading 使用 SetAnimatingClaim 整窗粗通道：每帧整窗标脏+关层缓存全量重录重光栅（真窗实测 10.5% 机器 CPU/0.84 核，随视口大小线性；loading 按钮滚出视口仍全速）。改为 BuildContext.Ticker 节点级通道：只标 loading 图标节点 paint 脏（伤害区=图标矩形、保层缓存）；图标被裁剪出视口时零标脏零伤害。验收：真窗空闲 CPU ≤2%（图标可见）/≈0%（不可见）；帧伤害面积≤图标包围盒 1.5×；审计 1:1 视觉不变"
+  ],
+  "specs": [
+    "wg/examples/button/spec.json"
+  ],
+  "probes": [
+    "button-loading-anim"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/button-loading-cpu/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-b8e875059d496da87446dca7b930228fe361e5fb.json",
+    "verifiedTree": "7665bf718afe748315c8170766bdae6cf15d14d7"
+  },
+  "createdAt": "2026-12-09T20:22:44.3094333+08:00",
+  "updatedAt": "2026-12-10T03:45:12.8429173+08:00",
+  "closedAt": "2026-12-10T03:45:12.8429173+08:00"
+}

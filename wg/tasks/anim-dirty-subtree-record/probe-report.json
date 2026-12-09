@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "anim-dirty-subtree-record",
+  "treeHash": "b582e864e560c9906bf60550dd2e2bc515097fbf",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "anim-dirty-subtree-record",
+      "status": "PASS",
+      "durationMs": 14058,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\anim-dirty-subtree-record\\logs\\b582e864e560c9906bf60550dd2e2bc515097fbf\\probe_anim-dirty-subtree-record.log"
+    }
+  ]
+}

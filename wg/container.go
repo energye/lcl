@@ -103,6 +103,9 @@ type Container struct {
 
 	// layerTree 是当前帧的层树（缓存命中的层跨帧复用）。
 	layerTree *composite.Tree
+	// picCache 是子树录制复用缓存（跨帧；动画帧只重录脏子树）。
+	// 结构换树（rebuildScene）时清空——节点 id 已全换，旧条目必失效。
+	picCache *composite.SubtreeCache
 	// presenter 是呈现链路的最后一公里：把合成出的 Backing 提交到窗口 DC。
 	// headless 容器为 nil（合成结果只在内存里，供出图/自检读取）。
 	presenter *host.Presenter
@@ -644,6 +647,9 @@ func (c *Container) rebuildScene() {
 		return
 	}
 	c.scene.RemoveAll()
+	if c.picCache != nil {
+		c.picCache.Reset() // 结构换树：节点 id 全换，子树快照必失效
+	}
 	if c.content != nil {
 		// 内容必须铺满视口：Stack 对普通子节点用 LooseConstraints（按内容
 		// 自然尺寸），会让只含窄导航+文字的页面缩成一小条、右侧内容宽 0。
@@ -679,6 +685,7 @@ func (c *Container) ensureScene() bool {
 		}
 	}
 	c.scene = scene.Stack().SetSize2(sz.W, sz.H)
+	c.picCache = composite.NewSubtreeCache()
 	// 树变脏 → 申请下一帧。挂在组合根上，内容与浮层的任何变更都能叫醒帧泵。
 	c.scene.SetInvalidateHook(c.requestFrame)
 	c.focus = input.NewFocusManager(input.NewFocusNode(false))
@@ -1809,7 +1816,11 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	)
 	if dirty {
 		if c.paint == nil && c.scene != nil {
-			tree := composite.Build(c.scene, composite.BuildOptions{Cache: true})
+			bopts := composite.BuildOptions{Cache: true}
+			if c.picCache != nil && !c.opts.DisableSubtreeCache {
+				bopts.Subtree = c.picCache
+			}
+			tree := composite.Build(c.scene, bopts)
 			c.layerTree = tree
 			cs, err = c.comp.DrawTree(tree)
 		} else {
@@ -1841,6 +1852,11 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	st.TextDuration = cs.TextDuration
 	st.Layers = cs.Layers
 	st.Nodes = countNodes(c.scene)
+	if c.layerTree != nil {
+		st.ReusedSubtrees = c.layerTree.ReusedSubtrees()
+		st.ReusedCmds = c.layerTree.ReusedCmds()
+		st.RecordedCmds = c.layerTree.RecordedCmds()
+	}
 	st.Damage = c.comp.LastPresented().Bounds()
 	st.DamageArea = cs.DamageArea
 	if cs.Presented {

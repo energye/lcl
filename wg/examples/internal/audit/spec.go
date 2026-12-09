@@ -1589,7 +1589,7 @@ func (r *specRunner) runTemplate(caseName string, def *SpecTarget, as SpecAssert
 	case "toggle":
 		r.tplToggle(caseName, *def)
 	case "disabled-no-op":
-		r.tplDisabledNoOp(caseName, *def)
+		r.tplDisabledNoOp(caseName, *def, as)
 	case "input-focus":
 		r.tplInputFocus(caseName, *def)
 	case "input-type":
@@ -1707,13 +1707,29 @@ func (r *specRunner) tplToggle(caseName string, t SpecTarget) {
 }
 
 // tplDisabledNoOp：禁区点击前后无任何变化（反向断言）。
-func (r *specRunner) tplDisabledNoOp(caseName string, t SpecTarget) {
+// tplDisabledNoOp：点击后目标区域零变化（禁用/加载吞点击）。
+// 自驱动动画控件（loading 旋钮/波纹）用 of 指定动画子树：其矩形（外扩
+// 1px 覆盖 AA 出血）从比较中排除——断言语义仍是"除动画外整件零变化"。
+func (r *specRunner) tplDisabledNoOp(caseName string, t SpecTarget, as SpecAssertion) {
 	n, ok := r.locate(t)
 	if !ok {
 		r.add(caseName, "template:disabled-no-op", false, "目标不存在")
 		return
 	}
 	rect := n.BoundsInRoot()
+	var excl geom.Rect
+	if as.Of != nil {
+		var anim *scene.Node
+		n.Walk(func(x *scene.Node) bool {
+			if anim == nil && x.HitSpec().Label == as.Of.Label {
+				anim = x
+			}
+			return anim == nil
+		})
+		if anim != nil {
+			excl = anim.BoundsInRoot().Expand(1)
+		}
+	}
 	before := grab(r.c)
 	p := clickPoint(rect, nil)
 	injectDown(r.c, p.X, p.Y)
@@ -1721,7 +1737,7 @@ func (r *specRunner) tplDisabledNoOp(caseName string, t SpecTarget) {
 	injectUp(r.c, p.X, p.Y)
 	time.Sleep(280 * time.Millisecond)
 	after := grab(r.c)
-	region := regionChangedThresh(before, after, rect, 3)
+	region := regionChangedThreshExcl(before, after, rect, 3, excl)
 	frame := frameChanged(before, after)
 	// 主判据=目标区域零变化；全帧阈值 0.002 容纳滚动条 thumb/页面级微噪
 	//（带滚动条的页面整帧 3px 步进采样会扫到非零差异，实测 0.0015）。

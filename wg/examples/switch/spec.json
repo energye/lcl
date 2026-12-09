@@ -212,7 +212,10 @@
           "then": [
             {
               "kind": "template",
-              "template": "disabled-no-op"
+              "template": "disabled-no-op",
+              "of": {
+                "label": "icon"
+              }
             }
           ]
         }

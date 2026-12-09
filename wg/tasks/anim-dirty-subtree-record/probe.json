@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "taskId": "anim-dirty-subtree-record",
+  "probeId": "anim-dirty-subtree-record",
+  "covers": [
+    "wg/composite/tree.go",
+    "wg/composite/subtreecache.go",
+    "wg/composite/draw.go",
+    "wg/composite/compositor.go",
+    "wg/render/recorder_subtree.go",
+    "wg/render/displaylist.go",
+    "wg/container.go",
+    "wg/host/present.go",
+    "wg/host/present_windows.go",
+    "wg/wg.go",
+    "wg/frame/stats.go",
+    "wg/internal/gate/probes/subtree_record_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeSubtreeRecordReuse$",
+    "-count=1"
+  ],
+  "timeout": 300000000000
+}

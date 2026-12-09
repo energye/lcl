@@ -244,6 +244,58 @@ func regionChanged(a, b *image.RGBA, r geom.Rect) float64 {
 	return regionChangedThresh(a, b, r, 12)
 }
 
+// regionChangedThreshExcl 同 regionChangedThresh，但把 exclude 矩形从
+// 比较中剔除（自驱动动画子树：旋钮旋转/波纹等每帧合法变动的区域）。
+func regionChangedThreshExcl(a, b *image.RGBA, r geom.Rect, thresh uint8, exclude geom.Rect) float64 {
+	if exclude.IsEmpty() {
+		return regionChangedThresh(a, b, r, thresh)
+	}
+	if a == nil || b == nil || r.IsEmpty() {
+		return 0
+	}
+	x0, y0 := int(r.Min.X), int(r.Min.Y)
+	x1, y1 := int(r.Max.X), int(r.Max.Y)
+	bounds := a.Bounds()
+	if x0 < bounds.Min.X {
+		x0 = bounds.Min.X
+	}
+	if y0 < bounds.Min.Y {
+		y0 = bounds.Min.Y
+	}
+	if x1 > bounds.Max.X {
+		x1 = bounds.Max.X
+	}
+	if y1 > bounds.Max.Y {
+		y1 = bounds.Max.Y
+	}
+	if x1 <= x0 || y1 <= y0 {
+		return 0
+	}
+	ex0, ey0 := int(exclude.Min.X), int(exclude.Min.Y)
+	ex1, ey1 := int(exclude.Max.X), int(exclude.Max.Y)
+	total, diff := 0, 0
+	for y := y0; y < y1; y++ {
+		i := y*a.Stride + x0*4
+		for x := x0; x < x1; x++ {
+			if x >= ex0 && x < ex1 && y >= ey0 && y < ey1 {
+				i += 4
+				continue
+			}
+			if absByteThresh(a.Pix[i], b.Pix[i], thresh) ||
+				absByteThresh(a.Pix[i+1], b.Pix[i+1], thresh) ||
+				absByteThresh(a.Pix[i+2], b.Pix[i+2], thresh) {
+				diff++
+			}
+			total++
+			i += 4
+		}
+	}
+	if total == 0 {
+		return 0
+	}
+	return float64(diff) / float64(total)
+}
+
 // regionChangedThresh 是带通道阈值的区域比较。
 // 按住反馈（hover/pressed）常用极浅的底色变化（如 #FFF→#FAFAFA 差 5），
 // 需要用低阈值单独判定，否则会被当成"无反馈"。

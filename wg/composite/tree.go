@@ -12,6 +12,7 @@ package composite
 
 import (
 	"fmt"
+
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/render"
 	"github.com/energye/lcl/wg/scene"
@@ -32,6 +33,11 @@ type BuildOptions struct {
 	// （每层一块，最坏情况面积之和 = 层数 × 全屏）。超过上限后
 	// 后续层降级为扁平化并计数，画面仍然正确，只是少一次隔离。
 	MaxDepth int
+
+	// Subtree 非 nil 时启用**子树录制复用**（dirty-subtree picture cache）：
+	// 内容哈希 + 帧上下文（进入矩阵/裁剪）匹配的无层子树直接追加缓存指令，
+	// 动画帧只重录"根→脏节点"路径与新脏子树。nil = 整树重录（A/B 基线）。
+	Subtree *SubtreeCache
 
 	// Cache 控制 RepaintBoundary 是否升级为"离屏 + 可缓存"。
 	//
@@ -56,6 +62,16 @@ type treeStats struct {
 	Surface    int
 	MaxDepth   int
 	Downgraded int // 有理由但 M2 不建层的次数（Filter/Surface/超深度）
+	// ReusedSubtrees/ReusedCmds 是子树录制复用的命中子树数与复用指令数
+	//（Subtree 缓存启用时有效；探针/诊断用）。
+	ReusedSubtrees int
+	ReusedCmds     int
+	// RecordedCmds 是本帧真正新录的指令条数（含缓存回存段；不含复用段）。
+	// 探针用它在**与墙钟无关**的维度上断言"脏帧只重录脏路径"。
+	RecordedCmds int
+	// reusedCmdsAttached 是命中并**真正挂成 Picture 层**的复用段长度和
+	//（painted=0 的空段被 addPictureLayer 丢弃、不参与像素，不能计入）。
+	reusedCmdsAttached int
 }
 
 // Tree 是一棵构建好的合成层树。
@@ -88,6 +104,20 @@ func (t *Tree) Layers() int {
 
 // Groups 返回组层数（真正的"合并单元"）。
 func (t *Tree) Groups() int { return t.stats.Groups }
+
+// ReusedSubtrees 返回本帧命中的子树复用数（Subtree 缓存启用时有效）。
+func (t *Tree) ReusedSubtrees() int { return t.stats.ReusedSubtrees }
+
+// ReusedCmds 返回本帧复用的指令条数（Subtree 缓存启用时有效）。
+func (t *Tree) ReusedCmds() int { return t.stats.ReusedCmds }
+
+// RecordedCmds 返回本帧真正新录的指令条数（与复用指令数互补）。
+func (t *Tree) RecordedCmds() int {
+	if t == nil {
+		return 0
+	}
+	return t.stats.RecordedCmds
+}
 
 // Pictures 返回指令切片数。
 func (t *Tree) Pictures() int { return t.stats.Pictures }
@@ -162,9 +192,11 @@ func (l *Layer) validate() error {
 
 // builder 是构建期状态。
 type builder struct {
-	opts BuildOptions
-	t    *Tree
-	ctx  []*bctx
+	opts  BuildOptions
+	t     *Tree
+	ctx   []*bctx
+	cache *SubtreeCache            // 非 nil = 子树录制复用启用
+	infos map[*scene.Node]nodeInfo // 预遍历摘要（仅 cache 模式）
 }
 
 // bctx 是一条录制流上下文：一个 recorder + 层落点 + 深度。
@@ -199,6 +231,12 @@ func Build(root *scene.Node, opts BuildOptions) *Tree {
 
 	rec := render.NewRecorderAt(render.NewDisplayList(64), m, opts.Clip, !opts.Clip.IsEmpty())
 	b := &builder{opts: opts, t: t}
+	if opts.Subtree != nil {
+		b.cache = opts.Subtree
+		b.cache.begin()
+		b.infos = make(map[*scene.Node]nodeInfo, 1024)
+		gather(root, 0, opts.MaxDepth, b.infos)
+	}
 	b.push(&bctx{
 		rec: rec, out: &top.children, group: top, depth: 0,
 		clipRect: opts.Clip, clipValid: !opts.Clip.IsEmpty(),
@@ -209,11 +247,17 @@ func Build(root *scene.Node, opts BuildOptions) *Tree {
 	}
 	b.closePicture()
 	b.pop()
+	if b.cache != nil {
+		b.t.stats.ReusedSubtrees, b.t.stats.ReusedCmds = b.cache.reusedStats()
+		b.cache.end()
+		b.infos = nil
+	}
 
 	top.computeBounds()
 	top.setAbsOrigin()
 
 	// 统计
+	var attachedLen int // 所有挂树 Picture 段长度和（recorded + served）
 	top.Walk(func(l *Layer) bool {
 		if l.kind == LayerGroup {
 			t.stats.Groups++
@@ -231,12 +275,22 @@ func Build(root *scene.Node, opts BuildOptions) *Tree {
 			}
 		} else {
 			t.stats.Pictures++
+			if l.picture != nil {
+				attachedLen += l.picture.Len()
+			}
 		}
 		if l.depth > t.stats.MaxDepth {
 			t.stats.MaxDepth = l.depth
 		}
 		return true
 	})
+	// 录制量 = 挂树段总和 − 其中来自缓存的段（两端口径一致用 Len，含段首
+	// scissor 指令）。空段（painted=0）既不挂钩也不计入复用，其录制工作
+	// 忽略——探针只关心"有墨迹指令"是否真的跳过重录。
+	t.stats.RecordedCmds = attachedLen - t.stats.reusedCmdsAttached
+	if t.stats.RecordedCmds < 0 {
+		t.stats.RecordedCmds = 0
+	}
 	return t
 }
 
@@ -257,7 +311,18 @@ func (b *builder) depth() int { return b.cur().depth }
 // 签名在构建时顺手累加，不额外遍历：缓存有效性必须能回答
 // "这层内容自上次栅格化以来变过没有"，而 scene 的 signature 是
 // "被标脏次数"，两者混合就是既保守又便宜的答案。
+//
+// 两种模式：默认整树回放（walkRecord）；启用 Subtree 缓存时走 walkCached
+// （无层且规模足够的子树按哈希+帧上下文复用已录指令）。
 func (b *builder) walk(n *scene.Node) uint64 {
+	if b.cache != nil {
+		return b.walkCached(n)
+	}
+	return b.walkRecord(n)
+}
+
+// walkRecord 是整树回放模式（原实现）。
+func (b *builder) walkRecord(n *scene.Node) uint64 {
 	if n == nil {
 		return 0
 	}
@@ -270,6 +335,49 @@ func (b *builder) walk(n *scene.Node) uint64 {
 	if r := b.reasonOf(n); r != ReasonNone && b.depth() < b.opts.MaxDepth {
 		return mix64(h, b.boundary(n, r))
 	}
+	return b.recordShape(n, h)
+}
+
+// walkCached 是子树复用模式：哈希来自预遍历（gather）。
+func (b *builder) walkCached(n *scene.Node) uint64 {
+	if n == nil {
+		return 0
+	}
+	b.t.stats.Nodes++
+	info := b.infos[n]
+	if !n.Visible() || n.Opacity() <= 0 {
+		return info.hash
+	}
+	if r := b.reasonOf(n); r != ReasonNone && b.depth() < b.opts.MaxDepth {
+		return mix64(info.hash, b.boundary(n, r))
+	}
+	c := b.cur()
+	if !info.hasLayer && !info.hasReuseChild && info.count >= MinReuseNodes {
+		// 守卫用**应用自身 offset/transform 之后**的矩阵：快照包含节点
+		// 自身 PaintFrame 的平移（滚动子节点的 offset 随滚动变化，若用
+		// 父空间矩阵比较会在滚动帧误命中旧位置的缓存图）。
+		m := n.FrameMatrix(c.rec.Matrix())
+		if e := b.cache.get(n.ID(), info.hash, m, c.clipRect, c.clipValid); e != nil {
+			// 零拷贝：先封当前段，再把缓存表挂成 Picture 层（绘制顺序不变）。
+			b.closePicture()
+			if e.list.Painted() > 0 {
+				b.t.stats.reusedCmdsAttached += e.list.Len()
+			}
+			b.addPictureLayer(e.list)
+			return info.hash
+		}
+		mark := c.rec.Mark()
+		_ = b.recordShape(n, info.hash)
+		dl := c.rec.Snapshot(mark)
+		b.cache.put(n.ID(), info.hash, m, c.clipRect, c.clipValid, dl)
+		return info.hash
+	}
+	return b.recordShape(n, info.hash)
+}
+
+// recordShape 是节点的录制主体（边帧 → 自绘 → 子递归 → 出帧），
+// 返回按子签名混合后的哈希（调用方在缓存模式下丢弃、统一用预遍历哈希）。
+func (b *builder) recordShape(n *scene.Node, h uint64) uint64 {
 	c := b.cur()
 	if !n.PaintFrame(c.rec) {
 		return h
@@ -479,9 +587,17 @@ func (b *builder) closePicture() {
 	if clip, has := c.rec.Clip(); has && !clip.IsEmpty() {
 		c.rec.ClipRectDevice(clip)
 	}
-	if dl.Painted() == 0 {
+	b.addPictureLayer(dl)
+}
+
+// addPictureLayer 把一段冻结指令挂成扁平 Picture 层（按当前绘制位置追加）。
+// 子树缓存命中时直接把缓存表插进来——**零拷贝**，且缓存表指针跨帧稳定，
+// 光栅缓存键天然命中。
+func (b *builder) addPictureLayer(dl *render.DisplayList) {
+	if dl == nil || dl.Painted() == 0 {
 		return
 	}
+	c := b.cur()
 	l := &Layer{
 		kind:      LayerPicture,
 		reason:    ReasonContent,

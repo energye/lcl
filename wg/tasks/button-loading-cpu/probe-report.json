@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "button-loading-cpu",
+  "treeHash": "7665bf718afe748315c8170766bdae6cf15d14d7",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "button-loading-anim",
+      "status": "PASS",
+      "durationMs": 13234,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\button-loading-cpu\\logs\\7665bf718afe748315c8170766bdae6cf15d14d7\\probe_button-loading-anim.log"
+    }
+  ]
+}

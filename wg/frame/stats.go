@@ -48,6 +48,14 @@ type Stats struct {
 	// TextCacheBytes 是文字行缓存当前占用字节。
 	TextCacheBytes int64
 
+	// ReusedSubtrees/ReusedCmds 是本帧子树录制复用的命中子树数与复用
+	// 指令数（Subtree 缓存启用时有效；WG_PIC_CACHE=0 基线为 0）。
+	// RecordedCmds 是本帧真正新录的指令数（与复用互补，探针用它做
+	// 负载无关的"动画帧只重录脏路径"断言）。
+	ReusedSubtrees int
+	ReusedCmds     int
+	RecordedCmds   int
+
 	// 分段耗时（§6A 热点定位用）：Clear 脏区清屏、Raster 形状光栅、
 	// Text 文字通道回放。树路径下文字在各层内回放，归入 Raster。
 	ClearDuration  time.Duration

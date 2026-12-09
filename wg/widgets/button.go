@@ -432,11 +432,10 @@ func (b *Button) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	b.attach(ctx, n, h2, !b.Disabled)
 
-	// Loading 旋转：声明活跃动画——容器 60Hz 标脏**重录**（不重建），
-	// 图标相位在录制时按墙钟计算，因此每个重录帧角度都在推进。
-	if ctx.SetAnimating != nil {
-		ctx.SetAnimating(b, loading)
-	}
+	// Loading 旋转由 Icon 自持（见 icon.go：Icon{Spin} 内建节点级 Ticker，
+	// 逐帧只标图标自身脏、被裁剪出视口零标脏）；Button 不再声明任何
+	// 整窗动画通道——自定义 LoadingIcon 是否旋转由它自己的 Spin 决定
+	//（antd loading={{icon}} 同语义）。
 	return n
 }
 

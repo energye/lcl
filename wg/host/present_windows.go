@@ -3,110 +3,127 @@
 package host
 
 import (
+	"syscall"
 	"unsafe"
 
-	"github.com/energye/lcl/lcl"
-	"github.com/energye/lcl/types"
-	"github.com/energye/lcl/types/colors"
 	"github.com/energye/lcl/wg/geom"
 )
 
 // Win32 呈现：合成器产出 BGRA32 预乘内存帧，最终画到窗口上。
 //
-// 为什么不像早期版本那样直接 GetDC + StretchDIBits：窗口客户区是 DWM
-// 重定向表面，绕过 LCL 的 TCanvas 直接写窗口 DC 会间歇性返回 0（实测同一份
-// 参数有时成功、有时失败），且必然与 LCL 自己的绘制争抢同一条呈现路径。
-// 参考 examples/wg/showcase 的实证做法：交给 LCL 的 Canvas。
+// 呈现采用**持久 DIB section + 逐帧 BitBlt**（WPF 前身/Qt QBackingStore/
+// WinForms 的同款语义）：主线程只把脏区行从 staged 拷进 DIB 内存，再在
+// OnPaint 的画布 HDC 上 BitBlt 脏区。
 //
-// 关键约束（来自 showcase 的实测）：
-//   - 离屏位图必须 Pf24bit。Pf32bit 的 DIB 第 4 字节恒为 0，LCL 贴图时按
-//     AC_SRC_ALPHA 混合，所有 GDI 矢量图元都会被当全透明而消失。
-//   - 位图用 CreateIntfImage 拿到可写像素区，写完 LoadFromIntfImage 同步回
-//     位图，再 CopyRect 到窗口 Canvas。BGRA→BGR 的转换只做一次。
+// 历史与教训：
+//   - 旧实现走 LCL TBitmap + LazIntfImage：每帧 LoadFromIntfImage 做**整张
+//     位图**回灌（1080×1100 实测 1.6–3.2ms/帧，与脏区面积无关），成为稳态
+//     动画帧的隐性主项（60Hz 下 ≈2% 整机 CPU，子树录制复用后被测量出）。
+//   - 更早期曾 GetDC + StretchDIBits 写窗口：那是**画布生命周期外**的窗口
+//     DC，与 DWM 重定向表面竞争会间歇性失败。现在写入点是 OnPaint 的
+//     画布 HDC（与 LCL 自身 CopyRect 完全同一条 DC），语义等价于标准控件
+//     绘制，不绕画布。
 //
-// 线程模型：Frame 在帧泵 goroutine 记录**自有副本**（合成缓冲下一帧就会被
-// 覆写），Paint 在窗口主线程 OnPaint 里提交。
+// 像素格式：24bpp BGR、top-down DIB（BitCount 24 + 负高度）。32bpp 的
+// 第 4 字节在 GDI 混合路径上会被当 alpha 处理（矢量图元变全透明），不用。
+//
+// 线程模型：Frame 在帧泵 goroutine 记录**自有副本**（staged，合成缓冲下
+// 一帧就会被覆写）；行拷贝与 BitBlt 在窗口主线程 OnPaint 里执行。
 type presentPlatform struct {
-	bmp    lcl.IBitmap
-	intf   lcl.ILazIntfImage
-	pixels []byte // 24bpp BGR 视图，直接指向 intf.PixelData
+	hdc    uintptr // 内存 DC（DIB 伴侣）
+	hbm    uintptr // DIB section
+	old    uintptr // 选入前的旧位图（释放时恢复）
+	pixels []byte  // DIB 像素字节视图（Stride*H）
 	w, h   int
 	stride int
+}
+
+var (
+	gdiPresent             = syscall.NewLazyDLL("gdi32.dll")
+	procPresentCompDC      = gdiPresent.NewProc("CreateCompatibleDC")
+	procPresentDIBSection  = gdiPresent.NewProc("CreateDIBSection")
+	procPresentSelect      = gdiPresent.NewProc("SelectObject")
+	procPresentDeleteObj   = gdiPresent.NewProc("DeleteObject")
+	procPresentDeleteDC    = gdiPresent.NewProc("DeleteDC")
+	procPresentBitBlt      = gdiPresent.NewProc("BitBlt")
+	procPresentStretchBlt  = gdiPresent.NewProc("StretchBlt")
+	procPresentStretchMode = gdiPresent.NewProc("SetStretchBltMode")
+	procPresentSolidBrush  = gdiPresent.NewProc("CreateSolidBrush")
+	procPresentFillRect    = gdiPresent.NewProc("FillRect")
+	procPresentGdiFlush    = gdiPresent.NewProc("GdiFlush")
+)
+
+// GDI 常量：SRCCOPY 位块传输；COLORONCOLOR 拉伸模式（LCL CopyRect 同款）。
+const (
+	bitbltSrcCopy  = 0x00CC0020
+	stretchColorOn = 3
+)
+
+type bitmapInfoHeader struct {
+	Size, Width, Height int32
+	Planes, BitCount    uint16
+	Compression         uint32
+	SizeImage           uint32
+	XPelsPerMeter       int32
+	YPelsPerMeter       int32
+	ClrUsed             uint32
+	ClrImportant        uint32
 }
 
 type winRect struct {
 	Left, Top, Right, Bottom int32
 }
 
-// pointerBytes 把 LCL 返回的像素地址包成可写字节切片。
-//
-// PixelData 返回的是 uintptr（C 侧 DIB 地址）。直接写
-// unsafe.Pointer(ptr) 会触发 vet 的 "possible misuse of unsafe.Pointer"，
-// 因为编译器无法确认该 uintptr 来自指针。这里经内存中转一步，
-// 语义相同（地址由 LCL 位图对象持有，生命周期由 bmp 保证），且不误报。
-func pointerBytes(ptr uintptr, n int) []byte {
-	if ptr == 0 || n <= 0 {
-		return nil
-	}
-	var up unsafe.Pointer
-	*(*uintptr)(unsafe.Pointer(&up)) = ptr
-	return unsafe.Slice((*byte)(up), n)
-}
-
-// ensureBuffer 准备 24bpp 离屏位图与可写像素视图；尺寸变化时重建。
+// ensureBuffer 准备持久 DIB section 与像素视图；尺寸变化时重建。
 func (p *Presenter) ensureBuffer(w, h int) bool {
 	pl := &p.plat
-	if pl.bmp != nil && pl.w == w && pl.h == h && pl.pixels != nil {
+	if pl.hdc != 0 && pl.w == w && pl.h == h && pl.pixels != nil {
 		return true
 	}
 	p.releaseBuffer()
 
-	bmp := lcl.NewBitmap()
-	if bmp == nil || !bmp.IsValid() {
+	hdc, _, _ := procPresentCompDC.Call(0)
+	if hdc == 0 {
 		return false
 	}
-	bmp.SetPixelFormat(types.Pf24bit)
-	bmp.SetSize(int32(w), int32(h))
-	intf := bmp.CreateIntfImage()
-	if intf == nil || !intf.IsValid() {
-		bmp.Free()
+	bi := bitmapInfoHeader{
+		Size: 40, Width: int32(w),
+		Height: int32(-h), // 负高度 = top-down（第 0 行在内存起始处）
+		Planes: 1, BitCount: 24, Compression: 0,
+	}
+	var bits unsafe.Pointer
+	hbm, _, _ := procPresentDIBSection.Call(hdc,
+		uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if hbm == 0 || bits == nil {
+		procPresentDeleteDC.Call(hdc)
 		return false
 	}
-	ptr := intf.PixelData()
-	if ptr == 0 {
-		intf.Free()
-		bmp.Free()
-		return false
-	}
-	// 行跨距必须实测：24bpp 的 TRawImage 行按 4 字节对齐（实测 W=101 →
-	// stride=304 而非 303）。按 w*3 写非 4 对齐宽度会让每行错位 1–3 字节，
-	// 画面出现逐行偏移（灰/彩色斜纹）——只有 W%4==0 的窗口才恰好正常。
-	stride := w * 3
-	if p0, p1 := intf.GetDataLineStart(0), intf.GetDataLineStart(1); p1 > p0 {
-		stride = int(p1 - p0)
-	}
-	pl.bmp, pl.intf, pl.w, pl.h, pl.stride = bmp, intf, w, h, stride
-	pl.pixels = pointerBytes(ptr, stride*h)
+	old, _, _ := procPresentSelect.Call(hdc, hbm)
+	stride := ((w*24 + 31) / 32) * 4 // 24bpp 行按 4 字节对齐
+	pl.hdc, pl.hbm, pl.old = hdc, hbm, old
+	pl.w, pl.h, pl.stride = w, h, stride
+	pl.pixels = unsafe.Slice((*byte)(bits), stride*h)
 	return true
 }
 
-// releaseBuffer 释放 LCL 位图与像素视图。
-// 顺序重要：先放开像素视图再 Free 位图，否则 DIB 指针悬空。
+// releaseBuffer 释放 DIB 与内存 DC。顺序：恢复旧位图 → 删位图 → 删 DC。
 func (p *Presenter) releaseBuffer() {
 	pl := &p.plat
 	pl.pixels = nil
-	if pl.intf != nil {
-		pl.intf.Free()
-		pl.intf = nil
+	if pl.hdc != 0 {
+		if pl.old != 0 {
+			procPresentSelect.Call(pl.hdc, pl.old)
+		}
+		if pl.hbm != 0 {
+			procPresentDeleteObj.Call(pl.hbm)
+		}
+		procPresentDeleteDC.Call(pl.hdc)
 	}
-	if pl.bmp != nil {
-		pl.bmp.Free()
-		pl.bmp = nil
-	}
+	pl.hdc, pl.hbm, pl.old = 0, 0, 0
 	pl.w, pl.h, pl.stride = 0, 0, 0
 }
 
-// submitRegion 把 staged（24bpp BGR）提交到窗口 Canvas。
+// submitRegion 把 staged（24bpp BGR）提交到窗口画布 DC。
 //
 // 遵循成熟框架的 resize 语义：
 //   - 尺寸吻合：有新帧只更新脏区；没有新帧（被遮挡后重露）整帧重放；
@@ -115,8 +132,8 @@ func (p *Presenter) releaseBuffer() {
 //     帧/客户区交集，多出的条带填背景色；只有显式 ResizePresentStretch
 //     才整窗缩放。
 //
-// 主线程只做：行 memcpy（紧凑 stride → 位图对齐 stride）、
-// LoadFromIntfImage、CopyRect/FillRect；逐像素转换已在帧线程完成。
+// 主线程只做：行 memcpy（紧凑 stride → DIB 对齐 stride）、GdiFlush、
+// BitBlt/StretchBlt/FillRect；逐像素转换已在帧线程完成。
 func (p *Presenter) submitRegion(region geom.Rect) bool {
 	p.mu.RLock()
 	st := p.staged
@@ -169,7 +186,7 @@ func (p *Presenter) submitRegion(region geom.Rect) bool {
 	x0, y0 := int(r.Min.X), int(r.Min.Y)
 	x1, y1 := int(r.Max.X), int(r.Max.Y)
 
-	// 行拷贝：staged 紧凑 BGR → 位图行（真实 stride，4 字节对齐）。
+	// 行拷贝：staged 紧凑 BGR → DIB 行（真实 stride，4 字节对齐）。
 	pl := &p.plat
 	p.mu.RLock()
 	if pl.stride > 0 && len(p.staged) >= w*3*h {
@@ -181,46 +198,56 @@ func (p *Presenter) submitRegion(region geom.Rect) bool {
 	}
 	p.mu.RUnlock()
 
-	// 像素视图 → 位图 → 窗口 Canvas。
-	pl.intf.BeginUpdate()
-	pl.intf.EndUpdate()
-	pl.bmp.LoadFromIntfImage(pl.intf)
-
 	dstCanvas := p.canvas()
 	if dstCanvas == nil || !dstCanvas.IsValid() {
 		return false
 	}
+	hdst := uintptr(dstCanvas.Handle())
+	if hdst == 0 {
+		return false
+	}
+	// CPU 写 DIB 内存 → GDI 读取：批量提交前冲刷（MSDN DIB 读写序约定）。
+	procPresentGdiFlush.Call()
+	blitDone := true
 	if scale {
 		if stretch {
-			// 显式整窗缩放（ResizePresentStretch）。
-			dst := types.TRect{Left: 0, Top: 0, Right: int32(cw), Bottom: int32(ch)}
-			src := types.TRect{Left: 0, Top: 0, Right: int32(w), Bottom: int32(h)}
-			dstCanvas.CopyRectWithRectX2Canvas(dst, pl.bmp.Canvas(), src)
-			p.markPresented(gen)
-			return true
-		}
-		// 精确模式：1:1 交集 + 背景填边（几何见 exactPresentPlan）。
-		plan := exactPresentPlan(w, h, cw, ch)
-		cp := plan.Copy
-		dst := types.TRect{Left: 0, Top: 0, Right: int32(cp.Max.X), Bottom: int32(cp.Max.Y)}
-		dstCanvas.CopyRectWithRectX2Canvas(dst, pl.bmp.Canvas(), dst)
-		if len(plan.Fill) > 0 {
-			if bg.A == 0 && bg == (geom.Color{}) {
-				bg = geom.RGBA(255, 255, 255)
+			// 显式整窗缩放（ResizePresentStretch）：整帧拉伸到客户区。
+			procPresentStretchMode.Call(hdst, stretchColorOn)
+			ret, _, _ := procPresentStretchBlt.Call(hdst,
+				0, 0, uintptr(cw), uintptr(ch),
+				pl.hdc, 0, 0, uintptr(w), uintptr(h), bitbltSrcCopy)
+			blitDone = ret != 0
+		} else {
+			// 精确模式：1:1 交集 + 背景填边（几何见 exactPresentPlan）。
+			plan := exactPresentPlan(w, h, cw, ch)
+			cp := plan.Copy
+			procPresentBitBlt.Call(hdst, 0, 0, uintptr(int(cp.Max.X)), uintptr(int(cp.Max.Y)),
+				pl.hdc, 0, 0, bitbltSrcCopy)
+			if len(plan.Fill) > 0 {
+				if bg.A == 0 && bg == (geom.Color{}) {
+					bg = geom.RGBA(255, 255, 255)
+				}
+				ref := uintptr(bg.R) | uintptr(bg.G)<<8 | uintptr(bg.B)<<16
+				brush, _, _ := procPresentSolidBrush.Call(ref)
+				if brush != 0 {
+					for _, f := range plan.Fill {
+						fr := winRect{Left: int32(f.Min.X), Top: int32(f.Min.Y),
+							Right: int32(f.Max.X), Bottom: int32(f.Max.Y)}
+						procPresentFillRect.Call(hdst, uintptr(unsafe.Pointer(&fr)), brush)
+					}
+					procPresentDeleteObj.Call(brush)
+				}
 			}
-			br := dstCanvas.BrushToBrush()
-			br.SetColor(colors.RGBToColor(bg.R, bg.G, bg.B))
-			br.SetStyle(types.BsSolid)
-			for _, f := range plan.Fill {
-				dstCanvas.FillRectWithIntX4(
-					int32(f.Min.X), int32(f.Min.Y), int32(f.Max.X), int32(f.Max.Y))
-			}
 		}
-		p.markPresented(gen)
-		return true
+	} else {
+		ret, _, _ := procPresentBitBlt.Call(hdst,
+			uintptr(x0), uintptr(y0), uintptr(x1-x0), uintptr(y1-y0),
+			pl.hdc, uintptr(x0), uintptr(y0), bitbltSrcCopy)
+		blitDone = ret != 0
 	}
-	dst := types.TRect{Left: int32(x0), Top: int32(y0), Right: int32(x1), Bottom: int32(y1)}
-	dstCanvas.CopyRectWithRectX2Canvas(dst, pl.bmp.Canvas(), dst)
+	if !blitDone {
+		return false
+	}
 	p.markPresented(gen)
 	return true
 }

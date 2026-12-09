@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "anim-scope-sweep",
+  "title": "稳态/过渡动画统一迁移 Ticker 节点级通道（粗通道通查清零）",
+  "component": "Button",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "通查全部组件动画通道：Skeleton(Animated 呼吸，含 Skeleton.Button/Input/Image)、Spin、Icon{Spin}（含 Switch loading 旋钮/独立图标示例，此前无驱动/静态漏动画）、Anchor 平滑滚动、Button loading（已迁）。统一 nodeTicker（逐帧只标动画节点脏、裁剪出视口零标脏、旧宿主粗通道兜底）；保留窗口级显式 SetAnimating（multi-window demo）与 nav 已有 Ticker。验收：各页真窗稳态 CPU ≤0.5%（原 ~10%）；动画帧伤害 ≤对应视觉包围盒 1.5×；滚出视口零呈现；视觉/审计 1:1；widgets/wg 测试全绿"
+  ],
+  "specs": [
+    "wg/examples/button/spec.json"
+  ],
+  "probes": [
+    "anim-scope-sweep"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/anim-scope-sweep/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-34a246dd84a565ba092965ca4e49b0ab3373a3fb.json",
+    "verifiedTree": "72d917a2605a964c4019485feefcac941c2cfc80"
+  },
+  "createdAt": "2026-12-09T20:41:32.8144685+08:00",
+  "updatedAt": "2026-12-10T03:45:36.7077499+08:00",
+  "closedAt": "2026-12-10T03:45:36.7077499+08:00"
+}

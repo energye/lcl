@@ -924,9 +924,6 @@ func (s Skeleton) Build(ctx *ui.BuildContext) *scene.Node {
 	if h <= 0 {
 		h = 12
 	}
-	if s.Animated && ctx.SetAnimating != nil {
-		ctx.SetAnimating(&s, true)
-	}
 	phase := s.Phase
 	if s.Animated {
 		const breathePeriod = 1400 * time.Millisecond
@@ -935,10 +932,13 @@ func (s Skeleton) Build(ctx *ui.BuildContext) *scene.Node {
 	// antd active 呼吸：透明度在 1 与 0.45 间摆动（正弦半周期）。
 	//
 	// Animated 时**相位必须在渲染闭包内按墙钟实时算**：此前在 Build 里算
-	// 一次、烘焙进节点 opacity 属性——帧泵虽按 claim 每拍标脏重录，但记录
-	// 的属性是常量，画面零变化（--audit animate 模板实测逐帧差恒 0.000，
-	// "呼吸态"实为死动画）。Spin 的 loading 旋转即此模式（phase 在闭包里算）。
-	// 非 Animated：保留 Phase 外驱（调用方每帧改 Phase 并标脏，属性随之更新）。
+	// 一次、烘焙进节点 opacity 属性——帧泵虽每拍标脏重录，但记录的属性
+	// 是常量，画面零变化（--audit animate 模板实测逐帧差恒 0.000，"呼吸态"
+	// 实为死动画）。现在呼吸条是 CustomPaintNode，相位在闭包里算，并由
+	// 构建末尾的 nodeTicker 逐帧只标这些条节点脏（伤害=骨架矩形、保层
+	// 缓存、滚出视口零呈现）。
+	// 非 Animated：保留 Phase 外驱（调用方每帧改 Phase 并标脏）。
+	var breatheBars []*scene.Node
 	bar := func(bw, bh float32, round float32) *scene.Node {
 		if !s.Animated {
 			b := scene.Box(scene.BoxSpec{
@@ -958,6 +958,7 @@ func (s Skeleton) Build(ctx *ui.BuildContext) *scene.Node {
 			col := th.Color.SurfaceActive
 			cv.FillPath(cp, render.Fill(geom.RGBAa(col.R, col.G, col.B, uint8(op*255))))
 		}).SetSize2(bw, bh)
+		breatheBars = append(breatheBars, n)
 		return n
 	}
 	// 外驱模式（非 Animated）：Phase 由调用方推进，opacity 烘焙进节点属性。
@@ -993,6 +994,9 @@ func (s Skeleton) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 		root.Add(col)
 		root.SetHit(scene.HitSpec{Label: "skeleton"})
+		if s.Animated && len(breatheBars) > 0 {
+			nodeTicker(ctx, root, breatheBars)
+		}
 		return root
 	}
 	n := scene.Flex(scene.Vertical, th.Space.MD)
@@ -1007,6 +1011,9 @@ func (s Skeleton) Build(ctx *ui.BuildContext) *scene.Node {
 		n.Add(bar(rw, h, th.Radius.SM))
 	}
 	n.SetHit(scene.HitSpec{Label: "skeleton"})
+	if s.Animated && len(breatheBars) > 0 {
+		nodeTicker(ctx, n, breatheBars)
+	}
 	return n
 }
 
@@ -1036,9 +1043,6 @@ func (s Spin) Build(ctx *ui.BuildContext) *scene.Node {
 	if size <= 0 {
 		size = 20
 	}
-	if s.Spin && ctx.SetAnimating != nil {
-		ctx.SetAnimating(&s, true)
-	}
 	n := scene.CustomPaintNode(func(c render.Canvas, sz geom.Size) {
 		phase := s.Phase
 		if s.Spin {
@@ -1055,6 +1059,11 @@ func (s Spin) Build(ctx *ui.BuildContext) *scene.Node {
 	n.SetSize2(size, size)
 	// 被动定位锚：指示器几何/色断言用。
 	n.SetHit(scene.HitSpec{Label: "spin"})
+	// 旋转动画：Ticker 逐帧只标本环节点脏（伤害=环矩形、保层缓存；
+	// 滚出视口零标脏零呈现）；旧宿主退回粗通道兜底。
+	if s.Spin {
+		nodeTicker(ctx, n, []*scene.Node{n})
+	}
 	if s.Tip != "" {
 		// 容器包裹形态（antd Spin tip）：指示器下方显示文案。
 		col := scene.Flex(scene.Vertical, th.Space.SM).SetCrossAlign(scene.CrossCenter)
