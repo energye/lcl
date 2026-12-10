@@ -534,6 +534,54 @@ func (m *FocusManager) ExitScope() {
 
 // ── 窗口失活 ────────────────────────────────────────────────────────
 
+// PruneDetached 清理焦点树中"目标场景节点已不在当前场景树里"的分支。
+//
+// 为什么必须（真窗/headless 同证，~47KB/次重建泄漏）：卡片闭包形态每次
+// Build 新建控件实例，其 FocusNode 由 attach 挂到根上后**永不摘除**——
+// 焦点树随重建无界增长；更糟的是 FocusNode.Node 指向旧场景节点，经
+// parent 链把整棵旧树钉住。重建装配完成后按"新场景树 ∪ 当前焦点"剪枝：
+// 仍在新树里的瞬时节点的 FocusNode 天然保留，被丢弃控件的分支摘除。
+func (m *FocusManager) PruneDetached(root *scene.Node) {
+	if m.root == nil || root == nil {
+		return
+	}
+	alive := make(map[uint64]bool, 256)
+	var walk func(*scene.Node)
+	walk = func(n *scene.Node) {
+		alive[n.ID()] = true
+		for _, ch := range n.Children() {
+			walk(ch)
+		}
+	}
+	walk(root)
+	// kept 递归：自身仍有效（当前焦点或目标节点在新树）或任一后代仍有效。
+	var prune func(fn *FocusNode) bool
+	prune = func(fn *FocusNode) bool {
+		kept := fn == m.cur || fn == m.saved ||
+			(fn.Node != nil && alive[fn.Node.ID()])
+		kids := fn.children[:0]
+		for _, c := range fn.children {
+			if prune(c) {
+				kids = append(kids, c)
+				kept = true
+			} else {
+				c.Parent = nil
+			}
+		}
+		fn.children = kids
+		return kept
+	}
+	kids := m.root.children[:0]
+	for _, c := range m.root.children {
+		if prune(c) {
+			kids = append(kids, c)
+		} else {
+			c.Parent = nil
+		}
+	}
+	m.root.children = kids
+}
+
 // Suspend 在窗口失活时清空键盘焦点（Alt+Tab 切走再切回来，焦点要还原）。
 func (m *FocusManager) Suspend() {
 	if m.suspended {

@@ -158,6 +158,50 @@ func (d *Dispatcher) ForgetTree(root *scene.Node) {
 	walk(root)
 }
 
+// RetainRoot 清扫 handler 登记：只保留 **root 子树 ∪ 活跃捕获路径 ∪ 悬停链**
+// 的节点，其余全部删除。
+//
+// 为什么 ForgetTree 不够（真窗实测 250KB/点击泄漏，按钮示例连点 Block）：
+// ForgetTree 只遍历"这次被移除的树"；而每次重建都会把上一棵树的悬停/捕获
+// 节点放进 keep 留存——到下一次重建时，那些节点既不在新树里、也不在本次
+// keep 里，但 ForgetTree 的 walk 走不到它们，于是**更早树的历史留存项永久
+// 滞留**。每个滞留 Handler 闭包指向当时的控件实例，控件持有节点、节点
+// parent 链回到旧根，一棵旧场景树被整棵钉住（示例页每次重建新控件越多，
+// 单次点击泄漏越大）。
+//
+// 清扫时机：新树装配完成之后（swapContent），keep 口径与 ForgetTree 相同；
+// 旧悬停节点的 Leave 仍可触发（它们还在 hover 链上），只是不再为新树之外
+// 的"更早历史"买单。
+func (d *Dispatcher) RetainRoot(root *scene.Node) {
+	if root == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	keep := make(map[uint64]bool, 64)
+	for _, c := range d.caps {
+		for _, n := range c.path {
+			keep[n.ID()] = true
+		}
+	}
+	for _, n := range d.hover {
+		keep[n.ID()] = true
+	}
+	var walk func(*scene.Node)
+	walk = func(n *scene.Node) {
+		keep[n.ID()] = true
+		for _, ch := range n.Children() {
+			walk(ch)
+		}
+	}
+	walk(root)
+	for id := range d.handlers {
+		if !keep[id] {
+			delete(d.handlers, id)
+		}
+	}
+}
+
 // Set 挂处理器；零值 Handler 等价于移除。
 func (d *Dispatcher) Set(n *scene.Node, h Handler) {
 	if n == nil {

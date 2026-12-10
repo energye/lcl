@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "input-registry-leak",
+  "treeHash": "1d0ad54f7245ca1ec91e94838bf0f5705a6aa208",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "rebuild-leak-free",
+      "status": "PASS",
+      "durationMs": 11644,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\input-registry-leak\\logs\\1d0ad54f7245ca1ec91e94838bf0f5705a6aa208\\probe_rebuild-leak-free.log"
+    }
+  ]
+}

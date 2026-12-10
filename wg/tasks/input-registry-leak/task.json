@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "input-registry-leak",
+  "title": "输入/焦点登记表换树泄漏（连点重建内存线性增长）",
+  "component": "Input",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "真窗反馈：button 示例连点 Block 按钮（每击触发根重建），工作集 58MB→143MB 线性增长不回收。根因：场景节点每次重建全新产出，而两类按 id/实例挂载的登记表只清理\"本次被移除的树\"——①Dispatcher.handlers 中更早树留在 hover/capture keep 集的条目永久滞留（闭包→瞬时控件→节点 parent 链钉住整棵旧场景树，~250KB/击）；②FocusManager 焦点树对瞬时控件 FocusNode 永不摘除（~47KB/击）。修复：换树装配后 Dispatch.RetainRoot(新树∪捕获∪悬停) 全表清扫 + FocusManager.PruneDetached(新树) 递归剪枝；hover Leave/捕获完成/焦点还原语义保持。验收：真实窗口连点 ~200 次工作集持平（58→60MB）；gateprobe 120 次连点重建 GC 堆增量≤512KB、对象增量≤1024、焦点树根子节点≤40；全量门禁 PASS"
+  ],
+  "specs": [
+    "wg/examples/input/spec.json"
+  ],
+  "probes": [
+    "rebuild-leak-free"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/input-registry-leak/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-f083e6617f3409370eee780204413484e631e4bb.json",
+    "verifiedTree": "1d0ad54f7245ca1ec91e94838bf0f5705a6aa208"
+  },
+  "createdAt": "2026-12-10T08:16:55.273093+08:00",
+  "updatedAt": "2026-12-10T09:21:51.1217248+08:00",
+  "closedAt": "2026-12-10T09:21:51.1217248+08:00"
+}

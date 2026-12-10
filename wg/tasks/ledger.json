@@ -334,5 +334,11 @@
     "component": "Layout",
     "state": "CLOSED",
     "updatedAt": "2026-12-10T03:45:44.2394983+08:00"
+  },
+  {
+    "taskId": "input-registry-leak",
+    "component": "Input",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-10T09:21:51.1291215+08:00"
   }
 ]

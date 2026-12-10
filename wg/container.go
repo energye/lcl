@@ -604,7 +604,15 @@ func (c *Container) swapContent(node *scene.Node) {
 		// 捕获与悬停链引用的节点——手势要在"按下那一刻的路径"上完成。
 		if c.disp != nil {
 			c.disp.ForgetTree(old)
+			// 再按"新场景树 ∪ 捕获 ∪ 悬停"整体清扫：ForgetTree 走不到
+			// 更早树遗留在 keep 里的历史项（真窗连点 ~250KB/击泄漏根因）。
+			c.disp.RetainRoot(c.scene)
 		}
+	}
+	// 焦点树同理：瞬时控件的 FocusNode 会经 Node 指针钉住旧场景树
+	//（卡片闭包每次 Build 新建控件的形态，~47KB/击）。
+	if c.focus != nil {
+		c.focus.PruneDetached(c.scene)
 	}
 }
 
