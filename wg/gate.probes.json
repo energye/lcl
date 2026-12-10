@@ -1333,6 +1333,30 @@
         "-count=1"
       ],
       "timeout": 180000000000
+    },
+    {
+      "id": "card-perf-100",
+      "covers": [
+        "wg/widgets/display.go",
+        "wg/widgets/basic.go",
+        "wg/widgets/display_test.go",
+        "wg/widgets/card_test.go",
+        "wg/widgets/card_visual_test.go",
+        "wg/examples/card/main.go",
+        "wg/examples/card/spec.json",
+        "wg/internal/gate/probes/card_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeCard100$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
     }
   ]
 }

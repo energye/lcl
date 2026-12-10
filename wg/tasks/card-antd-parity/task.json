@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "card-antd-parity",
+  "title": "Card antd 对齐（现有实现收口）",
+  "component": "Widgets",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "官方 5.29.3 语义范围内收口现有 Card API：分段结构（头/封面/正文/actions 各带内距）、边框 colorBorderSecondary、头 56 min-height 与通栏底边、正文内距 24、actions 逐项均分+竖分隔、cover 出血、Elevated→borderless 阴影映射；示例/spec 真实几何与颜色断言、§6A 100 实例探针"
+  ],
+  "specs": [
+    "wg/examples/card/spec.json"
+  ],
+  "probes": [
+    "card-perf-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/card-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-f5b03d0fd18a69228b91a1d2a7f261e238f1656c.json",
+    "verifiedTree": "63289c50cfca3b2c6a1cc24007e95112241b6eb8"
+  },
+  "createdAt": "2026-12-10T18:56:51.3038435+08:00",
+  "updatedAt": "2026-12-10T20:40:26.7147339+08:00",
+  "closedAt": "2026-12-10T20:40:26.7147339+08:00"
+}

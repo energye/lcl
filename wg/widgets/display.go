@@ -25,87 +25,159 @@ import (
 
 // ── Card ───────────────────────────────────────────────────────────
 
-// Card 是一张带标题与可选底部操作区的卡片。
+// Card 是一张带标题、封面与可选底部操作区的卡片。
 //
-// 宽高由父级约束决定：放进 Flex 时给 flex，卡片自己只按内容增长。
+// 对齐 antd 5.29.3 Card（components/card）：外层描边/阴影 + 分段结构
+// head→cover→body→actions，各段自带内距（正文 24、头部 0 24、操作区
+// 12 上下），分隔线一律 colorBorderSecondary（wg 键 Color.Split）。
 type Card struct {
 	Title   ui.Widget
 	Content ui.Widget
 	Footer  ui.Widget
-	// Cover 封面区（antd Card.cover）：渲染在卡片最顶部、**通栏无内边距**
-	// （封面图元直贴卡片边缘，与 antd cover 语义一致）。
+	// Cover 封面区（antd Card.cover）：位于头部之后、正文之前，**全面宽**
+	// 无内边距（官方 `> * width:100%`）；描边形态下左右（及无头部时顶部）
+	// 出血 1px 覆盖卡片边框（官方 margin:-1px）。
 	Cover ui.Widget
-	// Actions 操作区（antd Card actions）：渲染在卡片底部，顶部 hairline
-	// 分隔、横排均分（MainSpaceEvenly）、无左右内边距。
-	Actions  []ui.Widget
-	Padding  geom.Insets
+	// Actions 操作区（antd Card actions）：正文之后，顶部通栏 1px 分隔线、
+	// 逐项等分（官方 li width 100/n%）、项间 1px 竖线、项内容居中，
+	// 行高 46（li margin 12 0 + 行盒 22）。悬停变主色依赖官方 CSS 继承，
+	// 任意 widget 无法统一着色——由操作项组件自管（对齐卡如实标注）。
+	Actions []ui.Widget
+	// Padding 正文段内边距（antd body padding，官方默认 24）。
+	Padding geom.Insets
+	// Elevated 投影（antd variant="borderless" 等价：无边框 + 阴影；
+	// 默认 false = outlined：1px colorBorderSecondary 边框、无阴影）。
 	Elevated bool
 }
 
-// NewCard 创建卡片。
-func NewCard(content ui.Widget) *Card { return &Card{Content: content, Elevated: true} }
+// NewCard 创建卡片（默认 outlined：描边无阴影，与官方默认一致）。
+func NewCard(content ui.Widget) *Card { return &Card{Content: content} }
+
+// cardBorderDeflate 是描边形态下分段内容相对卡片外缘的 1px 让位
+// （官方 border-box：内容盒在边框内侧）。
+const cardBorderDeflate = float32(1)
 
 // Build 实现 ui.Widget。
 func (c Card) Build(ctx *ui.BuildContext) *scene.Node {
 	th := ctx.ThemeOr()
 	pad := c.Padding
 	if pad == (geom.Insets{}) {
-		pad = geom.InLTRB(th.Space.LG, th.Space.LG, th.Space.LG, th.Space.LG)
+		pad = geom.InLTRB(th.Space.XXL, th.Space.XXL, th.Space.XXL, th.Space.XXL)
 	}
 	spec := scene.BoxSpec{
 		Fill:   scene.Solid(th.Color.Surface),
-		Border: scene.Stroke(th.Color.Border, 1),
 		Radius: th.Radius.LG,
 	}
-	if c.Elevated && len(th.Elevation) > 0 {
-		e := th.Elevation[0]
-		spec.Shadow = &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
+	if c.Elevated {
+		// 官方 boxShadowTertiary 三层；引擎单层阴影，取 Elevation[0] 近似。
+		if e := th.ElevationAt(0); e.Color.A > 0 {
+			spec.Shadow = &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
+		}
+	} else {
+		spec.Border = scene.Stroke(th.Color.Split, 1)
 	}
-	col := scene.Flex(scene.Vertical, th.Space.MD)
-	// 交叉轴拉伸：分隔线要通栏（宽度=卡片内容宽）——固定 1px 高的
-	// Box 在 ShrinkWrap 列里没有宽度来源，FlexTight 主轴拉伸也不适用
-	// （主轴是纵向）。CrossStretch 拉伸所有子节点宽度，文字节点不受影响。
+	col := scene.Flex(scene.Vertical, 0)
 	col.SetCrossAlign(scene.CrossStretch)
-	// Cover 封面：直贴卡片顶缘（无内边距——负 margin 抵消，与 actions
-	// 同款通栏手法）；卡片圆角上缘由 Card Box 的 Radius+Fill 承担，
-	// Cover 内容自身若需圆角由调用方控制。
+	col.SetFillWidth(true)
+	if c.Title != nil {
+		col.Add(c.buildHead(ctx, th))
+	}
 	if c.Cover != nil {
 		cover := buildChild(ctx, c.Cover)
-		cover.SetMargin(geom.InLTRB(-pad.Left, -pad.Top, -pad.Left, 0))
+		// 官方 cover 左右 -1 出血（覆盖侧边框）；无头部时顶部也 -1
+		//（覆盖顶边框，圆角由封面内容自身承担——见对齐卡已知差异）。
+		var m geom.Insets
+		if !c.Elevated {
+			m.Left, m.Right = -cardBorderDeflate, -cardBorderDeflate
+			if c.Title == nil {
+				m.Top = -cardBorderDeflate
+			}
+		}
+		cover.SetMargin(m)
 		cover.SetHit(scene.HitSpec{Label: "card-cover"}) // 被动定位锚
 		col.Add(cover)
 	}
-	if c.Title != nil {
-		col.Add(buildChild(ctx, c.Title))
-		divider := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Border)}).SetHeight(1)
-		// 被动定位锚：标题分隔线断言用（标题高度随内容变化，frac 采样
-		// 带不可靠）。
-		divider.SetHit(scene.HitSpec{Label: "card-divider"})
-		col.Add(divider)
-	}
+	body := scene.Box(scene.BoxSpec{})
+	body.SetPadding(pad)
+	bcol := scene.Flex(scene.Vertical, th.Space.MD)
+	bcol.SetCrossAlign(scene.CrossStretch)
 	if c.Content != nil {
-		col.Add(buildChild(ctx, c.Content))
+		bcol.Add(buildChild(ctx, c.Content))
 	}
 	if c.Footer != nil {
-		col.Add(buildChild(ctx, c.Footer))
+		bcol.Add(buildChild(ctx, c.Footer))
 	}
-	// Actions 操作区：顶部 hairline 分隔 + 横排均分（antd actions 形态——
-	// 操作项直接贴卡片底缘，无左右内边距）。
+	body.Add(bcol)
+	body.SetHit(scene.HitSpec{Label: "card-body"})
+	col.Add(body)
 	if len(c.Actions) > 0 {
-		col.Add(scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Border)}).SetHeight(1))
-		arow := scene.Flex(scene.Horizontal, 0).SetHeight(40).SetCrossAlign(scene.CrossCenter).SetMainAlign(scene.MainSpaceEvenly)
-		for _, act := range c.Actions {
-			arow.Add(buildChild(ctx, act))
-		}
-		// actions 区通栏：负 margin 抵消卡片内边距（直贴卡片底缘）。
-		arow.SetMargin(geom.InLTRB(-pad.Left, 0, -pad.Left, 0))
-		col.Add(arow)
+		col.Add(c.buildActions(ctx, th))
 	}
 	n := scene.Box(spec, col)
-	n.SetPadding(pad)
+	if !c.Elevated {
+		// 官方 border-box：分段从边框内侧起算（正文内距 24 → 距外缘 25）。
+		n.SetPadding(geom.InLTRB(cardBorderDeflate, cardBorderDeflate, cardBorderDeflate, cardBorderDeflate))
+	}
 	// 定位锚（自动化测试选择器；DeferToChild 不参与命中，不影响交互）。
 	n.SetHit(scene.HitSpec{Label: "card"})
 	return n
+}
+
+// buildHead 构建头部段：标题行（min-height 55、内距 0 24、垂直居中）+ 通栏
+// 1px 底边 = 官方 headerHeight 56；header marginBottom -1（官方消缝，
+// 后续段与底边线重叠 1px）。
+func (c Card) buildHead(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
+	row := scene.Flex(scene.Horizontal, 0)
+	row.SetCrossAlign(scene.CrossCenter)
+	row.SetFillWidth(true)
+	row.SetMinSize(0, 55)
+	row.SetPadding(geom.InLTRB(th.Space.XXL, 0, th.Space.XXL, 0))
+	row.Add(buildChild(ctx, c.Title))
+	head := scene.Flex(scene.Vertical, 0)
+	head.SetCrossAlign(scene.CrossStretch)
+	head.Add(row)
+	divider := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Split)}).SetHeight(1)
+	divider.SetHit(scene.HitSpec{Label: "card-divider"}) // 被动定位锚
+	head.Add(divider)
+	head.SetMargin(geom.InLTRB(0, 0, 0, -1))
+	head.SetHit(scene.HitSpec{Label: "card-head"})
+	return head
+}
+
+// buildActions 构建操作区：bg=Surface 底角圆角 + 顶部通栏 1px 分隔线 +
+// 高 46 行（官方 ul 47 = border 1 + li 22 + margin 12×2）；逐项等分，
+// 项间 1px 竖线（22 高），项内容居中、光标 Pointer。
+func (c Card) buildActions(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
+	box := scene.Box(scene.BoxSpec{
+		Fill:    scene.Solid(th.Color.Surface),
+		Corners: &scene.Corners{BR: th.Radius.LG, BL: th.Radius.LG},
+	})
+	col := scene.Flex(scene.Vertical, 0)
+	col.SetCrossAlign(scene.CrossStretch)
+	col.SetFillWidth(true)
+	divider := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Split)}).SetHeight(1)
+	divider.SetHit(scene.HitSpec{Label: "card-actions-divider"}) // 被动定位锚
+	col.Add(divider)
+	row := scene.Flex(scene.Horizontal, 0)
+	row.SetCrossAlign(scene.CrossCenter)
+	row.SetMinSize(0, 46)
+	for i, act := range c.Actions {
+		if i > 0 {
+			sep := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Split)}).SetSize2(1, 22)
+			sep.SetHit(scene.HitSpec{Label: "card-action-sep"}) // 被动定位锚
+			row.Add(sep)
+		}
+		item := scene.Box(scene.BoxSpec{})
+		item.SetFlex(1, scene.FlexTight)
+		item.SetAlign(scene.Center)
+		item.Add(buildChild(ctx, act))
+		item.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "card-action-item", Cursor: scene.CursorPointer})
+		row.Add(item)
+	}
+	col.Add(row)
+	box.Add(col)
+	box.SetHit(scene.HitSpec{Label: "card-actions"})
+	return box
 }
 
 // ── Badge / Tag ────────────────────────────────────────────────────

@@ -346,5 +346,11 @@
     "component": "Table",
     "state": "CLOSED",
     "updatedAt": "2026-12-10T12:47:29.3434797+08:00"
+  },
+  {
+    "taskId": "card-antd-parity",
+    "component": "Widgets",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-10T20:40:26.7187401+08:00"
   }
 ]

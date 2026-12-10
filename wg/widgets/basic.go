@@ -187,7 +187,9 @@ func (c Column) Build(ctx *ui.BuildContext) *scene.Node {
 type Label struct {
 	Text string
 	// Size <=0 时用主题 SizeBase。
-	Size     float32
+	Size float32
+	// Weight 字重（antd fontWeightStrong 等值组件表达）；零值 = Normal。
+	Weight   text.Weight
 	Color    geom.Color
 	MaxWidth float32
 	MaxLines int
@@ -206,6 +208,9 @@ func (l Label) Build(ctx *ui.BuildContext) *scene.Node {
 		color = th.Color.Text
 	}
 	font := text.DefaultFont(size)
+	if l.Weight != 0 {
+		font = font.WithWeight(l.Weight)
+	}
 	layout := text.LayoutText(l.Text, font, text.Options{
 		MaxWidth: l.MaxWidth, MaxLines: l.MaxLines, Ellipsis: l.Ellipsis,
 		LineHeight: th.Font.LineHeight,

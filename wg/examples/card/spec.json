@@ -1,11 +1,14 @@
 {
   "id": "card",
   "structure": {
-    "apiRows": 7,
+    "apiRows": 8,
     "sections": [
       "三段式卡片",
       "actions 操作区",
-      "cover 封面卡片"
+      "cover 封面卡片",
+      "无边框卡片",
+      "简单卡片",
+      "多列卡片"
     ]
   },
   "sections": [
@@ -22,44 +25,111 @@
             {
               "kind": "color",
               "frac": [
+                0.6,
                 0.1,
-                0.02,
-                0.8,
-                0.08
+                0.2,
+                0.15
               ],
               "expect": {
                 "token": "Surface"
               },
-              "tol": 14
+              "tol": 10
             }
           ]
         },
         {
-          "name": "卡片标题下有分隔线",
-          "target": {
-            "label": "card-divider",
-            "index": 0
-          },
-          "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "card-divider",
-                "index": 0
-              }
-            }
-          ]
-        },
-        {
-          "name": "卡片圆角为 LG（8）",
+          "name": "卡片描边为 colorBorderSecondary",
           "target": {
             "label": "card",
             "index": 0
           },
           "then": [
             {
+              "kind": "color",
+              "frac": [
+                0,
+                0.3,
+                0.004,
+                0.1
+              ],
+              "expect": {
+                "token": "Split"
+              },
+              "tol": 12
+            }
+          ]
+        },
+        {
+          "name": "头部高度 56（55 行 + 1 线）",
+          "target": {
+            "label": "card-head",
+            "index": 0
+          },
+          "then": [
+            {
               "kind": "geometry",
-              "widthAtLeast": 200
+              "heightBetween": [
+                56,
+                57
+              ]
+            }
+          ]
+        },
+        {
+          "name": "标题缩进 25（1 描边 + 24 头内距）",
+          "target": {
+            "label": "label",
+            "text": "卡片标题"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "xAnchor": {
+                "label": "card",
+                "index": 0
+              },
+              "xDelta": 25,
+              "tol": 1
+            }
+          ]
+        },
+        {
+          "name": "正文顶部 80（头 56 −1 + 24）",
+          "target": {
+            "label": "label",
+            "text": "卡片正文 · 内容由 ui.Widget 组合"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yAnchor": {
+                "label": "card",
+                "index": 0
+              },
+              "yDelta": 80,
+              "tol": 1
+            }
+          ]
+        },
+        {
+          "name": "头部分隔线为 colorBorderSecondary",
+          "target": {
+            "label": "card-divider",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.2,
+                0,
+                0.6,
+                1
+              ],
+              "expect": {
+                "token": "Split"
+              },
+              "tol": 12
             }
           ]
         }
@@ -69,7 +139,7 @@
       "name": "actions 操作区",
       "cases": [
         {
-          "name": "actions 项文字存在",
+          "name": "操作项文字存在",
           "target": {
             "label": "label",
             "text": "收藏"
@@ -85,12 +155,92 @@
           ]
         },
         {
-          "name": "actions 区与内容间有分隔线",
+          "name": "actions 区高 47（1 线 + 12+22+12）",
           "target": {
-            "label": "card-divider",
-            "index": 1
+            "label": "card-actions",
+            "index": 0
           },
-          "then": []
+          "then": [
+            {
+              "kind": "geometry",
+              "heightBetween": [
+                46,
+                47
+              ]
+            }
+          ]
+        },
+        {
+          "name": "actions 顶部通栏线",
+          "target": {
+            "label": "card-actions-divider",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.2,
+                0,
+                0.6,
+                1
+              ],
+              "expect": {
+                "token": "Split"
+              },
+              "tol": 12
+            }
+          ]
+        },
+        {
+          "name": "操作项等分宽度（298/3≈98.7）",
+          "target": {
+            "label": "card-action-item",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                96,
+                100
+              ]
+            }
+          ]
+        },
+        {
+          "name": "项间竖分隔线 2 条（1×22）",
+          "target": {
+            "label": "card-action-sep",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "card-action-sep",
+                "index": 0
+              },
+              "count": 2
+            }
+          ]
+        },
+        {
+          "name": "操作项内容居中",
+          "target": {
+            "label": "label",
+            "text": "收藏"
+          },
+          "then": [
+            {
+              "kind": "centeredIn",
+              "ref": {
+                "label": "card-action-item",
+                "index": 0
+              },
+              "tol": 2
+            }
+          ]
         }
       ]
     },
@@ -105,6 +255,53 @@
           "then": [
             {
               "kind": "exists"
+            }
+          ]
+        },
+        {
+          "name": "cover 高度为 120 通栏",
+          "target": {
+            "label": "card-cover"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "heightBetween": [
+                118,
+                122
+              ]
+            }
+          ]
+        },
+        {
+          "name": "cover 全面宽（240，描边左右出血）",
+          "target": {
+            "label": "card-cover"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                238,
+                240
+              ]
+            }
+          ]
+        },
+        {
+          "name": "cover 位于头部之下（y=56）",
+          "target": {
+            "label": "card-cover"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yAnchor": {
+                "label": "card",
+                "index": 2
+              },
+              "yDelta": 56,
+              "tol": 1
             }
           ]
         },
@@ -129,19 +326,178 @@
               "tol": 24
             }
           ]
-        },
+        }
+      ]
+    },
+    {
+      "name": "无边框卡片",
+      "cases": [
         {
-          "name": "cover 高度为 120 通栏",
+          "name": "头部高度 56（borderless 同高）",
           "target": {
-            "label": "card-cover"
+            "label": "card-head",
+            "index": 3
           },
           "then": [
             {
               "kind": "geometry",
               "heightBetween": [
-                118,
-                122
+                56,
+                57
               ]
+            }
+          ]
+        },
+        {
+          "name": "正文顶部 79（无描边让位）",
+          "target": {
+            "label": "label",
+            "text": "仅阴影无描边（variant=borderless 等价）"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yAnchor": {
+                "label": "card",
+                "index": 3
+              },
+              "yDelta": 79,
+              "tol": 1
+            }
+          ]
+        },
+        {
+          "name": "无边框卡片背景为表面色（顶缘无描边行）",
+          "target": {
+            "label": "card",
+            "index": 3
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.4,
+                0,
+                0.2,
+                0.02
+              ],
+              "expect": {
+                "token": "Surface"
+              },
+              "tol": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "简单卡片",
+      "cases": [
+        {
+          "name": "简单卡片宽度 300",
+          "target": {
+            "label": "card",
+            "index": 4
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                298,
+                300
+              ]
+            }
+          ]
+        },
+        {
+          "name": "无头部正文顶部 25（1 描边 + 24 内距）",
+          "target": {
+            "label": "label",
+            "text": "纯内容卡片：无标题、无头部分隔线（官方 simple demo 等价）"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yAnchor": {
+                "label": "card",
+                "index": 4
+              },
+              "yDelta": 25,
+              "tol": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "多列卡片",
+      "cases": [
+        {
+          "name": "全页 8 张卡片（3 + 3 + 1 + 1）",
+          "target": {
+            "label": "card",
+            "index": 7
+          },
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "card",
+                "index": 0
+              },
+              "count": 8
+            }
+          ]
+        },
+        {
+          "name": "多列卡片等宽（(900−32)/3≈289）",
+          "target": {
+            "label": "card",
+            "index": 6
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                286,
+                293
+              ]
+            }
+          ]
+        },
+        {
+          "name": "多列卡片间距 16",
+          "target": {
+            "label": "card",
+            "index": 6
+          },
+          "then": [
+            {
+              "kind": "gapBetween",
+              "ref": {
+                "label": "card",
+                "index": 5
+              },
+              "gapExpect": 16,
+              "tol": 1.5
+            }
+          ]
+        },
+        {
+          "name": "多列卡片同顶线",
+          "target": {
+            "label": "card",
+            "index": 6
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yAnchor": {
+                "label": "card",
+                "index": 5
+              },
+              "yDelta": 0,
+              "tol": 2
             }
           ]
         }

@@ -17,16 +17,15 @@ func TestCardComposition(t *testing.T) {
 	c := NewCard(Spacer{Width: 100, Height: 20})
 	c.Title = Label{Text: "标题"}
 	c.Footer = Label{Text: "底部"}
-	c.Elevated = false
 	n := c.Build(testCtx())
 	n.Layout(scene.Unbounded())
 	if len(n.Children()) != 1 {
 		t.Fatalf("Card 应包含一个纵向 Flex，实际 %d 个子节点", len(n.Children()))
 	}
 	col := n.Children()[0]
-	// 标题 + 分隔线 + 内容 + 底部 = 4
-	if got := len(col.Children()); got != 4 {
-		t.Fatalf("Card 主体子节点 = %d，应为 4", got)
+	// 官方分段结构：头段 + 正文段 = 2。
+	if got := len(col.Children()); got != 2 {
+		t.Fatalf("Card 分段子节点 = %d，应为 2（head+body）", got)
 	}
 	if n.Size().W < 100 || n.Size().H < 20 {
 		t.Fatalf("Card 固有尺寸未覆盖内容: %+v", n.Size())

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "card-antd-parity",
+  "treeHash": "63289c50cfca3b2c6a1cc24007e95112241b6eb8",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "card-perf-100",
+      "status": "PASS",
+      "durationMs": 4409,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\card-antd-parity\\logs\\63289c50cfca3b2c6a1cc24007e95112241b6eb8\\probe_card-perf-100.log"
+    }
+  ]
+}

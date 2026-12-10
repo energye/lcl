@@ -27,7 +27,7 @@ go run ./wg/examples/<id> --audit  # 真窗审计（报告在 .shots/audit/<id>/
 | [calendar](./calendar) | Calendar 日历 | 官方 basic/notice/select/lunar（+validRange）：年/月 Select+月·年模式组、42 格含相邻月、三回调分流、DateCellRender+MonthCellRender、农历（节气/节假日/日名/月名/干支生肖） |
 | [canvas-primitives](./canvas-primitives) | 画布图元 | 矩形、圆角、椭圆、线、弧与路径七种图元 |
 | [canvas-transform](./canvas-transform) | 变换与裁剪 | Save/Translate/Rotate/Scale 与局部裁剪 |
-| [card](./card) | Card 卡片 | 标题/正文/底部、封面与 actions 操作区 |
+| [card](./card) | Card 卡片 | 官方分段：头 56/正文 24/actions 47、cover 出血、outlined/borderless |
 | [carousel](./carousel) | Carousel 走马灯 | 多页轮播、箭头与淡入切换 |
 | [cascader](./cascader) | Cascader 级联选择 | 多级列联动的路径选择面板 |
 | [chart-bar](./chart-bar) | BarChart 柱状图 | 分组柱状对比 |
