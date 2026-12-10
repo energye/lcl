@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "taskId": "widgets-build-retention",
+  "probeId": "rebuild-leak-free",
+  "covers": [
+    "wg/input/dispatch.go",
+    "wg/input/focus.go",
+    "wg/container.go",
+    "wg/widgets/table.go",
+    "wg/widgets/upload.go",
+    "wg/internal/gate/probes/rebuild_leak_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeRebuildLeakFree$",
+    "-count=1"
+  ],
+  "timeout": 180000000000
+}

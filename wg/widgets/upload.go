@@ -61,8 +61,6 @@ type Upload struct {
 	OnChange func(files []UploadFile)
 	Width    float32 // 列表/行宽（默认 320）
 
-	// removeTaps 保留 GestureDetector 引用（防 GC 与重建失联——先例）。
-	removeTaps []*ui.GestureDetector
 	// trigger 触发按钮持久实例（Build 内新建实例会让按压态随重建丢失
 	// ——教训⑨第四次现身，真窗 heuristic press 反馈为 0 实证）。
 	trigger *Button
@@ -255,7 +253,6 @@ func (u *Upload) buildItem(ctx *ui.BuildContext, th *theme.Data, f UploadFile, w
 	g := &ui.GestureDetector{OnTap: func(geom.Point) {
 		u.Remove(f.UID)
 	}}
-	u.removeTaps = append(u.removeTaps, g)
 	if ctx.Input != nil {
 		ctx.Input.Set(del, g.Handler())
 	}

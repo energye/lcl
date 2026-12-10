@@ -99,8 +99,7 @@ type Table struct {
 	// 复用**）：开启后 Page 从 1 起、每页 PageSize 行（默认 10）。
 	ShowPagination bool
 	// Filtered 列筛选值（列下标→选中值，空串=清除筛选）。
-	Filtered        map[int]string
-	filterDropdowns []*Dropdown
+	Filtered map[int]string
 	// OnFilter 筛选变化回调（列下标、选中值）。
 	OnFilter func(col int, value string)
 	// PageSize 每页行数（ShowPagination 时生效，默认 10）。
@@ -127,7 +126,6 @@ type Table struct {
 	offset    float32
 	sortCache []int
 	sortDirty bool
-	sorts     []*ui.GestureDetector // 跨 Build 存活
 	rowTaps   []*ui.GestureDetector
 	// 虚拟窗口与滚动条（原地滚动用）
 	rowNodes     []*scene.Node
@@ -765,7 +763,6 @@ func (t *Table) buildInner(ctx *ui.BuildContext, th *theme.Data, idx []int) (*sc
 			cell.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "table-sort", Cursor: scene.CursorPointer})
 			cc, cAsc := ci, (ci == t.SortColumn && !t.Asc)
 			g := &ui.GestureDetector{OnTap: func(geom.Point) { t.Sort(cc, cAsc) }}
-			t.sorts = append(t.sorts, g)
 			ctx.Input.Set(cell, g.Handler())
 		}
 		// 列筛选：Filters 非空时列头右缘漏斗图标，点击弹出选项菜单
@@ -801,9 +798,7 @@ func (t *Table) buildInner(ctx *ui.BuildContext, th *theme.Data, idx []int) (*sc
 			gf := &ui.GestureDetector{OnTap: func(geom.Point) {
 				fd.ShowAt(ctx, funnel)
 			}}
-			t.sorts = append(t.sorts, gf)
 			ctx.Input.Set(funnel, gf.Handler())
-			t.filterDropdowns = append(t.filterDropdowns, fd)
 			cell.Add(funnel)
 		}
 		header.Add(cell)

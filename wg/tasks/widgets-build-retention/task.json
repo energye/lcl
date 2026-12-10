@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "widgets-build-retention",
+  "title": "组件 Build 级登记泄漏通查与根修（Table 排序/筛选切片、Upload removeTaps）",
+  "component": "Table",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "真窗方法扩展复测 table/textarea/input。发现 table 示例固定间隔重建时 live heap +280KB/次：Table.sorts/filterDropdowns 为只写不读的每 Build append 切片，筛选漏斗的 GestureDetector 闭包捕获 ctx+节点，每次重建钉住整棵旧场景树。修复：删除两字段与写入（Handler() 方法值已持有 detector）；通查同类只增不减字段，修 upload.removeTaps。textarea/input 编辑为行缓存 paint-only 路径，headless 键入 120 次堆增量 15KB 无泄漏。验收：table 真窗排序连点 live heap 14.8MB 恒定；gateprobe rebuild-leak-free 扩为四场景（连点重建/TextArea 编辑/Table 排序筛选纯重建/Input 编辑）全部 dAlloc≤512KB、dObj≤1024；全量门禁 PASS"
+  ],
+  "specs": [
+    "wg/examples/table/spec.json"
+  ],
+  "probes": [
+    "rebuild-leak-free"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/widgets-build-retention/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-500020850fa4194478980851d81b9a7426d595b9.json",
+    "verifiedTree": "7ce535deaad219a9b284b06041d350444350ac16"
+  },
+  "createdAt": "2026-12-10T11:36:32.8141614+08:00",
+  "updatedAt": "2026-12-10T12:47:29.3344536+08:00",
+  "closedAt": "2026-12-10T12:47:29.3344536+08:00"
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "widgets-build-retention",
+  "treeHash": "7ce535deaad219a9b284b06041d350444350ac16",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "rebuild-leak-free",
+      "status": "PASS",
+      "durationMs": 10687,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\widgets-build-retention\\logs\\7ce535deaad219a9b284b06041d350444350ac16\\probe_rebuild-leak-free.log"
+    }
+  ]
+}

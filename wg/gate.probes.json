@@ -1318,6 +1318,8 @@
         "wg/input/dispatch.go",
         "wg/input/focus.go",
         "wg/container.go",
+        "wg/widgets/table.go",
+        "wg/widgets/upload.go",
         "wg/internal/gate/probes/rebuild_leak_test.go"
       ],
       "command": [
