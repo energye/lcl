@@ -14,6 +14,8 @@ import (
 	"github.com/energye/lcl/wg/examples/internal/launcher"
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/scene"
+	"github.com/energye/lcl/wg/text"
+	"github.com/energye/lcl/wg/theme"
 	"github.com/energye/lcl/wg/ui"
 	"github.com/energye/lcl/wg/widgets"
 )
@@ -105,6 +107,49 @@ var calSelect = func() *widgets.Calendar {
 	return c
 }()
 
+// ── 农历（官方 lunar demo 内容对齐）──────────────────────────────
+
+// lunarLabel 居中弱化小字（antd colorTextTertiary / fontSizeSM）。
+func lunarLabel(textStr string) ui.Widget {
+	return doc.Node(func(ctx *ui.BuildContext) *scene.Node {
+		th := ctx.ThemeOr()
+		row := scene.Flex(scene.Horizontal, 0).SetMainAlign(scene.MainCenter)
+		row.SetFillWidth(true)
+		l := text.LayoutText(textStr, ui.FontOf(th, th.Font.SizeSM), text.Options{})
+		row.Add(scene.Text(scene.TextSpec{Src: textStr, Layout: l, Color: th.Color.TextFaint}))
+		return row
+	})
+}
+
+var calLunar = func() *widgets.Calendar {
+	c := widgets.NewCalendar()
+	c.Now = fixedNow
+	// 官方优先级：法定节假日当日名 > 节气 > 农历日名。
+	c.DateCellRender = func(date time.Time) ui.Widget {
+		if txt, ok := lunarCellText(date); ok {
+			return lunarLabel(txt)
+		}
+		return nil
+	}
+	// 月格：公历月首日的农历月名（官方月格语义）。
+	c.MonthCellRender = func(date time.Time) ui.Widget {
+		if txt, ok := lunarMonthCellText(date); ok {
+			return lunarLabel(txt)
+		}
+		return nil
+	}
+	// 周末红字（官方 lunar demo：周六/周日数字 colorError；非当月按官方
+	// gray 样式 40% 淡化，选中态主色优先——淡化由组件统一处理）。
+	c.DateValueColor = func(date time.Time, th *theme.Data) (geom.Color, bool) {
+		switch date.Weekday() {
+		case time.Saturday, time.Sunday:
+			return th.Color.Danger, true
+		}
+		return geom.Color{}, false
+	}
+	return c
+}()
+
 // ── 有效范围（validRange 能力演示）─────────────────────────────────
 
 var calRange = func() *widgets.Calendar {
@@ -161,6 +206,7 @@ func calendarMeta() doc.Meta {
 			"三回调分流（antd 语义）：OnSelect(date, source) 每次点选 / OnChange 日期变化 / OnPanelChange 面板月·年变化与模式切换",
 			"DateCellRender：日期数字下方内容（Badge 事件列表）；MonthCellRender：年面板月格内容（Backlog 数字）",
 			"ValidRange：范围外禁用（not-allowed）；年/月 Select 选项与年选择按范围钳制（dayjs clamp 语义）",
+			"农历：日期格 法定节假日当日名 > 节气 > 农历日名（官方 lunar demo 语义）；周末红字（非当月 40% 淡化）；月格农历月名；状态行干支+生肖（数据 1900–2100，节假日名 2016–2035）",
 		},
 		Demos: []doc.Demo{
 			{Title: "基础日历", Note: "官方 basic：默认月历；点击日期选中；月/年切换在页头模式组；回调结果实时显示。", Build: func(ctx *ui.BuildContext) ui.Widget {
@@ -186,6 +232,20 @@ func calendarMeta() doc.Meta {
 					return col
 				})
 			}},
+			{Title: "农历", Note: "官方 lunar demo 内容对齐：日期格显示 法定节假日当日名 > 节气 > 农历日名；月格显示农历月名；状态行标注农历年（干支+生肖）。迷你卡/周末红字/整格替换样式不支持（见对齐卡）。", Build: func(ctx *ui.BuildContext) ui.Widget {
+				return doc.Node(func(ctx *ui.BuildContext) *scene.Node {
+					w := doc.StageWidth(ctx)
+					calLunar.Width = w
+					col := scene.Flex(scene.Vertical, 12)
+					col.SetWidth(w)
+					calNode := scopeLabels(calLunar.Build(ctx), "lunar-")
+					status := (&widgets.Label{Text: "农历：" + lunarYearLabel(calLunar.Value)}).Build(ctx)
+					status.SetHit(scene.HitSpec{Label: "calendar-lunar-status"})
+					col.Add(status)
+					col.Add(calNode)
+					return col
+				})
+			}},
 			{Title: "有效范围", Note: "ValidRange=[2026-11-05, 2026-11-25]：范围外禁用（not-allowed），年/月选项钳制。", Build: func(ctx *ui.BuildContext) ui.Widget {
 				return demoStack("calendar-range-log", "有效范围：2026-11-05 ~ 2026-11-25", "range-", calRange)
 			}},
@@ -197,6 +257,7 @@ func calendarMeta() doc.Meta {
 			{Name: "ValidRange", Type: "[2]time.Time", Desc: "有效范围（范围外禁用、选择钳制）"},
 			{Name: "DateCellRender", Type: "func(date time.Time) ui.Widget", Desc: "日期格内容（数字下方，antd cellRender）"},
 			{Name: "MonthCellRender", Type: "func(date time.Time) ui.Widget", Desc: "年面板月格内容（antd cellRender type=month）"},
+			{Name: "DateValueColor", Type: "func(date time.Time, th *theme.Data) (geom.Color, bool)", Desc: "日期数字颜色钩子（周末红字等；选中态主色优先，非当月 40% 淡化）"},
 			{Name: "OnSelect", Type: "func(date time.Time, source string)", Desc: "每次点选（source: date/month/year）"},
 			{Name: "OnChange", Type: "func(date time.Time)", Desc: "选中日期变化"},
 			{Name: "OnPanelChange", Type: "func(date time.Time, mode string)", Desc: "面板月/年变化或模式切换"},

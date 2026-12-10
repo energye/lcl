@@ -260,6 +260,59 @@
       ]
     },
     {
+      "name": "农历",
+      "cases": [
+        {
+          "name": "状态行：农历年干支生肖 + 月日（官方年份标签语义）",
+          "target": { "label": "calendar-lunar-status" },
+          "then": [
+            { "kind": "text", "target": { "label": "calendar-lunar-status" }, "text": "二〇二六年（丙午马年） 十月十三" }
+          ]
+        },
+        {
+          "name": "日期格农历日名（21 日 = 十三）",
+          "target": { "label": "lunar-calendar-cell", "text": "21" },
+          "then": [
+            { "kind": "text", "target": { "label": "lunar-calendar-cell", "text": "21" }, "text": "十三" }
+          ]
+        },
+        {
+          "name": "节气：11-07 立冬 / 11-22 小雪（官方优先级 节气>农历日）",
+          "target": { "label": "lunar-calendar-cell", "text": "07" },
+          "then": [
+            { "kind": "text", "target": { "label": "lunar-calendar-cell", "text": "07" }, "text": "立冬" },
+            { "kind": "text", "target": { "label": "lunar-calendar-cell", "text": "22" }, "text": "小雪" }
+          ]
+        },
+        {
+          "name": "法定节假日当日名：10-01 国庆节（节假日>节气>农历日）",
+          "target": { "label": "lunar-select", "text": "11月" },
+          "when": [
+            { "click": { "target": { "label": "lunar-select", "text": "11月" } } },
+            { "wait": 350 },
+            { "click": { "target": { "label": "select-option", "text": "10月" } } },
+            { "wait": 450 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "lunar-calendar-cell", "text": "01" }, "text": "国庆节" }
+          ]
+        },
+        {
+          "name": "年面板月格农历月名（9月=七月 / 2月=腊月）",
+          "target": { "label": "lunar-radio-button", "text": "年" },
+          "when": [
+            { "click": { "target": { "label": "lunar-radio-button", "text": "年" } } },
+            { "wait": 450 }
+          ],
+          "then": [
+            { "kind": "exists", "count": 12, "target": { "label": "lunar-calendar-month-cell" } },
+            { "kind": "text", "target": { "label": "lunar-calendar-month-cell", "text": "9月" }, "text": "（七月）" },
+            { "kind": "text", "target": { "label": "lunar-calendar-month-cell", "text": "2月" }, "text": "（腊月）" }
+          ]
+        }
+      ]
+    },
+    {
       "name": "有效范围",
       "cases": [
         {
@@ -382,7 +435,7 @@
     }
   ],
   "structure": {
-    "apiRows": 11,
-    "sections": ["基础日历", "事件日历", "受控值", "有效范围"]
+    "apiRows": 12,
+    "sections": ["基础日历", "事件日历", "受控值", "农历", "有效范围"]
   }
 }

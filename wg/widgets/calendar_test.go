@@ -486,3 +486,58 @@ func TestCalendarGeometry(t *testing.T) {
 		t.Fatalf("最右列 date 盒右缘 %.1f，应 日历右缘-4=%.1f", last.Children()[0].BoundsInRoot().Max.X, calRight-4)
 	}
 }
+
+// DateValueColor 钩子：周末红字、非当月 40% 淡化（官方 gray 样式）、
+// 选中态主色优先；未命中钩子的格保持默认色。
+func TestCalendarDateValueColor(t *testing.T) {
+	red := geom.RGBA(255, 77, 79)
+	mk := func() *Calendar {
+		c := NewCalendar()
+		c.DateValueColor = func(d time.Time, th *theme.Data) (geom.Color, bool) {
+			if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
+				return red, true
+			}
+			return geom.Color{}, false
+		}
+		return c
+	}
+	findNum := func(root *scene.Node, label, text string) geom.Color {
+		cell := findCell(root, label, text)
+		if cell == nil {
+			t.Fatalf("缺少 %s[%s] 格", label, text)
+		}
+		var out geom.Color
+		cell.Walk(func(n *scene.Node) bool {
+			if sp := n.Text(); sp != nil && sp.Src == text {
+				out = sp.Color
+				return false
+			}
+			return true
+		})
+		return out
+	}
+	r := newCalRig(t, mk())
+	// 2026-11-07 周六 → 红。
+	if got := findNum(r.root, "calendar-cell", "07"); got != red {
+		t.Fatalf("周末 07 数字色 = %v，应红 %v", got, red)
+	}
+	// 2026-11-15 周日（在当月）→ 红；2026-11-16 周一 → 默认色。
+	if got := findNum(r.root, "calendar-cell", "15"); got != red {
+		t.Fatalf("周日 15 数字色 = %v，应红", got)
+	}
+	if got := findNum(r.root, "calendar-cell", "16"); got != theme.Default().Color.Text {
+		t.Fatalf("周一 16 数字色 = %v，应默认 Text", got)
+	}
+	// 相邻月周六 2026-12-05 → 40% 淡化。
+	faded := calBlendOver(red, theme.Default().Color.Surface, 0.4)
+	if got := findNum(r.root, "calendar-cell-out", "05"); got != faded {
+		t.Fatalf("相邻月周六 05 数字色 = %v，应淡化 %v", got, faded)
+	}
+	// 选中周末 → 主色优先。
+	c2 := mk()
+	c2.Value = calDate(2026, 11, 7)
+	r2 := newCalRig(t, c2)
+	if got := findNum(r2.root, "calendar-cell", "07"); got != theme.Default().Color.Primary {
+		t.Fatalf("选中周末 07 数字色 = %v，应主色", got)
+	}
+}

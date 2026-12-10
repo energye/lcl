@@ -484,7 +484,17 @@ func (r *specRunner) stablePoint(t SpecTarget, frac []float32) (geom.Point, bool
 // 视口 1069）。这里以实际注入点为口径继续滚动到可点击区。
 func (r *specRunner) clickPointIntoView(t SpecTarget, frac []float32) (geom.Point, bool) {
 	vh := r.c.Scene().Size().H
-	injectable := func(p geom.Point) bool { return p.Y >= 8 && p.Y <= vh-8 }
+	// 可注入 = 窗口边距内 且 命中测试有节点。doc 页"部分可见底行"的中心
+	// 点可能在滚动视口裁剪之外（页底 padding 32），此时 HitTest 为空、
+	// 点击静默落到空处（Calendar 农历卡加页后底部相邻月格 01 实测）；
+	// 语义命中判定会让它继续滚动直到点真正落在内容上。不能用固定底
+	// 边距（vh−40）：app/drawer 等全屏布局的底部按钮合法可点。
+	injectable := func(p geom.Point) bool {
+		if p.Y < 8 || p.Y > vh-8 {
+			return false
+		}
+		return !input.HitTest(r.c.Scene(), p).Empty()
+	}
 	p, ok := r.stablePoint(t, frac)
 	if !ok {
 		return geom.Point{}, false

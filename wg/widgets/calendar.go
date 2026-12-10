@@ -44,6 +44,11 @@ type Calendar struct {
 	DateCellRender func(date time.Time) ui.Widget
 	// MonthCellRender 年面板月格内容（antd cellRender type=month）。
 	MonthCellRender func(date time.Time) ui.Widget
+	// DateValueColor 自定义日期数字颜色（返回 false=默认色）。antd 官方
+	// lunar demo 以 fullCellRender 换字体色实现"周末红字"等形态；wg 以
+	// 颜色钩子等价支持。选中态仍取主色；非当月格按官方 gray 样式降
+	// 40% 不透明度（与 Surface 混合）；月面板不受此钩子影响。
+	DateValueColor func(date time.Time, th *theme.Data) (geom.Color, bool)
 	// OnSelect 每次点选回调；source ∈ "date" / "month" / "year"
 	//（antd SelectInfo.source； customize 仅 headerRender 支持）。
 	OnSelect func(date time.Time, source string)
@@ -443,10 +448,20 @@ func (c *Calendar) buildDateCell(ctx *ui.BuildContext, th *theme.Data, date time
 	valueRow.SetHeight(24)
 	num := fmt.Sprintf("%02d", date.Day())
 	fg := th.Color.Text
-	switch {
-	case outRange || !inMonth:
+	hooked := false
+	if c.DateValueColor != nil {
+		if col, ok := c.DateValueColor(date, th); ok {
+			fg, hooked = col, true
+			if !inMonth {
+				// 官方 gray 样式：opacity .4（叠加在格底上）。
+				fg = calBlendOver(col, th.Color.Surface, 0.4)
+			}
+		}
+	}
+	if !hooked && (outRange || !inMonth) {
 		fg = th.Color.TextPlaceholder // antd colorTextDisabled rgba(0,0,0,.25)
-	case selected:
+	}
+	if selected {
 		fg = th.Color.Primary
 	}
 	l := text.LayoutText(num, ui.FontOf(th, th.Font.SizeBase), text.Options{LineHeight: 24.0 / th.Font.SizeBase})
@@ -494,6 +509,15 @@ func (c *Calendar) buildDateCell(ctx *ui.BuildContext, th *theme.Data, date time
 		})
 	}
 	return cell
+}
+
+// calBlendOver 把 fg 以 alpha 不透明度叠到 bg 上（官方 gray 样式
+// opacity .4 的实色等价；主题同源，仅作用于副语言色）。
+func calBlendOver(fg, bg geom.Color, alpha float32) geom.Color {
+	mix := func(a, b uint8) uint8 {
+		return uint8(float32(a)*alpha + float32(b)*(1-alpha) + 0.5)
+	}
+	return geom.RGBA(mix(fg.R, bg.R), mix(fg.G, bg.G), mix(fg.B, bg.B))
 }
 
 // buildMonthPanel 年面板：3 列 × 4 行月格（格几何同日期格）。

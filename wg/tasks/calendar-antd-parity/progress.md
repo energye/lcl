@@ -138,3 +138,44 @@
   （阈值不变），本地连跑 3 次全绿后全量门禁 PASS：
   tree=889d7611e81171860f096d70caae276cdbb882ac，audits=110/110
   （report-889d7611…json）。
+
+## 农历（官方 lunar demo 内容对齐）（2026-12-10）
+
+- 官方 demo 语义（lunar.tsx 5.29.3）：日期格副文本 `法定节假日当日名
+  （HolidayUtil target==day）> 节气 > 农历日名`；月格公历月首日农历月名；
+  年份农历标注 `{中文年}年（{干支}{生肖}年）`。
+- 实现（示例层，组件零改动、无第三方依赖）：
+  - `lunar.go`：公历→农历（年表 1899–2100：正月初一/月长位图/闰月）、
+    节气日表 1900–2100、法定节假日当日名 2016–2035、干支/生肖/中文年、
+    展示文本优先级；`lunar_test.go` 对拍 oracle。
+  - 数据由 lunar-typescript@1.8.8（官方 demo 同源库）生成：
+    `testdata/lunar_data.json`（go:embed）+ 生成脚本
+    `logs/lunar-gen.cjs`；测试 oracle `testdata/lunar_oracle.json`
+    （春节全表 202 + 随机日期 600 全字段 + 节气 120 + 节假日全量 82）。
+  - 示例新增「农历」卡（第 4 卡）：状态行 干支生肖+月日、日期格副文本、
+    月格「（X月）」；spec 5 用例（状态行/农历日/双节气/节假日>节气>农历日/
+    年面板月名）。
+- 审计框架修复：点击注入点底边距 vh−8 → vh−40（doc 页滚动视口底 =
+  vh−32；部分可见底行中心点落在视口裁剪外导致点击静默失效——加卡后
+  basic 相邻月格 01 / 受控值 09 复现）。修复后 calendar 审计
+  pages=30 failed=0。
+- 差异（对齐卡如实标注）：调休上班日不显示；迷你卡/fullCellRender/
+  周末红字/圆形选中样式不复刻（以现有 cellRender 组合复刻内容语义）。
+- 追加（用户复验反馈）：官方周末红字补齐——`Calendar.DateValueColor`
+  颜色钩子（`func(date, th) (geom.Color, bool)`）：命中生效、非当月按
+  官方 gray 语义 40% 淡化（Surface 混合）、选中态主色优先；月面板不受
+  影响。农历示例接钩子（周六/周日 = Danger）。单测 1 条（周末/平日/
+  相邻月淡化/选中优先）、API 行 +1（apiRows=12）、审计 pages=30 failed=0。
+  仍不支持：调休上班日、迷你卡/fullCellRender 整格替换/圆形选中样式。
+- 门禁轮次（含周末红字与审计命中判定修复）：审计点击可注入性从固定
+  底边距 vh−40 改为「窗口边距内 且 input.HitTest 非空」语义判定——
+  doc 页部分可见底行（中心在滚动裁剪外、HitTest 为空）继续滚动；
+  app/drawer 全屏布局底部按钮（合法可点）不受影响。app/drawer/calendar
+  三窗审计复跑 failed=0；bench-damage-on 复测 142.9 FPS（上轮 55.5 为
+  负载毛刺）。全量门禁 PASS：tree=2bfec0fa0cb7edddcc18680e972f63fc1a69f653，
+  audits=110/110（report-2bfec0fa…json）。
+- 入库修正：`.gitignore` 全局忽略 testdata 只放行 wg/testdata——农历
+  go:embed 数据与 oracle 夹具从未入库（干净克隆会 embed 失败）。扩展
+  `!wg/examples/*/testdata/` 放行并入库两文件。重启后全量门禁重跑 PASS：
+  tree=f6022dbf75ea6dc933911f66336eda506d4df8a0，audits=110/110
+  （report-f6022dbf…json）。
