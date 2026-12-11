@@ -466,3 +466,23 @@ func TestRetargetAnchors(t *testing.T) {
 		t.Fatalf("nil 不应改锚")
 	}
 }
+
+func TestSetSizeRelayouts(t *testing.T) {
+	h := newHost()
+	id := h.Show(Entry{
+		Band: theme.BandPopup, Anchor: RectAnchor(geom.RectXYWH(10, 10, 40, 20)),
+		Placement: PlacementBottomStart, Size: geom.Sz(100, 60),
+		Build: func() *scene.Node { return mkNode(100, 60) },
+	})
+	if !h.SetSize(id, geom.Sz(160, 90)) {
+		t.Fatal("SetSize 未命中句柄")
+	}
+	placed := h.Entries()[0].PlacedRect()
+	want := geom.RectXYWH(10, 30, 160, 90)
+	if !near(placed, want) {
+		t.Fatalf("SetSize 后定位 %v 期望 %v", placed, want)
+	}
+	if h.SetSize(Handle(9999), geom.Sz(1, 1)) {
+		t.Fatal("未知句柄应返回 false")
+	}
+}

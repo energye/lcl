@@ -321,6 +321,20 @@ func (h *Host) SetOffset(id Handle, offset geom.Point) bool {
 	return true
 }
 
+// SetSize 更新某浮层的期望尺寸并重新定位（内容自适应尺寸变化用：
+// Cascader 展开列/搜索宽度随内容变化，不 close+reopen 也能改宽高）。
+// 返回是否找到该句柄。
+func (h *Host) SetSize(id Handle, size geom.Size) bool {
+	e, ok := h.entries[id]
+	if !ok {
+		return false
+	}
+	e.Size = size
+	h.relayout()
+	h.changed()
+	return true
+}
+
 // CloseAll 关闭某层带的全部浮层（band 为零值表示全部）。
 func (h *Host) CloseAll(band theme.Band) int {
 	n := 0

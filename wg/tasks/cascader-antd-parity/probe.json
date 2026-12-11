@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "taskId": "cascader-antd-parity",
+  "probeId": "cascader-antd-parity",
+  "covers": [
+    "wg/widgets/cascader.go",
+    "wg/widgets/cascader_test.go",
+    "wg/widgets/cascader_visual_test.go",
+    "wg/widgets/input.go",
+    "wg/examples/cascader/main.go",
+    "wg/examples/cascader/spec.json",
+    "wg/overlay/host.go",
+    "wg/overlay/host_test.go",
+    "wg/render/recorder.go",
+    "wg/render/recorder_test.go",
+    "wg/internal/gate/probes/cascader_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeCascaderParity$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

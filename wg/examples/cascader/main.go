@@ -12,92 +12,124 @@ import (
 // 实例必须包级持有：Build 闭包内新建实例会在每次根重建时状态归零
 // （教训⑨变体，TimePicker 轮实证）。
 var (
-	cdBase   = widgets.NewCascader()
-	cdInit   = widgets.NewCascader()
-	cdSearch = widgets.NewCascader()
-	cdMulti  = widgets.NewCascader()
-	cdLog    = ""
-	cdMLog   = ""
+	cdBase    = widgets.NewCascader()
+	cdDefault = widgets.NewCascader()
+	cdSearch  = widgets.NewCascader()
+	cdMulti   = widgets.NewCascader()
+	cdMSearch = widgets.NewCascader()
+	cdFold    = widgets.NewCascader()
+	cdLog     = ""
+	cdMLog    = ""
 )
 
 func init() {
+	// 官方 demo 数据（antd components/cascader/demo/basic.tsx；
+	// Xia Sha 的 disabled 属性本组件暂不支持，省略该项）。
 	opts := []*widgets.CascaderOption{
-		{Value: "zhejiang", Label: "浙江", Children: []*widgets.CascaderOption{
-			{Value: "hangzhou", Label: "杭州", Children: []*widgets.CascaderOption{
-				{Value: "xihu", Label: "西湖区"},
-				{Value: "shangcheng", Label: "上城区"},
-			}},
-			{Value: "ningbo", Label: "宁波", Children: []*widgets.CascaderOption{
-				{Value: "haishu", Label: "海曙区"},
+		{Value: "zhejiang", Label: "Zhejiang", Children: []*widgets.CascaderOption{
+			{Value: "hangzhou", Label: "Hangzhou", Children: []*widgets.CascaderOption{
+				{Value: "xihu", Label: "West Lake"},
 			}},
 		}},
-		{Value: "jiangsu", Label: "江苏", Children: []*widgets.CascaderOption{
-			{Value: "nanjing", Label: "南京", Children: []*widgets.CascaderOption{
-				{Value: "xuanwu", Label: "玄武区"},
-			}},
-			{Value: "suzhou", Label: "苏州", Children: []*widgets.CascaderOption{
-				{Value: "gusu", Label: "姑苏区"},
+		{Value: "jiangsu", Label: "Jiangsu", Children: []*widgets.CascaderOption{
+			{Value: "nanjing", Label: "Nanjing", Children: []*widgets.CascaderOption{
+				{Value: "zhonghuamen", Label: "Zhong Hua Men"},
 			}},
 		}},
 	}
 	cdBase.Options = opts
-	cdInit.Options = opts
-	cdInit.Value = []string{"zhejiang", "hangzhou", "xihu"}
+	cdBase.Placeholder = "Please select"
+	cdDefault.Options = opts
+	cdDefault.Placeholder = "Please select"
+	cdDefault.Value = []string{"zhejiang", "hangzhou", "xihu"}
 	cdSearch.Options = opts
-	// 多选卡（antd multiple）：初值 2 条完整路径；点行 toggle 不关面板。
-	cdMulti.Options = opts
-	cdMulti.Multiple = true
-	cdMulti.Values = [][]string{
-		{"zhejiang", "hangzhou", "xihu"},
-		{"jiangsu", "nanjing", "xuanwu"},
+	cdSearch.Placeholder = "Please select"
+	cdSearch.ShowSearch = true
+	cdSearch.OnSearch = func(s string) {
+		cdLog = "search:" + s
 	}
-	cdMulti.OnValuesChange = func(paths [][]string) {
-		cdMLog = "values:" + cascaderCount(paths)
-	}
-}
 
-// cascaderCount 多选集合计数（demo 回显用）。
-func cascaderCount(paths [][]string) string {
-	return fmt.Sprintf("%d 条", len(paths))
+	// 官方多选 demo 数据（Light 20 项 / Bamboo 三层；disableCheckbox 暂不支持）。
+	multiOpts := []*widgets.CascaderOption{
+		{Value: "light", Label: "Light", Children: func() []*widgets.CascaderOption {
+			out := make([]*widgets.CascaderOption, 0, 20)
+			for i := 0; i < 20; i++ {
+				out = append(out, &widgets.CascaderOption{
+					Value: fmt.Sprintf("n%d", i),
+					Label: fmt.Sprintf("Number %d", i),
+				})
+			}
+			return out
+		}()},
+		{Value: "bamboo", Label: "Bamboo", Children: []*widgets.CascaderOption{
+			{Value: "little", Label: "Little", Children: []*widgets.CascaderOption{
+				{Value: "fish", Label: "Toy Fish"},
+				{Value: "cards", Label: "Toy Cards"},
+				{Value: "bird", Label: "Toy Bird"},
+			}},
+		}},
+	}
+	cdMulti.Options = multiOpts
+	cdMulti.Placeholder = "Please select"
+	cdMulti.Multiple = true
+	cdMulti.OnValuesChange = func(paths [][]string) {
+		cdMLog = fmt.Sprintf("values:%d", len(paths))
+	}
+	// 多选+搜索组合（antd rc-select multiple+showSearch：tag 流+行内输入）。
+	cdMSearch.Options = multiOpts
+	cdMSearch.Placeholder = "Please select"
+	cdMSearch.Multiple = true
+	cdMSearch.ShowSearch = true
+	// 折叠演示（官方 maxTagCount="responsive"）：初值 3 条路径，单行放不下的
+	// 折叠为 "+ N ..."。
+	cdFold.Options = multiOpts
+	cdFold.Placeholder = "Please select"
+	cdFold.Multiple = true
+	cdFold.MaxTagCountResponsive = true
 }
 
 func main() {
 	launcher.Main(doc.Meta{
 		ID: "cascader", Title: "Cascader 级联选择", Group: doc.GroupControl,
 		What: []string{
-			"触发框（Input 形态+down 图标+路径文本 \" / \" 分隔）→ 点击弹级联面板（多列并排，列 180px/item 28px/视口 240px）",
-			"点含子级的选项展开下一列（同帧重开面板——宽度随列数走）；叶子选择关面板（默认只能选叶子）",
-			"路径上选项文字主色（antd 级联文字色高亮）；hover 浅底；Scroll 列视口组合复用",
-			"**showSearch** 搜索：触发框变输入框，输入按路径 label 过滤，搜索态扁平列表（显示完整路径，点选即选中整链）",
+			"触发框 184×32（Select 同源：内距 11、占位 .25、箭头 12 右 11；悬停边框主色 hover、展开主色边框+2px 主色环）",
+			"面板内容自适应多列：列 min 111/高 180/内距 4、非末列 1px 分隔；条目 32 高 hover 浅底、活动路径 #E6F4FF+加粗（不是主色文字）",
+			"单选打开时活动路径=当前值路径；点父级展开列、点叶子选中关面板；清除钮 hover 显示",
+			"**多选**：行点父级只展开、叶子/复选框 toggle；父子勾选传导（半选态）、回填 SHOW_PARENT；tag × 删整枝",
+			"**showSearch** 搜索：默认路径 label 子串过滤（limit 50），结果行完整路径、命中段红字高亮",
+			"**多选+搜索**：tag 流+行内输入；搜索结果带复选框（框选只勾选、行选设活动路径）；勾选/值序按官方 conductCheck（先后顺序）",
+			"**多选折叠**：MaxTagCountResponsive（官方 maxTagCount=responsive）按宽度单行折叠 + N ...；MaxTagCount 数值为固定上限",
 		},
 		Demos: []doc.Demo{
-			{Title: "基础", Note: "逐级点选：浙江 → 杭州 → 西湖区；触发框显示完整路径", Build: func(ctx *ui.BuildContext) ui.Widget {
+			{Title: "基本", Note: "逐级点选：Zhejiang → Hangzhou → West Lake；触发框显示完整路径", Build: func(ctx *ui.BuildContext) ui.Widget {
 				return cdBase
 			}},
-			{Title: "带初值", Note: "Value=zhejiang/hangzhou/xihu：触发框显示路径文本", Build: func(ctx *ui.BuildContext) ui.Widget {
-				return cdInit
+			{Title: "默认值", Note: "Value=zhejiang/hangzhou/xihu：打开面板自动展开到值路径", Build: func(ctx *ui.BuildContext) ui.Widget {
+				return cdDefault
 			}},
-			{Title: "搜索", Note: "showSearch：输入按路径过滤，搜索态扁平列表显示完整路径", Build: func(ctx *ui.BuildContext) ui.Widget {
-				cdSearch.ShowSearch = true
-				cdSearch.OnSearch = func(s string) {
-					cdLog = "search:" + s
-				}
+			{Title: "搜索", Note: "showSearch：输入按路径过滤（只列叶子），命中红字高亮", Build: func(ctx *ui.BuildContext) ui.Widget {
 				return cdSearch
 			}},
-			{Title: "多选", Note: "Multiple：初值 2 条完整路径 tag 形态（× 可删）；面板项尾 Checkbox 显示勾选态，点行 toggle 不关面板", Build: func(ctx *ui.BuildContext) ui.Widget {
+			{Title: "多选", Note: "Multiple：行点父级展开、叶子勾选；父子传导与半选；tag 显示末级 label（× 删整枝）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				return cdMulti
+			}},
+			{Title: "多选搜索", Note: "Multiple+ShowSearch 组合：tag 流+行内输入；搜索结果带复选框，行点设活动路径、框点只勾选", Build: func(ctx *ui.BuildContext) ui.Widget {
+				return cdMSearch
+			}},
+			{Title: "多选折叠", Note: "MaxTagCountResponsive（官方 maxTagCount=\"responsive\"）：勾选多个子项后按宽度单行折叠为 \"+ N ...\"；MaxTagCount 数值为固定上限", Build: func(ctx *ui.BuildContext) ui.Widget {
+				return cdFold
 			}},
 		},
 		API: []doc.APIRow{
 			{Name: "NewCascader", Type: "func() *Cascader", Desc: "构造（默认占位\"请选择\"）"},
 			{Name: "Options", Type: "[]*CascaderOption", Desc: "级联数据（Value/Label/Children）"},
 			{Name: "Value", Type: "[]string", Desc: "选中路径（叶子链的 Value 链）"},
-			{Name: "OnChange", Type: "func(path []string)", Desc: "叶子选择回调"},
-			{Name: "Multiple / Values", Type: "bool / [][]string", Desc: "多选开关 / 值集合（每项完整路径链——antd value 形态）"},
-			{Name: "MaxTagCount", Type: "int", Default: "0", Desc: "触发框最多显示 tag 数，超出折叠 +N"},
-			{Name: "OnValuesChange", Type: "func(paths [][]string)", Desc: "多选值变化回调（点选/tag × 均触发）"},
+			{Name: "OnChange", Type: "func(path []string)", Desc: "选择完成回调（清除时回调空切片）"},
+			{Name: "Multiple / Values", Type: "bool / [][]string", Desc: "多选开关 / 值集合（父路径代表全子孙；SHOW_PARENT 回填）"},
+			{Name: "MaxTagCount / MaxTagCountResponsive", Type: "int / bool", Default: "0 / false", Desc: "tag 上限或按宽度折叠（antd maxTagCount 数值/responsive），超出折叠 \"+ N ...\""},
+			{Name: "OnValuesChange", Type: "func(paths [][]string)", Desc: "多选值变化回调（勾选/取消/tag × 均触发）"},
 			{Name: "Placeholder", Type: "string", Default: "请选择", Desc: "占位文本"},
-			{Name: "Width", Type: "float32", Default: "220", Desc: "触发框宽度"},
+			{Name: "Width", Type: "float32", Default: "184", Desc: "触发框宽度（antd controlWidth）"},
 			{Name: "ShowSearch", Type: "bool", Default: "false", Desc: "搜索框（触发框变输入框，按路径过滤）"},
 			{Name: "Filter / OnSearch", Type: "func(inputValue, path) bool / func(search)", Desc: "自定义过滤 / 搜索回调"},
 			{Name: "Show / Close / IsOpen", Type: "func(...)", Desc: "程序化开关面板 / 状态查询"},

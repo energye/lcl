@@ -29,6 +29,13 @@ type Recorder struct {
 	clip      geom.Rect
 	clipValid bool
 
+	// listBase 是当前指令表开头**合成 Save 层**的层数（Restart 分叉时
+	// 为重建激活裁剪栈而补写）。分叉表在冻结前按它补齐 Restore，保证
+	// 每条 picture 指令表可以被光栅后端独立回放：后端 Save/Restore 栈
+	// 按表复位，表内跨表配对的 Restore 只有靠合成的父级状态才落得回去。
+	// 0 = 该表是全新流的首表（录制状态天然平衡，无需合成）。
+	listBase int
+
 	// scratch 复用一条路径，避免 FillOval/DrawArc 每次分配。
 	scratch *Path
 	// tolerance 是扁平化容差（DIP）。
@@ -59,6 +66,7 @@ func (r *Recorder) Finish() *DisplayList {
 	r.stack = r.stack[:0]
 	r.matrix = geom.Identity
 	r.clip, r.clipValid = geom.ZeroRect, false
+	r.listBase = 0
 	return r.dl.Freeze()
 }
 
@@ -68,6 +76,7 @@ func (r *Recorder) Reset() {
 	r.stack = r.stack[:0]
 	r.matrix = geom.Identity
 	r.clip, r.clipValid = geom.ZeroRect, false
+	r.listBase = 0
 }
 
 // NewRecorderAt 创建录制器并把初始状态设为 (m, clip)，**不产生任何指令**。
@@ -104,9 +113,27 @@ func (r *Recorder) Fork(dl *DisplayList) *Recorder {
 // 走的就是这条路径，所以需要"交出内容但保留状态"这一原子操作。
 //
 // 当前指令表为空时返回 (nil, false)，调用方据此跳过空 picture 层。
+//
+// 每次分叉都会把**新表**做成"自平衡"：表头补写合成 Save + 设备裁剪重建
+// 当前激活的裁剪栈（祖先 Save 状态逐级 + 当前裁剪），表尾在下一次分叉/
+// 结束时按同一层数补写 Restore。原因是 picture 指令表在光栅期是**独立
+// 回放**的：后端 Save/Restore 栈按表复位，若分叉点位于 Save 作用域内而
+// 表内后续 Restore 对应的 Save 在上一张表里，Restore 会配不上对——旧
+// 裁剪一直生效，把兄弟内容（如滚动条）裁掉。合成父级状态后，表内每个
+// 真实 Restore 都能落回正确的父级裁剪。
 func (r *Recorder) Restart() (*DisplayList, bool) {
 	if r.dl.Len() == 0 {
 		return nil, false
+	}
+	// 收口当前表：还原表头合成层（数量 = 当前 Save 深度 + 当前裁剪层）；
+	// 首表（listBase=0）也要把分叉时仍打开的 Save 补齐，让**每张表都以
+	// 平衡的 Save/Restore 栈收尾**——播放器按表复位，表自含是唯一不变量。
+	closers := len(r.stack)
+	if r.listBase > 0 {
+		closers++
+	}
+	for i := 0; i < closers; i++ {
+		r.dl.append(Command{Op: OpRestore, Matrix: r.matrix, Path: -1, Paint: -1, Text: -1, Image: -1})
 	}
 	m, clip, hasClip := r.matrix, r.clip, r.clipValid
 	stack := r.stack[:len(r.stack):len(r.stack)]
@@ -114,6 +141,20 @@ func (r *Recorder) Restart() (*DisplayList, bool) {
 	r.dl = NewDisplayList(cap(frozen.cmds))
 	r.matrix, r.clip, r.clipValid = m, clip, hasClip
 	r.stack = stack
+	// 新表表头：逐级重建祖先裁剪状态，再叠当前裁剪。
+	// Save 在重放期只压栈（不动裁剪），随后 ClipRectDevice 与父级求交；
+	// 由于每级状态本身已是"与父级求交后的结果"，重放出的 cur 与录制期一致。
+	r.listBase = len(r.stack) + 1
+	for _, st := range r.stack {
+		r.dl.append(Command{Op: OpSave, Matrix: r.matrix, Path: -1, Paint: -1, Text: -1, Image: -1})
+		if st.clipValid {
+			r.dl.append(Command{Op: OpClipRect, Rect: st.clip, Matrix: geom.Identity, Path: -1, Paint: -1, Text: -1, Image: -1})
+		}
+	}
+	r.dl.append(Command{Op: OpSave, Matrix: r.matrix, Path: -1, Paint: -1, Text: -1, Image: -1})
+	if r.clipValid {
+		r.dl.append(Command{Op: OpClipRect, Rect: r.clip, Matrix: geom.Identity, Path: -1, Paint: -1, Text: -1, Image: -1})
+	}
 	return frozen, true
 }
 

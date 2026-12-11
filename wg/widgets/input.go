@@ -198,6 +198,25 @@ func (w *Input) FocusNode() *input.FocusNode {
 	return w.focus
 }
 
+// focusFor 由组合控件（Cascader 多选+搜索触发框）在点击触发区时调用：
+// 把焦点与文本输入会话绑到本输入框（与输入框自身 Pointer 路径同款，
+// 含 IMETextInputClient 连接；否则点一次不能输入）。
+func (w *Input) focusFor(ctx *ui.BuildContext) {
+	if w.Disabled || w.ReadOnly {
+		return
+	}
+	e := w.ensureEditor()
+	if ctx == nil {
+		return
+	}
+	if ctx.Focus != nil && w.focus != nil {
+		ctx.Focus.Focus(w.focus)
+	}
+	if ctx.TextInput != nil {
+		ctx.TextInput.Focus(input.TextInputClientOf(e), w.inputType())
+	}
+}
+
 // CaretNode 返回当前插入符节点（诊断/测试用；未聚焦时为 nil）。
 func (w *Input) CaretNode() *scene.Node { return w.caretNode }
 

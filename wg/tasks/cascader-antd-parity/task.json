@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "cascader-antd-parity",
+  "title": "Cascader antd 对齐（现有实现收口）",
+  "component": "Cascader",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "官方 5.29.3 现有 API 收口：触发框 184/32 高/字色 14 占位 .25/箭头 12 右 11；开态主色边框+2px 主色环；清除钮悬停显示；多选 tag 24 高 .06 底 4 圆角 8/4/2 内距、折叠 + N ...；面板无边框 8 圆角阴影、下距 4、列 min 111/高 180/内距 4、条目 32 高 5x12 内距/4 圆角、hover .04、激活 #E6F4FF+600；展开路径随值初始化；多选 conduction+SHOW_PARENT+半选；搜索叶过滤 50 条+关键词红高亮+宽度内容驱动；官方 4 demo 与 spec 真窗几何/颜色断言；全量门禁"
+  ],
+  "specs": [
+    "wg/examples/cascader/spec.json"
+  ],
+  "probes": [
+    "cascader-antd-parity"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/cascader-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-d653469c8bc78a0b0bb1703d1bfdcbad027ac40d.json",
+    "verifiedTree": "297ce82bf07a737fc28be204e611196ed3bc7576"
+  },
+  "createdAt": "2026-12-11T20:42:42.4371669+08:00",
+  "updatedAt": "2026-12-12T00:01:05.8743051+08:00",
+  "closedAt": "2026-12-12T00:01:05.8743051+08:00"
+}

@@ -3,26 +3,54 @@
   "structure": {
     "apiRows": 12,
     "sections": [
-      "基础",
-      "带初值",
+      "基本",
+      "默认值",
       "搜索",
-      "多选"
+      "多选",
+      "多选搜索",
+      "多选折叠"
     ]
   },
   "sections": [
     {
-      "name": "基础",
+      "name": "基本",
       "cases": [
         {
-          "name": "占位触发框显示请选择",
+          "name": "触发框 184×32、边框 #D9D9D9、占位 Please select",
           "target": {
             "label": "cascader",
             "index": 0
           },
           "then": [
             {
+              "kind": "geometry",
+              "target": {
+                "label": "cascader",
+                "index": 0
+              },
+              "widthBetween": [
+                183,
+                185
+              ],
+              "heightBetween": [
+                31,
+                33
+              ]
+            },
+            {
+              "kind": "borderColor",
+              "target": {
+                "label": "cascader",
+                "index": 0
+              },
+              "expect": {
+                "token": "Border"
+              },
+              "tol": 20
+            },
+            {
               "kind": "text",
-              "text": "请选择",
+              "text": "Please select",
               "target": {
                 "label": "cascader",
                 "index": 0
@@ -31,7 +59,35 @@
           ]
         },
         {
-          "name": "点击触发框弹级联面板（第一列）",
+          "name": "悬停边框转 colorPrimaryHover",
+          "target": {
+            "label": "cascader",
+            "index": 0
+          },
+          "when": [
+            {
+              "hover": {}
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "borderColor",
+              "target": {
+                "label": "cascader",
+                "index": 0
+              },
+              "expect": {
+                "token": "PrimaryHover"
+              },
+              "tol": 26
+            }
+          ]
+        },
+        {
+          "name": "点开面板：单列 111×180、下距触发框、条目 32 高",
           "target": {
             "label": "cascader",
             "index": 0
@@ -56,35 +112,71 @@
               }
             },
             {
-              "kind": "exists",
+              "kind": "borderColor",
               "target": {
-                "label": "cascader-item",
-                "text": "浙江"
-              }
+                "label": "cascader",
+                "index": 0
+              },
+              "expect": {
+                "token": "Primary"
+              },
+              "tol": 26
             },
             {
-              "kind": "exists",
+              "kind": "geometry",
+              "target": {
+                "label": "cascader-col",
+                "index": 0
+              },
+              "widthBetween": [
+                110,
+                112
+              ],
+              "heightBetween": [
+                179,
+                181
+              ]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "cascader-panel"
+              },
+              "below": {
+                "label": "cascader",
+                "index": 0
+              },
+              "heightBetween": [
+                179,
+                181
+              ]
+            },
+            {
+              "kind": "geometry",
               "target": {
                 "label": "cascader-item",
-                "text": "江苏"
-              }
+                "index": 0
+              },
+              "widthBetween": [
+                100,
+                106
+              ],
+              "heightBetween": [
+                31,
+                33
+              ]
             }
           ]
         },
         {
-          "name": "点浙江展开第二列",
+          "name": "点父级展开第二列：活动项 #E6F4FF、1px 分隔线",
           "target": {
             "label": "cascader",
             "index": 0
           },
           "when": [
             {
-              "click": {
-                "target": {
-                  "label": "cascader",
-                  "index": 0
-                }
-              }
+              "click": {}
             },
             {
               "wait": 300
@@ -93,7 +185,7 @@
               "click": {
                 "target": {
                   "label": "cascader-item",
-                  "text": "浙江"
+                  "text": "Zhejiang"
                 }
               }
             },
@@ -103,22 +195,89 @@
           ],
           "then": [
             {
-              "kind": "overlay",
+              "kind": "exists",
+              "target": {
+                "label": "cascader-col"
+              },
+              "count": 2
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-sep"
+              },
               "count": 1
             },
             {
               "kind": "exists",
               "target": {
                 "label": "cascader-item",
-                "text": "杭州"
+                "text": "Hangzhou"
               }
             },
             {
-              "kind": "exists",
+              "kind": "colorRatio",
               "target": {
                 "label": "cascader-item",
-                "text": "宁波"
+                "text": "Zhejiang"
+              },
+              "frac": [
+                0.02,
+                0.15,
+                0.3,
+                0.85
+              ],
+              "expect": {
+                "token": "InfoBg"
+              },
+              "minRatio": 0.5,
+              "tol": 20
+            }
+          ]
+        },
+        {
+          "name": "悬停条目出现 rgba(0,0,0,.04) 浅底",
+          "target": {
+            "label": "cascader",
+            "index": 0
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "hover": {
+                "target": {
+                  "label": "cascader-item",
+                  "text": "Jiangsu"
+                }
               }
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "cascader-item",
+                "text": "Jiangsu"
+              },
+              "frac": [
+                0.05,
+                0.2,
+                0.95,
+                0.8
+              ],
+              "expect": {
+                "hex": "#F5F5F5"
+              },
+              "minRatio": 0.5,
+              "tol": 5
             }
           ]
         },
@@ -130,10 +289,16 @@
           },
           "when": [
             {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
               "click": {
                 "target": {
-                  "label": "cascader",
-                  "index": 0
+                  "label": "cascader-item",
+                  "text": "Zhejiang"
                 }
               }
             },
@@ -144,7 +309,7 @@
               "click": {
                 "target": {
                   "label": "cascader-item",
-                  "text": "浙江"
+                  "text": "Hangzhou"
                 }
               }
             },
@@ -155,18 +320,7 @@
               "click": {
                 "target": {
                   "label": "cascader-item",
-                  "text": "杭州"
-                }
-              }
-            },
-            {
-              "wait": 300
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "cascader-item",
-                  "text": "西湖区"
+                  "text": "West Lake"
                 }
               }
             },
@@ -181,7 +335,7 @@
             },
             {
               "kind": "text",
-              "text": "浙江 / 杭州 / 西湖区",
+              "text": "Zhejiang / Hangzhou / West Lake",
               "target": {
                 "label": "cascader",
                 "index": 0
@@ -197,12 +351,177 @@
           },
           "when": [
             {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "key": "escape"
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 0
+            }
+          ]
+        },
+        {
+          "name": "清除钮 hover 显示 12×12",
+          "target": {
+            "label": "cascader",
+            "index": 0
+          },
+          "when": [
+            {
+              "hover": {}
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-clear"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "cascader-clear"
+              },
+              "widthBetween": [
+                11,
+                13
+              ],
+              "heightBetween": [
+                11,
+                13
+              ]
+            }
+          ]
+        },
+        {
+          "name": "点击清除钮清空值回占位",
+          "target": {
+            "label": "cascader",
+            "index": 0
+          },
+          "when": [
+            {
+              "hover": {}
+            },
+            {
+              "wait": 300
+            },
+            {
               "click": {
                 "target": {
-                  "label": "cascader",
-                  "index": 0
+                  "label": "cascader-clear"
                 }
               }
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "Please select",
+              "target": {
+                "label": "cascader",
+                "index": 0
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "默认值",
+      "cases": [
+        {
+          "name": "触发框显示初值路径",
+          "target": {
+            "label": "cascader",
+            "index": 1
+          },
+          "then": [
+            {
+              "kind": "text",
+              "text": "Zhejiang / Hangzhou / West Lake",
+              "target": {
+                "label": "cascader",
+                "index": 1
+              }
+            }
+          ]
+        },
+        {
+          "name": "打开面板自动展开到值路径（活动项 #E6F4FF）",
+          "target": {
+            "label": "cascader",
+            "index": 1
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-col"
+              },
+              "count": 3
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-item",
+                "text": "West Lake"
+              }
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "cascader-item",
+                "text": "West Lake"
+              },
+              "frac": [
+                0.02,
+                0.15,
+                0.3,
+                0.85
+              ],
+              "expect": {
+                "token": "InfoBg"
+              },
+              "minRatio": 0.5,
+              "tol": 20
+            }
+          ]
+        },
+        {
+          "name": "Esc 关闭",
+          "target": {
+            "label": "cascader",
+            "index": 1
+          },
+          "when": [
+            {
+              "click": {}
             },
             {
               "wait": 300
@@ -224,72 +543,10 @@
       ]
     },
     {
-      "name": "带初值",
-      "cases": [
-        {
-          "name": "触发框显示初值路径",
-          "target": {
-            "label": "cascader",
-            "index": 1
-          },
-          "then": [
-            {
-              "kind": "text",
-              "text": "浙江 / 杭州 / 西湖区",
-              "target": {
-                "label": "cascader",
-                "index": 1
-              }
-            }
-          ]
-        },
-        {
-          "name": "面板打开第一列且路径项主色",
-          "target": {
-            "label": "cascader",
-            "index": 1
-          },
-          "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "cascader",
-                  "index": 1
-                }
-              }
-            },
-            {
-              "wait": 300
-            }
-          ],
-          "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "cascader-panel"
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
       "name": "搜索",
       "cases": [
         {
-          "name": "搜索框存在（触发框可输入）",
-          "target": {
-            "label": "cascader",
-            "index": 2
-          },
-          "then": [
-            {
-              "kind": "exists"
-            }
-          ]
-        },
-        {
-          "name": "搜索过滤（typeText 杭州）",
+          "name": "点击触发框打开列菜单",
           "target": {
             "label": "cascader",
             "index": 2
@@ -297,115 +554,6 @@
           "when": [
             {
               "click": {}
-            },
-            {
-              "typeText": "杭州"
-            },
-            {
-              "wait": 300
-            }
-          ],
-          "then": [
-            {
-              "kind": "text",
-              "text": "浙江 / 杭州",
-              "target": {
-                "label": "cascader-panel"
-              }
-            },
-            {
-              "kind": "text",
-              "notContains": true,
-              "text": "江苏",
-              "target": {
-                "label": "cascader-panel"
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "多选",
-      "cases": [
-        {
-          "name": "初值 2 条路径 tag 渲染（叶子 Label+× 可删）",
-          "target": {
-            "label": "cascader",
-            "index": 3
-          },
-          "then": [
-            {
-              "kind": "exists",
-              "count": 2,
-              "target": {
-                "label": "cascader-tag"
-              }
-            },
-            {
-              "kind": "exists",
-              "count": 2,
-              "target": {
-                "label": "cascader-tag-x"
-              }
-            },
-            {
-              "kind": "text",
-              "text": "西湖区",
-              "target": {
-                "label": "cascader-tag",
-                "index": 0
-              }
-            }
-          ]
-        },
-        {
-          "name": "面板点行 toggle：勾第三条后 tag ×3 且面板不关",
-          "target": {
-            "label": "cascader",
-            "index": 3
-          },
-          "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "cascader",
-                  "index": 3
-                }
-              }
-            },
-            {
-              "wait": 300
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "cascader-item",
-                  "text": "浙江"
-                }
-              }
-            },
-            {
-              "wait": 300
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "cascader-item",
-                  "text": "宁波"
-                }
-              }
-            },
-            {
-              "wait": 300
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "cascader-item",
-                  "text": "海曙区"
-                }
-              }
             },
             {
               "wait": 300
@@ -418,38 +566,93 @@
             },
             {
               "kind": "exists",
-              "count": 3,
               "target": {
-                "label": "cascader-tag"
-              }
-            },
-            {
-              "kind": "exists",
-              "target": {
-                "label": "cascader-check",
-                "text": ""
+                "label": "cascader-item",
+                "text": "Zhejiang"
               }
             }
           ]
         },
         {
-          "name": "tag × 删除（海曙区 tag 移除剩 2）",
+          "name": "输入 hang 过滤：只列叶子完整路径",
           "target": {
-            "label": "cascader-tag-x",
+            "label": "cascader",
             "index": 2
           },
           "when": [
             {
-              "key": "escape"
+              "click": {}
             },
             {
               "wait": 300
             },
             {
+              "typeText": "hang"
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "text",
+              "text": "Zhejiang / Hangzhou / West Lake",
+              "target": {
+                "label": "cascader-panel"
+              }
+            },
+            {
+              "kind": "text",
+              "text": "Jiangsu",
+              "notContains": true,
+              "target": {
+                "label": "cascader-panel"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "cascader-panel"
+              },
+              "heightBetween": [
+                179,
+                181
+              ],
+              "widthBetween": [
+                180,
+                320
+              ]
+            }
+          ]
+        },
+        {
+          "name": "点搜索结果行选中并清搜索",
+          "target": {
+            "label": "cascader",
+            "index": 2
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "typeText": "hang"
+            },
+            {
+              "wait": 400
+            },
+            {
               "click": {
                 "target": {
-                  "label": "cascader-tag-x",
-                  "index": 2
+                  "label": "cascader-search-item",
+                  "text": "West Lake"
                 }
               }
             },
@@ -463,10 +666,1190 @@
               "count": 0
             },
             {
-              "kind": "exists",
-              "count": 2,
+              "kind": "text",
+              "text": "Zhejiang / Hangzhou / West Lake",
+              "target": {
+                "label": "cascader",
+                "index": 2
+              }
+            }
+          ]
+        },
+        {
+          "name": "搜索清空后重开为列菜单（111 宽）",
+          "target": {
+            "label": "cascader",
+            "index": 2
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "cascader-col",
+                "index": 0
+              },
+              "widthBetween": [
+                110,
+                112
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Esc 关闭",
+          "target": {
+            "label": "cascader",
+            "index": 2
+          },
+          "when": [
+            {
+              "key": "escape"
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "多选",
+      "cases": [
+        {
+          "name": "初态：占位文案、无 tag",
+          "target": {
+            "label": "cascader",
+            "index": 3
+          },
+          "then": [
+            {
+              "kind": "text",
+              "text": "Please select",
+              "target": {
+                "label": "cascader",
+                "index": 3
+              }
+            },
+            {
+              "kind": "absent",
               "target": {
                 "label": "cascader-tag"
+              }
+            }
+          ]
+        },
+        {
+          "name": "勾选父级 Light：SHOW_PARENT 单 tag、24 高/#F0F0F0",
+          "target": {
+            "label": "cascader",
+            "index": 3
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-check",
+                  "index": 0
+                }
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-tag"
+              },
+              "count": 1
+            },
+            {
+              "kind": "text",
+              "text": "Light",
+              "target": {
+                "label": "cascader-tag",
+                "index": 0
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "cascader-tag",
+                "index": 0
+              },
+              "heightBetween": [
+                23,
+                25
+              ],
+              "widthBetween": [
+                40,
+                80
+              ]
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "cascader-tag",
+                "index": 0
+              },
+              "frac": [
+                0.05,
+                0.2,
+                0.95,
+                0.8
+              ],
+              "expect": {
+                "hex": "#F0F0F0"
+              },
+              "minRatio": 0.45,
+              "tol": 8
+            }
+          ]
+        },
+        {
+          "name": "取消父级后行点击只展开不勾选",
+          "target": {
+            "label": "cascader",
+            "index": 3
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-check",
+                  "index": 0
+                }
+              }
+            },
+            {
+              "wait": 400
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-item",
+                  "text": "Light"
+                }
+              }
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "absent",
+              "target": {
+                "label": "cascader-tag"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-item",
+                "text": "Number 0"
+              }
+            },
+            {
+              "kind": "overlay",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "name": "勾选叶子 Number 0：tag 末级 label、面板不关",
+          "target": {
+            "label": "cascader",
+            "index": 3
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-item",
+                  "text": "Light"
+                }
+              }
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-check",
+                  "index": 2
+                }
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-tag"
+              },
+              "count": 1
+            },
+            {
+              "kind": "text",
+              "text": "Number 0",
+              "target": {
+                "label": "cascader-tag",
+                "index": 0
+              }
+            }
+          ]
+        },
+        {
+          "name": "再点同一叶子取消勾选",
+          "target": {
+            "label": "cascader",
+            "index": 3
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-item",
+                  "text": "Light"
+                }
+              }
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-check",
+                  "index": 2
+                }
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "absent",
+              "target": {
+                "label": "cascader-tag"
+              }
+            },
+            {
+              "kind": "overlay",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "name": "深入勾选叶子 Toy Cards：tag 出现",
+          "target": {
+            "label": "cascader",
+            "index": 3
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-item",
+                  "text": "Bamboo"
+                }
+              }
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-item",
+                  "text": "Little"
+                }
+              }
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-item",
+                  "text": "Toy Cards"
+                }
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-tag"
+              },
+              "count": 1
+            },
+            {
+              "kind": "text",
+              "text": "Toy Cards",
+              "target": {
+                "label": "cascader-tag",
+                "index": 0
+              }
+            }
+          ]
+        },
+        {
+          "name": "tag × 删除整枝且面板不关",
+          "target": {
+            "label": "cascader",
+            "index": 3
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-tag-x",
+                  "index": 0
+                }
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "absent",
+              "target": {
+                "label": "cascader-tag"
+              }
+            },
+            {
+              "kind": "overlay",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "name": "叶子行点击设置活动路径（Light/Number 0 高亮）",
+          "target": {
+            "label": "cascader",
+            "index": 3
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-item",
+                  "text": "Light"
+                }
+              }
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-item",
+                  "text": "Number 0"
+                }
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-tag"
+              },
+              "count": 1
+            },
+            {
+              "kind": "text",
+              "text": "Number 0",
+              "target": {
+                "label": "cascader-tag",
+                "index": 0
+              }
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "cascader-item",
+                "text": "Number 0"
+              },
+              "frac": [
+                0.02,
+                0.15,
+                0.3,
+                0.85
+              ],
+              "expect": {
+                "token": "InfoBg"
+              },
+              "minRatio": 0.5,
+              "tol": 20
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "cascader-item",
+                "text": "Light"
+              },
+              "frac": [
+                0.02,
+                0.15,
+                0.3,
+                0.85
+              ],
+              "expect": {
+                "token": "InfoBg"
+              },
+              "minRatio": 0.5,
+              "tol": 20
+            }
+          ]
+        },
+        {
+          "name": "勾选先后决定标签顺序（Number 2 后 Number 1）",
+          "target": {
+            "label": "cascader",
+            "index": 3
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-tag-x",
+                  "index": 0
+                }
+              }
+            },
+            {
+              "wait": 400
+            },
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-item",
+                  "text": "Light"
+                }
+              }
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-check",
+                  "index": 4
+                }
+              }
+            },
+            {
+              "wait": 400
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-check",
+                  "index": 3
+                }
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-tag"
+              },
+              "count": 2
+            },
+            {
+              "kind": "text",
+              "text": "Number 2",
+              "target": {
+                "label": "cascader-tag",
+                "index": 0
+              }
+            },
+            {
+              "kind": "text",
+              "text": "Number 1",
+              "target": {
+                "label": "cascader-tag",
+                "index": 1
+              }
+            }
+          ]
+        },
+        {
+          "name": "清除钮清空多选值",
+          "target": {
+            "label": "cascader",
+            "index": 3
+          },
+          "when": [
+            {
+              "hover": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader",
+                  "index": 3
+                },
+                "frac": [
+                  0.907,
+                  0.5
+                ]
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "absent",
+              "target": {
+                "label": "cascader-tag"
+              }
+            },
+            {
+              "kind": "text",
+              "text": "Please select",
+              "target": {
+                "label": "cascader",
+                "index": 3
+              }
+            }
+          ]
+        },
+        {
+          "name": "Esc 关闭多选面板",
+          "target": {
+            "label": "cascader",
+            "index": 3
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "key": "escape"
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "多选搜索",
+      "cases": [
+        {
+          "name": "行内输入过滤出带复选框的结果行",
+          "target": {
+            "label": "cascader",
+            "index": 4
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "typeText": "number 5"
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "text",
+              "text": "Light / Number 5",
+              "target": {
+                "label": "cascader-panel"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-check"
+              },
+              "count": 1
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "cascader-panel"
+              },
+              "heightBetween": [
+                179,
+                181
+              ]
+            }
+          ]
+        },
+        {
+          "name": "勾选搜索结果复选框：tag 出现且不换活动路径",
+          "target": {
+            "label": "cascader",
+            "index": 4
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "typeText": "number 5"
+            },
+            {
+              "wait": 400
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-check",
+                  "index": 0
+                }
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-tag"
+              },
+              "count": 1
+            },
+            {
+              "kind": "text",
+              "text": "Number 5",
+              "target": {
+                "label": "cascader-tag",
+                "index": 0
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-col"
+              },
+              "count": 1
+            }
+          ]
+        },
+        {
+          "name": "行点击设置活动路径并展开两列",
+          "target": {
+            "label": "cascader",
+            "index": 4
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "typeText": "number 1"
+            },
+            {
+              "wait": 400
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-search-item",
+                  "text": "Number 1"
+                }
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-tag"
+              },
+              "count": 2
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-col"
+              },
+              "count": 2
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "cascader-item",
+                "text": "Number 1"
+              },
+              "frac": [
+                0.02,
+                0.15,
+                0.3,
+                0.85
+              ],
+              "expect": {
+                "token": "InfoBg"
+              },
+              "minRatio": 0.5,
+              "tol": 20
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "cascader-item",
+                "text": "Light"
+              },
+              "frac": [
+                0.02,
+                0.15,
+                0.3,
+                0.85
+              ],
+              "expect": {
+                "token": "InfoBg"
+              },
+              "minRatio": 0.5,
+              "tol": 20
+            }
+          ]
+        },
+        {
+          "name": "tag × 逐个移除",
+          "target": {
+            "label": "cascader",
+            "index": 4
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-tag-x",
+                  "index": 0
+                }
+              }
+            },
+            {
+              "wait": 400
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-tag-x",
+                  "index": 0
+                }
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "absent",
+              "target": {
+                "label": "cascader-tag"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "多选折叠",
+      "cases": [
+        {
+          "name": "初态：占位文案、无 tag",
+          "target": {
+            "label": "cascader",
+            "index": 5
+          },
+          "then": [
+            {
+              "kind": "text",
+              "text": "Please select",
+              "target": {
+                "label": "cascader",
+                "index": 5
+              }
+            },
+            {
+              "kind": "absent",
+              "target": {
+                "label": "cascader-tag"
+              }
+            }
+          ]
+        },
+        {
+          "name": "勾选 3 个子项按宽度折叠为 1 tag + \"+ 2 ...\"（单行 32）",
+          "target": {
+            "label": "cascader",
+            "index": 5
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-item",
+                  "text": "Light"
+                }
+              }
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-check",
+                  "index": 2
+                }
+              }
+            },
+            {
+              "wait": 400
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-check",
+                  "index": 3
+                }
+              }
+            },
+            {
+              "wait": 400
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-check",
+                  "index": 4
+                }
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "cascader",
+                "index": 5
+              },
+              "heightBetween": [
+                31,
+                33
+              ]
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-tag"
+              },
+              "count": 1
+            },
+            {
+              "kind": "text",
+              "text": "+ 2 ...",
+              "target": {
+                "label": "cascader-tag-more"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "cascader-tag",
+                "index": 0
+              },
+              "heightBetween": [
+                23,
+                25
+              ]
+            }
+          ]
+        },
+        {
+          "name": "折叠 chip 点击打开面板（被动锚=触发框开合）",
+          "target": {
+            "label": "cascader-tag-more"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-tag-more"
+                }
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-panel"
+              }
+            }
+          ]
+        },
+        {
+          "name": "再点折叠 chip 关闭面板",
+          "target": {
+            "label": "cascader-tag-more"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-tag-more"
+                }
+              }
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-tag-more"
+                }
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 0
+            }
+          ]
+        },
+        {
+          "name": "勾选新值后折叠计数更新为 \"+ 3 ...\"",
+          "target": {
+            "label": "cascader",
+            "index": 5
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-item",
+                  "text": "Light"
+                }
+              }
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "cascader-check",
+                  "index": 5
+                }
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "cascader-tag"
+              },
+              "count": 1
+            },
+            {
+              "kind": "text",
+              "text": "+ 3 ...",
+              "target": {
+                "label": "cascader-tag-more"
               }
             }
           ]

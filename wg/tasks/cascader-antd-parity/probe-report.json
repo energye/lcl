@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "cascader-antd-parity",
+  "treeHash": "297ce82bf07a737fc28be204e611196ed3bc7576",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "cascader-antd-parity",
+      "status": "PASS",
+      "durationMs": 3757,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\cascader-antd-parity\\logs\\297ce82bf07a737fc28be204e611196ed3bc7576\\probe_cascader-antd-parity.log"
+    }
+  ]
+}

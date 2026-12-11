@@ -364,5 +364,11 @@
     "component": "TextArea",
     "state": "CLOSED",
     "updatedAt": "2026-12-11T20:08:34.650601+08:00"
+  },
+  {
+    "taskId": "cascader-antd-parity",
+    "component": "Cascader",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-12T00:01:05.8780026+08:00"
   }
 ]
