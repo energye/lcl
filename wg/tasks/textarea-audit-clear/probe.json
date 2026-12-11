@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "taskId": "textarea-audit-clear",
+  "probeId": "textarea-audit-clear",
+  "covers": [
+    "wg/examples/internal/audit/spec.go",
+    "wg/examples/internal/audit/clear_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "./wg/examples/internal/audit",
+    "-run",
+    "^TestClearTargetTallTarget$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

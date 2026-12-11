@@ -358,5 +358,11 @@
     "component": "Carousel",
     "state": "CLOSED",
     "updatedAt": "2026-12-11T18:00:06.6156314+08:00"
+  },
+  {
+    "taskId": "textarea-audit-clear",
+    "component": "TextArea",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-11T20:08:34.650601+08:00"
   }
 ]

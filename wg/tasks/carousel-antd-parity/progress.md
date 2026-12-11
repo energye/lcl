@@ -62,3 +62,13 @@
 - 复验：`go run ./wg/examples/textarea --audit` 连跑 2 次 failed=0；
   `go test ./wg/examples/internal/audit` 全绿；`go build ./wg/...` OK。
 - 待重跑全量门禁（新 tree 含本修复 + 重新 verify 证据）。
+
+## 2026-12-11 · 勘误：textarea clear 归因
+
+- 上文「根修满屏 TextArea 中心点在视口外导致焦点落空」为**未证实归因**：
+  失败 case「粘贴长行后 Home 视口回到行首」的目标是 140 高的首个
+  TextArea（taSmall），其中心通常不在视口外；该失败在单窗 3 次均未复现。
+  clickPointIntoView 改动因此定位为“加固”，不是根因修复。
+- 机制收口移至 `tasks/textarea-audit-clear`：clear 点击后焦点自校验 +
+  重试（耗尽显式失败），键序列 Down/Up 完整、文本未变化时重试；A/B 回归
+  证明视口外中心点击不聚焦、新 clearTarget 滚动聚焦并真正清空。

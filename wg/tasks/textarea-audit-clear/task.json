@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "id": "textarea-audit-clear",
+  "title": "审计 clear 自校验（textarea 焦点丢失 flake）",
+  "component": "TextArea",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "clear 点击后校验焦点落在目标子树（自身或后代），失败重试 3 次后显式失败，不静默继续",
+    "键序列补 KeyUp；文本未变化时重试一次（空目标无害）",
+    "新增长行大目标 clear 回归用例（textarea#1：clear→typeText，断言 CLEAR-OK 存在且旧文档前缀 notContains），并 A/B 验证旧 clear 会失败",
+    "修正 spec.go 注释与 carousel 任务 progress 中'根修'的未证实定性",
+    "全量门禁 PASS 110/110，任务 CLOSED"
+  ],
+  "specs": [
+    "wg/examples/textarea/spec.json"
+  ],
+  "probes": [
+    "textarea-audit-clear"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/textarea-audit-clear/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-cccd9e418ec270b2221afdf63d132e4a9cc9dbf7.json",
+    "verifiedTree": "4ee8de4c41d623a33fae5a80944a9866f49f0009"
+  },
+  "createdAt": "2026-12-11T18:10:34.8962392+08:00",
+  "updatedAt": "2026-12-11T20:08:34.6475904+08:00",
+  "closedAt": "2026-12-11T20:08:34.6475904+08:00"
+}

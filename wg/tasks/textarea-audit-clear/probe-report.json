@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "textarea-audit-clear",
+  "treeHash": "4ee8de4c41d623a33fae5a80944a9866f49f0009",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "textarea-audit-clear",
+      "status": "PASS",
+      "durationMs": 5996,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\textarea-audit-clear\\logs\\4ee8de4c41d623a33fae5a80944a9866f49f0009\\probe_textarea-audit-clear.log"
+    }
+  ]
+}

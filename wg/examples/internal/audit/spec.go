@@ -581,6 +581,72 @@ func (r *specRunner) hoverTarget(t SpecTarget, frac []float32) bool {
 	return false
 }
 
+// clearTarget 点击目标并校验焦点落在目标子树（目标自身或后代）；未命中
+// 重试（至多 3 次）。与 Click 同口径使用 clickPointIntoView：满屏目标的
+// 节点中心可能在视口外，直接注入会被丢弃；焦点未落到目标时后续键序列
+// 会静默丢给旧焦点（clear 不生效却继续执行）。
+func (r *specRunner) clearTarget(t SpecTarget) bool {
+	for attempt := 0; attempt < 3; attempt++ {
+		p, ok := r.clickPointIntoView(t, nil)
+		if !ok {
+			return false
+		}
+		injectDown(r.c, p.X, p.Y)
+		time.Sleep(60 * time.Millisecond)
+		injectUp(r.c, p.X, p.Y)
+		settleFrames(r.c, 600*time.Millisecond)
+		time.Sleep(120 * time.Millisecond)
+		if r.focusWithin(t) {
+			return true
+		}
+		// 聚焦重建在冷启动/高负载下可能晚于固定等待：再给一拍再判。
+		settleFrames(r.c, 300*time.Millisecond)
+		time.Sleep(120 * time.Millisecond)
+		if r.focusWithin(t) {
+			return true
+		}
+	}
+	return false
+}
+
+// focusWithin 判断当前焦点节点是否为目标节点或其后代。
+func (r *specRunner) focusWithin(t SpecTarget) bool {
+	d := r.c.Dispatcher()
+	if d == nil {
+		return false
+	}
+	f := d.Focus()
+	if f == nil {
+		return false
+	}
+	target, ok := r.locate(t)
+	if !ok {
+		return false
+	}
+	for n := f; n != nil; n = n.Parent() {
+		if n == target {
+			return true
+		}
+	}
+	return false
+}
+
+// sendClearKeys 发送全选+删除键序列（Down/Up 完整，避免键态残留）。
+func (r *specRunner) sendClearKeys() {
+	now := time.Now()
+	r.c.PushEvent(&input.KeyEvent{Kind: input.KeyDown, Code: input.CodeA,
+		Mods: input.ModControl, Time: now})
+	time.Sleep(40 * time.Millisecond)
+	r.c.PushEvent(&input.KeyEvent{Kind: input.KeyUp, Code: input.CodeA,
+		Mods: input.ModControl, Time: time.Now()})
+	r.c.PushEvent(&input.KeyEvent{Kind: input.KeyDown, Code: input.CodeDelete,
+		Time: time.Now()})
+	time.Sleep(40 * time.Millisecond)
+	r.c.PushEvent(&input.KeyEvent{Kind: input.KeyUp, Code: input.CodeDelete,
+		Time: time.Now()})
+	time.Sleep(100 * time.Millisecond)
+}
+
 // inViewport 判断节点是否在可视域内（ensureVisible 同判定口径）。
 // 首判 false 时等布局落定再重判一次：浮层刚 Show 时子节点 offset
 // 可能未被布局折算（SetStackPosition 只标异步脏），BoundsInRoot 读到
@@ -936,33 +1002,34 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 		// 进入下一步（form 提交读到空用户名→校验失败偶发实证）。
 		settleFrames(r.c, 400*time.Millisecond)
 	case a.Clear != nil:
-		// 清空输入框：click 聚焦 → Ctrl+A 全选 → Delete 删除。
-		// Input 值跨 case 残留的根治（typeText 是追加语义）。
-		// 聚焦点用 clickPointIntoView（与 Click 同口径）：满屏 TextArea 的
-		// 节点中心可能落在视口外/裁剪外，按 bounds 中心直接注入会点到空处，
-		// 焦点与后续键盘事件全部丢失（2026-12-11 全量门禁 textarea
-		//「粘贴长行后 Home 视口回到行首」偶发实证：clear 未生效、视口停在
-		// 上一 case 的分裂标记处）。
+		// 清空输入框：click 聚焦 → 校验焦点 → Ctrl+A/Delete。
+		// 点击/焦点走 clickPointIntoView + 自校验：满屏目标的节点中心可能
+		// 在视口外，或聚焦重建晚落帧；注入不到目标时键序列会静默丢给旧
+		// 焦点。2026-12-11 carousel 轮门禁 textarea「Home 视口回行首」的
+		// 一次性失败未能复现（该 case 目标为 140 高控件，归因未证实）；
+		// 本自校验把“静默丢键”收敛为可重试 / 显式失败。
 		if _, ok := r.locate(*a.Clear); !ok {
 			r.add(caseName, "操作", false, "clear 目标不存在："+targetDesc(a.Clear))
 			return false
 		}
-		p, ok := r.clickPointIntoView(*a.Clear, nil)
-		if !ok {
-			r.add(caseName, "操作", false, "clear 目标点不可达："+targetDesc(a.Clear))
+		if !r.clearTarget(*a.Clear) {
+			r.add(caseName, "操作", false, "clear 未能聚焦目标："+targetDesc(a.Clear))
 			return false
 		}
-		injectDown(r.c, p.X, p.Y)
-		time.Sleep(60 * time.Millisecond)
-		injectUp(r.c, p.X, p.Y)
-		// 聚焦重建落帧等待（同 click：高负载下聚焦帧未落地就键入会丢字符）。
-		settleFrames(r.c, 600*time.Millisecond)
-		time.Sleep(120 * time.Millisecond)
-		r.c.PushEvent(&input.KeyEvent{Kind: input.KeyDown, Code: input.CodeA,
-			Mods: input.ModControl, Time: time.Now()})
-		time.Sleep(40 * time.Millisecond)
-		r.c.PushEvent(&input.KeyEvent{Kind: input.KeyDown, Code: input.CodeDelete, Time: time.Now()})
-		time.Sleep(100 * time.Millisecond)
+		before := ""
+		if n, ok := r.locate(*a.Clear); ok {
+			before = nodeTextAll(n)
+		}
+		for attempt := 0; attempt < 2; attempt++ {
+			r.sendClearKeys()
+			after := ""
+			if n, ok := r.locate(*a.Clear); ok {
+				after = nodeTextAll(n)
+			}
+			if after != before {
+				break // 文本已变化（目标本已为空时 before==after 属正常态）
+			}
+		}
 	case a.Paste != nil:
 		s := a.Paste.Text()
 		if s == "" {
