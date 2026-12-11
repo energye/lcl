@@ -938,12 +938,20 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 	case a.Clear != nil:
 		// 清空输入框：click 聚焦 → Ctrl+A 全选 → Delete 删除。
 		// Input 值跨 case 残留的根治（typeText 是追加语义）。
-		n, ok := r.locate(*a.Clear)
-		if !ok {
+		// 聚焦点用 clickPointIntoView（与 Click 同口径）：满屏 TextArea 的
+		// 节点中心可能落在视口外/裁剪外，按 bounds 中心直接注入会点到空处，
+		// 焦点与后续键盘事件全部丢失（2026-12-11 全量门禁 textarea
+		//「粘贴长行后 Home 视口回到行首」偶发实证：clear 未生效、视口停在
+		// 上一 case 的分裂标记处）。
+		if _, ok := r.locate(*a.Clear); !ok {
 			r.add(caseName, "操作", false, "clear 目标不存在："+targetDesc(a.Clear))
 			return false
 		}
-		p := clickPoint(n.BoundsInRoot(), nil)
+		p, ok := r.clickPointIntoView(*a.Clear, nil)
+		if !ok {
+			r.add(caseName, "操作", false, "clear 目标点不可达："+targetDesc(a.Clear))
+			return false
+		}
 		injectDown(r.c, p.X, p.Y)
 		time.Sleep(60 * time.Millisecond)
 		injectUp(r.c, p.X, p.Y)

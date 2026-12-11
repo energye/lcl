@@ -352,5 +352,11 @@
     "component": "Widgets",
     "state": "CLOSED",
     "updatedAt": "2026-12-10T20:40:26.7187401+08:00"
+  },
+  {
+    "taskId": "carousel-antd-parity",
+    "component": "Carousel",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-11T18:00:06.6156314+08:00"
   }
 ]

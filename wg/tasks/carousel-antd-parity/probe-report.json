@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "carousel-antd-parity",
+  "treeHash": "0799df59083d57ccd78d5e1856c749509f204bde",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "carousel-antd-parity",
+      "status": "PASS",
+      "durationMs": 6631,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\carousel-antd-parity\\logs\\0799df59083d57ccd78d5e1856c749509f204bde\\probe_carousel-antd-parity.log"
+    }
+  ]
+}

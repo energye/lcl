@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "carousel-antd-parity",
+  "title": "Carousel antd 对齐（现有实现收口）",
+  "component": "Carousel",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "官方 5.29.3 现有 API 收口：圆点 16×3 白条、间距 8、底距 12 覆盖层、激活 24、透明度 .2/.75/1；箭头 16×16 白色 0.4/1、±8 垂直居中；去页框与隐式居中；fade 500ms CSS ease 双向交叉；autoplay 3000+50ms react-slick 语义与悬停暂停；示例 4 demo 对齐官方 demo 内容；spec 真实几何/颜色断言与全量门禁"
+  ],
+  "specs": [
+    "wg/examples/carousel/spec.json"
+  ],
+  "probes": [
+    "carousel-antd-parity"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/carousel-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-d2fc757c9d0acc916972bed71664192ea3272228.json",
+    "verifiedTree": "0799df59083d57ccd78d5e1856c749509f204bde"
+  },
+  "createdAt": "2026-12-11T03:19:29.2537311+08:00",
+  "updatedAt": "2026-12-11T18:00:06.6098986+08:00",
+  "closedAt": "2026-12-11T18:00:06.6098986+08:00"
+}

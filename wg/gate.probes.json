@@ -1357,6 +1357,29 @@
         "-count=1"
       ],
       "timeout": 120000000000
+    },
+    {
+      "id": "carousel-antd-parity",
+      "covers": [
+        "wg/widgets/carousel.go",
+        "wg/widgets/carousel_test.go",
+        "wg/widgets/carousel_visual_test.go",
+        "wg/widgets/ui_post_timers_test.go",
+        "wg/examples/carousel/main.go",
+        "wg/examples/carousel/spec.json",
+        "wg/internal/gate/probes/carousel_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeCarouselParity$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
     }
   ]
 }

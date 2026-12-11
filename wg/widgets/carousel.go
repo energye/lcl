@@ -1,52 +1,93 @@
 package widgets
 
-// ── Carousel 走马灯（M12 长尾）───────────────────────────────────
+// ── Carousel 走马灯（antd 5.29.3 现有 API 收口）──────────────────
 //
-// antd：<Carousel autoplay dots> 横向走马灯：Stack 叠层切换（SetVisible
-// 翻页——零成本切换，无动画轮实现滑动过渡）+ 底部圆点指示（当前点
-// 主色实底放大）+ **点击圆点切换** + autoplay 定时轮播（默认关）。
-// 未实现（如实标注）：滑动过渡动画、arrows 箭头、vertical 纵向、
-// fade/dots 变体、Swipe 触摸手势。
+// 官方语义（源码 + UMD 实测）：
+//   - 圆点：覆盖在内容底部的 16×3 白色条，间距 8、底距 12；激活宽 24；
+//     非激活透明度 0.2、hover 0.75、激活 1；宽度迁移 0.3s ease。
+//   - 箭头：16×16 透明按钮，白色 chevron，距边 8、垂直居中；
+//     透明度 0.4、hover 1（官方 0.3s 过渡未做，终态一致）。
+//   - fade：双向交叉淡入淡出 500ms（react-slick speed/cssEase=ease），
+//     进入页叠在旧页之上；scrollx 的轨道滑动动画未实现（台账标注）。
+//   - autoplay：autoplaySpeed=3000 + react-slick 的 +50ms 调度；
+//     悬停整卡暂停（pauseOnHover）；手动切页重置定时。
+//   - 组件不给页内容加任何装饰（官方由 children 自负视觉）。
 
 import (
 	"time"
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/input"
+	"github.com/energye/lcl/wg/render"
 	"github.com/energye/lcl/wg/scene"
 	"github.com/energye/lcl/wg/theme"
 	"github.com/energye/lcl/wg/ui"
 )
+
+// 官方 5.29.3 Carousel 组件 token（components/carousel/style/index.ts
+// prepareComponentToken）。
+const (
+	carouselDotWidth       float32 = 16
+	carouselDotActiveWidth float32 = 24
+	carouselDotHeight      float32 = 3
+	carouselDotGap         float32 = 8 // marginXXS 4 ×2
+	carouselDotOffset      float32 = 12
+	carouselDotHitPad      float32 = 4 // 官方 button::after inset -4
+	carouselArrowSize      float32 = 16
+	carouselArrowOffset    float32 = 8 // marginXS
+)
+
+const (
+	// react-slick 默认 speed=500ms；antd 的 easing prop 未接线，实际
+	// cssEase 为 react-slick 默认的 CSS ease。
+	carouselFadeSpeed = 500 * time.Millisecond
+	// react-slick 的 autoplay 定时器实际间隔是 autoplaySpeed+50ms。
+	carouselAutoplaySlack = 50 * time.Millisecond
+)
+
+// carouselEase 是 CSS `ease`（cubic-bezier(.25,.1,.25,1)）。
+var carouselEase = theme.CubicBezier(0.25, 0.1, 0.25, 1)
 
 // Carousel 走马灯。
 type Carousel struct {
 	controlBase
 	// Slides 每页内容（Widget 列表）。
 	Slides []ui.Widget
-	// Autoplay 自动轮播间隔（0=关闭；>0 毫秒）。审计确定性下默认 0，
-	// 演示可开（如 3000）。
+	// Autoplay 自动轮播间隔毫秒（0=关闭）。合并表达官方
+	// autoplay + autoplaySpeed：>0 即开启，间隔为该值（实际调度
+	// 另有 react-slick 的 +50ms）。
 	Autoplay int
 	Width    float32
 	Height   float32
 	// Arrows 显示左右切换箭头（antd arrows，5.17.0）。
 	Arrows bool
-	// Fade 淡入淡出过渡（antd fade/effect="fade"）：切页时新页淡入。
+	// Fade 交叉淡入淡出过渡（antd effect="fade"）。
 	Fade bool
 
-	cur      int
-	dots     []*scene.Node
-	autoplay *time.Timer
-	fadeTm   *time.Timer      // 淡入续帧定时器
-	showCtx  *ui.BuildContext // 最近 Build ctx（程序化 Next/Prev、定时器投递用）
-	// fade 动画（切页时新页透明度 0→1 插值）。
+	cur     int
+	showCtx *ui.BuildContext
+
 	fadeAnim *ui.Controller
-	fadeNode *scene.Node
+	fadeFrom int
 	fading   bool
+	fadeTm   *time.Timer
+
+	dotAnim      []*ui.Controller // 圆点宽度迁移（0=16px，1=24px）
+	dotAnimating bool
+	dotTm        *time.Timer
+
+	hoverArrow int // -1 无，0 prev，1 next
+	hoverDot   int // -1 无
+
+	autoplay        *time.Timer
+	autoplayRunning bool
+	autoplayPaused  bool
+	autoplayValue   int
 }
 
 // NewCarousel 创建走马灯。
 func NewCarousel(slides []ui.Widget) *Carousel {
-	return &Carousel{Slides: slides}
+	return &Carousel{Slides: slides, fadeFrom: -1, hoverArrow: -1, hoverDot: -1}
 }
 
 // Build 实现 ui.Widget。
@@ -62,124 +103,190 @@ func (c *Carousel) Build(ctx *ui.BuildContext) *scene.Node {
 	if h <= 0 {
 		h = 180
 	}
-	if c.cur >= len(c.Slides) {
+	if len(c.Slides) == 0 {
+		c.cur = 0
+	} else if c.cur >= len(c.Slides) {
 		c.cur = 0
 	}
+	if !c.Fade {
+		c.fading = false
+		c.fadeFrom = -1
+	}
+	c.ensureDotAnims()
 
-	col := scene.Flex(scene.Vertical, 0)
-	col.SetWidth(w)
-	col.SetHit(scene.HitSpec{Label: "carousel"})
+	root := scene.Stack().SetSize2(w, h)
+	root.SetHit(scene.HitSpec{Label: "carousel"})
+	if ctx.Input != nil {
+		// 官方 pauseOnHover：悬停整卡暂停 autoplay，移出恢复。
+		ctx.Input.Set(root, input.Handler{
+			Enter: func(*input.PointerEvent) { c.setAutoplayPaused(true) },
+			Leave: func(*input.PointerEvent) { c.setAutoplayPaused(false) },
+		})
+	}
 
-	// 页叠层。
-	stack := scene.Stack().SetSize2(w, h)
-	stack.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "carousel-slides"})
-	for i, sl := range c.Slides {
-		i := i
-		page := scene.Box(scene.BoxSpec{
-			Fill:   scene.Solid(th.Color.SurfaceSunken),
-			Border: scene.Stroke(th.Color.Border, 1),
-		}).SetSize2(w, h)
-		// 页内容居中（antd 轮播页内容居中）：用 Box 的对齐而非手动算
-		// (w-inner.Size())/2——Build 期 inner 还没布局，Size() 返回 0，
-		// 手动定位会把它推到右下并溢出页面框（实测轮播内容错位到框外）。
-		// 不设 PositionKeepSize：定位子节点会忽略对齐；普通子节点由 Box 按
-		// scene.Center 居中，且各自尺寸由自身 fixedSize/内容决定。
-		page.SetAlign(scene.Center)
-		if inner := sl.Build(ctx); inner != nil {
+	// 页层：溢出裁剪（官方 .slick-list overflow:hidden）。
+	list := scene.Stack().SetSize2(w, h)
+	list.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "carousel-slides"})
+	list.SetClip(&scene.ClipSpec{})
+	for _, i := range c.pageOrder() {
+		list.Add(c.buildPage(ctx, i, w, h))
+	}
+	root.Add(list)
+
+	c.buildArrows(ctx, root, w, h)
+	c.buildDots(ctx, root, th, w, h)
+
+	if c.fading {
+		c.driveFade()
+	}
+	if c.dotAnimating {
+		c.driveDotAnim()
+	}
+	c.ensureAutoplay()
+	return root
+}
+
+// pageOrder 是页节点的叠放顺序。fade 过渡中把旧页紧贴进入页之前加入，
+// 保证进入页始终画在旧页之上（官方 zIndex 999/998 语义）。
+func (c *Carousel) pageOrder() []int {
+	n := len(c.Slides)
+	order := make([]int, 0, n)
+	if c.fading && c.fadeFrom >= 0 && c.fadeFrom < n && c.fadeFrom != c.cur {
+		for i := 0; i < n; i++ {
+			if i != c.cur && i != c.fadeFrom {
+				order = append(order, i)
+			}
+		}
+		return append(order, c.fadeFrom, c.cur)
+	}
+	for i := 0; i < n; i++ {
+		order = append(order, i)
+	}
+	return order
+}
+
+func (c *Carousel) buildPage(ctx *ui.BuildContext, i int, w, h float32) *scene.Node {
+	page := scene.Stack().SetSize2(w, h)
+	// 页是命中面：交互但保持系统箭头（antd 轮播无手形）。
+	page.SetHit(scene.HitSpec{Label: "carousel-page", Cursor: scene.CursorArrow})
+	if i < len(c.Slides) {
+		if inner := c.Slides[i].Build(ctx); inner != nil {
 			page.Add(inner)
 		}
-		page.SetVisible(i == c.cur)
-		// 页是滑动/命中面：交互但保持系统箭头（antd 轮播拖拽无手形），
-		// 显式声明 CursorArrow 阻断祖先光标继承并通过交互自检。
-		page.SetHit(scene.HitSpec{Label: "carousel-page", Cursor: scene.CursorArrow})
-		if c.Fade && i == c.cur && c.fading && c.fadeAnim != nil {
-			page.SetOpacity(c.fadeAnim.Value())
-			c.fadeNode = page
-		}
-		if ctx.Input != nil {
-			// 页不可见时不响应点击（hit 测试对 !Visible 节点跳过）。
-			ctx.Input.Set(page, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-				return i == c.cur
-			}})
-		}
-		stack.Add(page)
 	}
-	col.Add(stack)
+	switch {
+	case i == c.cur:
+		if c.fading && c.fadeAnim != nil {
+			page.SetOpacity(c.fadeAnim.Value())
+		}
+	case c.fading && i == c.fadeFrom && c.fadeAnim != nil:
+		page.SetOpacity(1 - c.fadeAnim.Value())
+	default:
+		page.SetVisible(false)
+	}
+	return page
+}
 
-	// 左右切换箭头（antd arrows）：叠在页层两侧，半透明深底圆钮。
-	if c.Arrows && len(c.Slides) > 1 {
-		arrowRow := scene.Stack().SetSize2(w, h)
-		mkArrow := func(icon, label string, delta int) *scene.Node {
-			ic := (&Icon{Name: icon, Size: 18, Color: th.Color.OnDark}).Build(ctx)
-			btn := scene.Box(scene.BoxSpec{
-				Fill:   scene.Solid(geom.RGBAa(0, 0, 0, 90)),
-				Radius: 16,
-			}).SetSize2(32, 32)
-			ic.SetPositionKeepSize(true)
-			ic.SetStackPosition(geom.Pt(7, 7))
-			btn.Add(ic)
-			btn.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: label, Cursor: scene.CursorPointer})
-			if ctx.Input != nil {
-				ctx.Input.Set(btn, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
+func (c *Carousel) buildArrows(ctx *ui.BuildContext, root *scene.Node, w, h float32) {
+	if !c.Arrows {
+		return
+	}
+	add := func(prev bool, label string, delta int) {
+		arrow := scene.CustomPaintNode(func(cv render.Canvas, _ geom.Size) {
+			const inset = 1.2 // 官方 2px 边框内缘的近似
+			p := render.NewPath()
+			p.MoveTo(8, inset)
+			if prev {
+				p.LineTo(inset, 8)
+			} else {
+				p.LineTo(carouselArrowSize-inset, 8)
+			}
+			p.LineTo(8, carouselArrowSize-inset)
+			// 官方 over #fff、2px 边框、转角 radius 1。
+			cv.StrokePath(p, render.Stroke(geom.RGBA(255, 255, 255), 2).
+				WithJoin(render.JoinRound))
+		}).SetSize2(carouselArrowSize, carouselArrowSize)
+		op := float32(0.4)
+		if (prev && c.hoverArrow == 0) || (!prev && c.hoverArrow == 1) {
+			op = 1
+		}
+		arrow.SetOpacity(op)
+		arrow.SetHit(scene.HitSpec{
+			Behavior: scene.HitOpaque, Label: label, Cursor: scene.CursorPointer,
+		})
+		if ctx.Input != nil {
+			idx := 1
+			if prev {
+				idx = 0
+			}
+			ctx.Input.Set(arrow, input.Handler{
+				Pointer: func(ev *input.PointerEvent) bool {
 					if !ev.Down() {
 						return false
 					}
 					c.step(delta, ctx)
 					return true
-				}})
-			}
-			return btn
+				},
+				Enter: func(*input.PointerEvent) { c.setArrowHover(idx, true) },
+				Leave: func(*input.PointerEvent) { c.setArrowHover(idx, false) },
+			})
 		}
-		prev := mkArrow("left", "carousel-prev", -1)
-		prev.SetPositionKeepSize(true)
-		prev.SetStackPosition(geom.Pt(th.Space.MD, (h-32)/2))
-		arrowRow.Add(prev)
-		next := mkArrow("right", "carousel-next", 1)
-		next.SetPositionKeepSize(true)
-		next.SetStackPosition(geom.Pt(w-th.Space.MD-32, (h-32)/2))
-		arrowRow.Add(next)
-		col.Add(arrowRow)
+		x := carouselArrowOffset
+		if !prev {
+			x = w - carouselArrowOffset - carouselArrowSize
+		}
+		arrow.SetPositionKeepSize(true)
+		arrow.SetStackPosition(geom.Pt(x, (h-carouselArrowSize)/2))
+		root.Add(arrow)
 	}
+	add(true, "carousel-prev", -1)
+	add(false, "carousel-next", 1)
+}
 
-	// 圆点指示（底部居中）。
-	dotsRow := scene.Flex(scene.Horizontal, th.Space.SM)
-	dotsRow.SetWidth(w)
-	dotsRow.SetCrossAlign(scene.CrossCenter)
-	dotsRow.SetPadding(geom.InLTRB(0, th.Space.SM, 0, 0))
+func (c *Carousel) buildDots(ctx *ui.BuildContext, root *scene.Node, th *theme.Data, w, h float32) {
+	if len(c.Slides) == 0 {
+		return
+	}
+	rowH := carouselDotHeight + 2*carouselDotHitPad
+	row := scene.Flex(scene.Horizontal, 0)
+	row.SetSize2(w, rowH)
+	row.SetMainAlign(scene.MainCenter)
+	row.SetHit(scene.HitSpec{Label: "carousel-dots"})
 	for i := range c.Slides {
 		i := i
-		cur := i == c.cur
-		size := float32(8)
-		if cur {
-			size = 10
-		}
-		fill := th.Color.TextFaint
-		if cur {
-			fill = th.Color.Primary
-		}
-		dot := scene.Box(scene.BoxSpec{
-			Fill:   scene.Solid(fill),
-			Radius: size / 2,
-		}).SetSize2(size, size)
-		dot.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "carousel-dot", Cursor: scene.CursorPointer})
+		bw := carouselDotWidth + (carouselDotActiveWidth-carouselDotWidth)*c.dotAnim[i].Value()
+		wrapper := scene.Stack().SetSize2(bw+2*carouselDotHitPad, rowH)
+		wrapper.SetHit(scene.HitSpec{
+			Behavior: scene.HitOpaque, Label: "carousel-dot", Cursor: scene.CursorPointer,
+		})
+		bar := scene.Box(scene.BoxSpec{
+			Fill:   scene.Solid(th.Color.Surface),
+			Radius: carouselDotHeight / 2,
+		}).SetSize2(bw, carouselDotHeight)
+		// 几何/取色锚（官方 li 视觉条）：默认 HitDeferToChild 不可点击。
+		bar.SetHit(scene.HitSpec{Label: "carousel-dot-bar"})
+		bar.SetOpacity(c.dotOpacity(i))
+		bar.SetPositionKeepSize(true)
+		bar.SetStackPosition(geom.Pt(carouselDotHitPad, carouselDotHitPad))
+		wrapper.Add(bar)
 		if ctx.Input != nil {
-			ctx.Input.Set(dot, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-				if !ev.Down() {
-					return false
-				}
-				c.goTo(i, ctx)
-				return true
-			}})
+			ctx.Input.Set(wrapper, input.Handler{
+				Pointer: func(ev *input.PointerEvent) bool {
+					if !ev.Down() {
+						return false
+					}
+					c.goTo(i, ctx)
+					return true
+				},
+				Enter: func(*input.PointerEvent) { c.setDotHover(i, true) },
+				Leave: func(*input.PointerEvent) { c.setDotHover(i, false) },
+			})
 		}
-		dotsRow.Add(dot)
+		row.Add(wrapper)
 	}
-	col.Add(dotsRow)
-
-	if c.fading {
-		c.driveFade()
-	}
-	c.startAutoplay(th)
-	return col
+	row.SetPositionKeepSize(true)
+	row.SetStackPosition(geom.Pt(0, h-carouselDotOffset-carouselDotHeight-carouselDotHitPad))
+	root.Add(row)
 }
 
 // Next 切到下一页（antd next，循环）。
@@ -189,14 +296,7 @@ func (c *Carousel) Next() { c.step(1, c.showCtx) }
 func (c *Carousel) Prev() { c.step(-1, c.showCtx) }
 
 // GoTo 切到第 i 页（antd goTo）。
-func (c *Carousel) GoTo(i int) {
-	if i < 0 || i >= len(c.Slides) {
-		return
-	}
-	c.cur = i
-	c.startFade(c.showCtx)
-	c.MarkDirty()
-}
+func (c *Carousel) GoTo(i int) { c.goTo(i, c.showCtx) }
 
 // Current 返回当前页索引（诊断/断言用）。
 func (c *Carousel) Current() int { return c.cur }
@@ -206,22 +306,44 @@ func (c *Carousel) step(delta int, ctx *ui.BuildContext) {
 	if len(c.Slides) == 0 {
 		return
 	}
-	next := (c.cur + delta + len(c.Slides)) % len(c.Slides)
-	c.cur = next
-	c.startFade(ctx)
+	old := c.cur
+	c.cur = (old + delta + len(c.Slides)) % len(c.Slides)
+	c.switchVisual(ctx, old)
+	c.restartAutoplay()
+}
+
+// goTo 切到第 i 页（圆点/公开方法用）。
+func (c *Carousel) goTo(i int, ctx *ui.BuildContext) {
+	if i < 0 || i >= len(c.Slides) || i == c.cur {
+		return
+	}
+	old := c.cur
+	c.cur = i
+	c.switchVisual(ctx, old)
+	c.restartAutoplay()
+}
+
+// switchVisual 启动切页视觉：fade 交叉 + 圆点宽度迁移 + 重建。
+func (c *Carousel) switchVisual(ctx *ui.BuildContext, old int) {
+	if ctx == nil {
+		ctx = c.showCtx
+	}
+	c.startFade(ctx, old)
+	c.startDotAnim(ctx)
 	c.MarkDirty()
 }
 
-// startFade 启动切页淡入（Fade=true 时新页 opacity 0→1）。
-func (c *Carousel) startFade(ctx *ui.BuildContext) {
-	if !c.Fade || ctx == nil {
+// startFade 启动交叉淡入（旧页 fadeFrom 1→0，进入页 0→1）。
+func (c *Carousel) startFade(ctx *ui.BuildContext, from int) {
+	if !c.Fade || ctx == nil || len(c.Slides) < 2 {
 		return
 	}
 	if c.fadeAnim == nil {
-		c.fadeAnim = ui.NewController(0, theme.EaseOut)
+		c.fadeAnim = ui.NewController(0, carouselEase)
 	}
-	c.fadeAnim.SetDuration(ctx.Motion(ctx.ThemeOr().Motion.Slow))
+	c.fadeAnim.SetCurve(carouselEase).SetDuration(carouselFadeSpeed)
 	c.fadeAnim.SetValue(0)
+	c.fadeFrom = from
 	c.fading = true
 	c.fadeAnim.Forward(ui.Now(ctx))
 	if ctx.Scheduler != nil {
@@ -229,10 +351,11 @@ func (c *Carousel) startFade(ctx *ui.BuildContext) {
 	}
 }
 
-// driveFade 推进淡入一帧（16ms 续帧；标脏在 UI 线程执行，重建后的
-// Build 会再次调用本函数续帧）。
+// driveFade 推进 fade 一帧（16ms 续帧；重建后的 Build 会再次调用）。
 func (c *Carousel) driveFade() {
 	if c.fadeAnim == nil {
+		c.fading = false
+		c.fadeFrom = -1
 		return
 	}
 	if c.fadeAnim.Step(ui.Now(c.showCtx)) {
@@ -244,31 +367,174 @@ func (c *Carousel) driveFade() {
 		return
 	}
 	c.fading = false
+	c.fadeFrom = -1
 	c.MarkDirty()
 }
 
-// goTo 切到第 i 页（可见性原地切换+圆点重建刷新）。
-func (c *Carousel) goTo(i int, ctx *ui.BuildContext) {
-	if i < 0 || i >= len(c.Slides) || i == c.cur {
+// ensureDotAnims 按页数维护圆点宽度控制器；初次/页数变化时按当前页
+// 直接落终值（首帧无过渡）。
+func (c *Carousel) ensureDotAnims() {
+	if len(c.dotAnim) == len(c.Slides) {
 		return
 	}
-	c.cur = i
-	c.startFade(ctx)
+	c.dotAnim = make([]*ui.Controller, len(c.Slides))
+	for i := range c.dotAnim {
+		ctr := ui.NewController(0, carouselEase)
+		if i == c.cur {
+			ctr.SetValue(1)
+		}
+		c.dotAnim[i] = ctr
+	}
+	c.dotAnimating = false
+}
+
+// startDotAnim 把圆点宽度迁到新终态（官方 transition all 0.3s ease）。
+func (c *Carousel) startDotAnim(ctx *ui.BuildContext) {
+	if ctx == nil {
+		ctx = c.showCtx
+	}
+	for i, ctr := range c.dotAnim {
+		target := float32(0)
+		if i == c.cur {
+			target = 1
+		}
+		if ctr.Value() == target {
+			continue
+		}
+		if ctx == nil {
+			ctr.SetValue(target)
+			continue
+		}
+		ctr.SetCurve(carouselEase).SetDuration(ctx.ThemeOr().Motion.Slow)
+		ctr.To(target, ui.Now(ctx))
+		c.dotAnimating = true
+	}
+	if c.dotAnimating && ctx != nil && ctx.Scheduler != nil {
+		ctx.Scheduler.RequestFrame()
+	}
+}
+
+// driveDotAnim 推进圆点宽度迁移一帧；完成后补一帧终态。
+func (c *Carousel) driveDotAnim() {
+	now := ui.Now(c.showCtx)
+	any := false
+	for _, ctr := range c.dotAnim {
+		if ctr.Step(now) {
+			any = true
+		}
+	}
+	if any {
+		uiTimer(c.showCtx, &c.dotTm, 16*time.Millisecond, func() {
+			if c.dotAnimating {
+				c.MarkDirty()
+			}
+		})
+		return
+	}
+	c.dotAnimating = false
 	c.MarkDirty()
 }
 
-// startAutoplay 自动轮播（Autoplay>0 时；timer 跨重建持有）。
-// 切页/MarkDirty/续轮播经 uiTimer 在 UI 线程执行。
-func (c *Carousel) startAutoplay(th *theme.Data) {
-	if c.Autoplay <= 0 || len(c.Slides) == 0 {
-		return
+func (c *Carousel) dotOpacity(i int) float32 {
+	if i == c.cur {
+		return 1
 	}
-	uiTimer(c.showCtx, &c.autoplay, time.Duration(c.Autoplay)*time.Millisecond, func() {
-		if c.Autoplay <= 0 || len(c.Slides) == 0 {
+	if c.hoverDot == i {
+		return 0.75
+	}
+	return 0.2
+}
+
+func (c *Carousel) setArrowHover(idx int, on bool) {
+	if on {
+		if c.hoverArrow == idx {
 			return
 		}
-		c.cur = (c.cur + 1) % len(c.Slides)
-		c.MarkDirty()
-		c.startAutoplay(th)
+		c.hoverArrow = idx
+	} else {
+		if c.hoverArrow != idx {
+			return
+		}
+		c.hoverArrow = -1
+	}
+	c.MarkDirty()
+}
+
+func (c *Carousel) setDotHover(i int, on bool) {
+	if on {
+		if c.hoverDot == i {
+			return
+		}
+		c.hoverDot = i
+	} else {
+		if c.hoverDot != i {
+			return
+		}
+		c.hoverDot = -1
+	}
+	c.MarkDirty()
+}
+
+func (c *Carousel) setAutoplayPaused(paused bool) {
+	if c.autoplayPaused == paused {
+		return
+	}
+	c.autoplayPaused = paused
+	if paused {
+		c.stopAutoplay()
+		return
+	}
+	c.restartAutoplay()
+}
+
+func (c *Carousel) stopAutoplay() {
+	if c.autoplay != nil {
+		c.autoplay.Stop()
+		c.autoplay = nil
+	}
+	c.autoplayRunning = false
+}
+
+// ensureAutoplay 在 Build 里兜底：开启/关闭、参数变化、悬停恢复。
+func (c *Carousel) ensureAutoplay() {
+	if c.Autoplay <= 0 || len(c.Slides) == 0 || c.autoplayPaused {
+		c.stopAutoplay()
+		return
+	}
+	if c.autoplayRunning && c.autoplayValue != c.Autoplay {
+		c.stopAutoplay()
+	}
+	if !c.autoplayRunning {
+		c.scheduleAutoplay()
+	}
+}
+
+// restartAutoplay 重置自动轮播定时（官方手动切页 autoPlay("update")）。
+func (c *Carousel) restartAutoplay() {
+	if c.Autoplay <= 0 || c.autoplayPaused {
+		return
+	}
+	c.stopAutoplay()
+	c.scheduleAutoplay()
+}
+
+// scheduleAutoplay 排下一次自动切页；间隔 = Autoplay + 50ms
+// （react-slick autoplaySpeed+50 实测语义）。
+func (c *Carousel) scheduleAutoplay() {
+	if c.Autoplay <= 0 || len(c.Slides) == 0 || c.autoplayPaused || c.showCtx == nil {
+		return
+	}
+	c.autoplayRunning = true
+	c.autoplayValue = c.Autoplay
+	d := time.Duration(c.Autoplay)*time.Millisecond + carouselAutoplaySlack
+	uiTimer(c.showCtx, &c.autoplay, d, func() {
+		c.autoplayRunning = false
+		if c.Autoplay <= 0 || len(c.Slides) == 0 || c.autoplayPaused {
+			return
+		}
+		old := c.cur
+		c.cur = (old + 1) % len(c.Slides)
+		c.switchVisual(c.showCtx, old)
+		c.scheduleAutoplay()
 	})
 }

@@ -2,33 +2,392 @@
   "id": "carousel",
   "sections": [
     {
-      "name": "箭头与淡入",
+      "name": "基本",
       "cases": [
         {
-          "name": "箭头卡出现左右切换按钮",
+          "name": "圆点 16×3、间距 8、底距 12，覆盖在页内容上",
           "target": {
-            "label": "carousel-prev"
+            "label": "carousel",
+            "index": 0
           },
-          "when": [],
           "then": [
             {
               "kind": "exists",
               "target": {
-                "label": "carousel-prev"
-              }
+                "label": "carousel-dot"
+              },
+              "count": 16
             },
             {
-              "kind": "exists",
+              "kind": "geometry",
               "target": {
-                "label": "carousel-next"
-              }
+                "label": "carousel-dot-bar",
+                "index": 0
+              },
+              "widthBetween": [23, 25],
+              "heightBetween": [2, 4]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "carousel-dot-bar",
+                "index": 1
+              },
+              "widthBetween": [15, 17]
+            },
+            {
+              "kind": "gapBetween",
+              "target": {
+                "label": "carousel-dot-bar",
+                "index": 1
+              },
+              "ref": {
+                "label": "carousel-dot-bar",
+                "index": 0
+              },
+              "gapExpect": 8
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "carousel-dot-bar",
+                "index": 0
+              },
+              "yBottomAnchor": {
+                "label": "carousel-slides",
+                "index": 0
+              },
+              "yDelta": 15,
+              "tol": 1.5
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "carousel-slides",
+                "index": 0
+              },
+              "heightBetween": [159, 161]
             }
           ]
         },
         {
-          "name": "点右箭头切到下一页（A→B）",
+          "name": "激活圆点实白 24、非激活白 20%",
+          "target": {
+            "label": "carousel-dot-bar",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "carousel-dot-bar",
+                "index": 0
+              },
+              "expect": {
+                "token": "Surface"
+              },
+              "frac": [0.2, 0.2, 0.8, 0.8],
+              "minRatio": 0.6,
+              "tol": 24
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "carousel-dot-bar",
+                "index": 1
+              },
+              "expect": {
+                "hex": "#5E7194",
+                "note": "白色 opacity .2 叠 #364D79"
+              },
+              "frac": [0.2, 0.2, 0.8, 0.8],
+              "minRatio": 0.5,
+              "tol": 8
+            }
+          ]
+        },
+        {
+          "name": "点击第二圆点：激活宽迁移到 24",
+          "target": {
+            "label": "carousel",
+            "index": 0
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "carousel-dot",
+                  "index": 1
+                }
+              }
+            },
+            {
+              "wait": 500
+            }
+          ],
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "carousel-dot-bar",
+                "index": 1
+              },
+              "widthBetween": [23, 25]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "carousel-dot-bar",
+                "index": 0
+              },
+              "widthBetween": [15, 17]
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "carousel-dot-bar",
+                "index": 1
+              },
+              "expect": {
+                "token": "Surface"
+              },
+              "frac": [0.2, 0.2, 0.8, 0.8],
+              "minRatio": 0.6,
+              "tol": 24
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自动切换",
+      "cases": [
+        {
+          "name": "四页与圆点渲染（autoplay 保持真实轮播）",
+          "target": {
+            "label": "carousel",
+            "index": 1
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "carousel-slides",
+                "index": 1
+              },
+              "heightBetween": [159, 161]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "carousel-dot-bar",
+                "index": 4
+              },
+              "heightBetween": [2, 4],
+              "widthBetween": [15, 33]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "carousel-dot-bar",
+                "index": 7
+              },
+              "heightBetween": [2, 4],
+              "widthBetween": [15, 33]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "渐显",
+      "cases": [
+        {
+          "name": "fade 卡初始圆点（第一页激活 24）",
+          "target": {
+            "label": "carousel",
+            "index": 2
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "carousel-dot-bar",
+                "index": 8
+              },
+              "widthBetween": [23, 25]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "carousel-dot-bar",
+                "index": 9
+              },
+              "widthBetween": [15, 17]
+            }
+          ]
+        },
+        {
+          "name": "点击第二圆点：500ms 交叉淡入后切页",
+          "target": {
+            "label": "carousel",
+            "index": 2
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "carousel-dot",
+                  "index": 9
+                }
+              }
+            },
+            {
+              "wait": 700
+            }
+          ],
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "carousel-dot-bar",
+                "index": 9
+              },
+              "widthBetween": [23, 25]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "carousel-dot-bar",
+                "index": 8
+              },
+              "widthBetween": [15, 17]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "切换箭头",
+      "cases": [
+        {
+          "name": "箭头 16×16、距边 8、垂直居中",
+          "target": {
+            "label": "carousel",
+            "index": 3
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "carousel-prev"
+              },
+              "widthBetween": [15, 17],
+              "heightBetween": [15, 17],
+              "xAnchor": {
+                "label": "carousel-slides",
+                "index": 3
+              },
+              "xDelta": 8,
+              "tol": 1
+            },
+            {
+              "kind": "centeredIn",
+              "target": {
+                "label": "carousel-prev"
+              },
+              "ref": {
+                "label": "carousel-slides",
+                "index": 3
+              },
+              "tol": 2
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "carousel-next"
+              },
+              "widthBetween": [15, 17],
+              "xAnchor": {
+                "label": "carousel-slides",
+                "index": 3
+              },
+              "xDelta": 456,
+              "tol": 1
+            }
+          ]
+        },
+        {
+          "name": "悬停箭头透明度 0.4→1",
           "target": {
             "label": "carousel-next"
+          },
+          "when": [
+            {
+              "hover": {
+                "target": {
+                  "label": "carousel-next"
+                }
+              }
+            },
+            {
+              "wait": 120
+            }
+          ],
+          "then": [
+            {
+              "kind": "colorDelta",
+              "target": {
+                "label": "carousel-next"
+              },
+              "frac": [0.1, 0.1, 0.9, 0.9],
+              "minRatio": 0.02,
+              "tolPeak": 20
+            }
+          ]
+        },
+        {
+          "name": "左箭头从第 1 页回绕到第 4 页",
+          "target": {
+            "label": "carousel",
+            "index": 3
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "carousel-prev"
+                }
+              }
+            },
+            {
+              "wait": 500
+            }
+          ],
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "carousel-dot-bar",
+                "index": 15
+              },
+              "widthBetween": [23, 25]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "carousel-dot-bar",
+                "index": 12
+              },
+              "widthBetween": [15, 17]
+            }
+          ]
+        },
+        {
+          "name": "右箭头从第 4 页回绕到第 1 页",
+          "target": {
+            "label": "carousel",
+            "index": 3
           },
           "when": [
             {
@@ -39,130 +398,38 @@
               }
             },
             {
-              "wait": 400
+              "wait": 500
             }
           ],
           "then": [
             {
-              "kind": "exists",
+              "kind": "geometry",
               "target": {
-                "label": "label",
-                "text": "B：淡入淡出过渡"
-              }
+                "label": "carousel-dot-bar",
+                "index": 12
+              },
+              "widthBetween": [23, 25]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "carousel-dot-bar",
+                "index": 15
+              },
+              "widthBetween": [15, 17]
             }
           ]
         }
       ]
-    },
-    {
-      "cases": [
-        {
-          "name": "初始第一页与三个圆点",
-          "target": {
-            "label": "carousel"
-          },
-          "then": [
-            {
-              "kind": "text",
-              "target": {
-                "label": "carousel",
-                "text": "第一页：产品发布"
-              },
-              "text": "第一页：产品发布"
-            },
-            {
-              "count": 3,
-              "kind": "exists",
-              "target": {
-                "label": "carousel-dot",
-                "index": 3
-              }
-            }
-          ]
-        },
-        {
-          "name": "当前点主色实底",
-          "target": {
-            "index": 3,
-            "label": "carousel-dot"
-          },
-          "then": [
-            {
-              "expect": {
-                "token": "Primary"
-              },
-              "frac": [
-                0.3,
-                0.3,
-                0.6,
-                0.6
-              ],
-              "kind": "colorRatio",
-              "minRatio": 0.4,
-              "target": {
-                "index": 3,
-                "label": "carousel-dot"
-              },
-              "tol": 14
-            }
-          ]
-        },
-        {
-          "name": "点第二圆点切页",
-          "target": {
-            "label": "carousel"
-          },
-          "then": [
-            {
-              "kind": "text",
-              "target": {
-                "label": "carousel",
-                "text": "第二页：版本更新"
-              },
-              "text": "第二页：版本更新"
-            },
-            {
-              "expect": {
-                "token": "Primary"
-              },
-              "frac": [
-                0.3,
-                0.3,
-                0.6,
-                0.6
-              ],
-              "kind": "colorRatio",
-              "minRatio": 0.4,
-              "target": {
-                "index": 4,
-                "label": "carousel-dot"
-              },
-              "tol": 14
-            }
-          ],
-          "when": [
-            {
-              "click": {
-                "target": {
-                  "index": 4,
-                  "label": "carousel-dot"
-                }
-              }
-            },
-            {
-              "wait": 300
-            }
-          ]
-        }
-      ],
-      "name": "三页走马灯"
     }
   ],
   "structure": {
-    "apiRows": 4,
+    "apiRows": 9,
     "sections": [
-      "箭头与淡入",
-      "三页走马灯"
+      "基本",
+      "自动切换",
+      "渐显",
+      "切换箭头"
     ]
   }
 }
