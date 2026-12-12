@@ -45,10 +45,10 @@ func TestProbeTextGlyphClip(t *testing.T) {
 			if !cold {
 				// 预热一次，第二次走图集命中。
 				dst.Fill(bg)
-				p.PaintText(dst, rec.Finish(), clip)
+				p.PaintText(dst, rec.Finish(), clip, true)
 				dst.Fill(bg)
 			}
-			if n := p.PaintText(dst, rec.Finish(), clip); n == 0 {
+			if n := p.PaintText(dst, rec.Finish(), clip, true); n == 0 {
 				t.Fatalf("%s/cold=%v：没有绘制文字", tc.name, cold)
 			}
 			baseline := int(4 + lay.Lines[0].Baseline)
@@ -87,13 +87,13 @@ func TestProbeTextGlyphClip(t *testing.T) {
 	}
 	frozen := rec.Finish()
 
-	if n := p.PaintText(dst, frozen, clip); n != 100 {
+	if n := p.PaintText(dst, frozen, clip, true); n != 100 {
 		t.Fatalf("首帧绘制行 %d，期望 100", n)
 	}
 	samples := make([]time.Duration, 0, 9)
 	for i := 0; i < 9; i++ {
 		start := time.Now()
-		if n := p.PaintText(dst, frozen, clip); n != 100 {
+		if n := p.PaintText(dst, frozen, clip, true); n != 100 {
 			t.Fatalf("热回放绘制行 %d，期望 100", n)
 		}
 		samples = append(samples, time.Since(start))

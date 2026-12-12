@@ -142,8 +142,8 @@ func TestGroupOpacityDoesNotDoubleDarken(t *testing.T) {
 	}
 
 	b := c.Backing()
-	oneG := int(b.Pix()[5*60+5] >> 8 & 0xFF)   // 只有一个方块覆盖
-	twoG := int(b.Pix()[5*60+15] >> 8 & 0xFF)  // 两个方块重叠
+	oneG := int(b.Pix()[5*60+5] >> 8 & 0xFF)  // 只有一个方块覆盖
+	twoG := int(b.Pix()[5*60+15] >> 8 & 0xFF) // 两个方块重叠
 
 	if oneG < 186 || oneG > 196 {
 		t.Fatalf("单层区绿通道 = %d，应约 191", oneG)
@@ -355,12 +355,14 @@ func TestCacheBudgetEvicts(t *testing.T) {
 // composite 只关心"文字像素进了 dst"这个事实；字形形状与覆盖率提取
 // 由 gdi 通道负责（有独立的通道级测试）。记录填充矩形供像素断言定位。
 type fakeTextPainter struct {
-	rects []geom.Rect
-	calls int
+	rects   []geom.Rect
+	opaques []bool // 每次回放收到的 opaqueDest（LCD/灰度选择依据）
+	calls   int
 }
 
-func (p *fakeTextPainter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect) int {
+func (p *fakeTextPainter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, opaqueDest bool) int {
 	p.calls++
+	p.opaques = append(p.opaques, opaqueDest)
 	if dst == nil || dl == nil || !dl.HasText() {
 		return 0
 	}
@@ -466,6 +468,34 @@ func TestTextOnOpacityLayerOffscreen(t *testing.T) {
 	}
 	if solid != 0 {
 		t.Fatalf("文字不应以全不透明白出现（组透明度没乘到文字）: %d 像素", solid)
+	}
+}
+
+// TestTextOpacityLayerUsesGrayAA 断言文字通道的目标不透明上下文：
+// 根层直画 opaqueDest=true（LCD）；离屏组层缓冲透明，必须 false
+// （灰度 AA——LCD 子像素在预乘合成里会让半透明文字发深发粗）。
+func TestTextOpacityLayerUsesGrayAA(t *testing.T) {
+	root := scene.Box(scene.BoxSpec{})
+	root.Add(testTextNode())
+	root.Add(scene.Opacity(0.5, testTextNode()))
+	root.Layout(scene.Unbounded())
+	tr := buildOnly(root)
+
+	c, p := newTextComp(t, 60, 60)
+	c.InvalidateAll()
+	if _, err := c.DrawTree(tr); err != nil {
+		t.Fatal(err)
+	}
+	var sawOpaque, sawGray bool
+	for _, o := range p.opaques {
+		if o {
+			sawOpaque = true
+		} else {
+			sawGray = true
+		}
+	}
+	if !sawOpaque || !sawGray {
+		t.Fatalf("文字通道 opaqueDest 面未覆盖两种上下文：%v", p.opaques)
 	}
 }
 
@@ -581,4 +611,49 @@ func diffBacking(a, b *raster.Backing) int {
 		}
 	}
 	return n
+}
+
+// TestOpacityChangeKeepsLayerRasterCache 组透明度只在合成期乘到离屏结果：
+// 改动透明度不得改变层版本、不得使层位图缓存失效（折叠/渐隐动效逐帧改
+// 透明度的关键——否则内容每帧重新栅格化，文字抖动且帧耗时飙升）。
+func TestOpacityChangeKeepsLayerRasterCache(t *testing.T) {
+	inner := solid(20, 20, geom.RGBA(10, 20, 30))
+	inner.SetOpacity(0.9)
+	root := scene.Stack(inner).SetSize2(40, 40)
+	root.Layout(scene.Unbounded())
+	c := newComp(t, 60, 60)
+
+	versionOf := func(tr *Tree) uint64 {
+		var v uint64
+		tr.Walk(func(l *Layer) bool {
+			if l.Reason() == ReasonOpacity {
+				v = l.version
+			}
+			return true
+		})
+		return v
+	}
+	tr1 := buildOnly(root)
+	v1 := versionOf(tr1)
+	if v1 == 0 {
+		t.Fatal("缺少透明度层")
+	}
+	c.InvalidateAll()
+	if _, err := c.DrawTree(tr1); err != nil {
+		t.Fatal(err)
+	}
+
+	inner.SetOpacity(0.5) // 只改透明度
+	tr2 := buildOnly(root)
+	if v2 := versionOf(tr2); v2 != v1 {
+		t.Fatalf("透明度变化改动了层版本 %x→%x（位图缓存会逐帧失效）", v1, v2)
+	}
+	c.InvalidateAll()
+	st, err := c.DrawTree(tr2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.LayerCacheHits == 0 {
+		t.Fatal("透明度变化后应命中层位图缓存（LayerCacheHits=0）")
+	}
 }

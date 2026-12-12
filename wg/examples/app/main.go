@@ -298,7 +298,7 @@ func (a *appRoot) initOnce(ctx *ui.BuildContext) {
 			widgets.CollapsePanel{Title: "权限说明", Content: widgets.Paragraph{Text: "角色权限决定成员可访问的菜单与操作。管理员拥有全部权限；运营可管理商品与内容；客服仅可查看订单。"}},
 			widgets.CollapsePanel{Title: "审批流", Content: widgets.Paragraph{Text: "新增成员需管理员审批，审批通过后自动分配对应角色。"}},
 		)
-		a.roleColl.Open = 0
+		a.roleColl.ActiveKeys = []int{0}
 	}
 	if a.roleUpload == nil {
 		a.roleUpload = widgets.NewUpload()

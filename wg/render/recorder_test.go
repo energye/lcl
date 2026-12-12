@@ -114,3 +114,29 @@ func TestRestartNestedScopesNested(t *testing.T) {
 		t.Fatalf("表4 回放异常 depth=%d clips=%v", d4, c4)
 	}
 }
+
+// 水平/垂直单笔画的路径包围盒是零高/零宽退化矩形：平移后必须照常进入
+// 指令表。曾因 MapRect 把退化矩形折叠成原点空矩形，描边设备矩形落在
+// 原点、被视口裁剪误丢（Collapse 自定义 "−" 图标滚动后消失）。
+func TestStrokeDegenerateBoundsKeepsTranslation(t *testing.T) {
+	clip := geom.RectXYWH(0, 0, 400, 300)
+	r := NewRecorderAt(NewDisplayList(8), geom.Translate(88, 120), clip, true)
+	h := NewPath()
+	h.MoveTo(3, 7)
+	h.LineTo(11, 7)
+	r.StrokePath(h, Stroke(geom.RGBA(0, 0, 0), 1.2))
+	off := NewPath()
+	off.MoveTo(3, 700)
+	off.LineTo(11, 700)
+	r.StrokePath(off, Stroke(geom.RGBA(0, 0, 0), 1.2))
+	cmds := r.Finish().Commands()
+	if len(cmds) != 1 {
+		t.Fatalf("指令数 = %d，want 1（裁剪外的零高笔画应被丢弃，裁剪内的应保留）", len(cmds))
+	}
+	if cmds[0].Op != OpStrokePath {
+		t.Fatalf("指令 = %v，want OpStrokePath", cmds[0].Op)
+	}
+	if want := geom.RectLTRB(90.4, 126.4, 99.6, 127.6); cmds[0].Rect != want {
+		t.Fatalf("描边设备矩形 = %v，want %v", cmds[0].Rect, want)
+	}
+}

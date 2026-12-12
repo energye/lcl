@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "collapse-antd-parity",
+  "title": "Collapse antd 对齐（现有实现收口）",
+  "component": "Widgets",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "官方 5.29.3 demo 全集对齐：默认多开/手风琴（activeKey 数组语义、激活序、onChange([]int)）；根容器 1px #D9D9D9+圆角 8+fillAlter 底且块级宽度撑满；表头 46/38/57.14（12/16 内距、flex-start、arrow 12 右距 12、open 旋转 90°）；内容区 border-top 1px+白底+16 内距+末项底角；展开/收起 0.2s 高度裁剪动画（内容不透明度恒定、动效期文字与静止态逐像素一致；箭头 0.3s transform；内容盒宽钉死/高随内容、裁剪盒动画期整数高度+静止态自动高度，引擎布局刚性平移 blit）；size/borderless/ghost/carded/extra/showArrow/collapsible/自定义 expandIcon 与 start·end 位置；透明离屏层文字灰度 AA（非不透明目标禁子像素）、退化矩形映射保留平移；示例 10 demo/47 用例、§6A 100 实例探针、A/B 逐帧像素等价"
+  ],
+  "specs": [
+    "wg/examples/collapse/spec.json"
+  ],
+  "probes": [
+    "collapse-perf-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/collapse-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-2cd9db804859496db3d1effd93570921bab0b77f.json",
+    "verifiedTree": "b677b7770693c5ed3da8c15af70e46e0d8481486"
+  },
+  "createdAt": "2026-12-12T08:23:02.3773015+08:00",
+  "updatedAt": "2026-12-12T15:50:10.6003806+08:00",
+  "closedAt": "2026-12-12T15:50:10.6003806+08:00"
+}

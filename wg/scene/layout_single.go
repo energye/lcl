@@ -327,10 +327,11 @@ func (n *Node) layoutScrollSingle(c Constraints) {
 		off = n.maxScroll()
 	}
 	n.scrollOffset = off
-	ch.offset = geom.Pt(n.padding.Left, n.padding.Top)
+	p := geom.Pt(n.padding.Left, n.padding.Top)
 	if n.axis == Vertical {
-		ch.offset.Y -= off
+		p.Y -= off
 	} else {
-		ch.offset.X -= off
+		p.X -= off
 	}
+	ch.moveTo(p)
 }

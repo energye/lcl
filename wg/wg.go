@@ -53,6 +53,10 @@ type Options struct {
 	// 像素等价测试（整树回放基线）。
 	DisableSubtreeCache bool
 
+	// DisableMoveBlit 关闭**布局刚性平移 blit**（整块平移帧的已呈现像素
+	// 搬运）。默认开启；置 true 用于 A/B 对照与像素等价 oracle。
+	DisableMoveBlit bool
+
 	// FrameInterval 是目标帧间隔（0 = 跟随显示器刷新率）。
 	FrameInterval time.Duration
 
@@ -109,6 +113,10 @@ func (o Options) normalized() Options {
 	if os.Getenv("WG_PIC_CACHE") == "0" {
 		// A/B 与像素等价 oracle：整树回放基线。
 		o.DisableSubtreeCache = true
+	}
+	if os.Getenv("WG_MOVE_BLIT") == "0" {
+		// A/B 与像素等价 oracle：关闭布局平移 blit。
+		o.DisableMoveBlit = true
 	}
 	if o.FrameInterval < 0 {
 		o.FrameInterval = 0

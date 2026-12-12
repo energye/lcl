@@ -247,8 +247,14 @@ func (m Matrix) MapVector(v Point) Point {
 }
 
 // MapRect 变换轴对齐矩形，返回外包矩形（旋转时变大，符合预期）。
+//
+// 零宽/零高的退化矩形（水平/垂直单笔画路径的包围盒）必须照常映射：
+// 只判断 IsEmpty 会把它们折叠成原点上的 ZeroRect，平移信息全部丢失，
+// 描边命令随后被视口裁剪误丢（Collapse 自定义 "−" 图标在滚动后的
+// 局部重绘中消失即此因）。只有 Min>Max 的**反向**矩形不构成点集，
+// 保留空值返回。
 func (m Matrix) MapRect(r Rect) Rect {
-	if r.IsEmpty() {
+	if r.Max.X < r.Min.X || r.Max.Y < r.Min.Y {
 		return ZeroRect
 	}
 	p0 := m.MapPoint(r.Min)

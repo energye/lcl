@@ -2145,121 +2145,630 @@ func (b *Breadcrumb) Build(ctx *ui.BuildContext) *scene.Node {
 
 // ── Collapse ───────────────────────────────────────────────────────
 
+// antd 5.29.3 源码/UMD 实测常量（components/collapse/style/index.ts）：
+// 行高种子 1.5714（表头行盒 = 字号×1.5714）、箭头 12（fontSizeIcon）、
+// 图标右距 12（marginSM）、面板圆角 8（borderRadiusLG）。
+const (
+	collapseLineMul       = float32(1.5714285714285714)
+	collapseArrowSize     = float32(12)
+	collapseIconPadEnd    = float32(12)
+	collapseBorderDeflate = float32(1)
+)
+
+// CollapseSize 是面板尺寸档（antd size，默认 middle）。
+type CollapseSize uint8
+
+const (
+	// CollapseSizeMiddle 默认档：表头 46、内容内距 16。
+	CollapseSizeMiddle CollapseSize = iota
+	// CollapseSizeSmall 小档：表头 38、内容内距 12。
+	CollapseSizeSmall
+	// CollapseSizeLarge 大档：表头 57.14（16 字 ×1.5714 行盒）、内容内距 24。
+	CollapseSizeLarge
+)
+
+// CollapseCollapsible 是可折叠触发区域（antd collapsible）。
+type CollapseCollapsible uint8
+
+const (
+	// CollapseCollapsibleDefault 整行表头可点（antd 默认）。
+	CollapseCollapsibleDefault CollapseCollapsible = iota
+	// CollapseCollapsibleHeader 仅标题与图标可点。
+	CollapseCollapsibleHeader
+	// CollapseCollapsibleIcon 仅图标可点。
+	CollapseCollapsibleIcon
+	// CollapseCollapsibleDisabled 禁用：色 25%、not-allowed、不可聚焦。
+	CollapseCollapsibleDisabled
+)
+
+// CollapseIconPosition 是展开图标位置（antd expandIconPosition）。
+type CollapseIconPosition uint8
+
+const (
+	// CollapseIconStart 图标在标题前（antd 默认）。
+	CollapseIconStart CollapseIconPosition = iota
+	// CollapseIconEnd 图标在末尾（标题/extra 之后）。
+	CollapseIconEnd
+)
+
 // CollapsePanel 是折叠面板的一项。
 type CollapsePanel struct {
 	Title   string
 	Content ui.Widget
+	// Extra 自定义渲染右上角内容（antd extra）；点击不切换面板由内容
+	// 组件的命中消费决定（自身带 handler 的控件会先消费指针）。
+	Extra ui.Widget
+	// ShowArrow 是否展示箭头（antd showArrow，nil=是）。
+	ShowArrow *bool
+	// Collapsible 覆盖组的可折叠触发区域（antd item collapsible，nil=继承）。
+	Collapsible *CollapseCollapsible
 }
 
-// Collapse 是可折叠面板组。Open 为展开项索引，-1 表示全部收起。
+// Collapse 是折叠面板组（antd Collapse 语义）。
+//
+// 对齐 antd 5.29.3（rc-collapse 3.9）：默认可多开（Accordion=false 才是
+// 官网默认），activeKey 数组序 = 激活先后；根容器 fillAlter 底 + 1px 描边
+// + 圆角 8，项间 1px 分隔线；表头 12/16 内距 + 22 行盒 = 46，箭头 12×12
+// 展开旋转 90°；内容白底 + 1px 顶线 + 16 内距。
 type Collapse struct {
 	controlBase
-	Panels   []CollapsePanel
-	Open     int    // 单开（默认）：展开的面板下标，-1=全收
-	Multiple bool   // 多开模式（antd 默认）：Multiple 模式下各面板独立开关
-	OpenSet  []bool // Multiple 模式下各面板的展开状态（与 Panels 对齐）
-	OnChange func(int)
+	Panels []CollapsePanel
+	// Accordion 手风琴模式（antd accordion）：独占单开，点击已展开项全部
+	// 收起。默认 false = 多开（antd 默认）。
+	Accordion bool
+	// ActiveKeys 当前展开面板下标；数组顺序 = 激活先后（antd activeKey
+	// 数组序；初始值即 antd defaultActiveKey）。antd 受控 activeKey 的
+	// "外部回写"在 wg 命令式模型中合并为直接改该字段。
+	ActiveKeys []int
+	// OnChange 切换后回调最新的展开下标数组（副本；全收为空）。
+	OnChange func(keys []int)
+	// Size 面板尺寸档（antd size，默认 CollapseSizeMiddle）。
+	Size CollapseSize
+	// Borderless 无根描边（antd bordered=false）：项间仍保留 1px 线，
+	// 内容区透明、无顶线、内距 4/16/16。
+	Borderless bool
+	// Ghost 幽灵形态（antd ghost）：根透明无边框、项无线、内容透明、
+	// 内容内距 12/16。
+	Ghost bool
+	// Carded 是 wg 扩展：每项独立 fillAlter 圆角卡片 + 24 间距（官方
+	// custom demo 的 per-item style 等价：marginBottom 24 / colorFillAlter
+	// / borderRadiusLG / 无根底），常与 Borderless 搭配。
+	Carded bool
+	// ExpandIconPosition 展开图标位置（antd expandIconPosition）。
+	ExpandIconPosition CollapseIconPosition
+	// ExpandIcon 自定义展开图标（antd expandIcon）：接收展开态返回图标
+	// 组件；nil 用内置 right 箭头（带 0.3s 旋转）。自定义图标不做旋转
+	// 过渡（由函数按状态自绘）。
+	ExpandIcon func(open bool) ui.Widget
+	// Collapsible 组级可折叠触发区域（antd collapsible，默认整行表头）。
+	Collapsible CollapseCollapsible
+
+	items []*collapseItem // 跨 Build 持有（焦点链与动画状态稳定）
 }
 
-// NewCollapse 创建折叠面板组（默认全部收起）。
+// NewCollapse 创建折叠面板组（默认多开、全部收起）。
 func NewCollapse(panels ...CollapsePanel) *Collapse {
-	return &Collapse{Panels: panels, Open: -1}
+	c := &Collapse{Panels: panels}
+	c.syncItems()
+	return c
+}
+
+// isOpen 判断面板是否展开。
+func (c *Collapse) isOpen(i int) bool {
+	for _, k := range c.ActiveKeys {
+		if k == i {
+			return true
+		}
+	}
+	return false
+}
+
+// toggle 切换面板 i（表头点击与 Enter 共用）。
+func (c *Collapse) toggle(i int) {
+	if c.Accordion {
+		if len(c.ActiveKeys) == 1 && c.ActiveKeys[0] == i {
+			c.ActiveKeys = []int{}
+		} else {
+			c.ActiveKeys = []int{i}
+		}
+	} else {
+		next := make([]int, 0, len(c.ActiveKeys)+1)
+		removed := false
+		for _, k := range c.ActiveKeys {
+			if k == i {
+				removed = true
+				continue
+			}
+			next = append(next, k)
+		}
+		if !removed {
+			next = append(next, i)
+		}
+		c.ActiveKeys = next
+	}
+	c.MarkDirty()
+	if c.OnChange != nil {
+		c.OnChange(append([]int(nil), c.ActiveKeys...))
+	}
+}
+
+// collapsibleOf 解析面板的可折叠触发区域（item 覆盖组）。
+func (c *Collapse) collapsibleOf(p CollapsePanel) CollapseCollapsible {
+	if p.Collapsible != nil {
+		return *p.Collapsible
+	}
+	return c.Collapsible
+}
+
+// bordered 表示根描边形态（ghost 恒无）。
+func (c *Collapse) bordered() bool { return !c.Borderless && !c.Ghost }
+
+// collapseMetrics 是尺寸档解析后的表头/内容度量（antd 5.29.3 实测）。
+type collapseMetrics struct {
+	font, line                float32
+	padV, padLeft, padRight   float32
+	iconBoxH, iconMarginStart float32
+	content                   geom.Insets // L,T,R,B
+}
+
+// metricsOf 解析当前尺寸档的度量；变体内容内距按官方生成序覆盖尺寸档。
+func (c *Collapse) metricsOf(th *theme.Data) collapseMetrics {
+	m := collapseMetrics{
+		font: th.Font.SizeBase, line: th.Font.SizeBase * collapseLineMul,
+		padV: 12, padLeft: 16, padRight: 16,
+		iconBoxH: 22, iconMarginStart: 0,
+		content: geom.InLTRB(16, 16, 16, 16),
+	}
+	switch c.Size {
+	case CollapseSizeSmall:
+		// 官方 small：padding 8 12 + paddingInlineStart 8；icon 左移 4。
+		m.padV, m.padLeft, m.padRight = 8, 8, 12
+		m.iconMarginStart = 4
+		m.content = geom.InLTRB(12, 12, 12, 12)
+	case CollapseSizeLarge:
+		// 官方 large：项字 16、表头行高按 unitless 1.5714×16=25.14（高
+		// 57.14）；padding 16 24 + 起始 16；icon 高 24、左移 8；内容 24。
+		m.font, m.line = th.Font.SizeLG, th.Font.SizeLG*collapseLineMul
+		m.padV, m.padLeft, m.padRight = 16, 16, 24
+		m.iconBoxH, m.iconMarginStart = 24, 8
+		m.content = geom.InLTRB(24, 24, 24, 24)
+	}
+	// 变体内距覆盖（官方 borderless/ghost 规则生成在尺寸档之后）。
+	if c.Ghost {
+		m.content = geom.InLTRB(16, 12, 16, 12)
+	} else if c.Borderless || c.Carded {
+		m.content = geom.InLTRB(16, 4, 16, 16)
+	}
+	return m
+}
+
+// syncItems 保证内部项与 Panels 对齐（只增不减：焦点节点按控件身份
+// 稳定，Panels 变短时多余项不再构建，不重建焦点链）。
+func (c *Collapse) syncItems() {
+	for len(c.items) < len(c.Panels) {
+		c.items = append(c.items, &collapseItem{index: len(c.items), parent: c})
+	}
+}
+
+// anyAnimating 报告是否有面板处于展开/收起动画。
+func (c *Collapse) anyAnimating() bool {
+	for _, it := range c.items {
+		if it.openCtrl != nil && (it.openCtrl.Animating() || it.arrowCtrl.Animating()) {
+			return true
+		}
+	}
+	return false
+}
+
+// tick 推进展开/收起动画（Ticker 通道：布局前执行，逐帧只改节点属性）。
+func (c *Collapse) tick(ctx *ui.BuildContext, now time.Duration) {
+	moving := false
+	for i, it := range c.items {
+		if it.openCtrl == nil {
+			continue
+		}
+		if it.openCtrl.Animating() {
+			it.openCtrl.Step(now)
+			p := it.openCtrl.Value()
+			if it.wrap != nil {
+				// 高度只改外层裁剪盒；内容盒高度随内容（嵌套子面板增长时
+				// 目标高度用实测高兜底，不让动画期裁掉新长出的部分）。
+				target := it.natural
+				if it.content != nil && it.content.Size().H > target {
+					target = it.content.Size().H
+				}
+				if it.openCtrl.Animating() {
+					it.wrap.SetHeight(collapseAnimHeight(target, p))
+				} else {
+					it.wrap.SetHeightAuto() // 落定：恢复随内容
+				}
+			}
+			if it.openCtrl.Animating() {
+				moving = true
+			} else if p <= 0 && !c.isOpen(i) {
+				c.MarkDirty() // 收起落定：重建移除内容区
+			}
+		}
+		if it.arrowCtrl.Animating() {
+			it.arrowCtrl.Step(now)
+			if it.arrowNode != nil {
+				it.arrowNode.SetTransform(geom.Rotate(it.arrowCtrl.Value() * float32(math.Pi) / 2))
+			}
+			if it.arrowCtrl.Animating() {
+				moving = true
+			}
+		}
+	}
+	if !moving && ctx != nil && ctx.Ticker != nil {
+		ctx.Ticker(c, nil)
+	}
 }
 
 // Build 实现 ui.Widget。
 func (c *Collapse) Build(ctx *ui.BuildContext) *scene.Node {
 	ctx.BindState(c)
 	th := ctx.ThemeOr()
-	// Multiple 模式：OpenSet 与 Panels 对齐（Panels 可变长）。
-	if c.Multiple && len(c.OpenSet) != len(c.Panels) {
-		c.OpenSet = make([]bool, len(c.Panels))
+	c.syncItems()
+	bordered := c.bordered()
+	spec := scene.BoxSpec{}
+	switch {
+	case c.Ghost:
+		// 官方 ghost：根透明无边框。
+	case c.Carded:
+		// 官方 custom demo 的根 style：colorBgContainer（白）。
+		spec.Fill = scene.Solid(th.Color.Surface)
+		if bordered {
+			spec.Border = scene.Stroke(th.Color.Border, 1)
+			spec.Radius = th.Radius.LG
+		}
+	default:
+		// colorFillAlter 等价（borderless 仍保留根底）。
+		spec.Fill = scene.Solid(th.Color.SurfaceSunken)
+		if bordered {
+			spec.Border = scene.Stroke(th.Color.Border, 1)
+			spec.Radius = th.Radius.LG
+		}
 	}
-	col := scene.Flex(scene.Vertical, th.Space.XS)
-	// 面板通栏铺满父级宽度（antd 折叠面板是全宽边框容器，不是紧凑按钮盒）。
+	root := scene.Box(spec)
+	// 官方块级宽度：默认撑满父级内容宽（antd 无 width 时 auto=100%）。
+	root.SetFillWidth(true)
+	if bordered {
+		// 官方 border-box：项/内容从描边内侧起算（同 Card 手法）。
+		root.SetPadding(geom.InLTRB(collapseBorderDeflate, collapseBorderDeflate, collapseBorderDeflate, collapseBorderDeflate))
+	}
+	col := scene.Flex(scene.Vertical, 0)
 	col.SetCrossAlign(scene.CrossStretch)
+	col.SetFillWidth(true)
+	m := c.metricsOf(th)
 	for i := range c.Panels {
-		col.Add((&collapseItem{index: i, parent: c}).Build(ctx))
+		col.Add(c.items[i].Build(ctx, th, m))
 	}
-	c.node = col
-	return col
+	root.Add(col)
+	root.SetHit(scene.HitSpec{Label: "collapse-root"})
+	c.node = root
+	if c.anyAnimating() && ctx.Ticker != nil {
+		ctx.Ticker(c, func(now time.Duration) { c.tick(ctx, now) })
+	}
+	return root
 }
 
-// collapseItem 是单个折叠项（内部组件）。
+// collapseItem 是单个折叠项（内部组件；跨 Build 持有动画/焦点状态）。
 type collapseItem struct {
 	controlBase
 	index  int
 	parent *Collapse
+
+	openCtrl  *ui.Controller
+	arrowCtrl *ui.Controller
+	wrap      *scene.Node // 外层裁剪盒（动效期改它，内容盒高度随内容静止）
+	content   *scene.Node // 内容盒（自然高，始终不透明绘制）
+	arrowNode *scene.Node // 箭头 Transform 节点
+	natural   float32     // 内容自然高度（Build 期按组宽实测）
+	inited    bool
+	iconTap   *ui.GestureDetector // collapsible=header 的图标次通道
 }
 
-func (c *collapseItem) Build(ctx *ui.BuildContext) *scene.Node {
-	th := ctx.ThemeOr()
-	panel := c.parent.Panels[c.index]
-	open := c.index == c.parent.Open
-	if c.parent.Multiple {
-		open = c.parent.OpenSet[c.index]
+// groupWidth 返回面板内容可用宽（根宽减描边让位）；未知返回 0。
+func (ci *collapseItem) groupWidth() float32 {
+	if ci.parent == nil || ci.parent.node == nil {
+		return 0
 	}
-	// antd 折叠面板：面板=通栏边框容器；表头一行"标题居左、箭头居右"
-	// （SpaceBetween，宽度随父级自适应，箭头不再写死 x=320 飘在面板外）。
-	layout := text.LayoutText(panel.Title, ui.FontOf(th, th.Font.SizeBase), text.Options{})
-	label := scene.Text(scene.TextSpec{Src: panel.Title, Layout: layout, Color: th.Color.Text})
-	label.SetMargin(geom.InLTRB(th.Space.MD, 0, 0, 0))
-	arrow := "▸"
-	if open {
-		arrow = "▾"
+	w := ci.parent.node.Size().W
+	if ci.parent.bordered() {
+		w -= 2 * collapseBorderDeflate
 	}
-	al := text.LayoutText(arrow, ui.FontOf(th, th.Font.SizeSM), text.Options{})
-	at := scene.Text(scene.TextSpec{Src: arrow, Layout: al, Color: th.Color.TextMuted})
-	at.SetMargin(geom.InLTRB(0, 0, th.Space.MD, 0))
-	header := scene.Flex(scene.Horizontal, 0, label, at)
-	header.SetCrossAlign(scene.CrossCenter).SetMainAlign(scene.MainSpaceBetween)
-	header.SetHeight(36)
-	header.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "collapse", Cursor: scene.CursorPointer})
-	parent, index := c.parent, c.index
-	hnd := c.tapHandler(ctx, false, func() {
-		if parent.Multiple {
-			parent.OpenSet[index] = !parent.OpenSet[index]
-			// 兼容 Open 单开语义：多开模式下把最后一个展开项同步给 Open。
-			parent.Open = -1
-			for i, v := range parent.OpenSet {
-				if v {
-					parent.Open = i
-				}
-			}
-			parent.MarkDirty()
-			if parent.OnChange != nil {
-				parent.OnChange(parent.Open)
-			}
-			return
+	if w <= 0 {
+		return 0
+	}
+	return w
+}
+
+// wireToggle 把切换处理器挂到节点（主通道：可聚焦 + Enter）。
+func (ci *collapseItem) wireToggle(ctx *ui.BuildContext, node *scene.Node, canFocus bool) {
+	parent, index := ci.parent, ci.index
+	// 无 hover 视觉：Enter/Leave 原地空回调，指针进出不整树重建。
+	ci.setHoverVisual(func(*scene.Node, bool) {})
+	hnd := ci.tapHandler(ctx, false, func() { parent.toggle(index) })
+	hnd.Key = func(e *input.KeyEvent) bool {
+		if e.Kind == input.KeyUp {
+			return false
 		}
-		next := -1
-		if parent.Open != index {
-			next = index
+		if e.Code == input.CodeEnter {
+			parent.toggle(index)
+			return true
 		}
-		parent.Open = next
-		parent.MarkDirty()
-		if parent.OnChange != nil {
-			parent.OnChange(next)
+		if ctx.Focus != nil {
+			return ctx.Focus.HandleKey(e)
 		}
+		return false
+	}
+	ci.attach(ctx, node, hnd, canFocus)
+}
+
+// wireIconTap 挂图标次通道（collapsible=header：图标也可点，不占焦点）。
+func (ci *collapseItem) wireIconTap(ctx *ui.BuildContext, node *scene.Node) {
+	if ctx == nil || ctx.Input == nil || node == nil {
+		return
+	}
+	if ci.iconTap == nil {
+		ci.iconTap = &ui.GestureDetector{}
+	}
+	g := ci.iconTap
+	parent, index := ci.parent, ci.index
+	g.OnTap = func(geom.Point) { parent.toggle(index) }
+	ctx.Input.Set(node, g.Handler())
+}
+
+// Build 构建单个折叠项。
+func (ci *collapseItem) Build(ctx *ui.BuildContext, th *theme.Data, m collapseMetrics) *scene.Node {
+	c := ci.parent
+	panel := c.Panels[ci.index]
+	target := c.isOpen(ci.index)
+	mode := c.collapsibleOf(panel)
+	disabled := mode == CollapseCollapsibleDisabled
+
+	// 时长：无帧驱动（独立单测）或 ReduceMotion 时直达终态。
+	dur, arrowDur := ctx.Motion(th.Motion.Mid), ctx.Motion(th.Motion.Slow)
+	if ctx.Ticker == nil {
+		dur, arrowDur = 0, 0
+	}
+	if ci.openCtrl == nil {
+		ci.openCtrl = ui.NewController(dur, th.Motion.EaseInOut)
+		ci.arrowCtrl = ui.NewController(arrowDur, th.Motion.EaseInOut)
+	}
+	ci.openCtrl.SetDuration(dur).SetCurve(th.Motion.EaseInOut)
+	ci.arrowCtrl.SetDuration(arrowDur).SetCurve(th.Motion.EaseInOut)
+	tv := float32(0)
+	if target {
+		tv = 1
+	}
+	now := ui.Now(ctx)
+	if !ci.inited {
+		ci.inited = true
+		ci.openCtrl.SetValue(tv) // 初始展开不做出现动画（motionAppear=false）
+		ci.arrowCtrl.SetValue(tv)
+	} else {
+		ci.openCtrl.To(tv, now)
+		ci.arrowCtrl.To(tv, now)
+	}
+	p := ci.openCtrl.Value()
+
+	titleColor, arrowColor := th.Color.Text, th.Color.Text
+	if disabled {
+		titleColor, arrowColor = th.Color.TextPlaceholder, th.Color.TextPlaceholder
+	}
+
+	// 表头：icon 盒（右距 12）+ 标题（flex auto、antd 行盒）+ extra。
+	// 标题排版宽钉死自然宽：引擎的受限宽重排会丢显式行高选项（行盒回退
+	// 字体默认），钉死可保证行盒与表头高稳定（Avatar 同款手法）。
+	font := ui.FontOf(th, m.font)
+	titleLayout := text.LayoutText(panel.Title, font, text.Options{
+		LineHeight: m.line / m.font, MaxLines: 1,
 	})
-	c.attach(ctx, header, hnd, false)
-	// 内容区：表头下方带分隔线与内边距（antd 形态）。
-	rootChildren := []*scene.Node{header}
-	if open && panel.Content != nil {
-		wrap := scene.Box(scene.BoxSpec{})
-		wrap.SetPadding(geom.InLTRB(th.Space.MD, th.Space.SM, th.Space.MD, th.Space.MD))
-		wrap.Add(buildChild(ctx, panel.Content))
-		rootChildren = append(rootChildren, wrap)
+	title := scene.Text(scene.TextSpec{
+		Src: panel.Title, Layout: titleLayout, Color: titleColor,
+		MaxLines: 1, LayoutFont: font, MaxWidth: titleLayout.Size.W, LayoutW: titleLayout.Size.W,
+	})
+	// 标题 flex 1 增长（antd header-text flex:auto）：把 extra/末尾图标
+	// 顶到右侧；排版宽已钉死自然宽，节点拉伸不触发重排。
+	title.SetFlex(1, scene.FlexTight)
+	titleHit := scene.HitSpec{Label: "collapse-title"}
+	if mode == CollapseCollapsibleHeader {
+		titleHit = scene.HitSpec{Behavior: scene.HitOpaque, Label: "collapse-title", Cursor: scene.CursorPointer}
 	}
-	root := scene.Flex(scene.Vertical, 0, rootChildren...)
-	root.SetCrossAlign(scene.CrossStretch)
-	// 定位 + 紧约束：内容根被拉满面板宽度（表头 SpaceBetween 才有全宽）。
-	root.SetPositionKeepSize(false)
-	root.SetStackPosition(geom.Pt(0, 0))
-	panelBox := scene.Box(scene.BoxSpec{
-		Fill: scene.Solid(th.Color.Surface), Border: scene.Stroke(th.Color.Border, 1), Radius: th.Radius.Base,
-	}, root)
-	// 被动定位锚（HitDeferToChild 不影响交互）：面板级内容存在性断言用
-	// （表头锚的子树不含内容文字——内容挂在面板容器下）。
-	panelBox.SetHit(scene.HitSpec{Label: "collapse-panel"})
-	return panelBox
+	title.SetHit(titleHit)
+
+	showArrow := panel.ShowArrow == nil || *panel.ShowArrow
+	var iconBox *scene.Node
+	if showArrow {
+		iconBox = scene.Box(scene.BoxSpec{})
+		iconBox.SetHeight(m.iconBoxH)
+		iconBox.SetAlign(scene.CenterLeft)
+		iconBox.SetMargin(geom.InLTRB(m.iconMarginStart, 0, 0, 0))
+		if c.ExpandIconPosition == CollapseIconEnd {
+			// 官方 icon-position-end：pad-right 0 / pad-left 12（marginSM）。
+			iconBox.SetPadding(geom.InLTRB(collapseIconPadEnd, 0, 0, 0))
+		} else {
+			iconBox.SetPadding(geom.InLTRB(0, 0, collapseIconPadEnd, 0))
+		}
+		if c.ExpandIcon != nil {
+			if n := buildChild(ctx, c.ExpandIcon(target)); n != nil {
+				n.SetHitLabel("collapse-arrow")
+				iconBox.Add(n)
+			}
+			ci.arrowNode = nil
+		} else {
+			icon := (&Icon{Name: "right", Size: collapseArrowSize, Color: arrowColor}).Build(ctx)
+			arrow := scene.Transform(geom.Rotate(ci.arrowCtrl.Value()*float32(math.Pi)/2), icon)
+			arrow.SetTransformOrigin(scene.Center)
+			arrow.SetHit(scene.HitSpec{Label: "collapse-arrow"})
+			ci.arrowNode = arrow
+			iconBox.Add(arrow)
+		}
+		if mode == CollapseCollapsibleHeader || mode == CollapseCollapsibleIcon {
+			iconBox.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "collapse-expand-icon", Cursor: scene.CursorPointer})
+		} else {
+			iconBox.SetHit(scene.HitSpec{Label: "collapse-expand-icon"})
+		}
+	}
+
+	var extra *scene.Node
+	if panel.Extra != nil {
+		extra = scene.Box(scene.BoxSpec{})
+		if n := buildChild(ctx, panel.Extra); n != nil {
+			extra.Add(n)
+		}
+		extra.SetHit(scene.HitSpec{Label: "collapse-extra"})
+	}
+
+	var kids []*scene.Node
+	if c.ExpandIconPosition == CollapseIconEnd {
+		kids = append(kids, title)
+		if extra != nil {
+			kids = append(kids, extra)
+		}
+		if iconBox != nil {
+			kids = append(kids, iconBox)
+		}
+	} else {
+		if iconBox != nil {
+			kids = append(kids, iconBox)
+		}
+		kids = append(kids, title)
+		if extra != nil {
+			kids = append(kids, extra)
+		}
+	}
+	header := scene.Flex(scene.Horizontal, 0, kids...)
+	header.SetCrossAlign(scene.CrossStart)
+	header.SetPadding(geom.InLTRB(m.padLeft, m.padV, m.padRight, m.padV))
+	headerCursor := scene.CursorPointer
+	switch mode {
+	case CollapseCollapsibleHeader, CollapseCollapsibleIcon:
+		headerCursor = scene.CursorArrow // 官方：表头本身默认光标
+	case CollapseCollapsibleDisabled:
+		headerCursor = scene.CursorNotAllowed
+	}
+	header.SetHit(scene.HitSpec{
+		Behavior: scene.HitOpaque, Label: "collapse",
+		Cursor: headerCursor, Disabled: disabled,
+	})
+
+	switch mode {
+	case CollapseCollapsibleDisabled:
+		// 禁用：不可点、不可聚焦（官方 tabindex=-1 / not-allowed / 色 .25）。
+	case CollapseCollapsibleIcon:
+		ci.wireToggle(ctx, iconBox, true)
+	case CollapseCollapsibleHeader:
+		ci.wireToggle(ctx, title, true) // 标题主通道（可聚焦 + Enter）
+		ci.wireIconTap(ctx, iconBox)    // 图标次通道
+	default:
+		ci.wireToggle(ctx, header, true)
+	}
+
+	inner := scene.Flex(scene.Vertical, 0)
+	inner.SetCrossAlign(scene.CrossStretch)
+	inner.SetFillWidth(true)
+	inner.Add(header)
+	if target || p > 0 {
+		inner.Add(ci.buildContent(ctx, th, m, ci.index == len(c.Panels)-1, p))
+	}
+	if !c.Ghost && !c.Carded && ci.index < len(c.Panels)-1 {
+		divider := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Border)}).SetHeight(1)
+		divider.SetHit(scene.HitSpec{Label: "collapse-divider"})
+		inner.Add(divider)
+	}
+	if c.Carded {
+		// 官方 custom demo per-item style 等价：fillAlter 圆角卡片 + 24 间距。
+		card := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.SurfaceSunken), Radius: th.Radius.LG})
+		card.Add(inner)
+		card.SetMargin(geom.InLTRB(0, 0, 0, 24))
+		card.SetHit(scene.HitSpec{Label: "collapse-panel"})
+		return card
+	}
+	inner.SetHit(scene.HitSpec{Label: "collapse-panel"})
+	return inner
+}
+
+// collapseAnimHeight 返回动效期的裁剪盒高度。
+//
+// 动画中间帧量化到整数 DIP：相邻内容按整像素平移，满足"刚性平移 blit"
+// 的整数位移前提（与文本基线整像素吸附的成熟渲染语义一致）；落定帧用
+// 精确自然高，保证静止布局与内容一致。
+func collapseAnimHeight(natural, p float32) float32 {
+	if p >= 1 {
+		return natural
+	}
+	return float32(math.Round(float64(natural * p)))
+}
+
+// buildContent 构建内容区：默认白底 + 1px 顶线 + 尺寸档内距；变体透明
+// 无顶线（borderless/ghost/carded 内距按官方生成序覆盖）。
+//
+// 动效结构：内容盒**保持自然高、始终不透明**，外层裁剪盒承担高度动画与
+// 裁剪（CSS height-only collapse 语义）。内容不做透明度渐变是刻意的：
+// 组透明度会迫使文字进透明离屏层，按成熟框架语义改用灰度 AA——动效期
+// 字形与静止态 ClearType 不一致（变细/变粗，真窗反馈）。裁剪动画则让文字
+// 像素在整个动效期间与静止态逐像素一致。
+func (ci *collapseItem) buildContent(ctx *ui.BuildContext, th *theme.Data, m collapseMetrics, last bool, p float32) *scene.Node {
+	c := ci.parent
+	panel := c.Panels[ci.index]
+	flat := c.Ghost || c.Borderless || c.Carded
+	spec := scene.BoxSpec{}
+	if !flat {
+		spec.Fill = scene.Solid(th.Color.Surface)
+		if last {
+			spec.Corners = &scene.Corners{BL: th.Radius.LG, BR: th.Radius.LG}
+		}
+	}
+	box := scene.Box(spec)
+	var kids []*scene.Node
+	if !flat {
+		line := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Border)}).SetHeight(1)
+		line.SetHit(scene.HitSpec{Label: "collapse-content-line"})
+		kids = append(kids, line)
+	}
+	inner := scene.Box(scene.BoxSpec{})
+	inner.SetPadding(m.content)
+	if panel.Content != nil {
+		inner.Add(buildChild(ctx, panel.Content))
+	}
+	kids = append(kids, inner)
+	vcol := scene.Flex(scene.Vertical, 0, kids...)
+	vcol.SetCrossAlign(scene.CrossStretch)
+	vcol.SetFillWidth(true)
+	box.Add(vcol)
+	box.SetFillWidth(true)
+	w := ci.groupWidth()
+	if w > 0 {
+		// 宽钉死、高随内容：静止态后代尺寸变化（嵌套面板展开）时父内容
+		// 盒必须沿布局链自动增长；动画期外层的裁剪盒才固定高度。
+		box.SetWidth(w)
+		box.Layout(scene.NewConstraints(w, w, 0, scene.Inf))
+		ci.natural = box.Size().H
+	}
+	if ci.natural > 0 {
+		// 绝对定位 + keepSize：内容盒按自身（无界）约束测量，不被裁剪盒
+		// 的动画高度压缩。
+		box.SetPositionKeepSize(true)
+		box.SetStackPosition(geom.Pt(0, 0))
+	}
+	box.SetHit(scene.HitSpec{Label: "collapse-content"})
+
+	wrap := scene.Box(scene.BoxSpec{})
+	wrap.SetFillWidth(true)
+	wrap.SetClip(&scene.ClipSpec{})
+	wrap.Add(box)
+	if ci.natural > 0 {
+		if p >= 1 {
+			// 静止：高度随内容（antd 内容区自由撑开；嵌套子面板展开时
+			// 父级无需重建即可跟着长高）。
+			wrap.SetHeightAuto()
+		} else {
+			wrap.SetHeight(collapseAnimHeight(ci.natural, p))
+		}
+	}
+	ci.wrap = wrap
+	ci.content = box
+	return wrap
 }

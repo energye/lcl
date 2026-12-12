@@ -441,6 +441,21 @@ type Node struct {
 	// laidOut 表示布局已算过；lastConstraints 是上次的输入，用于命中缓存。
 	laidOut         bool
 	lastConstraints Constraints
+
+	// ── 布局移动/尺寸变化跟踪（刚性平移 blit 用） ─────────────────────
+	//
+	// 根节点的 moveSeq 是当前布局帧序号（BeginMoveFrame 递增）；节点在
+	// 本帧首次被放置到新位置时记 moveEpoch/moveFrom，尺寸首次变化时记
+	// resizeEpoch/sizeFrom。TakeRigidMove 依此判定"顶层刚性平移子树"。
+	moveSeq     uint64 // 仅根节点使用
+	moveTouched bool   // 仅根节点使用：本帧是否有移动/尺寸变化
+	moveEpoch   uint64
+	moveFrom    geom.Point
+	moved       bool
+	multiMoved  bool
+	resizeEpoch uint64
+	sizeFrom    geom.Size
+	resized     bool
 }
 
 // ── 构造 ────────────────────────────────────────────────────────────
@@ -798,10 +813,25 @@ func (n *Node) MarkNeedsPaint() {
 	n.invalidate()
 }
 
-// MarkNeedsComposite 标记合成脏（opacity/transform/clip/层级变化）。
-// signature 无条件递增，理由同 MarkNeedsPaint。
+// MarkNeedsComposite 标记合成脏（transform/clip/层级变化）。
+// signature 无条件递增，理由同 MarkNeedsPaint（变换/裁剪会改变层内坐标
+// 系与裁剪结果，缓存的离屏位图不可复用）。
 func (n *Node) MarkNeedsComposite() {
 	n.signature++
+	n.selfDirty = true
+	if n.needsComposite {
+		return
+	}
+	n.needsComposite = true
+	n.invalidate()
+}
+
+// MarkNeedsCompositeProps 标记"仅合成属性脏"（透明度等）。
+//
+// 不递增签名：组透明度由合成阶段乘到离屏结果，录制内容不变，层位图
+// 可跨透明度变化复用。仍要置合成脏并上卷伤害——合成树需要重建以更新
+// 层的透明度值。
+func (n *Node) MarkNeedsCompositeProps() {
 	n.selfDirty = true
 	if n.needsComposite {
 		return
@@ -1024,12 +1054,17 @@ func (n *Node) SetEnabled(v bool) *Node {
 // Enabled 报告是否可用。
 func (n *Node) Enabled() bool { return n.enabled }
 
-// SetOpacity 设置组透明度（<1 时合成阶段会产生 OpacityLayer）。
+// SetOpacity 设置节点透明度（<1 时合成阶段会产生 OpacityLayer）。
+//
+// 不递增视觉签名：组透明度在合成阶段乘到离屏结果上，**录制内容与像素
+// 命令完全不变**。若递增签名，合成层的缓存键会逐帧变化——折叠动效这类
+// 每帧改透明度的场景会让内容层位图永远不命中，文字每帧重新栅格化
+// （卡顿 + 半透明帧文字发虚/发粗的根因）。
 func (n *Node) SetOpacity(a float32) *Node {
 	a = clampf(a, 0, 1)
 	if n.opacity != a {
 		n.opacity = a
-		n.MarkNeedsComposite()
+		n.MarkNeedsCompositeProps()
 	}
 	return n
 }
@@ -1183,6 +1218,13 @@ func (n *Node) SetFixedSizePaint(w, h float32) *Node {
 
 // SetHeight 固定高度（NaN 恢复自动）。
 func (n *Node) SetHeight(h float32) *Node { n.fixedH = h; n.MarkNeedsLayout(); return n }
+
+// SetHeightAuto 恢复高度自动（由约束与内容决定）。
+//
+// 与 SetHeight(NaN) 等价；语义显式化：动画期固定高度的容器（Collapse
+// 内容裁剪盒）落定后必须回到自动，后代尺寸变化（嵌套面板展开）才能
+// 沿布局链自动撑开父级。
+func (n *Node) SetHeightAuto() *Node { n.fixedH = nan; n.MarkNeedsLayout(); return n }
 
 // SetSize2 固定宽高。
 func (n *Node) SetSize2(w, h float32) *Node {

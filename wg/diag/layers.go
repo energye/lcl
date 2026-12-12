@@ -279,14 +279,17 @@ func layerCases() []layerCase {
 		},
 		{
 			name: "cache-invalidates-on-change",
-			want: "内容变了（重录+签名变）→ 必须重新栅格化",
+			want: "内容变了（重录+签名变）→ 必须重新栅格化；仅透明度变化只走合成、不失效缓存",
 			run: func() (string, error) {
 				c := comp(80, 80)
-				root := scene.Opacity(0.6, box(30, 30, geom.RGBA(0, 128, 255)))
+				b := box(30, 30, geom.RGBA(0, 128, 255))
+				root := scene.Opacity(0.6, b)
 				root.Layout(scene.Unbounded())
 				if _, err := c.DrawTree(composite.Build(root, composite.BuildOptions{Cache: true})); err != nil {
 					return "", err
 				}
+				// 组透明度是合成期属性（第一百八十八轮契约）：只改透明度
+				// 不应使内容位图失效。
 				root.SetOpacity(0.3)
 				root.Layout(scene.Unbounded())
 				c.InvalidateAll()
@@ -294,8 +297,19 @@ func layerCases() []layerCase {
 				if err != nil {
 					return "", err
 				}
-				got := fmt.Sprintf("栅格化 %d", st.LayerRasters)
-				if st.LayerRasters == 0 {
+				if st.LayerRasters != 0 {
+					return fmt.Sprintf("仅透明度栅格化 %d", st.LayerRasters), fmt.Errorf("仅透明度变化不应重新栅格化")
+				}
+				// 内容变化（填充色）必须重新栅格化。
+				b.SetBox(scene.BoxSpec{Fill: render.Fill(geom.RGBA(255, 0, 0))})
+				root.Layout(scene.Unbounded())
+				c.InvalidateAll()
+				st2, err := c.DrawTree(composite.Build(root, composite.BuildOptions{Cache: true}))
+				if err != nil {
+					return "", err
+				}
+				got := fmt.Sprintf("仅透明度栅格化 %d / 内容变化栅格化 %d", st.LayerRasters, st2.LayerRasters)
+				if st2.LayerRasters == 0 {
 					return got, fmt.Errorf("内容变化后应重新栅格化")
 				}
 				return got, nil

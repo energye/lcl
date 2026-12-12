@@ -15,8 +15,11 @@ import (
 //   - 扁平化的层（含文字的降级层、根层）把 alpha 乘给子层，
 //     由 drawPicture 逐指令缩放——近似但不会丢内容。
 //
+// opaqueDest 表示 dst 在文字落点背后是否全不透明：根帧缓冲为 true，
+// 离屏组层（Clear 后透明）为 false，文字通道据此选择 LCD/灰度 AA。
+//
 // 这条区分很重要：如果两处都乘，透明度会被平方（0.5 变 0.25）。
-func (c *Compositor) drawLayer(l *Layer, dst *raster.Backing, ox, oy int, clip geom.Rect, alpha float32) {
+func (c *Compositor) drawLayer(l *Layer, dst *raster.Backing, ox, oy int, clip geom.Rect, alpha float32, opaqueDest bool) {
 	if l == nil {
 		return
 	}
@@ -30,7 +33,7 @@ func (c *Compositor) drawLayer(l *Layer, dst *raster.Backing, ox, oy int, clip g
 			c.st.layerSkip++
 			return
 		}
-		st := c.drawPicture(dst, l.picture, ox, oy, clip, alpha)
+		st := c.drawPicture(dst, l.picture, ox, oy, clip, alpha, opaqueDest)
 		c.st.ops += st.Ops
 		c.st.degraded += st.Degraded
 	case LayerGroup:
@@ -45,7 +48,7 @@ func (c *Compositor) drawLayer(l *Layer, dst *raster.Backing, ox, oy int, clip g
 		}
 		if !l.offscreen {
 			for _, ch := range l.children {
-				c.drawLayer(ch, dst, ox+roundf(ch.origin.X), oy+roundf(ch.origin.Y), clip, alpha*l.opacity)
+				c.drawLayer(ch, dst, ox+roundf(ch.origin.X), oy+roundf(ch.origin.Y), clip, alpha*l.opacity, opaqueDest)
 			}
 			return
 		}
@@ -57,10 +60,14 @@ func (c *Compositor) drawLayer(l *Layer, dst *raster.Backing, ox, oy int, clip g
 //
 // 文字由 textdraw 以普通预乘混合直接画进 dst（字形掩版来自平台后端），
 // 因此参与组透明度/裁剪蒙版/滤镜/缓存，不需要任何降级或补画。
-func (c *Compositor) drawPicture(dst *raster.Backing, dl *render.DisplayList, dx, dy int, clip geom.Rect, alpha float32) raster.Stats {
+//
+// opaqueDest 与 alpha 任一不满足"全不透明落点"时，文字必须走灰度 AA：
+// 半透明指令（ScaleAlpha）同样会让 LCD 子像素通道在预乘合成里失真。
+func (c *Compositor) drawPicture(dst *raster.Backing, dl *render.DisplayList, dx, dy int, clip geom.Rect, alpha float32, opaqueDest bool) raster.Stats {
 	if dl == nil || dl.Empty() || dst == nil {
 		return raster.Stats{}
 	}
+	opaqueText := opaqueDest && alpha >= 0.999
 	if alpha < 0.999 {
 		dl = dl.ScaleAlpha(alpha)
 	}
@@ -73,7 +80,7 @@ func (c *Compositor) drawPicture(dst *raster.Backing, dl *render.DisplayList, dx
 	if dl.HasText() {
 		if c.text != nil {
 			tText := time.Now()
-			c.st.textLines += c.text.PaintText(dst, dl, clip)
+			c.st.textLines += c.text.PaintText(dst, dl, clip, opaqueText)
 			c.st.textTime += time.Since(tText)
 		} else {
 			c.st.textSkipped = true
@@ -136,7 +143,8 @@ func (c *Compositor) drawGroup(l *Layer, dst *raster.Backing, ox, oy int, clip g
 		// 所以减掉 base 才是离屏像素坐标。
 		cx := roundf(ch.origin.X - base.X)
 		cy := roundf(ch.origin.Y - base.Y)
-		c.drawLayer(ch, target, cx, cy, target.Bounds(), 1)
+		// 离屏缓冲从透明 Clear 起步：文字不能用 LCD 子像素。
+		c.drawLayer(ch, target, cx, cy, target.Bounds(), 1, false)
 	}
 
 	if pad > 0 {

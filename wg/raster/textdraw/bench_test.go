@@ -41,18 +41,18 @@ func BenchmarkPaintText56(b *testing.B) {
 		for i := 0; i < b.N; i++ {
 			p := New()
 			dst := newDst()
-			p.PaintText(dst, dl, clip)
+			p.PaintText(dst, dl, clip, true)
 		}
 	})
 
 	b.Run("cache-on", func(b *testing.B) {
 		p := New()
 		dst := newDst()
-		p.PaintText(dst, dl, clip) // 预热图集
+		p.PaintText(dst, dl, clip, true) // 预热图集
 		b.ReportAllocs()
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
-			p.PaintText(dst, dl, clip)
+			p.PaintText(dst, dl, clip, true)
 		}
 	})
 }

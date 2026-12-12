@@ -34,7 +34,7 @@ func TestProbeTextWhiteCache(t *testing.T) {
 	p := textdraw.New()
 	dst := raster.NewBacking(W, H)
 	dst.Fill(bg)
-	if n := p.PaintText(dst, whiteOnly(), geom.RectXYWH(0, 0, W, H)); n == 0 {
+	if n := p.PaintText(dst, whiteOnly(), geom.RectXYWH(0, 0, W, H), true); n == 0 {
 		t.Fatal("纯白文字没有绘制")
 	}
 	bright := 0
@@ -50,7 +50,7 @@ func TestProbeTextWhiteCache(t *testing.T) {
 		t.Fatalf("深底纯白文字墨迹过少: %d", bright)
 	}
 	dst.Fill(bg)
-	p.PaintText(dst, whiteOnly(), geom.RectXYWH(0, 0, W, H))
+	p.PaintText(dst, whiteOnly(), geom.RectXYWH(0, 0, W, H), true)
 	if hits, _, _ := p.TextCacheStats(); hits == 0 {
 		t.Fatal("纯白文字重复渲染未命中图集")
 	}
@@ -72,13 +72,13 @@ func TestProbeTextWhiteCache(t *testing.T) {
 		rec.DrawText(lay, geom.Pt(16, float32(16+i*24)), c)
 	}
 	frozen := rec.Finish()
-	if n := p.PaintText(big, frozen, clip); n != 100 {
+	if n := p.PaintText(big, frozen, clip, true); n != 100 {
 		t.Fatalf("首帧绘制行 %d，期望 100", n)
 	}
 	samples := make([]time.Duration, 0, 9)
 	for i := 0; i < 9; i++ {
 		start := time.Now()
-		if n := p.PaintText(big, frozen, clip); n != 100 {
+		if n := p.PaintText(big, frozen, clip, true); n != 100 {
 			t.Fatalf("热回放绘制行 %d，期望 100", n)
 		}
 		samples = append(samples, time.Since(start))

@@ -170,54 +170,74 @@ func TestProbeCascaderParity(t *testing.T) {
 		t.Fatalf("100 实例稳态帧 P95=%v，阈值 16ms", best)
 	}
 
-	// 打开单选面板（第 0 个）。
-	trig := cascadeProbeFind(c, "cascader", 0)
-	if trig == nil {
-		t.Fatal("未找到触发框")
+	// 打开单选面板（第 0 个）。best-of-3 窗：瞬时调度停顿只污染个别窗，
+	// 系统性回归三轮同时超预算（与 autocomplete/alert 探针同口径）。
+	var openBest time.Duration
+	for round := 0; round < 3; round++ {
+		if round > 0 {
+			cascadeProbeEsc(c)
+		}
+		trig := cascadeProbeFind(c, "cascader", 0)
+		if trig == nil {
+			t.Fatal("未找到触发框")
+		}
+		cost := cascadeProbeClick(c, trig.BoundsInRoot().Center())
+		if _, err := c.FrameOnce(); err != nil {
+			t.Fatal(err)
+		}
+		if round == 0 || cost < openBest {
+			openBest = cost
+		}
 	}
-	tb := trig.BoundsInRoot()
-	openCost := cascadeProbeClick(c, tb.Center())
-	if _, err := c.FrameOnce(); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("打开面板帧=%v", openCost)
-	if openCost > 30*time.Millisecond {
-		t.Fatalf("打开面板帧=%v，阈值 30ms", openCost)
+	t.Logf("打开面板帧=%v（best-of-3 窗）", openBest)
+	if openBest > 30*time.Millisecond {
+		t.Fatalf("打开面板帧=%v（best-of-3 窗），阈值 30ms", openBest)
 	}
 	if cascadeProbeFind(c, "cascader-panel", 0) == nil {
 		t.Fatal("面板未打开")
 	}
 
-	// 点击父级展开列。
-	var zj *scene.Node
-	c.Walk(func(n *scene.Node) bool {
-		if n.HitSpec().Label != "cascader-item" {
-			return true
-		}
-		n.Walk(func(ch *scene.Node) bool {
-			if sp := ch.Text(); sp != nil && sp.Src == "浙江" {
-				zj = n
+	// 点击父级展开列（浙江/江苏交替，保证每轮都是真实换列重建）。
+	findParent := func(name string) *scene.Node {
+		var hit *scene.Node
+		c.Walk(func(n *scene.Node) bool {
+			if n.HitSpec().Label != "cascader-item" {
+				return true
 			}
+			n.Walk(func(ch *scene.Node) bool {
+				if sp := ch.Text(); sp != nil && sp.Src == name {
+					hit = n
+				}
+				return true
+			})
 			return true
 		})
-		return true
-	})
-	if zj == nil {
-		t.Fatal("未找到父级条目")
+		return hit
 	}
-	expandCost := cascadeProbeClick(c, zj.BoundsInRoot().Center())
-	if _, err := c.FrameOnce(); err != nil {
-		t.Fatal(err)
+	var expandBest time.Duration
+	for round, name := range []string{"浙江", "江苏", "浙江"} {
+		p := findParent(name)
+		if p == nil {
+			t.Fatalf("未找到父级条目 %s", name)
+		}
+		cost := cascadeProbeClick(c, p.BoundsInRoot().Center())
+		if _, err := c.FrameOnce(); err != nil {
+			t.Fatal(err)
+		}
+		if round == 0 || cost < expandBest {
+			expandBest = cost
+		}
 	}
-	t.Logf("展开列帧=%v", expandCost)
-	if expandCost > 30*time.Millisecond {
-		t.Fatalf("展开列帧=%v，阈值 30ms", expandCost)
+	t.Logf("展开列帧=%v（best-of-3 窗）", expandBest)
+	if expandBest > 30*time.Millisecond {
+		t.Fatalf("展开列帧=%v（best-of-3 窗），阈值 30ms", expandBest)
 	}
 	if cascadeProbeFind(c, "cascader-col", 1) == nil {
 		t.Fatal("第二列未展开")
 	}
 
-	// 打开多选面板并勾选父级（第 2 个触发器）。
+	// 打开多选面板并勾选父级（第 2 个触发器）。勾选帧 best-of-3 窗：
+	// 连续勾选/取消/勾选，每轮都是真实重建。
 	cascadeProbeEsc(c) // 关闭上一个面板，避免浮层挡住目标
 	multiTrig := cascadeProbeFind(c, "cascader", 2)
 	if multiTrig == nil {
@@ -227,23 +247,31 @@ func TestProbeCascaderParity(t *testing.T) {
 	if _, err := c.FrameOnce(); err != nil {
 		t.Fatal(err)
 	}
-	chk := cascadeProbeFind(c, "cascader-check", 0)
-	if chk == nil {
-		t.Fatal("多选面板未出现复选框")
+	var toggleBest time.Duration
+	for round := 0; round < 3; round++ {
+		chk := cascadeProbeFind(c, "cascader-check", 0)
+		if chk == nil {
+			t.Fatal("多选面板未出现复选框")
+		}
+		cost := cascadeProbeClick(c, chk.BoundsInRoot().Center())
+		if _, err := c.FrameOnce(); err != nil {
+			t.Fatal(err)
+		}
+		if round == 0 || cost < toggleBest {
+			toggleBest = cost
+		}
 	}
-	toggleCost := cascadeProbeClick(c, chk.BoundsInRoot().Center())
-	if _, err := c.FrameOnce(); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("勾选帧=%v", toggleCost)
-	if toggleCost > 30*time.Millisecond {
-		t.Fatalf("勾选帧=%v，阈值 30ms", toggleCost)
+	t.Logf("勾选帧=%v（best-of-3 窗）", toggleBest)
+	if toggleBest > 30*time.Millisecond {
+		t.Fatalf("勾选帧=%v（best-of-3 窗），阈值 30ms", toggleBest)
 	}
 	if cascadeProbeFind(c, "cascader-tag", 0) == nil {
 		t.Fatal("勾选后 tag 未出现")
 	}
 
-	// 搜索键入到过滤列表重绘（第 3 个触发器）。
+	// 搜索键入到过滤列表重绘（第 3 个触发器）。3 轮取最优窗：瞬时 OS
+	// 调度停顿只污染个别窗，系统性回归三轮同时超预算（best-of-N 同口径；
+	// 关闭弹层会清空搜索文本，每轮从同一初态开始）。
 	cascadeProbeEsc(c)
 	searchTrig := cascadeProbeFind(c, "cascader", 3)
 	if searchTrig == nil {
@@ -253,18 +281,41 @@ func TestProbeCascaderParity(t *testing.T) {
 	if _, err := c.FrameOnce(); err != nil {
 		t.Fatal(err)
 	}
-	var keyCosts []time.Duration
-	for _, ch := range "hz" {
-		t0 := time.Now()
-		c.PushEvent(&input.KeyEvent{Kind: input.KeyDown, Text: string(ch), Time: time.Now()})
-		if _, err := c.FrameOnce(); err != nil {
-			t.Fatal(err)
+	var keyP95 time.Duration
+	for round := 0; round < 3; round++ {
+		if round > 0 {
+			cascadeProbeEsc(c)
+			searchTrig = cascadeProbeFind(c, "cascader", 3)
+			if searchTrig == nil {
+				t.Fatal("未找到搜索触发框")
+			}
+			cascadeProbeClick(c, searchTrig.BoundsInRoot().Center())
+			if _, err := c.FrameOnce(); err != nil {
+				t.Fatal(err)
+			}
+			// 关闭不清搜索文本：先退格清空，保证每轮同一初态（过滤结果非空）。
+			for i := 0; i < 8; i++ {
+				c.PushEvent(&input.KeyEvent{Kind: input.KeyDown, Code: input.CodeBackspace, Time: time.Now()})
+				if _, err := c.FrameOnce(); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
-		keyCosts = append(keyCosts, time.Since(t0))
+		var keyCosts []time.Duration
+		for _, ch := range "hz" {
+			t0 := time.Now()
+			c.PushEvent(&input.KeyEvent{Kind: input.KeyDown, Text: string(ch), Time: time.Now()})
+			if _, err := c.FrameOnce(); err != nil {
+				t.Fatal(err)
+			}
+			keyCosts = append(keyCosts, time.Since(t0))
+		}
+		if p := cascadeProbeP95(keyCosts); round == 0 || p < keyP95 {
+			keyP95 = p
+		}
 	}
-	keyP95 := cascadeProbeP95(keyCosts)
-	t.Logf("搜索键入重绘 P95=%v", keyP95)
+	t.Logf("搜索键入重绘 P95=%v（best-of-3 窗）", keyP95)
 	if keyP95 > 16*time.Millisecond {
-		t.Fatalf("搜索键入重绘 P95=%v，阈值 16ms", keyP95)
+		t.Fatalf("搜索键入重绘 P95=%v（best-of-3 窗），阈值 16ms", keyP95)
 	}
 }

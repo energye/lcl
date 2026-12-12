@@ -267,11 +267,12 @@ func (p *Provider) glyphMaskStage(face unsafe.Pointer, gid uint16, emSize float3
 // GlyphMask 返回字形掩版。
 //
 // 主路径 ClearType 3x1（Skia 同款模式选择）；bounds 空/失败时按 Skia 的
-// 回退链降级：ALIASED_1x1 → 轮廓路径光栅。emSize 是设备像素字号；
-// mat 是命令矩阵线性部分；frac 是 1/4 像素笔位。掩版原点相对基线笔位
-// （设备像素）；lcd=true 表示三通道子像素掩版，false 为单通道覆盖率。
-// ok=false 表示三级都出不了字形。
-func (p *Provider) GlyphMask(file string, faceIndex int, gid uint32, emSize float32, mat [4]float32, frac int8) (mask []uint8, w, h, xoff, yoff int, lcd bool, ok bool) {
+// 回退链降级：ALIASED_1x1 → 轮廓路径光栅。gray=true 时按成熟框架语义
+// 改用 NATURAL + ALIASED_1x1 的**灰度 AA** 掩版（目标非不透明，子像素
+// 通道会污染预乘合成）。emSize 是设备像素字号；mat 是命令矩阵线性部分；
+// frac 是 1/4 像素笔位。掩版原点相对基线笔位（设备像素）；lcd=true 表示
+// 三通道子像素掩版，false 为单通道覆盖率。ok=false 表示三级都出不了字形。
+func (p *Provider) GlyphMask(file string, faceIndex int, gid uint32, emSize float32, mat [4]float32, frac int8, gray bool) (mask []uint8, w, h, xoff, yoff int, lcd bool, ok bool) {
 	if emSize <= 0 {
 		return nil, 0, 0, 0, 0, false, false
 	}
@@ -289,12 +290,17 @@ func (p *Provider) GlyphMask(file string, faceIndex int, gid uint32, emSize floa
 	if frac != 0 {
 		xf.dx = float32(frac) / 4
 	}
-	// 主路径：ClearType 3x1（≤20px NATURAL，>20px NATURAL_SYMMETRIC）。
 	mode := uint32(renderingModeNatural)
 	if emSize > 20 {
 		mode = renderingModeNaturalSym
 	}
-	if m, mw, mh, mx, my, lcd2, okS := p.glyphMaskStage(face, gid16, emSize, xf, mode, textureClearType3x1); okS {
+	if gray {
+		// 灰度 AA：同一 NATURAL 光栅模式配 1x1 覆盖纹理（Skia A8 同款）。
+		if m, mw, mh, mx, my, _, okS := p.glyphMaskStage(face, gid16, emSize, xf, mode, textureAliased1x1); okS {
+			return m, mw, mh, mx, my, false, true
+		}
+	} else if m, mw, mh, mx, my, lcd2, okS := p.glyphMaskStage(face, gid16, emSize, xf, mode, textureClearType3x1); okS {
+		// 主路径：ClearType 3x1（≤20px NATURAL，>20px NATURAL_SYMMETRIC）。
 		return m, mw, mh, mx, my, lcd2, true
 	}
 	// 回退一：ALIASED + ALIASED_1x1（Skia 同款；位图/难整形字形的常走项）。

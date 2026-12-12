@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "taskId": "collapse-antd-parity",
+  "probeId": "collapse-perf-100",
+  "covers": [
+    "wg/widgets/display.go",
+    "wg/widgets/display_test.go",
+    "wg/widgets/collapse_visual_test.go",
+    "wg/examples/collapse/main.go",
+    "wg/examples/collapse/spec.json",
+    "wg/examples/collapse/regression_test.go",
+    "wg/examples/app/main.go",
+    "wg/internal/gate/probes/collapse_test.go",
+    "wg/scene/node.go",
+    "wg/scene/moveblit.go",
+    "wg/render/recorder.go",
+    "wg/composite/compositor.go",
+    "wg/composite/draw.go",
+    "wg/raster/textdraw/painter.go",
+    "wg/raster/textdraw/provider.go",
+    "wg/raster/textdraw/internal/dwrite/provider_windows.go",
+    "wg/geom/geom.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeCollapse100$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

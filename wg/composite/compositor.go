@@ -16,7 +16,9 @@ import (
 //   - headless 自检可以注入空实现，从而在非 Windows 上跑完整帧流程。
 type TextPainter interface {
 	// PaintText 在 dst 上回放 dl 中的文字指令，只处理与 clip 相交的部分。
-	PaintText(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect) int
+	// opaqueDest=false 表示目标背后非全不透明像素（离屏组层/半透明合成），
+	// 文字通道必须改用灰度 AA（子像素 LCD 会污染预乘合成）。
+	PaintText(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, opaqueDest bool) int
 }
 
 // TextCacheReporter 是可选接口：文字通道实现它时，合成器把缓存命中/占用
@@ -293,7 +295,7 @@ func (c *Compositor) Draw(dl *render.DisplayList) (Stats, error) {
 	if dl != nil && dl.HasText() {
 		if c.text != nil {
 			tText := time.Now()
-			c.st.textLines += c.text.PaintText(c.dst, dl, clip)
+			c.st.textLines += c.text.PaintText(c.dst, dl, clip, true)
 			st.TextDuration = time.Since(tText)
 		} else {
 			c.st.textSkipped = true
@@ -361,7 +363,7 @@ func (c *Compositor) DrawTree(t *Tree) (Stats, error) {
 		}
 		c.dst.FillRect(clip, c.bg)
 		if root != nil {
-			c.drawLayer(root, c.dst, 0, 0, clip, 1)
+			c.drawLayer(root, c.dst, 0, 0, clip, 1, true)
 		}
 	}
 	st.ClearDuration = time.Since(tClear)

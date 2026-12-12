@@ -157,6 +157,13 @@ type Container struct {
 	lastDamage geom.Rect
 	// disableScrollBlit 关闭滚动 blit（A/B 对照与像素等价测试用）。
 	disableScrollBlit bool
+	// disableMoveBlit 关闭布局刚性平移 blit（A/B 对照与像素等价测试用）。
+	disableMoveBlit bool
+	// moveBlitCount 是成功搬运的帧数（测试/诊断用）。
+	moveBlitCount int64
+	// lastMove 是最近一次通过判定的刚性平移（诊断用）。
+	lastMove   scene.RigidMove
+	lastMoveOK bool
 	// deferred 记录"帧内有人请求了下一帧"。帧内回调已经持锁，
 	// 直接走 RequestFrame 会自己和自己抢锁（死锁），因此先存标志、帧末合并。
 	deferred atomic.Bool
@@ -233,6 +240,10 @@ func NewContainer(form lcl.IEngForm, opts Options) *Container {
 		opts:  opts.normalized(),
 		clock: frame.NewWallClock(),
 		st:    stateCreated,
+	}
+	c.disableMoveBlit = c.opts.DisableMoveBlit
+	if os.Getenv("WG_SCROLL_BLIT") == "0" {
+		c.disableScrollBlit = true
 	}
 	c.reduceMotion.Store(reduceMotionPref(form != nil))
 	c.host = host.New(form)
@@ -1666,6 +1677,8 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 		needLayout bool
 	)
 	if c.ensureScene() {
+		// 布局帧序号：本帧的移动/尺寸变化在 TakeRigidMove 中按序号消费。
+		c.scene.BeginMoveFrame()
 		if c.layoutAll {
 			c.scene.Relayout(c.rootConstraints())
 			c.layoutAll = false
@@ -1728,8 +1741,9 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	// 注意：Scroll 偏移本身走布局（把子内容整体上移），因此 needLayout 不能
 	// 作为否决条件——纯滚动与否由 PureScrollDelta 判定（它独立拒绝滚动条
 	// 子树之外的任何布局/绘制脏源）。
-	if dirty && c.paint == nil && c.scene != nil && !root.StructureDirty() && !c.disableScrollBlit {
-		if sc, delta, ok := c.scene.PureScrollDelta(); ok {
+	if dirty && c.paint == nil && c.scene != nil && !root.StructureDirty() {
+		sc, delta, pureScroll := c.scene.PureScrollDelta()
+		if pureScroll && !c.disableScrollBlit {
 			// 有效视口 = 滚动节点自身矩形 ∩ 祖先裁剪（页面视口等）。
 			// 祖先裁剪之外的像素既不在绘制回放里，也绝不能参与 blit/清屏。
 			view := sc.ClipRectInRoot()
@@ -1809,6 +1823,16 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 						c.comp.Invalidate(damageBleed(moved))
 					}
 				}
+			}
+		}
+		// 布局刚性平移：整块平移帧把已呈现像素按位移搬运，只重画暴露条带
+		// 与内容真正变化的矩形（高度动画/列表位移的帧成本从"整片重画"
+		// 收敛到条带）。纯滚动帧优先走上面的滚动 blit。
+		if !pureScroll && needLayout && !c.disableMoveBlit {
+			if mv, ok := c.scene.TakeRigidMove(); ok {
+				c.moveBlitLocked(mv)
+			} else {
+				c.lastMoveOK = false
 			}
 		}
 	}
@@ -2042,6 +2066,62 @@ func (c *Container) scrollBlit(dst *raster.Backing, sc *scene.Node, delta int) (
 // 不能只找视口的兄弟节点：Both 模式下纵向视口嵌套在横向视口里，两条滚动条
 // 是更外层 Stack 的兄弟，与内层滚动节点不同父。全树按"覆盖带与视口相交"
 // 收集，才能同时覆盖单轴与双轴（含嵌套）情形。
+// moveBlitLocked 处理布局刚性平移帧：把已呈现像素按整数位移搬运，
+// 只把暴露条带与"内容真正变化"的矩形并入伤害。
+//
+// 成功时清掉调用方已置的全量伤害并重建目标伤害；失败时不做任何修改，
+// 保留全量重画（正确性优先）。前提与滚动 blit 一致：合成 1:1、整数位移、
+// 移动区可整块复用（由 scene.TakeRigidMove 判定）。
+func (c *Container) moveBlitLocked(mv scene.RigidMove) bool {
+	dst := c.comp.Backing()
+	if dst == nil || (mv.Dx == 0 && mv.Dy == 0) || mv.Region.IsEmpty() {
+		return false
+	}
+	if c.host != nil && c.host.Scale() != 1 {
+		return false
+	}
+	rc := mv.Region.RoundOut()
+	if rc.IsEmpty() {
+		return false
+	}
+	// 位移量不小于搬运区维度时没有可复用像素（等价整片翻新）。
+	if mv.Dy != 0 && (mv.Dy >= int(rc.H()) || -mv.Dy >= int(rc.H())) {
+		return false
+	}
+	if mv.Dx != 0 && (mv.Dx >= int(rc.W()) || -mv.Dx >= int(rc.W())) {
+		return false
+	}
+	exposed := dst.ScrollBlit(rc, mv.Dx, mv.Dy)
+	if exposed.IsEmpty() {
+		return false
+	}
+	// blit 直接改写了已呈现像素：搬运区必须进入呈现区（Presenter 按外包
+	// 转换/上屏），再重建"暴露条带 + 变化矩形"的绘制伤害。
+	c.comp.ExtendPresent(rc)
+	c.comp.Damage().Clear()
+	c.comp.Invalidate(damageBleed(exposed))
+	for _, pr := range mv.Paint {
+		c.comp.Invalidate(damageBleed(pr))
+	}
+	c.moveBlitCount++
+	c.lastMove, c.lastMoveOK = mv, true
+	return true
+}
+
+// LastRigidMove 返回最近一次通过判定并尝试搬运的刚性平移（诊断用）。
+func (c *Container) LastRigidMove() (scene.RigidMove, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.lastMove, c.lastMoveOK
+}
+
+// MoveBlitCount 返回成功执行刚性平移 blit 的帧数（诊断/测试用）。
+func (c *Container) MoveBlitCount() int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.moveBlitCount
+}
+
 func (c *Container) scrollBarsOverlapping(sc *scene.Node, view geom.Rect) []*scene.Node {
 	if c.scene == nil {
 		return nil

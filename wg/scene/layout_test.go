@@ -371,3 +371,27 @@ func TestWrapTextNaturalWidth(t *testing.T) {
 		t.Fatalf("超宽项宽 = %.1f，应保持自然宽 %.1f（overflow 而非压缩）", c.Bounds().W(), wc)
 	}
 }
+
+// TestOpacityDoesNotBumpSignature 组透明度仅合成期生效：改透明度不能递增
+// 视觉签名（否则合成层缓存键逐帧变化，折叠/渐隐动效每帧重栅格化内容）。
+func TestOpacityDoesNotBumpSignature(t *testing.T) {
+	n := Box(BoxSpec{}).SetSize2(10, 10)
+	s0 := n.Signature()
+	n.SetOpacity(0.5)
+	if n.Signature() != s0 {
+		t.Fatalf("SetOpacity 递增了视觉签名 %d→%d", s0, n.Signature())
+	}
+	if !n.NeedsComposite() {
+		t.Fatal("SetOpacity 应置合成脏（合成树需更新层透明度）")
+	}
+	// 变换/裁剪改变层内坐标系与裁剪结果，必须递增签名使缓存失效。
+	n.SetTransform(geom.Translate(1, 1))
+	if n.Signature() == s0 {
+		t.Fatal("SetTransform 应递增视觉签名")
+	}
+	s1 := n.Signature()
+	n.SetClip(&ClipSpec{})
+	if n.Signature() == s1 {
+		t.Fatal("SetClip 应递增视觉签名")
+	}
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "collapse-antd-parity",
+  "treeHash": "b677b7770693c5ed3da8c15af70e46e0d8481486",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "collapse-perf-100",
+      "status": "PASS",
+      "durationMs": 5593,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\collapse-antd-parity\\logs\\b677b7770693c5ed3da8c15af70e46e0d8481486\\probe_collapse-perf-100.log"
+    }
+  ]
+}

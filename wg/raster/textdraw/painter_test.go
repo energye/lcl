@@ -17,7 +17,7 @@ func drawText(t *testing.T, p *Painter, w, h int, s string, size float32, color 
 	dl := render.NewDisplayList(8)
 	rec := render.NewRecorderAt(dl, geom.Identity, geom.RectXYWH(0, 0, float32(w), float32(h)), true)
 	rec.DrawText(lay, origin, color)
-	if n := p.PaintText(dst, rec.Finish(), clip); n == 0 {
+	if n := p.PaintText(dst, rec.Finish(), clip, true); n == 0 {
 		t.Fatalf("没有绘制任何行: %q", s)
 	}
 	return dst
@@ -76,7 +76,7 @@ func TestPaintTextAlpha(t *testing.T) {
 	dl := render.NewDisplayList(4)
 	rec := render.NewRecorderAt(dl, geom.Identity, geom.RectXYWH(0, 0, 120, 30), true)
 	rec.DrawText(lay, geom.Pt(2, 2), geom.RGBA(0, 0, 0))
-	if n := p.PaintText(dst, rec.Finish(), geom.RectXYWH(0, 0, 120, 30)); n == 0 {
+	if n := p.PaintText(dst, rec.Finish(), geom.RectXYWH(0, 0, 120, 30), true); n == 0 {
 		t.Fatal("没有绘制")
 	}
 	for i, px := range dst.Pix() {
@@ -98,7 +98,7 @@ func TestPaintTextRotated(t *testing.T) {
 	m := geom.Matrix{A: 0, B: 1, C: -1, D: 0}
 	rec := render.NewRecorderAt(dl, m, geom.RectXYWH(0, 0, w, h), true)
 	rec.DrawText(lay, geom.Pt(60, -40), geom.RGBA(0, 0, 0))
-	if n := p.PaintText(dst, rec.Finish(), geom.RectXYWH(0, 0, w, h)); n == 0 {
+	if n := p.PaintText(dst, rec.Finish(), geom.RectXYWH(0, 0, w, h), true); n == 0 {
 		t.Fatal("旋转文字没有绘制")
 	}
 	minX, minY, maxX, maxY := w, h, -1, -1
@@ -139,7 +139,7 @@ func TestCoverageContinuous(t *testing.T) {
 	dl := render.NewDisplayList(4)
 	rec := render.NewRecorderAt(dl, geom.Identity, geom.RectXYWH(0, 0, w, h), true)
 	rec.DrawText(lay, geom.Pt(4, 4), geom.RGBA(0, 0, 0))
-	if n := p.PaintText(dst, rec.Finish(), geom.RectXYWH(0, 0, w, h)); n == 0 {
+	if n := p.PaintText(dst, rec.Finish(), geom.RectXYWH(0, 0, w, h), true); n == 0 {
 		t.Fatal("没有绘制")
 	}
 	mid, full := 0, 0
@@ -169,7 +169,7 @@ func TestSubpixelPositioning(t *testing.T) {
 		dl := render.NewDisplayList(4)
 		rec := render.NewRecorderAt(dl, geom.Identity, geom.RectXYWH(0, 0, 240, 40), true)
 		rec.DrawText(lay, geom.Pt(x, 6), geom.RGBA(0, 0, 0))
-		p.PaintText(dst, rec.Finish(), geom.RectXYWH(0, 0, 240, 40))
+		p.PaintText(dst, rec.Finish(), geom.RectXYWH(0, 0, 240, 40), true)
 		out := make([]uint32, len(dst.Pix()))
 		copy(out, dst.Pix())
 		return out
@@ -223,10 +223,16 @@ func TestAtlasEviction(t *testing.T) {
 }
 
 // fakeGrayProvider 返回单通道灰度掩版（模拟平台 ALIASED/轮廓回退）。
-type fakeGrayProvider struct{ calls int }
+type fakeGrayProvider struct {
+	calls    int
+	graySeen int
+}
 
-func (f *fakeGrayProvider) GlyphMask(string, int, uint32, float32, [4]float32, int8) ([]uint8, int, int, int, int, bool, bool) {
+func (f *fakeGrayProvider) GlyphMask(_ string, _ int, _ uint32, _ float32, _ [4]float32, _ int8, gray bool) ([]uint8, int, int, int, int, bool, bool) {
 	f.calls++
+	if gray {
+		f.graySeen++
+	}
 	const w, h = 3, 3
 	m := make([]uint8, w*h)
 	for i := range m {
@@ -257,5 +263,70 @@ func TestPaintTextGrayMask(t *testing.T) {
 	}
 	if dark == 0 {
 		t.Fatal("灰度回退掩版没有出墨迹")
+	}
+}
+
+// TestPaintTextGrayOnTransparent 锁定透明目标的灰度 AA 语义：白字画进
+// 透明缓冲时，灰度掩版的预乘像素三通道必须相等（无 ClearType 彩边）；
+// 不透明目标仍走 LCD，应存在通道不等的彩边像素。组透明度动画里文字
+// 发深发粗（LCD 逐通道最大覆盖率取 alpha + 预乘合成）由这条守住。
+func TestPaintTextGrayOnTransparent(t *testing.T) {
+	paint := func(opaqueDest bool) *raster.Backing {
+		const w, h = 240, 40
+		dst := raster.NewBacking(w, h)
+		lay := text.LayoutText("Transparent 文字", text.DefaultFont(14), text.Options{})
+		rec := render.NewRecorderAt(render.NewDisplayList(4), geom.Identity, geom.RectXYWH(0, 0, w, h), true)
+		rec.DrawText(lay, geom.Pt(4, 4), geom.RGBA(255, 255, 255))
+		if n := New().PaintText(dst, rec.Finish(), geom.RectXYWH(0, 0, w, h), opaqueDest); n == 0 {
+			t.Fatal("没有绘制")
+		}
+		return dst
+	}
+	skew := func(dst *raster.Backing) int {
+		n := 0
+		for _, px := range dst.Pix() {
+			r := (px >> 16) & 0xFF
+			g := (px >> 8) & 0xFF
+			b := px & 0xFF
+			if r != g || g != b {
+				n++
+			}
+		}
+		return n
+	}
+	gray := paint(false)
+	lcd := paint(true)
+	ink := 0
+	for _, px := range gray.Pix() {
+		if px>>24 != 0 {
+			ink++
+		}
+	}
+	if ink == 0 {
+		t.Fatal("透明目标没有墨迹")
+	}
+	if sk := skew(gray); sk != 0 {
+		t.Fatalf("透明目标出现子像素彩边像素 %d 个（须为灰度 AA）", sk)
+	}
+	if sk := skew(lcd); sk == 0 {
+		t.Fatal("不透明目标没有 LCD 彩边（ClearType 主路径未生效）")
+	}
+}
+
+// TestPaintTextGrayFlag 断言透明目标把 gray=true 传给平台掩版后端。
+func TestPaintTextGrayFlag(t *testing.T) {
+	fp := &fakeGrayProvider{}
+	SetMaskProvider(fp)
+	defer SetMaskProvider(nil)
+	p := New()
+	dst := raster.NewBacking(120, 40)
+	lay := text.LayoutText("AB", text.DefaultFont(14), text.Options{})
+	rec := render.NewRecorderAt(render.NewDisplayList(4), geom.Identity, geom.RectXYWH(0, 0, 120, 40), true)
+	rec.DrawText(lay, geom.Pt(4, 4), geom.RGBA(0, 0, 0))
+	if n := p.PaintText(dst, rec.Finish(), geom.RectXYWH(0, 0, 120, 40), false); n == 0 {
+		t.Fatal("没有绘制")
+	}
+	if fp.calls == 0 || fp.graySeen != fp.calls {
+		t.Fatalf("透明目标未全程请求灰度掩版：calls=%d gray=%d", fp.calls, fp.graySeen)
 	}
 }

@@ -1,84 +1,1069 @@
 {
   "id": "collapse",
   "structure": {
-    "apiRows": 6,
+    "apiRows": 12,
     "sections": [
-      "三节手风琴",
-      "多开模式"
+      "基础多开",
+      "面板尺寸",
+      "手风琴",
+      "面板嵌套",
+      "简洁风格",
+      "自定义面板",
+      "隐藏箭头",
+      "额外节点",
+      "幽灵折叠面板",
+      "可折叠触发区域"
     ]
   },
   "sections": [
     {
-      "name": "三节手风琴",
+      "name": "基础多开",
       "cases": [
         {
-          "name": "点击第一节标题展开/收起",
+          "name": "根容器撑满舞台宽（块级宽度，非最小宽）",
+          "target": {
+            "label": "collapse-root",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                900,
+                1200
+              ]
+            }
+          ]
+        },
+        {
+          "name": "根容器底色为 colorFillAlter（表头区）",
+          "target": {
+            "label": "collapse-root",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.62,
+                0.02,
+                0.15,
+                0.08
+              ],
+              "expect": {
+                "token": "SurfaceSunken"
+              },
+              "tol": 8
+            }
+          ]
+        },
+        {
+          "name": "根描边 1px colorBorder（左缘窄带含描边像素）",
+          "target": {
+            "label": "collapse-root",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0,
+                0.2,
+                0.006,
+                0.2
+              ],
+              "expect": {
+                "token": "Border"
+              },
+              "minRatio": 0.1,
+              "tol": 14
+            }
+          ]
+        },
+        {
+          "name": "表头高 46（12+22+12）",
           "target": {
             "label": "collapse",
             "index": 0
           },
           "then": [
             {
-              "kind": "template",
-              "template": "collapse-toggle"
+              "kind": "geometry",
+              "heightBetween": [
+                45,
+                47
+              ]
             }
           ]
         },
         {
-          "name": "点击第二节标题切换",
+          "name": "标题缩进 41（1 描边 + 16 内距 + 24 图标）",
           "target": {
-            "label": "collapse",
-            "index": 1
+            "label": "collapse-title",
+            "index": 0
           },
           "then": [
             {
-              "kind": "template",
-              "template": "collapse-toggle"
+              "kind": "geometry",
+              "xAnchor": {
+                "label": "collapse-root",
+                "index": 0
+              },
+              "xDelta": 41,
+              "tol": 1
+            }
+          ]
+        },
+        {
+          "name": "箭头 12×12、左距 17",
+          "target": {
+            "label": "collapse-arrow",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                11,
+                13
+              ],
+              "heightBetween": [
+                11,
+                13
+              ]
+            },
+            {
+              "kind": "geometry",
+              "xAnchor": {
+                "label": "collapse-root",
+                "index": 0
+              },
+              "xDelta": 17,
+              "tol": 1
+            }
+          ]
+        },
+        {
+          "name": "首节初始展开：内容文字存在",
+          "target": {
+            "label": "label",
+            "text": "RenderNode → Canvas → DisplayList → Layer → damage"
+          },
+          "then": [
+            {
+              "kind": "exists"
+            }
+          ]
+        },
+        {
+          "name": "内容区白底 + 顶线 colorBorder",
+          "target": {
+            "label": "collapse-content",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.5,
+                0.75,
+                0.2,
+                0.15
+              ],
+              "expect": {
+                "token": "Surface"
+              },
+              "tol": 8
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "collapse-content-line",
+                "index": 0
+              },
+              "frac": [
+                0.2,
+                -0.5,
+                0.6,
+                2
+              ],
+              "expect": {
+                "token": "Border"
+              },
+              "tol": 14,
+              "minRatio": 0.3
+            }
+          ]
+        },
+        {
+          "name": "内容内距 16：正文顶 = 根顶 + 64",
+          "target": {
+            "label": "label",
+            "text": "RenderNode → Canvas → DisplayList → Layer → damage"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yAnchor": {
+                "label": "collapse-root",
+                "index": 0
+              },
+              "yDelta": 64,
+              "tol": 2
+            }
+          ]
+        },
+        {
+          "name": "点击第二节：多开追加，首节保留",
+          "target": {
+            "label": "collapse",
+            "text": "第二节 · 交互链路"
+          },
+          "when": [
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "命中路径 → Dispatcher → GestureArena → 回调"
+              },
+              "text": "命中路径 → Dispatcher → GestureArena → 回调"
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "RenderNode → Canvas → DisplayList → Layer → damage"
+              },
+              "text": "RenderNode → Canvas → DisplayList → Layer → damage"
+            }
+          ]
+        },
+        {
+          "name": "再点第二节：只收第二节，首节仍展开",
+          "target": {
+            "label": "collapse",
+            "text": "第二节 · 交互链路"
+          },
+          "when": [
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "命中路径 → Dispatcher → GestureArena → 回调"
+              },
+              "text": "命中路径 → Dispatcher → GestureArena → 回调",
+              "notContains": true
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "RenderNode → Canvas → DisplayList → Layer → damage"
+              },
+              "text": "RenderNode → Canvas → DisplayList → Layer → damage"
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "collapse",
+                "text": "第三节 · 输入与 IME"
+              },
+              "widthBetween": [
+                900,
+                1200
+              ]
             }
           ]
         }
       ]
     },
     {
-      "name": "多开模式",
+      "name": "面板尺寸",
       "cases": [
         {
-          "name": "初始一三节展开、二节收起",
+          "name": "默认尺寸表头 46",
           "target": {
-            "label": "collapse-panel",
-            "text": "多开 · 第一节"
+            "label": "collapse",
+            "text": "默认尺寸 · 面板"
           },
           "then": [
             {
-              "kind": "text",
-              "text": "多开 · 第一节内容"
+              "kind": "geometry",
+              "heightBetween": [
+                45,
+                47
+              ]
             }
           ]
         },
         {
-          "name": "收起的二节无内容文字",
+          "name": "小尺寸表头 38（8+22+8）",
           "target": {
-            "label": "collapse-panel",
-            "text": "多开 · 第二节"
+            "label": "collapse",
+            "text": "小尺寸 · 面板"
           },
           "then": [
             {
+              "kind": "geometry",
+              "heightBetween": [
+                37,
+                39
+              ]
+            }
+          ]
+        },
+        {
+          "name": "大尺寸表头 57.14（16 字 ×1.5714 行盒）",
+          "target": {
+            "label": "collapse",
+            "text": "大尺寸 · 面板"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "heightBetween": [
+                56,
+                58.5
+              ]
+            }
+          ]
+        },
+        {
+          "name": "小尺寸点击展开",
+          "target": {
+            "label": "collapse",
+            "text": "小尺寸 · 面板"
+          },
+          "when": [
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
               "kind": "text",
-              "text": "多开 · 第二节内容",
+              "target": {
+                "label": "label",
+                "text": "小尺寸 · 内容"
+              },
+              "text": "小尺寸 · 内容"
+            }
+          ]
+        },
+        {
+          "name": "小尺寸内容内距 12（正文顶 = 表头底 + 1 线 + 12）",
+          "target": {
+            "label": "label",
+            "text": "小尺寸 · 内容"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yAnchor": {
+                "label": "collapse-panel",
+                "text": "小尺寸 · 面板"
+              },
+              "yDelta": 51,
+              "tol": 1.5
+            }
+          ]
+        },
+        {
+          "name": "大尺寸点击展开",
+          "target": {
+            "label": "collapse",
+            "text": "大尺寸 · 面板"
+          },
+          "when": [
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "大尺寸 · 内容"
+              },
+              "text": "大尺寸 · 内容"
+            }
+          ]
+        },
+        {
+          "name": "大尺寸内容内距 24（正文顶 = 表头底 + 1 线 + 24）",
+          "target": {
+            "label": "label",
+            "text": "大尺寸 · 内容"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yAnchor": {
+                "label": "collapse-panel",
+                "text": "大尺寸 · 面板"
+              },
+              "yDelta": 82.1,
+              "tol": 1.5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "手风琴",
+      "cases": [
+        {
+          "name": "初始全部收起",
+          "target": {
+            "label": "label",
+            "text": "手风琴 · 第一节内容"
+          },
+          "then": [
+            {
+              "kind": "absent"
+            }
+          ]
+        },
+        {
+          "name": "点击第一节展开",
+          "target": {
+            "label": "collapse",
+            "text": "手风琴 · 第一节"
+          },
+          "when": [
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "手风琴 · 第一节内容"
+              },
+              "text": "手风琴 · 第一节内容"
+            }
+          ]
+        },
+        {
+          "name": "点第二节：独占单开，第一节收起",
+          "target": {
+            "label": "collapse",
+            "text": "手风琴 · 第二节"
+          },
+          "when": [
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "手风琴 · 第二节内容"
+              },
+              "text": "手风琴 · 第二节内容"
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "手风琴 · 第一节内容"
+              },
+              "text": "手风琴 · 第一节内容",
               "notContains": true
             }
           ]
         },
         {
-          "name": "二节点击展开内容出现并可收起",
+          "name": "再点已展开的第二节：全部收起",
           "target": {
             "label": "collapse",
-            "text": "多开 · 第二节"
+            "text": "手风琴 · 第二节"
+          },
+          "when": [
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "手风琴 · 第二节内容"
+              },
+              "text": "手风琴 · 第二节内容",
+              "notContains": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "面板嵌套",
+      "cases": [
+        {
+          "name": "外层第一节初始展开",
+          "target": {
+            "label": "label",
+            "text": "嵌套 · 第一节内容（外层面板内嵌折叠面板）"
+          },
+          "then": [
+            {
+              "kind": "exists"
+            }
+          ]
+        },
+        {
+          "name": "内层面板初始展开",
+          "target": {
+            "label": "label",
+            "text": "嵌套面板 · 内层内容"
+          },
+          "then": [
+            {
+              "kind": "exists"
+            }
+          ]
+        },
+        {
+          "name": "点内层表头收起，外层保持展开",
+          "target": {
+            "label": "collapse",
+            "text": "嵌套面板 · 内层"
+          },
+          "when": [
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "嵌套面板 · 内层内容"
+              },
+              "text": "嵌套面板 · 内层内容",
+              "notContains": true
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "嵌套 · 第一节内容（外层面板内嵌折叠面板）"
+              },
+              "text": "嵌套 · 第一节内容（外层面板内嵌折叠面板）"
+            }
+          ]
+        },
+        {
+          "name": "再点内层表头恢复展开",
+          "target": {
+            "label": "collapse",
+            "text": "嵌套面板 · 内层"
+          },
+          "when": [
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "嵌套面板 · 内层内容"
+              },
+              "text": "嵌套面板 · 内层内容"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "简洁风格",
+      "cases": [
+        {
+          "name": "无根描边（顶缘为根底色）",
+          "target": {
+            "label": "collapse-root",
+            "text": "简洁 · 第一节"
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.5,
+                0,
+                0.2,
+                0.01
+              ],
+              "expect": {
+                "token": "SurfaceSunken"
+              },
+              "tol": 4
+            }
+          ]
+        },
+        {
+          "name": "内容无顶线（内容顶 = 表头底 46）",
+          "target": {
+            "label": "collapse-content",
+            "text": "简洁 · 第一节内容"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yAnchor": {
+                "label": "collapse-panel",
+                "text": "简洁 · 第一节"
+              },
+              "yDelta": 46,
+              "tol": 0.5
+            }
+          ]
+        },
+        {
+          "name": "内容区透明（底为根底色）",
+          "target": {
+            "label": "collapse-content",
+            "text": "简洁 · 第一节内容"
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.5,
+                0.75,
+                0.2,
+                0.15
+              ],
+              "expect": {
+                "token": "SurfaceSunken"
+              },
+              "tol": 4
+            }
+          ]
+        },
+        {
+          "name": "项间 1px 线仍为 colorBorder",
+          "target": {
+            "label": "collapse-root",
+            "text": "简洁 · 第一节"
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.3,
+                0.462,
+                0.4,
+                0.02
+              ],
+              "expect": {
+                "token": "Border"
+              },
+              "minRatio": 0.1,
+              "tol": 14
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自定义面板",
+      "cases": [
+        {
+          "name": "面板为独立卡片（fillAlter 底）",
+          "target": {
+            "label": "collapse-panel",
+            "text": "自定义 · 第一节"
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.5,
+                0.05,
+                0.2,
+                0.1
+              ],
+              "expect": {
+                "token": "SurfaceSunken"
+              },
+              "tol": 8
+            }
+          ]
+        },
+        {
+          "name": "内容区无顶线（内容顶 = 表头底 46）",
+          "target": {
+            "label": "collapse-content",
+            "text": "自定义 · 第一节内容"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yAnchor": {
+                "label": "collapse-panel",
+                "text": "自定义 · 第一节"
+              },
+              "yDelta": 46,
+              "tol": 0.5
+            }
+          ]
+        },
+        {
+          "name": "展开态自定义图标有墨迹（“−”不空白）",
+          "target": {
+            "label": "custom-arrow-mark"
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0,
+                0,
+                1,
+                1
+              ],
+              "expect": {
+                "token": "Text"
+              },
+              "minRatio": 0.03,
+              "tol": 40
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "隐藏箭头",
+      "cases": [
+        {
+          "name": "第一节初始展开",
+          "target": {
+            "label": "label",
+            "text": "有箭头 · 内容"
+          },
+          "then": [
+            {
+              "kind": "exists"
+            }
+          ]
+        },
+        {
+          "name": "无箭头面板整行仍可点击展开",
+          "target": {
+            "label": "collapse",
+            "text": "无箭头 · 面板"
+          },
+          "when": [
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "无箭头 · 内容"
+              },
+              "text": "无箭头 · 内容"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "额外节点",
+      "cases": [
+        {
+          "name": "三节 extra 图标存在",
+          "target": {
+            "label": "collapse-extra"
+          },
+          "then": [
+            {
+              "kind": "exists",
+              "count": 3
+            }
+          ]
+        },
+        {
+          "name": "点击 extra 不切换面板且回调计数",
+          "target": {
+            "label": "collapse-extra",
+            "index": 0
+          },
+          "when": [
+            {
+              "click": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "设置点击 1 次"
+              },
+              "text": "设置点击 1 次"
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "额外 · 第一节内容"
+              },
+              "text": "额外 · 第一节内容"
+            }
+          ]
+        },
+        {
+          "name": "切换 expandIconPosition 到 end",
+          "target": {
+            "label": "select"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "select-option",
+                  "text": "end"
+                }
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "额外 · 第一节内容"
+              },
+              "text": "额外 · 第一节内容"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "幽灵折叠面板",
+      "cases": [
+        {
+          "name": "内容无顶线（内容顶 = 表头底 46）",
+          "target": {
+            "label": "collapse-content",
+            "text": "幽灵 · 第一节内容"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yAnchor": {
+                "label": "collapse-panel",
+                "text": "幽灵 · 第一节"
+              },
+              "yDelta": 46,
+              "tol": 0.5
+            }
+          ]
+        },
+        {
+          "name": "内容内距 12（幽灵覆盖尺寸档）",
+          "target": {
+            "label": "label",
+            "text": "幽灵 · 第一节内容"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yAnchor": {
+                "label": "collapse-panel",
+                "text": "幽灵 · 第一节"
+              },
+              "yDelta": 58,
+              "tol": 1.5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "可折叠触发区域",
+      "cases": [
+        {
+          "name": "header 模式初始展开",
+          "target": {
+            "label": "label",
+            "text": "触发区域 · 内容一"
+          },
+          "then": [
+            {
+              "kind": "exists"
+            }
+          ]
+        },
+        {
+          "name": "header 模式点表头内距区不切换",
+          "target": {
+            "label": "collapse",
+            "text": "可通过标题或图标折叠"
+          },
+          "when": [
+            {
+              "click": {
+                "frac": [
+                  0.5,
+                  0.02
+                ]
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "触发区域 · 内容一"
+              },
+              "text": "触发区域 · 内容一"
+            }
+          ]
+        },
+        {
+          "name": "header 模式点标题收起",
+          "target": {
+            "label": "collapse",
+            "text": "可通过标题或图标折叠"
+          },
+          "when": [
+            {
+              "click": {
+                "frac": [
+                  0.3,
+                  0.5
+                ]
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "触发区域 · 内容一"
+              },
+              "text": "触发区域 · 内容一",
+              "notContains": true
+            }
+          ]
+        },
+        {
+          "name": "icon 模式初始展开",
+          "target": {
+            "label": "label",
+            "text": "触发区域 · 内容二"
+          },
+          "then": [
+            {
+              "kind": "exists"
+            }
+          ]
+        },
+        {
+          "name": "icon 模式点标题不切换",
+          "target": {
+            "label": "collapse",
+            "text": "仅点击图标可折叠"
+          },
+          "when": [
+            {
+              "click": {
+                "frac": [
+                  0.3,
+                  0.5
+                ]
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "触发区域 · 内容二"
+              },
+              "text": "触发区域 · 内容二"
+            }
+          ]
+        },
+        {
+          "name": "icon 模式点图标收起",
+          "target": {
+            "label": "collapse",
+            "text": "仅点击图标可折叠"
+          },
+          "when": [
+            {
+              "click": {
+                "frac": [
+                  0.02,
+                  0.5
+                ]
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "触发区域 · 内容二"
+              },
+              "text": "触发区域 · 内容二",
+              "notContains": true
+            }
+          ]
+        },
+        {
+          "name": "disabled 模式点击无反应",
+          "target": {
+            "label": "collapse",
+            "text": "禁用面板不可折叠"
           },
           "then": [
             {
               "kind": "template",
-              "template": "collapse-toggle"
+              "template": "disabled-no-op"
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "label",
+                "text": "触发区域 · 内容三"
+              },
+              "text": "触发区域 · 内容三",
+              "notContains": true
             }
           ]
         }

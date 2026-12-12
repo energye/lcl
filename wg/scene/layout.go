@@ -36,10 +36,12 @@ func (n *Node) Layout(c Constraints) geom.Size {
 	if hit {
 		return n.size
 	}
+	oldSize := n.size
 	n.lastConstraints = c
 	n.constraints = c
 	n.layoutNode(c)
 	n.laidOut = true
+	n.trackResize(oldSize)
 	// 布局已经满足了这次的需要，就地消费掉 needsLayout。
 	// needsPaint / needsComposite 不在这里清——它们由帧末统一消费
 	//（Container 决定要不要重录/重建层），语义不同不能合并。
@@ -198,7 +200,7 @@ func (n *Node) placeStackLike() {
 		s := ch.Layout(fillWidthCons(ch, LooseConstraints(inner), inner))
 		s = addMargin(ch, s)
 		p := n.align.AlignChild(inner.W, inner.H, s.W, s.H)
-		ch.offset = geom.Pt(ox+p.X+ch.margin.Left, oy+p.Y+ch.margin.Top)
+		ch.moveTo(geom.Pt(ox+p.X+ch.margin.Left, oy+p.Y+ch.margin.Top))
 	}
 	for _, ch := range n.children {
 		if !ch.positioned {
@@ -213,7 +215,7 @@ func (n *Node) placeStackLike() {
 		} else {
 			ch.Layout(TightConstraints(inner))
 		}
-		ch.offset = geom.Pt(ox+ch.position.X+ch.margin.Left, oy+ch.position.Y+ch.margin.Top)
+		ch.moveTo(geom.Pt(ox+ch.position.X+ch.margin.Left, oy+ch.position.Y+ch.margin.Top))
 	}
 }
 
@@ -481,7 +483,7 @@ func (n *Node) placeFlex() {
 		}
 
 		pt := ptOf(n.axis, cursor+marginMainStart(n.axis, ch), co+marginCrossStart(n.axis, ch))
-		ch.offset = geom.Pt(ox+pt.X, oy+pt.Y)
+		ch.moveTo(geom.Pt(ox+pt.X, oy+pt.Y))
 		cursor += m
 	}
 }
@@ -551,7 +553,7 @@ func (n *Node) placeWrap() {
 				co = runCross - it.cross
 			}
 			pt := ptOf(n.axis, x+marginMainStart(n.axis, it.n), co+marginCrossStart(n.axis, it.n))
-			it.n.offset = geom.Pt(ox+pt.X, oy+cursor+pt.Y)
+			it.n.moveTo(geom.Pt(ox+pt.X, oy+cursor+pt.Y))
 			x += it.main
 		}
 		cursor += runCross + n.runGap
@@ -685,7 +687,7 @@ func (n *Node) placeGrid() {
 		for k := 0; k < cl.row; k++ {
 			ry += rowH[k] + n.gap
 		}
-		cl.ch.offset = geom.Pt(ox+x, oy+ry+cl.ch.margin.Top)
+		cl.ch.moveTo(geom.Pt(ox+x, oy+ry+cl.ch.margin.Top))
 	}
 }
 
@@ -710,12 +712,13 @@ func (n *Node) placeScroll() {
 		off = n.maxScroll()
 	}
 	n.scrollOffset = off
-	ch.offset = geom.Pt(n.padding.Left, n.padding.Top)
+	p := geom.Pt(n.padding.Left, n.padding.Top)
 	if n.axis == Vertical {
-		ch.offset.Y -= n.scrollOffset
+		p.Y -= n.scrollOffset
 	} else {
-		ch.offset.X -= n.scrollOffset
+		p.X -= n.scrollOffset
 	}
+	ch.moveTo(p)
 }
 
 // ── 单子节点容器 ────────────────────────────────────────────────────
@@ -736,7 +739,7 @@ func (n *Node) placeSingle() {
 	s := ch.Layout(cs)
 	s = addMargin(ch, s)
 	p := n.align.AlignChild(inner.W, inner.H, s.W, s.H)
-	ch.offset = geom.Pt(n.ContentOrigin().X+p.X+ch.margin.Left, n.ContentOrigin().Y+p.Y+ch.margin.Top)
+	ch.moveTo(geom.Pt(n.ContentOrigin().X+p.X+ch.margin.Left, n.ContentOrigin().Y+p.Y+ch.margin.Top))
 }
 
 func absf(v float32) float32 {

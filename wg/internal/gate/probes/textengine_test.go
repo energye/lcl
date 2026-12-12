@@ -58,7 +58,7 @@ func TestProbeTextEngine(t *testing.T) {
 		l := text.LayoutText("Probe WG 引擎", font, text.Options{})
 		rec.DrawText(l, geom.Pt(4, 4), geom.RGBA(20, 30, 40))
 		p := textdraw.New()
-		if n := p.PaintText(dst, rec.Finish(), geom.RectXYWH(0, 0, w, h)); n == 0 {
+		if n := p.PaintText(dst, rec.Finish(), geom.RectXYWH(0, 0, w, h), true); n == 0 {
 			t.Fatal("文字通道没有绘制")
 		}
 		if hits, misses, bytes := p.TextCacheStats(); misses == 0 || bytes <= 0 {
@@ -79,7 +79,7 @@ func TestProbeTextEngine(t *testing.T) {
 	aaDL := render.NewDisplayList(8)
 	aaRec := render.NewRecorderAt(aaDL, geom.Identity, geom.RectXYWH(0, 0, w, h), true)
 	aaRec.DrawText(text.LayoutText("Probe WG 引擎", font, text.Options{}), geom.Pt(4, 4), geom.RGBA(20, 30, 40))
-	textdraw.New().PaintText(aaDst, aaRec.Finish(), geom.RectXYWH(0, 0, w, h))
+	textdraw.New().PaintText(aaDst, aaRec.Finish(), geom.RectXYWH(0, 0, w, h), true)
 	mid, full := 0, 0
 	for _, px := range aaDst.Pix() {
 		al := int(px >> 24)
@@ -101,7 +101,7 @@ func TestProbeTextEngine(t *testing.T) {
 		lcdDL := render.NewDisplayList(4)
 		lcdRec := render.NewRecorderAt(lcdDL, geom.Identity, geom.RectXYWH(0, 0, 120, 40), true)
 		lcdRec.DrawText(sysLay, geom.Pt(4, 4), geom.RGBA(0, 0, 0))
-		textdraw.New().PaintText(lcdDst, lcdRec.Finish(), geom.RectXYWH(0, 0, 120, 40))
+		textdraw.New().PaintText(lcdDst, lcdRec.Finish(), geom.RectXYWH(0, 0, 120, 40), true)
 		fringe := 0
 		for _, px := range lcdDst.Pix() {
 			r, g, b := (px>>16)&0xFF, (px>>8)&0xFF, px&0xFF
@@ -133,7 +133,7 @@ func TestProbeTextEngine(t *testing.T) {
 	rec := render.NewRecorderAt(dl, geom.Identity, geom.RectXYWH(0, 0, w, h), true)
 	rec.DrawText(text.LayoutText("Clipped", font, text.Options{}), geom.Pt(0, 2), geom.RGBA(0, 0, 0))
 	p := textdraw.New()
-	if n := p.PaintText(dst, rec.Finish(), geom.RectXYWH(0, 0, 30, 20)); n == 0 {
+	if n := p.PaintText(dst, rec.Finish(), geom.RectXYWH(0, 0, 30, 20), true); n == 0 {
 		t.Fatal("裁剪场景没有绘制")
 	}
 	for y := 0; y < h; y++ {
@@ -154,7 +154,7 @@ func TestProbeTextEngine(t *testing.T) {
 	rrec := render.NewRecorderAt(rdl, rm, geom.RectXYWH(0, 0, 80, 200), true)
 	rrec.DrawText(text.LayoutText("Rotate", font, text.Options{}), geom.Pt(60, -40), geom.RGBA(0, 0, 0))
 	rp := textdraw.New()
-	if n := rp.PaintText(rdst, rrec.Finish(), geom.RectXYWH(0, 0, 80, 200)); n == 0 {
+	if n := rp.PaintText(rdst, rrec.Finish(), geom.RectXYWH(0, 0, 80, 200), true); n == 0 {
 		t.Fatal("旋转文字没有绘制")
 	}
 	minX, minY, maxX, maxY := 80, 200, -1, -1
@@ -190,7 +190,7 @@ func TestProbeTextEngine(t *testing.T) {
 	arec := render.NewRecorderAt(adl, geom.Identity, geom.RectXYWH(0, 0, 120, 30), true)
 	arec.DrawText(text.LayoutText("Alpha", font, text.Options{}), geom.Pt(2, 2), geom.RGBA(0, 0, 0))
 	ap := textdraw.New()
-	ap.PaintText(alphaDst, arec.Finish(), geom.RectXYWH(0, 0, 120, 30))
+	ap.PaintText(alphaDst, arec.Finish(), geom.RectXYWH(0, 0, 120, 30), true)
 	for i, px := range alphaDst.Pix() {
 		al := px >> 24
 		if px&0xFF > al || (px>>8)&0xFF > al || (px>>16)&0xFF > al {

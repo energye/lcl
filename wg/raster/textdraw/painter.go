@@ -31,6 +31,9 @@ type glyphKey struct {
 	// frac 是笔位亚像素分桶（0..3，1/4 像素）：平台掩版按 Skia 的
 	// 1/4px 量化生成，保持字距与笔画粗细一致。
 	frac int8
+	// gray 表示灰度 AA 掩版（目标非不透明时使用）：LCD 子像素掩版在
+	// 透明离屏层上按逐通道最大覆盖率取 alpha，半透明合成会发深发粗。
+	gray bool
 }
 
 type glyphEntry struct {
@@ -122,7 +125,7 @@ func Warmup() {
 			if !ok {
 				continue
 			}
-			prov.GlyphMask(file, index, g.GID, 14, [4]float32{1, 0, 0, 1}, 0)
+			prov.GlyphMask(file, index, g.GID, 14, [4]float32{1, 0, 0, 1}, 0, false)
 			return
 		}
 	}
@@ -134,8 +137,10 @@ func (p *Painter) TextCacheStats() (hits, misses int, bytes int64) {
 }
 
 // PaintText 在 dst 上绘制 dl 中的文字指令，只处理与 clip 相交的部分。
+// opaqueDest=false 表示目标背后不是全不透明像素（透明离屏层/半透明
+// 合成）：按成熟框架语义改用灰度 AA，禁止子像素通道进入预乘合成。
 // 返回实际绘制（有墨迹）的行数。
-func (p *Painter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect) int {
+func (p *Painter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, opaqueDest bool) int {
 	if dst == nil || dl == nil || !dl.HasText() {
 		return 0
 	}
@@ -200,7 +205,7 @@ func (p *Painter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip ge
 					baseX++
 					frac = 0
 				}
-				e := p.glyph(g.Face, g.GID, sizePx, cmd.Matrix, frac)
+				e := p.glyph(g.Face, g.GID, sizePx, cmd.Matrix, frac, !opaqueDest)
 				if e == nil || e.empty {
 					continue
 				}
@@ -255,8 +260,9 @@ func (p *Painter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip ge
 // glyph 从平台后端取（或缓存）一个字形蒙版。
 //
 // 字形像素由平台提供（Windows：DirectWrite），与 Skia 的
-// SkScalerContext_DW 同构；轴对齐走 ClearType 三通道，旋转/斜切走灰度。
-func (p *Painter) glyph(face *tsfont.Face, gid uint32, sizePx float32, m geom.Matrix, frac int8) *glyphEntry {
+// SkScalerContext_DW 同构；轴对齐且目标不透明走 ClearType 三通道，
+// 旋转/斜切与透明目标走灰度 AA。
+func (p *Painter) glyph(face *tsfont.Face, gid uint32, sizePx float32, m geom.Matrix, frac int8, gray bool) *glyphEntry {
 	if sizePx < 1 {
 		sizePx = 1
 	}
@@ -264,6 +270,7 @@ func (p *Painter) glyph(face *tsfont.Face, gid uint32, sizePx float32, m geom.Ma
 		face: face, gid: gid,
 		size: int32(sizePx*4 + 0.5),
 		frac: frac,
+		gray: gray,
 		mat: [4]int32{
 			int32(math.Round(float64(m.A) * 1024)),
 			int32(math.Round(float64(m.B) * 1024)),
@@ -301,7 +308,7 @@ func (p *Painter) glyph(face *tsfont.Face, gid uint32, sizePx float32, m geom.Ma
 		em = sizePx * sc
 		mat = [4]float32{m.A / sc, m.B / sc, m.C / sc, m.D / sc}
 	}
-	mask, w, h, xo, yo, lcd, ok := prov.GlyphMask(file, index, gid, em, mat, frac)
+	mask, w, h, xo, yo, lcd, ok := prov.GlyphMask(file, index, gid, em, mat, frac, gray)
 	if !ok || w <= 0 || h <= 0 {
 		return empty()
 	}
@@ -312,13 +319,14 @@ func (p *Painter) glyph(face *tsfont.Face, gid uint32, sizePx float32, m geom.Ma
 	} else if len(mask) != w*h {
 		return empty()
 	}
-	if !axis && lcd {
-		// 旋转/斜切不收子像素：与 Skia RGBToA8 一致，取三子像素覆盖率均值。
-		gray := make([]uint8, w*h)
+	if (gray || !axis) && lcd {
+		// 灰度通道（透明目标/旋转斜切）不收子像素：与 Skia RGBToA8
+		// 一致，取三子像素覆盖率均值。
+		grayMask := make([]uint8, w*h)
 		for i := 0; i < w*h; i++ {
-			gray[i] = uint8((int(mask[i*3]) + int(mask[i*3+1]) + int(mask[i*3+2])) / 3)
+			grayMask[i] = uint8((int(mask[i*3]) + int(mask[i*3+1]) + int(mask[i*3+2])) / 3)
 		}
-		mask = gray
+		mask = grayMask
 		lcd = false
 	}
 	e := &glyphEntry{

@@ -137,7 +137,7 @@ func assertTextReplay() error {
 		c.DrawText(l, geom.Pt(2, 2), geom.RGBA(0, 0, 0))
 	})
 	p := textdraw.New()
-	if n := p.PaintText(dst, dl, geom.RectXYWH(0, 0, w, h)); n == 0 {
+	if n := p.PaintText(dst, dl, geom.RectXYWH(0, 0, w, h), true); n == 0 {
 		return fmt.Errorf("文字通道未绘制任何行")
 	}
 	dark := 0
@@ -409,7 +409,7 @@ func assertTextClipped() error {
 		c.DrawText(l, geom.Pt(0, 2), geom.RGBA(0, 0, 0))
 	})
 	p := textdraw.New()
-	if n := p.PaintText(dst, dl, geom.RectXYWH(0, 0, w, h)); n == 0 {
+	if n := p.PaintText(dst, dl, geom.RectXYWH(0, 0, w, h), true); n == 0 {
 		return fmt.Errorf("文字通道未绘制任何行")
 	}
 	for y := 0; y < h; y++ {

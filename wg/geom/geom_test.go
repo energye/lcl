@@ -89,6 +89,24 @@ func TestMatrixMapRect(t *testing.T) {
 	}
 }
 
+// 零高/零宽矩形是水平/垂直单笔画的包围盒：必须保留平移，不能折叠成
+// 原点空矩形（否则描边设备矩形落在原点，被视口裁剪误丢）。
+func TestMatrixMapRectDegenerate(t *testing.T) {
+	m := Translate(88, 692)
+	h := m.MapRect(RectLTRB(2.9, 7, 11.1, 7)) // 水平线段
+	if h != RectLTRB(90.9, 699, 99.1, 699) {
+		t.Fatalf("零高矩形映射 = %v", h)
+	}
+	v := m.MapRect(RectLTRB(5, 3, 5, 17)) // 垂直线段
+	if v != RectLTRB(93, 695, 93, 709) {
+		t.Fatalf("零宽矩形映射 = %v", v)
+	}
+	// 反向矩形不构成点集：仍返回空。
+	if got := m.MapRect(RectLTRB(10, 0, 0, 10)); !got.IsEmpty() || got != ZeroRect {
+		t.Fatalf("反向矩形 = %v", got)
+	}
+}
+
 func TestColorPremul(t *testing.T) {
 	// 完全不透明红：打包值 0xFFFF0000，小端内存为 B=0 G=0 R=255 A=255
 	if got := RGBA(255, 0, 0).PremulBGRA(); got != 0xFFFF0000 {

@@ -38,7 +38,7 @@ go run ./wg/examples/<id> --audit  # 真窗审计（报告在 .shots/audit/<id>/
 | [chart-wave](./chart-wave) | Waveform 波形图 | 多正弦叠加的采样波形 |
 | [checkbox](./checkbox) | Checkbox 复选框 | 基本、半选、禁用与复选框组 |
 | [clip-path](./clip-path) | 路径裁剪 | 矩形、圆角与三角裁剪区域 |
-| [collapse](./collapse) | Collapse 折叠面板 | 三节手风琴与多开模式 |
+| [collapse](./collapse) | Collapse 折叠面板 | 官方 demo 全集（尺寸/手风琴/嵌套/简洁/自定义/幽灵/触发区域） |
 | [colorpicker](./colorpicker) | ColorPicker 颜色选择 | 色板选择与透明度通道 |
 | [compat](./compat) | 组件组合 API | 一行组合多种控件的兼容接口 |
 | [container](./container) | 容器与生命周期 | Media 查询、清屏色与独立 main 骨架 |

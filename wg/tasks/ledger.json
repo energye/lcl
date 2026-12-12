@@ -376,5 +376,11 @@
     "component": "Widgets",
     "state": "CLOSED",
     "updatedAt": "2026-12-12T08:11:44.8589248+08:00"
+  },
+  {
+    "taskId": "collapse-antd-parity",
+    "component": "Widgets",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-12T15:50:10.6043784+08:00"
   }
 ]
