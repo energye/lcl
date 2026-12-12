@@ -1,35 +1,68 @@
 {
   "id": "colorpicker",
   "structure": {
-    "apiRows": 7,
+    "apiRows": 14,
     "sections": [
-      "基础",
-      "透明度"
+      "基础使用",
+      "触发器尺寸大小",
+      "禁用",
+      "清除颜色",
+      "颜色编码",
+      "预设颜色",
+      "渲染触发器文本"
     ]
   },
   "sections": [
     {
-      "name": "基础",
+      "name": "基础使用",
       "cases": [
         {
-          "name": "触发框显示默认 hex",
+          "name": "触发框默认仅色块 32 盒",
           "target": {
-            "label": "color-picker"
+            "label": "base-color-picker"
           },
           "then": [
             {
-              "kind": "text",
-              "text": "#1677FF",
+              "kind": "geometry",
+              "widthBetween": [31, 33],
+              "heightBetween": [31, 33]
+            },
+            {
+              "kind": "exists",
               "target": {
-                "label": "color-hex"
+                "label": "base-color-swatch"
+              }
+            },
+            {
+              "kind": "absent",
+              "target": {
+                "label": "base-color-hex"
               }
             }
           ]
         },
         {
-          "name": "点击触发框弹取色面板",
+          "name": "hover 边框转主色",
           "target": {
-            "label": "color-picker"
+            "label": "base-color-picker"
+          },
+          "when": [
+            {
+              "hover": {}
+            }
+          ],
+          "then": [
+            {
+              "kind": "borderColor",
+              "expect": "#4096FF",
+              "tol": 24
+            }
+          ]
+        },
+        {
+          "name": "点击开面板（结构与几何）",
+          "target": {
+            "label": "base-color-picker"
           },
           "when": [
             {
@@ -64,55 +97,57 @@
             },
             {
               "kind": "exists",
-              "count": 20,
               "target": {
-                "label": "color-preset"
+                "label": "color-alpha"
               }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "color-preview"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "color-sv"
+              },
+              "widthBetween": [233, 235],
+              "heightBetween": [159, 161]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "color-panel"
+              },
+              "widthBetween": [257, 259]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "color-hue"
+              },
+              "heightBetween": [7, 9]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "color-preview"
+              },
+              "widthBetween": [27, 29],
+              "heightBetween": [27, 29]
+            },
+            {
+              "kind": "borderColor",
+              "expect": "#1677FF",
+              "tol": 24
             }
           ]
         },
         {
-          "name": "点预设首格选色且面板保持",
+          "name": "点 SV 取色且面板保持",
           "target": {
-            "label": "color-picker"
-          },
-          "when": [
-            {
-              "click": {}
-            },
-            {
-              "wait": 300
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "color-preset",
-                  "index": 0
-                }
-              }
-            },
-            {
-              "wait": 300
-            }
-          ],
-          "then": [
-            {
-              "kind": "overlay",
-              "count": 1
-            },
-            {
-              "kind": "text",
-              "text": "#F5222D",
-              "target": {
-                "label": "color-hex"
-              }
-            }
-          ]
-        },
-        {
-          "name": "点 SV 面板取色值变化",
-          "target": {
-            "label": "color-picker"
+            "label": "base-color-picker"
           },
           "when": [
             {
@@ -126,14 +161,11 @@
                 "target": {
                   "label": "color-sv"
                 },
-                "frac": [
-                  0.3,
-                  0.5
-                ]
+                "frac": [0.3, 0.5]
               }
             },
             {
-              "wait": 300
+              "wait": 400
             }
           ],
           "then": [
@@ -143,10 +175,44 @@
             },
             {
               "kind": "text",
-              "text": "#F5222D",
+              "text": "#1677FF",
               "notContains": true,
               "target": {
-                "label": "color-hex"
+                "label": "base-button"
+              }
+            }
+          ]
+        },
+        {
+          "name": "alpha 滑条点击同步步进",
+          "target": {
+            "label": "base-color-picker"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "color-alpha"
+                },
+                "frac": [0.15, 0.5]
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "15",
+              "target": {
+                "label": "color-alpha-input"
               }
             }
           ]
@@ -154,7 +220,7 @@
         {
           "name": "Esc 关闭面板",
           "target": {
-            "label": "color-picker"
+            "label": "base-color-picker"
           },
           "when": [
             {
@@ -180,42 +246,140 @@
       ]
     },
     {
-      "name": "透明度",
+      "name": "触发器尺寸大小",
       "cases": [
         {
-          "name": "初值 #1677FF80 触发框显示 8 位 hex",
+          "name": "三档盒与色块几何",
           "target": {
-            "label": "color-picker",
-            "index": 1
+            "label": "sz-md-color-picker"
           },
           "then": [
             {
-              "kind": "text",
-              "text": "#1677FF80",
+              "kind": "geometry",
               "target": {
-                "label": "color-picker",
-                "index": 1
+                "label": "sz-sm-color-picker"
+              },
+              "widthBetween": [23, 25],
+              "heightBetween": [23, 25]
+            },
+            {
+              "kind": "geometry",
+              "widthBetween": [31, 33],
+              "heightBetween": [31, 33]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "sz-lg-color-picker"
+              },
+              "widthBetween": [39, 41],
+              "heightBetween": [39, 41]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "sz-sm-color-swatch"
+              },
+              "widthBetween": [15, 17],
+              "heightBetween": [15, 17]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "sz-md-color-swatch"
+              },
+              "widthBetween": [23, 25],
+              "heightBetween": [23, 25]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "sz-lg-color-swatch"
+              },
+              "widthBetween": [31, 33],
+              "heightBetween": [31, 33]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "szt-md-color-picker"
+              },
+              "widthAtLeast": 85,
+              "heightBetween": [31, 33]
+            },
+            {
+              "kind": "text",
+              "text": "#1677FF",
+              "target": {
+                "label": "szt-md-color-hex"
               }
             }
           ]
-        },
+        }
+      ]
+    },
+    {
+      "name": "禁用",
+      "cases": [
         {
-          "name": "面板 alpha 条存在（点开透明度卡）",
+          "name": "禁用点击不弹面板且底色灰",
           "target": {
-            "label": "color-picker",
-            "index": 1
+            "label": "dis-color-picker"
           },
           "when": [
             {
+              "click": {}
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 0
+            },
+            {
+              "kind": "color",
+              "expect": "#F5F5F5",
+              "tol": 8,
+              "frac": [0.4, 0.8, 0.5, 0.1]
+            },
+            {
+              "kind": "text",
+              "text": "#1677FF",
+              "target": {
+                "label": "dis-color-hex"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "清除颜色",
+      "cases": [
+        {
+          "name": "面板清除→触发块变红斜线",
+          "target": {
+            "label": "clear-color-picker"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
               "click": {
                 "target": {
-                  "label": "color-picker",
-                  "index": 1
+                  "label": "color-clear"
                 }
               }
             },
             {
-              "wait": 300
+              "wait": 400
             }
           ],
           "then": [
@@ -226,23 +390,33 @@
             {
               "kind": "exists",
               "target": {
-                "label": "color-alpha"
+                "label": "clear-color-trigger-clear"
+              }
+            },
+            {
+              "kind": "absent",
+              "target": {
+                "label": "clear-color-swatch"
               }
             }
           ]
         },
         {
-          "name": "点 alpha 条左缘→透明度 0（HEX 尾 00）",
+          "name": "清除后再取色恢复",
           "target": {
-            "label": "color-picker",
-            "index": 1
+            "label": "clear-color-picker"
           },
           "when": [
             {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
               "click": {
                 "target": {
-                  "label": "color-picker",
-                  "index": 1
+                  "label": "color-clear"
                 }
               }
             },
@@ -252,8 +426,80 @@
             {
               "click": {
                 "target": {
-                  "label": "color-preset",
-                  "index": 1
+                  "label": "color-sv"
+                },
+                "frac": [0.5, 0.5]
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "clear-color-swatch"
+              }
+            },
+            {
+              "kind": "absent",
+              "target": {
+                "label": "clear-color-trigger-clear"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "颜色编码",
+      "cases": [
+        {
+          "name": "编码文本 hex/hsb/rgb",
+          "target": {
+            "label": "fmt-hex-color-picker"
+          },
+          "then": [
+            {
+              "kind": "text",
+              "text": "#1677FF",
+              "target": {
+                "label": "fmt-hex-color-hex"
+              }
+            },
+            {
+              "kind": "text",
+              "text": "hsb(215, 91%, 100%)",
+              "target": {
+                "label": "fmt-hsb-color-hex"
+              }
+            },
+            {
+              "kind": "text",
+              "text": "rgb(22,119,255)",
+              "target": {
+                "label": "fmt-rgb-color-hex"
+              }
+            }
+          ]
+        },
+        {
+          "name": "format 下拉切换到 RGB",
+          "target": {
+            "label": "fmt-hsb-color-picker"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "color-format"
                 }
               }
             },
@@ -263,11 +509,8 @@
             {
               "click": {
                 "target": {
-                  "label": "color-alpha",
-                  "frac": [
-                    0.02,
-                    0.5
-                  ]
+                  "label": "color-format-option",
+                  "index": 2
                 }
               }
             },
@@ -277,20 +520,174 @@
           ],
           "then": [
             {
-              "kind": "text",
-              "notContains": true,
-              "text": "#1677FF80",
+              "kind": "exists",
               "target": {
-                "label": "color-picker",
-                "index": 1
+                "label": "color-rgb-r"
               }
             },
             {
               "kind": "text",
-              "text": "#FA541C",
+              "text": "rgb(22,119,255)",
               "target": {
-                "label": "color-picker",
-                "index": 1
+                "label": "fmt-hsb-color-hex"
+              }
+            }
+          ]
+        },
+        {
+          "name": "hex 输入提交联动",
+          "target": {
+            "label": "fmt-hex-color-picker"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "clear": {
+                "label": "color-hex-input"
+              }
+            },
+            {
+              "typeText": "00FF00"
+            },
+            {
+              "wait": 500
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "#00FF00",
+              "target": {
+                "label": "fmt-hex-color-hex"
+              }
+            },
+            {
+              "kind": "text",
+              "text": "HEX：#00FF00",
+              "target": {
+                "label": "fmt-hex-button"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "预设颜色",
+      "cases": [
+        {
+          "name": "预设勾选与折叠组展开取色",
+          "target": {
+            "label": "pre-color-picker"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "color-preset-group",
+                  "index": 1
+                }
+              }
+            },
+            {
+              "wait": 400
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "color-preset",
+                  "index": 19
+                }
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "count": 19,
+              "target": {
+                "label": "color-preset"
+              }
+            },
+            {
+              "kind": "exists",
+              "count": 1,
+              "target": {
+                "label": "color-preset-check"
+              }
+            },
+            {
+              "kind": "color",
+              "expect": "#E6F4FF",
+              "tol": 8,
+              "target": {
+                "label": "pre-color-swatch"
+              },
+              "frac": [0.3, 0.3, 0.4, 0.4]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "渲染触发器文本",
+      "cases": [
+        {
+          "name": "showText 文本与清除透明",
+          "target": {
+            "label": "textclear-color-picker"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "color-clear"
+                }
+              }
+            },
+            {
+              "wait": 400
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "text": "#1677FF",
+              "target": {
+                "label": "text-color-hex"
+              }
+            },
+            {
+              "kind": "text",
+              "text": "透明",
+              "target": {
+                "label": "textclear-color-hex"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "textclear-color-trigger-clear"
               }
             }
           ]

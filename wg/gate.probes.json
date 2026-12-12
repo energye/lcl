@@ -1478,6 +1478,30 @@
         "-count=1"
       ],
       "timeout": 120000000000
+    },
+    {
+      "id": "colorpicker-perf-100",
+      "covers": [
+        "wg/widgets/colorpicker.go",
+        "wg/widgets/colorpicker_test.go",
+        "wg/widgets/colorpicker_visual_test.go",
+        "wg/widgets/inputnumber.go",
+        "wg/widgets/table_test.go",
+        "wg/examples/colorpicker/main.go",
+        "wg/examples/colorpicker/spec.json",
+        "wg/internal/gate/probes/colorpicker_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeColorPickerPerf100$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
     }
   ]
 }

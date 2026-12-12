@@ -382,5 +382,11 @@
     "component": "Widgets",
     "state": "CLOSED",
     "updatedAt": "2026-12-12T15:50:10.6043784+08:00"
+  },
+  {
+    "taskId": "colorpicker-antd-parity",
+    "component": "ColorPicker",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-12T18:06:26.6187067+08:00"
   }
 ]

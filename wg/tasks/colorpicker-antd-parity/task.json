@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "colorpicker-antd-parity",
+  "title": "ColorPicker antd 5.29.3 现有 API 对齐",
+  "component": "ColorPicker",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "对齐官方 ColorPicker 5.29.3 现有 API 视觉与交互：触发器（默认仅色块 32 盒/24 conic 棋盘色块、showText hex 文本、hover #4096FF、开态主色环、disabled、size）、面板（Popover 258 宽 padding 12、SV 234×160 handler 16 圆、滑条组 8 高+预览块 28、输入区 format HEX/HSB/RGB+hex+alpha steppers、presets Collapse 分组+选中勾）、allowClear+cleared 语义"
+  ],
+  "specs": [
+    "wg/examples/colorpicker/spec.json"
+  ],
+  "probes": [
+    "colorpicker-perf-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/colorpicker-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-e70de5530a9bf9190cf0ae3e951ac0590131f9a2.json",
+    "verifiedTree": "12256b4fc8b24ef36dce62fea50a86fbc3bee8f6"
+  },
+  "createdAt": "2026-12-12T16:11:54.3371197+08:00",
+  "updatedAt": "2026-12-12T18:06:26.6124038+08:00",
+  "closedAt": "2026-12-12T18:06:26.6124038+08:00"
+}

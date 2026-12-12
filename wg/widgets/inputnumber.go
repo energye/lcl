@@ -31,7 +31,13 @@ type InputNumber struct {
 	// Precision 小数位（antd precision）：>=0 时按固定位数四舍五入显示；
 	// -1 = 不限制（默认）。
 	Precision int
-	OnChange  func(float32)
+	// Compact 紧凑形态（嵌入复合控件，antd color-picker steppers）：
+	// 12 号字、左内距 4、步进器宽 16、radius 4、高 24。
+	Compact bool
+	// HitLabel 自定义命中标签（空 = "input-number"）。嵌入复合组件时
+	// 用于稳定定位（ColorPicker 的 RGB/HSB/alpha 步进）。
+	HitLabel string
+	OnChange func(float32)
 
 	editor *input.TextEditor
 	keys   *input.TextKeyHandler
@@ -134,22 +140,42 @@ func (w *InputNumber) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 	}
 	const stepW = float32(18)
-	box := scene.Box(scene.BoxSpec{Fill: scene.Solid(bg), Border: scene.Stroke(border, 1), Radius: th.Radius.Base}).
+	radius := th.Radius.Base
+	padLeft := float32(11)
+	stepWc := stepW
+	if w.Compact {
+		radius = th.Radius.SM
+		padLeft = 4
+		stepWc = 16
+		height = 24 // antd color-picker steppers（controlHeightSM）
+	}
+	box := scene.Box(scene.BoxSpec{Fill: scene.Solid(bg), Border: scene.Stroke(border, 1), Radius: radius}).
 		SetSize2(width, height)
 
 	font := text.DefaultFont(m.Font)
-	layout := text.LayoutText(e.Value().Text, font, text.Options{MaxWidth: width - 24 - stepW})
+	if w.Compact {
+		font = ui.FontOf(th, th.Font.SizeSM)
+	}
+	label := w.HitLabel
+	if label == "" {
+		label = "input-number"
+	}
+	maxTextW := width - 24 - stepWc
+	if w.Compact {
+		maxTextW = width - padLeft - stepWc
+	}
+	layout := text.LayoutText(e.Value().Text, font, text.Options{MaxWidth: maxTextW})
 	t := scene.Text(scene.TextSpec{Src: e.Value().Text, Layout: layout, Color: textColor})
-	t.SetMargin(geom.InLTRB(11, (height-layout.Size.H)/2, 0, 0))
+	t.SetMargin(geom.InLTRB(padLeft, (height-layout.Size.H)/2, 0, 0))
 	box.Add(t)
-	box.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "input-number", Cursor: scene.CursorText, Disabled: w.Disabled})
+	box.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: label, Cursor: scene.CursorText, Disabled: w.Disabled})
 
 	// 右侧步进器：上/下两个半区。
 	for i, name := range []string{"up", "down"} {
 		ic := (&Icon{Name: name, Size: 10, Color: iconColor}).Build(ctx)
 		ic.SetPositionKeepSize(true)
-		ic.SetStackPosition(geom.Pt(width-stepW+3, float32(i)*(height/2)+(height/2-10)/2))
-		ic.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "input-number-" + name, Cursor: scene.CursorPointer})
+		ic.SetStackPosition(geom.Pt(width-stepWc+3, float32(i)*(height/2)+(height/2-10)/2))
+		ic.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: label + "-" + name, Cursor: scene.CursorPointer})
 		dir := float32(1)
 		if i == 1 {
 			dir = -1

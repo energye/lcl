@@ -1,23 +1,35 @@
 package widgets
 
-// ── ColorPicker 颜色选择（M12 高级录入）──────────────────────────
+// ── ColorPicker 颜色选择（antd 5.29.3 现有 API 对齐）────────────────
 //
-// antd：<ColorPicker value onChange presets> 默认触发器：
-// 圆角色块 + HEX 文本；面板：SV 饱和度/亮度渐变面板 + 色相条 +
-// 预设色板 + HEX 显示。
-// 渐变直接用 render.NewLinearGradient（BoxSpec.Fill 持 Shader——
-// scene.Solid 即 render.Fill，同族）；点击取色经事件节点坐标换算
-// （x→s、y→1-v；hue 条 x→h·360）。down 即执行（浮层结论复用）。
+// 基准：antd 5.29.3 components/color-picker + @rc-component/color-picker
+// （UMD 实测值见 wg/tasks/colorpicker-antd-parity/plan.md §1）。
 //
-// 未实现（如实标注）：RGB/HSB 输入切换、format 定制、disabledAlpha、
-// 自定义触发器/panelRender、拖拽连续取色（仅点击单点取色）、child 触发器。
-// Alpha 通道已交付（第一百三十三轮，antd showAlpha）：alpha 条（棋盘
-// 底+白→纯色横渐变，点击取透明度）+ Value 形态 #RRGGBBAA（alpha=1 时
-// 6 位兼容）+ 触发框色块半透明合成（白底格上叠色）。
+// 已对齐（现有 API 范围）：
+//   - 触发器：min 32 盒（sm 24 / lg 40）、padding 3、border #D9D9D9、
+//     24 色块（sm 16 / lg 32）+ conic 棋盘底 + 内描边；hover #4096FF、
+//     开态主色边框 + 2px controlOutline 环、disabled 底/字/光标；
+//     showText 文本（margin 8/5、font 14/16、hex/rgb/hsb 格式、
+//     alpha<100 时 `#RRGGBB,NN%`、cleared=“透明”）
+//   - 面板：258 外壳（Popover padding 12 + 内容 234、radius 8、
+//     Elevation[1]）；SV 234×160（radius 4、handler 16 白环）；滑条组
+//     （预览 28×28 + 色相/alpha 条 8 高、handle 8 点 + 12 白环）；
+//     输入区（format HEX/HSB/RGB 下拉 + hex input + RGB/HSB/alpha 步进）；
+//     presets Collapse 分组（表头 20/箭头 12/label 12、内容 padding 8 0、
+//     色块 24 网格 gap 6、选中勾、bright 深勾）；allowClear 操作栏 +
+//     cleared 触发块（Split 边 + 红斜线）
+//   - 交互：点击/拖拽取色（面板保持）、预设设色、format 切换、
+//     hex/rgb/hsb/alpha 输入提交、外点/Esc 关闭。
+//
+// 已知缺口（如实台账）：渐变模式、自定义 children 触发器、trigger=hover、
+// panelRender、showText 函数形态、受控 open/placement/箭头（wg 浮层无箭头）、
+// onChangeComplete、CSS 过渡与 presets 展开动画；InputNumber 步进器常显、
+// 无 % 后缀文本。
 
 import (
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/input"
@@ -29,30 +41,94 @@ import (
 	"github.com/energye/lcl/wg/ui"
 )
 
-// ColorPicker 是颜色选择器（HSV 状态机）。
+// 官方 token 常量（antd 5.29.3 UMD 实测）。
+const (
+	cpWidth        = float32(234) // colorPickerWidth
+	cpPopoverPad   = float32(12)  // Popover inner padding
+	cpSVHeight     = float32(160) // palette minHeight = controlHeightLG×4
+	cpHandlerSize  = float32(16)  // colorPickerHandlerSize
+	cpSliderH      = float32(8)   // colorPickerSliderHeight
+	cpPreviewSize  = float32(28)  // slider×2 + marginSM
+	cpPresetSize   = float32(24)  // colorPickerPresetColorSize
+	cpAlphaInputW  = float32(44)  // colorPickerAlphaInputWidth
+	cpRowH         = float32(24)  // controlHeightSM
+	cpTransparent  = "透明"         // zh_CN locale ColorPicker.transparent
+	cpPresetEmpty  = "暂无预设颜色"     // zh_CN locale ColorPicker.presetEmpty
+	cpGroupGap     = float32(4)   // 预设组间 gap（marginXXS）
+	cpPresetGap    = float32(6)   // 预设色块 gap（marginXXS×1.5）
+	cpSliderRadius = float32(4)   // 滑条/面板圆角（borderRadiusSM）
+)
+
+// ColorPickerSize 是触发器尺寸档（antd size，零值=middle）。
+type ColorPickerSize uint8
+
+const (
+	// ColorPickerSizeMiddle 默认 32 盒（antd size 默认）。
+	ColorPickerSizeMiddle ColorPickerSize = iota
+	// ColorPickerSizeSmall 小号（24 盒、16 色块）。
+	ColorPickerSizeSmall
+	// ColorPickerSizeLarge 大号（40 盒、32 色块、16 号字）。
+	ColorPickerSizeLarge
+)
+
+// ColorPreset 是一组预设颜色（antd presets item）。
+type ColorPreset struct {
+	Label  string
+	Colors []string
+	// DefaultOpen 初始展开（antd defaultOpen，默认 true）。
+	DefaultOpen *bool
+	// Key 组键（antd key；wg 仅用于诊断标签）。
+	Key string
+}
+
+// ColorPicker 是颜色选择器（HSV 状态机 + antd 视觉结构）。
 type ColorPicker struct {
 	controlBase
-	Value    string // 当前 hex（#RRGGBB；alpha<1 时 #RRGGBBAA）
+	Value    string // 当前值（#RRGGBB；alpha<1 时 #RRGGBBAA；cleared 时 ""）
 	Defaults string // 无值时初始色（antd defaultValue）
-	Presets  []string
+	Presets  []ColorPreset
 	OnChange func(hex string)
-	Width    float32 // 触发框宽（默认 0=仅色块形态 42）
-	// ShowAlpha 透明度通道（antd showAlpha）：面板加 alpha 条，Value
-	// 输出 #RRGGBBAA（alpha=1 时 6 位）。
-	ShowAlpha bool
+	// OnClear 清除回调（antd onClear；先 OnChange("") 后 OnClear）。
+	OnClear func()
+	// ShowText 触发框显示颜色文本（antd showText）。
+	ShowText bool
+	// Size 触发器尺寸档（antd size）。
+	Size ColorPickerSize
+	// Disabled 禁用（不可开面板）。
+	Disabled bool
+	// AllowClear 允许清除（面板操作栏清除钮 + cleared 语义）。
+	AllowClear bool
+	// DisabledAlpha 禁用透明度（隐藏 alpha 滑条/步进，提交强制 alpha=1）。
+	DisabledAlpha bool
+	// Format 颜色格式初始值 "hex"/"rgb"/"hsb"（antd format；空=hex）。
+	Format string
+	// OnFormatChange format 切换回调（antd onFormatChange）。
+	OnFormatChange func(format string)
 
-	handle    overlay.Handle
-	fb        feedbackHost
-	childNode *scene.Node
-	panelOpen bool
-	// panelNode 面板根（浮层子树不随根重建——Entry.Build 只在 Show 时调一次；
-	// 取色/换色相后经 refreshPanel 原地换内容刷新 SV/色相/滑块指示）。
-	panelNode *scene.Node
-	showCtx   *ui.BuildContext
+	handle       overlay.Handle
+	fmtHandle    overlay.Handle
+	host         *overlay.Host
+	childNode    *scene.Node
+	triggerNode  *scene.Node
+	panelOpen    bool
+	panelNode    *scene.Node
+	showCtx      *ui.BuildContext
+	triggerHover bool
 
-	h, s, v   float32 // HSV：h 0-360、s/v 0-1
-	alpha     float32 // 0-1（默认 1）
-	curTh     *theme.Data
+	h, s, v, alpha float32
+	cleared        bool
+	format         string
+	groups         []bool // 预设组展开状态
+	groupSig       string
+
+	inited    bool
+	lastValue string
+
+	hexInput      *Input
+	alphaInput    *InputNumber
+	vecInputs     [3]*InputNumber
+	syncing       bool
+	refreshQueued bool
 }
 
 // NewColorPicker 创建颜色选择器（默认 #1677FF，alpha 不透明）。
@@ -60,8 +136,13 @@ func NewColorPicker() *ColorPicker {
 	return &ColorPicker{Value: "#1677FF", alpha: 1}
 }
 
+// cpRound 四舍五入到整数（antd getRoundNumber）。
+func cpRound(v float32) int {
+	return int(float32(math.Round(float64(v))))
+}
+
 // hsvToHexA HSV(0-360,0-1,0-1,alpha) → hex；alpha=1 输出 #RRGGBB，
-// alpha<1 输出 #RRGGBBAA（antd showAlpha 的 rgba 等价形态）。
+// alpha<1 输出 #RRGGBBAA（antd toHexString 语义）。
 func hsvToHexA(h, s, v, a float32) string {
 	base := hsvToHex(h, s, v)
 	if a >= 1 {
@@ -95,7 +176,7 @@ func hsvToHex(h, s, v float32) string {
 		uint8((r+m)*255+0.5), uint8((g+m)*255+0.5), uint8((b+m)*255+0.5))
 }
 
-// hueColor hue(0-360) 的纯色（s=v=1）。
+// hueColor hue(0-360) 的纯色（s=v=1，antd hsl(h,100%,50%) 等价）。
 func hueColor(h float32) geom.Color {
 	hex := hsvToHex(h, 1, 1)
 	r, g, b := parseHex(hex)
@@ -150,321 +231,74 @@ func parseHexAlpha(hex string) float32 {
 	return float32(v) / 255
 }
 
-// Build 实现 ui.Widget：触发框（圆角色块+HEX 文本）。
-func (c *ColorPicker) Build(ctx *ui.BuildContext) *scene.Node {
-	ctx.BindState(c)
-	th := ctx.ThemeOr()
-	c.curTh = th
-	w := c.Width
-	if w <= 0 {
-		w = 42
+// cpParseColor 解析 #RGB(6)/#RRGGBBAA(8)（允许省略 #）→ r,g,b,a。
+func cpParseColor(hex string) (uint8, uint8, uint8, float32, bool) {
+	s := strings.TrimSpace(hex)
+	if len(s) > 0 && s[0] == '#' {
+		s = s[1:]
 	}
-
-	// 无值时用 Defaults 初始化 HSV。
-	if c.Value == "" && c.Defaults != "" {
-		c.Value = c.Defaults
+	if len(s) != 6 && len(s) != 8 {
+		return 0, 0, 0, 1, false
 	}
-	if c.Value == "" {
-		c.Value = "#1677FF"
-	}
-	// alpha 未设（零值结构体）时按不透明——否则默认走半透明棋盘分支，
-	// 色块显示成"带白边/发虚"的样子（实测色块左上白边、不像一个色块）。
-	if c.alpha == 0 {
-		c.alpha = 1
-	}
-	hr, hg, hb := parseHex(c.Value)
-	blockColor := geom.RGBAa(hr, hg, hb, uint8(c.alpha*255+0.5))
-
-	// 触发框：antd ColorPicker 是**输入框形态**（边框盒内：小色块 + HEX 文本）。
-	// 此前色块与文本各自裸露、色块带独立描边看起来像"左上白边、不像一个
-	// 控件"。改为统一边框盒包住 色块+文本（整盒可点开面板）。
-	hex := c.Value
-	hl := text.LayoutText(hex, ui.FontOf(th, th.Font.SizeBase), text.Options{})
-	const swatch = float32(20)
-	const padX = float32(8)
-	const boxH = float32(32)
-	contentW := padX + swatch + th.Space.XS + hl.Size.W + padX
-	if contentW < w {
-		contentW = w
-	}
-	row := scene.Flex(scene.Horizontal, th.Space.XS).SetCrossAlign(scene.CrossCenter)
-	row.SetSize2(contentW, boxH)
-	row.SetBox(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Border: scene.Stroke(th.Color.Border, 1),
-		Radius: th.Radius.SM,
-	})
-	// 只用左右内边距 + 交叉轴居中（CrossCenter 负责垂直居中）；此前上下
-	// 也给了 (boxH-swatch)/2 的 padding，与 CrossCenter 叠加把色块挤偏。
-	row.SetPadding(geom.InLTRB(padX, 0, padX, 0))
-	// 色块：圆角实色方块（alpha<1 时棋盘底上叠色）。不加自身描边——antd
-	// 输入框内色块无描边；此前 1px 边框在圆角处 AA 发白，视觉上像"左上白边"。
-	var block *scene.Node
-	if c.alpha < 1 {
-		bgc := scene.Box(scene.BoxSpec{
-			Fill: render.FillWith(render.NewLinearGradient(
-				geom.Pt(0, 0), geom.Pt(swatch, swatch),
-				render.Stop{Offset: 0, Color: geom.RGBA(204, 204, 204)},
-				render.Stop{Offset: 1, Color: geom.RGBA(255, 255, 255)},
-			)),
-			Radius: th.Radius.SM,
-		}).SetSize2(swatch, swatch)
-		ov := scene.Box(scene.BoxSpec{Fill: scene.Solid(blockColor), Radius: th.Radius.SM}).SetSize2(swatch, swatch)
-		bgc.Add(ov)
-		block = bgc
-	} else {
-		block = scene.Box(scene.BoxSpec{
-			Fill:   scene.Solid(blockColor),
-			Radius: th.Radius.SM,
-		}).SetSize2(swatch, swatch)
-	}
-	block.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-swatch", Cursor: scene.CursorPointer})
-	row.Add(block)
-	hexText := scene.Text(scene.TextSpec{Src: hex, Layout: hl, Color: th.Color.Text})
-	hexText.SetHit(scene.HitSpec{Label: "color-hex"})
-	row.Add(hexText)
-
-	row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-picker", Cursor: scene.CursorPointer})
-	// 触发框整体（含色块）点击开关面板。色块是 HitOpaque 子节点会吞掉点击、
-	// 不让事件冒泡到 row 的手势——所以色块必须**自己**挂同一个开关手势，
-	// 否则"点色块没反应，必须点颜色值才弹面板"（实测）。
-	if ctx.Input != nil {
-		anchor := row
-		toggle := func() {
-			if c.panelOpen {
-				c.closePanel(ctx)
-				return
-			}
-			c.openPanel(ctx, anchor, th)
+	var vals [4]uint32
+	for i := 0; i < len(s)/2; i++ {
+		c1, c2 := s[i*2], s[i*2+1]
+		hi, ok1 := cpHexDigit(c1)
+		lo, ok2 := cpHexDigit(c2)
+		if !ok1 || !ok2 {
+			return 0, 0, 0, 1, false
 		}
-		g := &ui.GestureDetector{OnTap: func(geom.Point) { toggle() }}
-		ctx.Input.Set(row, g.Handler())
-		g2 := &ui.GestureDetector{OnTap: func(geom.Point) { toggle() }}
-		ctx.Input.Set(block, g2.Handler())
+		vals[i] = hi<<4 | lo
 	}
-	c.childNode = row
-	return row
+	a := float32(1)
+	if len(s) == 8 {
+		a = float32(vals[3]) / 255
+	}
+	return uint8(vals[0]), uint8(vals[1]), uint8(vals[2]), a, true
 }
 
-// Show 程序化打开面板（测试/自动化用）。
-func (c *ColorPicker) Show(ctx *ui.BuildContext) {
-	if c.childNode != nil {
-		c.openPanel(ctx, c.childNode, ctx.ThemeOr())
+func cpHexDigit(c byte) (uint32, bool) {
+	switch {
+	case c >= '0' && c <= '9':
+		return uint32(c - '0'), true
+	case c >= 'A' && c <= 'F':
+		return uint32(c-'A') + 10, true
+	case c >= 'a' && c <= 'f':
+		return uint32(c-'a') + 10, true
 	}
+	return 0, false
 }
 
-// IsOpen 返回面板是否打开。
-func (c *ColorPicker) IsOpen() bool { return c.panelOpen }
-
-// Close 关闭面板。
-func (c *ColorPicker) Close() {
-	if c.fb.host != nil {
-		c.closePanel(nil)
+// cpNormalizeFormat format 归一（空/未知 → hex）。
+func cpNormalizeFormat(f string) string {
+	switch strings.ToLower(strings.TrimSpace(f)) {
+	case "rgb":
+		return "rgb"
+	case "hsb":
+		return "hsb"
 	}
+	return "hex"
 }
 
-// openPanel 打开取色面板。
-func (c *ColorPicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *theme.Data) {
-	if c.handle != 0 {
-		return
+// clamp01 把值夹到 [0,1]。
+func clamp01(v float32) float32 {
+	if v < 0 {
+		return 0
 	}
-	c.curTh = th
-	c.panelOpen = true
-	if c.h == 0 && c.s == 0 && c.v == 0 {
-		r, g, b := parseHex(c.Value)
-		c.setFromRGB(r, g, b)
+	if v > 1 {
+		return 1
 	}
-	c.alpha = parseHexAlpha(c.Value) // 每次开面板从 Value 同步 alpha
-	panel := scene.Flex(scene.Vertical, th.Space.SM)
-	panel.SetBox(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Border: scene.Stroke(th.Color.Border, 1),
-		Radius: th.Radius.Base,
-	})
-	panel.SetPadding(geom.InLTRB(th.Space.SM, th.Space.SM, th.Space.SM, th.Space.SM))
-	panel.SetWidth(236)
-	panel.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-panel"})
-	c.panelNode = panel
-	c.showCtx = ctx
-	c.fillPanel(ctx, th, panel)
-
-	c.handle = ctx.Overlay.Show(overlay.Entry{
-		Band:      theme.BandPopup,
-		Anchor:    overlay.NodeAnchor(anchor),
-		Placement: overlay.PlacementBottomStart,
-		Size:      geom.Size{W: 236, H: 0}, // 高自适应
-		Dismiss:   overlay.DismissOutsideClick | overlay.DismissEsc,
-		Tag:       "colorpicker",
-		OnClose: func() {
-			c.handle = 0
-			c.panelOpen = false
-		},
-		Build: func() *scene.Node { return panel },
-	})
+	return v
 }
 
-// refreshPanel 原地重建面板内容（取色/换色相后刷新 SV/色相/滑块指示）。
-// 浮层子树不随根重建——Entry.Build 只在 Show 时调一次；不重开 Entry，
-// 改内容后 Relayout 重算高度（DatePicker/TreeSelect 手法）。
-func (c *ColorPicker) refreshPanel() {
-	ctx := c.showCtx
-	if ctx == nil || ctx.Overlay == nil || c.panelNode == nil {
-		return
+func cpClampF(v, lo, hi float32) float32 {
+	if v < lo {
+		return lo
 	}
-	th := ctx.ThemeOr()
-	c.panelNode.RemoveAll()
-	c.fillPanel(ctx, th, c.panelNode)
-	c.panelNode.MarkNeedsLayout()
-	ctx.Overlay.Relayout()
-}
-
-// fillPanel 把 SV 面板/色相条/alpha 条/预设色板填进面板容器。
-func (c *ColorPicker) fillPanel(ctx *ui.BuildContext, th *theme.Data, panel *scene.Node) {
-	hueBg := hueColor(c.h)
-	sv := scene.Stack()
-	sv.SetSize2(220, 160)
-	sv.SetBox(scene.BoxSpec{Fill: scene.Solid(hueBg)})
-	sv.Add(scene.Box(scene.BoxSpec{
-		Fill: render.FillWith(render.NewLinearGradient(
-			geom.Pt(0, 0), geom.Pt(220, 0),
-			render.Stop{Offset: 0, Color: geom.RGBAa(255, 255, 255, 255)},
-			render.Stop{Offset: 1, Color: geom.RGBAa(255, 255, 255, 0)},
-		)),
-	}).SetSize2(220, 160))
-	sv.Add(scene.Box(scene.BoxSpec{
-		Fill: render.FillWith(render.NewLinearGradient(
-			geom.Pt(0, 0), geom.Pt(0, 160),
-			render.Stop{Offset: 0, Color: geom.RGBAa(0, 0, 0, 0)},
-			render.Stop{Offset: 1, Color: geom.RGBAa(0, 0, 0, 255)},
-		)),
-	}).SetSize2(220, 160))
-	sv.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-sv", Cursor: scene.CursorPointer})
-	// 取色指示点（antd 光标环）：随 s/v 移动，给用户"色彩条有效"的即时反馈。
-	tx := clamp01(c.s) * 220
-	ty := (1 - clamp01(c.v)) * 160
-	thumb := scene.Box(scene.BoxSpec{
-		Fill:   scene.Solid(geom.RGBA(255, 255, 255)),
-		Border: scene.Stroke(geom.RGBA(0, 0, 0), 2),
-		Radius: 6,
-	}).SetSize2(12, 12)
-	thumb.SetPositionKeepSize(true)
-	thumb.SetStackPosition(geom.Pt(tx-6, ty-6))
-	sv.Add(thumb)
-	if ctx.Input != nil {
-		ctx.Input.Set(sv, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-			if !ev.Down() {
-				return false
-			}
-			// down 即执行；Pos 已是节点空间：x→s、y→1-v。
-			s := clamp01(ev.Pos.X / 220)
-			v := clamp01(1 - ev.Pos.Y/160)
-			c.s, c.v = s, v
-			c.commit(ctx)
-			return true
-		}})
+	if v > hi {
+		return hi
 	}
-	panel.Add(sv)
-
-	// 色相条：红→黄→绿→青→蓝→紫→红 渐变。
-	hue := scene.Box(scene.BoxSpec{
-		Fill: render.FillWith(render.NewLinearGradient(
-			geom.Pt(0, 0), geom.Pt(220, 0),
-			render.Stop{Offset: 0, Color: geom.RGBA(255, 0, 0)},
-			render.Stop{Offset: 1.0 / 6, Color: geom.RGBA(255, 255, 0)},
-			render.Stop{Offset: 2.0 / 6, Color: geom.RGBA(0, 255, 0)},
-			render.Stop{Offset: 3.0 / 6, Color: geom.RGBA(0, 255, 255)},
-			render.Stop{Offset: 4.0 / 6, Color: geom.RGBA(0, 0, 255)},
-			render.Stop{Offset: 5.0 / 6, Color: geom.RGBA(255, 0, 255)},
-			render.Stop{Offset: 1, Color: geom.RGBA(255, 0, 0)},
-		)),
-		Radius: th.Radius.SM,
-	}).SetSize2(220, 14)
-	hue.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-hue", Cursor: scene.CursorPointer})
-	// 色相滑块指示（白色圆角竖条，随 hue 移动）。
-	hx := clamp01(c.h/360) * 220
-	hth := scene.Box(scene.BoxSpec{
-		Fill:   scene.Solid(geom.RGBA(255, 255, 255)),
-		Border: scene.Stroke(geom.RGBA(0, 0, 0), 1),
-		Radius: 2,
-	}).SetSize2(4, 16)
-	hth.SetPositionKeepSize(true)
-	hth.SetStackPosition(geom.Pt(hx-2, -1))
-	hue.Add(hth)
-	if ctx.Input != nil {
-		ctx.Input.Set(hue, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-			if !ev.Down() {
-				return false
-			}
-			c.h = clamp01(ev.Pos.X/220) * 360
-			c.commit(ctx)
-			return true
-		}})
-	}
-	panel.Add(hue)
-
-	// alpha 条（antd showAlpha）：棋盘底 + 当前色透明→不透明横渐变，
-	// 点击 x→alpha。位于色相条下方。
-	if c.ShowAlpha {
-		// 棋盘底（简化双渐变近似——antd 实际为方格 pattern）。
-		abg := scene.Stack()
-		abg.SetSize2(220, 14)
-		abg.Add(scene.Box(scene.BoxSpec{Fill: scene.Solid(geom.RGBA(255, 255, 255))}).SetSize2(220, 14))
-		abg.Add(scene.Box(scene.BoxSpec{Fill: render.FillWith(render.NewLinearGradient(
-			geom.Pt(0, 0), geom.Pt(220, 14),
-			render.Stop{Offset: 0, Color: geom.RGBA(180, 180, 180)},
-			render.Stop{Offset: 1, Color: geom.RGBA(255, 255, 255)},
-		))}).SetSize2(220, 14))
-		r2, g2, b2 := parseHex(hsvToHex(c.h, c.s, c.v))
-		abg.Add(scene.Box(scene.BoxSpec{Fill: render.FillWith(render.NewLinearGradient(
-			geom.Pt(0, 0), geom.Pt(220, 0),
-			render.Stop{Offset: 0, Color: geom.RGBAa(r2, g2, b2, 0)},
-			render.Stop{Offset: 1, Color: geom.RGBAa(r2, g2, b2, 255)},
-		))}).SetSize2(220, 14))
-		abg.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-alpha", Cursor: scene.CursorPointer})
-		if ctx.Input != nil {
-			ctx.Input.Set(abg, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-				if !ev.Down() {
-					return false
-				}
-				c.alpha = clamp01(ev.Pos.X / 220)
-				c.commit(ctx)
-				return true
-			}})
-		}
-		panel.Add(abg)
-	}
-
-	// 预设色板（网格）。
-	if len(c.Presets) > 0 {
-		grid := scene.Flex(scene.Vertical, 4)
-		const perRow = 10
-		for i := 0; i < len(c.Presets); i += perRow {
-			grow := scene.Flex(scene.Horizontal, 4)
-			for j := i; j < i+perRow && j < len(c.Presets); j++ {
-				hexP := c.Presets[j]
-				pr, pg, pb := parseHex(hexP)
-				swatch := scene.Box(scene.BoxSpec{
-					Fill:   scene.Solid(geom.RGBA(pr, pg, pb)),
-					Radius: th.Radius.SM,
-				}).SetSize2(20, 20)
-				swatch.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-preset", Cursor: scene.CursorPointer})
-				if ctx.Input != nil {
-					ctx.Input.Set(swatch, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-						if !ev.Down() {
-							return false
-						}
-						r2, g2, b2 := parseHex(hexP)
-						c.setFromRGB(r2, g2, b2)
-						c.commit(ctx)
-						return true
-					}})
-				}
-				grow.Add(swatch)
-			}
-			grid.Add(grow)
-		}
-		panel.Add(grid)
-	}
+	return v
 }
 
 // setFromRGB RGB → HSV。
@@ -505,37 +339,1088 @@ func (c *ColorPicker) setFromRGB(r, g, b uint8) {
 	c.h = h
 }
 
-// commit HSV → hex：更新 Value、回调。**不关面板**（antd 连续调色
-// 语义——SV/色相/预设点击后面板保持，外点/Esc/再点触发框关闭）。
-// ShowAlpha 时输出 #RRGGBBAA（alpha=1 时 6 位——hsvToHexA）。
-func (c *ColorPicker) commit(ctx *ui.BuildContext) {
-	if c.ShowAlpha {
-		c.Value = hsvToHexA(c.h, c.s, c.v, c.alpha)
-	} else {
-		c.Value = hsvToHex(c.h, c.s, c.v)
+// loadValue 从 Value/Defaults 初始化 HSV/alpha（外部改值时重入）。
+func (c *ColorPicker) loadValue() {
+	hex := c.Value
+	if hex == "" {
+		if c.cleared {
+			return
+		}
+		if c.Defaults != "" {
+			hex = c.Defaults
+		} else {
+			hex = "#1677FF"
+		}
+		c.Value = hex
 	}
-	c.MarkDirty() // 触发框色块/HEX 随根重建刷新
-	c.refreshPanel() // 面板 SV/色相/滑块指示原地刷新（浮层不随根重建）
+	c.cleared = false
+	c.lastValue = c.Value
+	r, g, b := parseHex(hex)
+	c.alpha = parseHexAlpha(hex)
+	c.setFromRGB(r, g, b)
+}
+
+// displayHex 当前 HSV/alpha → hex（alpha=1 六位，否则八位）。
+func (c *ColorPicker) displayHex() string {
+	if c.alpha >= 1 {
+		return hsvToHex(c.h, c.s, c.v)
+	}
+	return hsvToHexA(c.h, c.s, c.v, c.alpha)
+}
+
+// currentColor 当前色（含 alpha）。
+func (c *ColorPicker) currentColor() geom.Color {
+	r, g, b := parseHex(hsvToHex(c.h, c.s, c.v))
+	return geom.RGBAa(r, g, b, uint8(clamp01(c.alpha)*255+0.5))
+}
+
+// triggerText 触发框文本（antd ColorTrigger desc 语义）。
+func (c *ColorPicker) triggerText() string {
+	if c.cleared {
+		return cpTransparent
+	}
+	switch c.format {
+	case "rgb":
+		r, g, b := parseHex(hsvToHex(c.h, c.s, c.v))
+		return fmt.Sprintf("rgb(%d,%d,%d)", r, g, b)
+	case "hsb":
+		return fmt.Sprintf("hsb(%d, %d%%, %d%%)",
+			cpRound(c.h), cpRound(c.s*100), cpRound(c.v*100))
+	default:
+		hex := hsvToHex(c.h, c.s, c.v)
+		if pct := cpRound(c.alpha * 100); pct < 100 {
+			return fmt.Sprintf("%s,%d%%", hex, pct)
+		}
+		return hex
+	}
+}
+
+// rgbChannels 当前色 RGB。
+func (c *ColorPicker) rgbChannels() (uint8, uint8, uint8) {
+	return parseHex(hsvToHex(c.h, c.s, c.v))
+}
+
+// cpMetrics 触发器度量（antd 实测：盒/色块/圆角/字）。
+type cpMetrics struct {
+	box, block, radius, blockRadius, font float32
+}
+
+func cpMetricsOf(th *theme.Data, size ColorPickerSize) cpMetrics {
+	m := cpMetrics{box: 32, block: 24, radius: th.Radius.Base, blockRadius: th.Radius.SM, font: th.Font.SizeBase}
+	switch size {
+	case ColorPickerSizeSmall:
+		m.box, m.block, m.radius, m.blockRadius = 24, 16, th.Radius.SM, 2
+	case ColorPickerSizeLarge:
+		m.box, m.block, m.radius, m.blockRadius, m.font = 40, 32, th.Radius.LG, th.Radius.Base, th.Font.SizeLG
+	}
+	return m
+}
+
+// Build 实现 ui.Widget：触发框。
+func (c *ColorPicker) Build(ctx *ui.BuildContext) *scene.Node {
+	ctx.BindState(c)
+	th := ctx.ThemeOr()
+	if !c.inited {
+		c.inited = true
+		c.format = cpNormalizeFormat(c.Format)
+		c.initGroups()
+		c.loadValue()
+	} else {
+		if c.format == "" {
+			c.format = cpNormalizeFormat(c.Format)
+		}
+		if c.Value != c.lastValue {
+			c.loadValue()
+		}
+	}
+	if c.alpha == 0 && !c.cleared {
+		c.alpha = 1
+	}
+	return c.buildTrigger(ctx, th)
+}
+
+// buildTrigger 触发框（antd ColorTrigger：色块/clear 块 + 可选文本）。
+func (c *ColorPicker) buildTrigger(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
+	m := cpMetricsOf(th, c.Size)
+	desc := c.triggerText()
+	var layout *text.Layout
+	textW := float32(0)
+	if c.ShowText {
+		layout = text.LayoutText(desc, ui.FontOf(th, m.font), text.Options{})
+		textW = layout.Size.W
+	}
+	w := m.box
+	if c.ShowText {
+		// 内容宽 = 色块 + 8 + 文本 + 5 + padding6 + border2（UMD 实测）。
+		w = m.block + textW + 8 + 5 + 6 + 2
+		if w < m.box {
+			w = m.box
+		}
+	}
+	h := m.block + 8 // padding 3×2 + border 1×2
+	row := scene.Flex(scene.Horizontal, 0)
+	row.SetSize2(w, h)
+	row.SetCrossAlign(scene.CrossCenter)
+	row.SetMainAlign(scene.MainCenter)
+	row.SetPadding(geom.InLTRB(3, 0, 3, 0))
+
+	var block *scene.Node
+	if c.cleared {
+		block = c.buildClearBlock(th, m.block, m.blockRadius)
+		block.SetHit(scene.HitSpec{Label: "color-trigger-clear"})
+	} else {
+		block = cpColorBlock(th, c.currentColor(), m.block, m.blockRadius)
+		block.SetHit(scene.HitSpec{Label: "color-swatch"})
+	}
+	row.Add(block)
+
+	if c.ShowText {
+		textColor := th.Color.Text
+		if c.Disabled {
+			textColor = th.Color.TextPlaceholder
+		}
+		tv := scene.Text(scene.TextSpec{Src: desc, Layout: layout, Color: textColor})
+		tv.SetMargin(geom.InLTRB(8, 0, 5, 0))
+		tv.SetHit(scene.HitSpec{Label: "color-hex"})
+		row.Add(tv)
+	}
+
+	cursor := scene.CursorPointer
+	if c.Disabled {
+		cursor = scene.CursorNotAllowed
+	}
+	row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-picker", Cursor: cursor, Disabled: c.Disabled})
+	handler := input.Handler{
+		Pointer: func(ev *input.PointerEvent) bool {
+			if c.Disabled || !ev.Down() {
+				return false
+			}
+			if c.panelOpen {
+				c.closePanel()
+			} else {
+				c.openPanel(ctx, row, th)
+			}
+			return true
+		},
+		Enter: func(*input.PointerEvent) { c.setTriggerHover(true, th) },
+		Leave: func(*input.PointerEvent) { c.setTriggerHover(false, th) },
+	}
+	c.attach(ctx, row, handler, false)
+	c.triggerNode = row
+	c.childNode = row
+	c.styleTrigger(th)
+	return row
+}
+
+// styleTrigger 触发框外观（antd：hover #4096FF、开态主色+2px 环、
+// disabled 底 rgba(0,0,0,.04)）。
+func (c *ColorPicker) styleTrigger(th *theme.Data) {
+	n := c.triggerNode
+	if n == nil || th == nil {
+		return
+	}
+	m := cpMetricsOf(th, c.Size)
+	border := th.Color.Border
+	fill := th.Color.Surface
+	var shadow *scene.ShadowSpec
+	if c.Disabled {
+		fill = th.Color.SurfaceDisabled
+	} else if c.panelOpen {
+		border = th.Color.Primary
+		shadow = &scene.ShadowSpec{Spread: 2, Color: th.Color.ControlOutline}
+	} else if c.triggerHover {
+		border = th.Color.PrimaryHover
+	}
+	n.SetBox(scene.BoxSpec{
+		Fill:   scene.Solid(fill),
+		Border: scene.Stroke(border, 1),
+		Radius: m.radius,
+		Shadow: shadow,
+	})
+	n.MarkNeedsPaint()
+}
+
+// setTriggerHover 悬停态切换（paint-only）。
+func (c *ColorPicker) setTriggerHover(hover bool, th *theme.Data) {
+	if c.Disabled || c.triggerHover == hover {
+		return
+	}
+	c.triggerHover = hover
+	c.styleTrigger(th)
+}
+
+// cpColorBlock antd color-block：棋盘底 + 内层色块（1px colorFillSecondary
+// 内描边）+ 圆角裁剪。
+func cpColorBlock(th *theme.Data, col geom.Color, size, radius float32) *scene.Node {
+	st := scene.Stack()
+	st.SetSize2(size, size)
+	st.Add(scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface)}).SetSize2(size, size))
+	cpChecker(st, size, size, size/2, th)
+	inner := scene.Box(scene.BoxSpec{
+		Fill:   scene.Solid(col),
+		Radius: radius,
+		Border: scene.Stroke(th.Color.BgTextHover, 1),
+	}).SetSize2(size, size)
+	st.Add(inner)
+	clip := scene.Clip(scene.ClipSpec{Radius: radius, AA: true}, st)
+	clip.SetSize2(size, size)
+	return clip
+}
+
+// buildClearBlock antd clear 块：colorSplit 边 + 红斜线（40×2、rotate -45°，
+// 圆角裁剪）。
+func (c *ColorPicker) buildClearBlock(th *theme.Data, size, radius float32) *scene.Node {
+	st := scene.Stack()
+	st.SetSize2(size, size)
+	st.Add(scene.Box(scene.BoxSpec{
+		Border: scene.Stroke(th.Color.Split, 1),
+		Radius: radius,
+	}).SetSize2(size, size))
+	lineLen := float32(40)
+	if lineLen < size*1.4 {
+		lineLen = size * 1.4
+	}
+	line := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Danger)}).SetSize2(lineLen, 2)
+	tf := scene.Transform(geom.Rotate(-math.Pi/4), line)
+	tf.SetTransformOrigin(scene.Center)
+	tf.SetPositionKeepSize(true)
+	tf.SetStackPosition(geom.Pt((size-lineLen)/2, (size-2)/2))
+	st.Add(tf)
+	clip := scene.Clip(scene.ClipSpec{Radius: radius, AA: true}, st)
+	clip.SetSize2(size, size)
+	return clip
+}
+
+// cpChecker 棋盘格（antd conic 50% 棋盘：tile 内四分格 TR/BL 填充）。
+func cpChecker(st *scene.Node, w, h, tile float32, th *theme.Data) {
+	cell := tile / 2
+	if cell <= 0 {
+		return
+	}
+	cols := int(math.Ceil(float64(w / cell)))
+	rows := int(math.Ceil(float64(h / cell)))
+	for y := 0; y < rows; y++ {
+		for x := 0; x < cols; x++ {
+			if (x+y)%2 == 0 {
+				continue
+			}
+			cw, ch := cell, cell
+			if fx := float32(x+1) * cell; fx > w {
+				cw = w - float32(x)*cell
+			}
+			if fy := float32(y+1) * cell; fy > h {
+				ch = h - float32(y)*cell
+			}
+			if cw <= 0 || ch <= 0 {
+				continue
+			}
+			b := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.BgTextHover)}).SetSize2(cw, ch)
+			b.SetPositionKeepSize(true)
+			b.SetStackPosition(geom.Pt(float32(x)*cell, float32(y)*cell))
+			st.Add(b)
+		}
+	}
+}
+
+// Show 程序化打开面板（测试/自动化用）。
+func (c *ColorPicker) Show(ctx *ui.BuildContext) {
+	if !c.Disabled && c.childNode != nil {
+		c.openPanel(ctx, c.childNode, ctx.ThemeOr())
+	}
+}
+
+// IsOpen 返回面板是否打开。
+func (c *ColorPicker) IsOpen() bool { return c.panelOpen }
+
+// Close 关闭面板。
+func (c *ColorPicker) Close() {
+	if c.host != nil && c.handle != 0 {
+		c.host.Close(c.handle)
+	}
+}
+
+// openPanel 打开取色面板（antd Popover：padding 12、内容 234）。
+func (c *ColorPicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *theme.Data) {
+	if c.Disabled || c.handle != 0 || ctx == nil || ctx.Overlay == nil {
+		return
+	}
+	c.host = ctx.Overlay
+	c.panelOpen = true
+	c.showCtx = ctx
+	c.alpha = parseHexAlpha(c.Value)
+	if c.cleared {
+		c.alpha = 0
+	}
+
+	panel := scene.Box(scene.BoxSpec{
+		Fill:   scene.Solid(th.Color.Surface),
+		Radius: th.Radius.LG,
+		Shadow: func() *scene.ShadowSpec {
+			if len(th.Elevation) > 1 {
+				e := th.Elevation[1]
+				return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
+			}
+			return nil
+		}(),
+	})
+	panel.SetPadding(geom.InLTRB(cpPopoverPad, cpPopoverPad, cpPopoverPad, cpPopoverPad))
+	panel.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-panel"})
+	content := scene.Flex(scene.Vertical, 0)
+	content.SetWidth(cpWidth)
+	panel.Add(content)
+	c.panelNode = content
+	c.syncing = true
+	c.fillPanel(ctx, th, content)
+	c.syncing = false
+
+	c.handle = ctx.Overlay.Show(overlay.Entry{
+		Band:      theme.BandPopup,
+		Anchor:    overlay.NodeAnchor(anchor),
+		Placement: overlay.PlacementBottomStart,
+		Offset:    geom.Pt(0, 4),
+		Size:      geom.Size{W: cpWidth + cpPopoverPad*2, H: 0},
+		Dismiss:   overlay.DismissOutsideClick | overlay.DismissOutsideKeepAnchor | overlay.DismissEsc | overlay.DismissAnchorGone,
+		Tag:       "colorpicker",
+		OnClose: func() {
+			c.handle = 0
+			c.panelOpen = false
+			c.closeFormatMenu()
+			c.MarkDirty()
+		},
+		Build: func() *scene.Node { return panel },
+	})
+	c.MarkDirty() // 开态环
+}
+
+// closePanel 关闭面板（经宿主，OnClose 复位状态）。
+func (c *ColorPicker) closePanel() {
+	if c.host != nil && c.handle != 0 {
+		c.host.Close(c.handle)
+	}
+}
+
+// refreshPanel 原地重建面板内容（浮层子树不随根重建）。
+func (c *ColorPicker) refreshPanel() {
+	ctx := c.showCtx
+	if ctx == nil || ctx.Overlay == nil || c.panelNode == nil {
+		return
+	}
+	th := ctx.ThemeOr()
+	c.panelNode.RemoveAll()
+	c.syncing = true
+	c.fillPanel(ctx, th, c.panelNode)
+	c.syncing = false
+	c.panelNode.MarkNeedsLayout()
+	ctx.Overlay.Relayout()
+}
+
+// requestRefresh 合并调度一次面板内容重建（事件分发内不直接换树）。
+func (c *ColorPicker) requestRefresh() {
+	if c.refreshQueued {
+		return
+	}
+	c.refreshQueued = true
+	uiPost(c.showCtx, func() {
+		c.refreshQueued = false
+		c.refreshPanel()
+	})
+}
+
+// fillPanel 把面板内容填进容器（操作栏/取色区/输入区/预设）。
+func (c *ColorPicker) fillPanel(ctx *ui.BuildContext, th *theme.Data, content *scene.Node) {
+	if c.AllowClear {
+		content.Add(c.buildOperation(ctx, th))
+	}
+	content.Add(c.buildPickArea(ctx, th))
+	content.Add(c.buildInputRow(ctx, th))
+	if len(c.Presets) > 0 {
+		div := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Split)}).SetHeight(1)
+		div.SetMargin(geom.InLTRB(0, 12, 0, 8))
+		div.SetHit(scene.HitSpec{Label: "color-divider"})
+		content.Add(div)
+		content.Add(c.buildPresets(ctx, th))
+	}
+}
+
+// buildOperation 操作栏（allowClear：右对齐清除钮 24×24）。
+func (c *ColorPicker) buildOperation(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
+	op := scene.Flex(scene.Horizontal, 0)
+	op.SetSize2(cpWidth, cpRowH)
+	op.SetMainAlign(scene.MainEnd)
+	op.SetMargin(geom.InLTRB(0, 0, 0, 8))
+	op.SetHit(scene.HitSpec{Label: "color-operation"})
+
+	box := scene.Stack()
+	box.SetSize2(cpRowH, cpRowH)
+	bm := scene.Box(scene.BoxSpec{Fill: scene.Solid(geom.Color{}), Border: scene.Stroke(th.Color.Split, 1), Radius: th.Radius.SM})
+	bm.SetSize2(cpRowH, cpRowH)
+	box.Add(bm)
+	line := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Danger)}).SetSize2(34, 2)
+	tf := scene.Transform(geom.Rotate(-math.Pi/4), line)
+	tf.SetTransformOrigin(scene.Center)
+	tf.SetPositionKeepSize(true)
+	tf.SetStackPosition(geom.Pt(-5, 11))
+	box.Add(tf)
+	clip := scene.Clip(scene.ClipSpec{Radius: th.Radius.SM, AA: true}, box)
+	clip.SetSize2(cpRowH, cpRowH)
+	clip.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-clear", Cursor: scene.CursorPointer})
+	if ctx.Input != nil {
+		ctx.Input.Set(clip, input.Handler{
+			Pointer: func(ev *input.PointerEvent) bool {
+				if !ev.Down() || c.cleared {
+					return false
+				}
+				c.clearValue()
+				return true
+			},
+			Enter: func(*input.PointerEvent) {
+				bm.SetBox(scene.BoxSpec{Border: scene.Stroke(th.Color.Border, 1), Radius: th.Radius.SM})
+				bm.MarkNeedsPaint()
+			},
+			Leave: func(*input.PointerEvent) {
+				bm.SetBox(scene.BoxSpec{Border: scene.Stroke(th.Color.Split, 1), Radius: th.Radius.SM})
+				bm.MarkNeedsPaint()
+			},
+		})
+	}
+	op.Add(clip)
+	return op
+}
+
+// clearValue cleared 语义：保留 RGB/alpha=0，Value 置空，通知 OnChange("")+OnClear。
+func (c *ColorPicker) clearValue() {
+	r, g, b := c.rgbChannels()
+	c.setFromRGB(r, g, b)
+	c.alpha = 0
+	c.cleared = true
+	c.Value = ""
+	c.lastValue = ""
+	c.MarkDirty()
+	c.requestRefresh()
+	if c.OnChange != nil {
+		c.OnChange("")
+	}
+	if c.OnClear != nil {
+		c.OnClear()
+	}
+}
+
+// commitValue 提交当前 HSV/alpha：更新 Value、触发框与面板、回调。
+func (c *ColorPicker) commitValue() {
+	if c.DisabledAlpha {
+		c.alpha = 1
+	}
+	c.alpha = clamp01(c.alpha)
+	c.cleared = false
+	c.Value = c.displayHex()
+	c.lastValue = c.Value
+	c.MarkDirty()
+	c.requestRefresh()
 	if c.OnChange != nil {
 		c.OnChange(c.Value)
 	}
 }
 
-func clamp01(v float32) float32 {
-	if v < 0 {
-		return 0
+// buildPickArea 取色区：SV 面板 + 滑条容器（预览 + 色相/alpha）。
+func (c *ColorPicker) buildPickArea(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
+	col := scene.Flex(scene.Vertical, 0).SetWidth(cpWidth)
+
+	// SV 面板：hue 底 + 白→透明（横）+ 透明→黑（纵）+ handler。
+	pal := scene.Stack()
+	pal.SetSize2(cpWidth, cpSVHeight)
+	pal.Add(scene.Box(scene.BoxSpec{Fill: scene.Solid(hueColor(c.h))}).SetSize2(cpWidth, cpSVHeight))
+	pal.Add(scene.Box(scene.BoxSpec{Fill: render.FillWith(render.NewLinearGradient(
+		geom.Pt(0, 0), geom.Pt(cpWidth, 0),
+		render.Stop{Offset: 0, Color: geom.RGBAa(255, 255, 255, 255)},
+		render.Stop{Offset: 1, Color: geom.RGBAa(255, 255, 255, 0)},
+	))}).SetSize2(cpWidth, cpSVHeight))
+	pal.Add(scene.Box(scene.BoxSpec{Fill: render.FillWith(render.NewLinearGradient(
+		geom.Pt(0, 0), geom.Pt(0, cpSVHeight),
+		render.Stop{Offset: 0, Color: geom.RGBAa(0, 0, 0, 0)},
+		render.Stop{Offset: 1, Color: geom.RGBAa(0, 0, 0, 255)},
+	))}).SetSize2(cpWidth, cpSVHeight))
+
+	thumb := scene.Box(scene.BoxSpec{
+		Fill:   scene.Solid(geom.Color{}),
+		Border: scene.Stroke(geom.RGBA(255, 255, 255), 2),
+		Radius: cpHandlerSize / 2,
+		Shadow: &scene.ShadowSpec{Spread: 1, Color: th.Color.BgTextHover},
+	}).SetSize2(cpHandlerSize, cpHandlerSize)
+	thumb.SetPositionKeepSize(true)
+	thumb.SetStackPosition(geom.Pt(clamp01(c.s)*cpWidth-cpHandlerSize/2, (1-clamp01(c.v))*cpSVHeight-cpHandlerSize/2))
+	pal.Add(thumb)
+
+	clip := scene.Clip(scene.ClipSpec{Radius: cpSliderRadius, AA: true}, pal)
+	clip.SetSize2(cpWidth, cpSVHeight)
+	clip.SetMargin(geom.InLTRB(0, 0, 0, 12))
+	clip.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-sv", Cursor: scene.CursorPointer})
+	if ctx.Input != nil {
+		ctx.Input.Set(clip, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
+			if !ev.Down() && !ev.Drag() {
+				return false
+			}
+			c.s = clamp01(ev.Pos.X / cpWidth)
+			c.v = clamp01(1 - ev.Pos.Y/cpSVHeight)
+			c.commitValue()
+			return true
+		}})
 	}
-	if v > 1 {
-		return 1
+	col.Add(clip)
+
+	// 滑条容器：预览 28×28 + 滑条组（gap 12、高 28）。
+	sc := scene.Flex(scene.Horizontal, 12)
+	sc.SetSize2(cpWidth, cpPreviewSize)
+	sc.SetCrossAlign(scene.CrossStart)
+	sc.SetMargin(geom.InLTRB(0, 0, 0, 12))
+	preview := cpColorBlock(th, c.currentColor(), cpPreviewSize, cpSliderRadius)
+	preview.SetHit(scene.HitSpec{Label: "color-preview"})
+	sc.Add(preview)
+	groupW := cpWidth - cpPreviewSize - 12
+	group := scene.Flex(scene.Vertical, 0)
+	group.SetSize2(groupW, cpPreviewSize)
+	if c.DisabledAlpha {
+		group.SetMainAlign(scene.MainCenter)
+		group.Add(c.buildSlider(ctx, th, groupW, false))
+	} else {
+		group.SetMainAlign(scene.MainSpaceBetween)
+		group.Add(c.buildSlider(ctx, th, groupW, false))
+		group.Add(c.buildSlider(ctx, th, groupW, true))
 	}
-	return v
+	sc.Add(group)
+	col.Add(sc)
+	return col
 }
 
-// closePanel 关闭面板。
-func (c *ColorPicker) closePanel(ctx *ui.BuildContext) {
-	if c.handle != 0 && c.fb.host != nil {
-		c.fb.host.Close(c.handle)
+// buildSlider 色相/alpha 滑条（rail 8 高棋盘+渐变、handle 8 点 + 12 白环）。
+func (c *ColorPicker) buildSlider(ctx *ui.BuildContext, th *theme.Data, w float32, alpha bool) *scene.Node {
+	st := scene.Stack()
+	st.SetSize2(w, cpSliderH)
+	rail := scene.Stack()
+	rail.SetSize2(w, cpSliderH)
+	rail.Add(scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface)}).SetSize2(w, cpSliderH))
+	cpChecker(rail, w, cpSliderH, 8, th)
+	var sh *render.Shader
+	if alpha {
+		r, g, b := c.rgbChannels()
+		sh = render.NewLinearGradient(geom.Pt(0, 0), geom.Pt(w, 0),
+			render.Stop{Offset: 0, Color: geom.RGBAa(r, g, b, 0)},
+			render.Stop{Offset: 1, Color: geom.RGBAa(r, g, b, 255)},
+		)
+	} else {
+		sh = render.NewLinearGradient(geom.Pt(0, 0), geom.Pt(w, 0),
+			render.Stop{Offset: 0, Color: geom.RGBA(255, 0, 0)},
+			render.Stop{Offset: 1.0 / 6, Color: geom.RGBA(255, 255, 0)},
+			render.Stop{Offset: 2.0 / 6, Color: geom.RGBA(0, 255, 0)},
+			render.Stop{Offset: 3.0 / 6, Color: geom.RGBA(0, 255, 255)},
+			render.Stop{Offset: 4.0 / 6, Color: geom.RGBA(0, 0, 255)},
+			render.Stop{Offset: 5.0 / 6, Color: geom.RGBA(255, 0, 255)},
+			render.Stop{Offset: 1, Color: geom.RGBA(255, 0, 0)},
+		)
 	}
-	c.handle = 0
-	c.panelOpen = false
+	rail.Add(scene.Box(scene.BoxSpec{Fill: render.FillWith(sh)}).SetSize2(w, cpSliderH))
+	rclip := scene.Clip(scene.ClipSpec{Radius: cpSliderRadius, AA: true}, rail)
+	rclip.SetSize2(w, cpSliderH)
+	st.Add(rclip)
+
+	frac := clamp01(c.h / 360)
+	dotColor := hueColor(c.h)
+	if alpha {
+		frac = clamp01(c.alpha)
+		r, g, b := c.rgbChannels()
+		dotColor = geom.RGBAa(r, g, b, uint8(clamp01(c.alpha)*255+0.5))
+	}
+	handle := scene.Stack()
+	handle.SetSize2(12, 12)
+	ring := scene.Box(scene.BoxSpec{
+		Fill:   scene.Solid(geom.Color{}),
+		Border: scene.Stroke(geom.RGBA(255, 255, 255), 2),
+		Radius: 6,
+		Shadow: &scene.ShadowSpec{Spread: 1, Color: th.Color.BgTextHover},
+	}).SetSize2(12, 12)
+	handle.Add(ring)
+	dot := scene.Box(scene.BoxSpec{Fill: scene.Solid(dotColor), Radius: 4}).SetSize2(8, 8)
+	dot.SetPositionKeepSize(true)
+	dot.SetStackPosition(geom.Pt(2, 2))
+	handle.Add(dot)
+	handle.SetPositionKeepSize(true)
+	handle.SetStackPosition(geom.Pt(frac*w-6, -2))
+	handle.SetHit(scene.HitSpec{Label: "color-handle"})
+	st.Add(handle)
+
+	label := "color-hue"
+	if alpha {
+		label = "color-alpha"
+	}
+	st.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: label, Cursor: scene.CursorPointer})
+	if ctx.Input != nil {
+		ctx.Input.Set(st, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
+			if !ev.Down() && !ev.Drag() {
+				return false
+			}
+			f := clamp01(ev.Pos.X / w)
+			if alpha {
+				c.alpha = f
+			} else {
+				c.h = f * 360
+			}
+			c.commitValue()
+			return true
+		}})
+	}
+	return st
+}
+
+// buildInputRow 输入区：format 下拉 + hex/RGB/HSB + alpha 步进。
+func (c *ColorPicker) buildInputRow(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
+	row := scene.Flex(scene.Horizontal, 0)
+	row.SetSize2(cpWidth, cpRowH)
+
+	fontFmt := ui.FontOf(th, th.Font.SizeSM)
+	fmtLabel := strings.ToUpper(c.format)
+	fl := text.LayoutText(fmtLabel, fontFmt, text.Options{})
+	fmtW := fl.Size.W + 16
+	fmtNode := scene.Box(scene.BoxSpec{})
+	fmtNode.SetSize2(fmtW, cpRowH)
+	ft := scene.Text(scene.TextSpec{Src: fmtLabel, Layout: fl, Color: th.Color.Text})
+	ft.SetMargin(geom.InLTRB(0, (cpRowH-fl.Size.H)/2, 0, 0))
+	fmtNode.Add(ft)
+	arrow := (&Icon{Name: "down", Size: 12, Color: th.Color.TextPlaceholder}).Build(ctx)
+	arrow.SetPositionKeepSize(true)
+	arrow.SetStackPosition(geom.Pt(fmtW-12, (cpRowH-12)/2))
+	fmtNode.Add(arrow)
+	fmtNode.SetMargin(geom.InLTRB(0, 0, 8, 0))
+	fmtNode.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-format", Cursor: scene.CursorPointer})
+	if ctx.Input != nil {
+		ctx.Input.Set(fmtNode, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
+			if !ev.Down() {
+				return false
+			}
+			if c.fmtHandle != 0 {
+				c.closeFormatMenu()
+			} else {
+				c.openFormatMenu(ctx, fmtNode, th)
+			}
+			return true
+		}})
+	}
+	row.Add(fmtNode)
+	alphaW := float32(0)
+	if !c.DisabledAlpha {
+		alphaW = cpAlphaInputW + 4
+	}
+	inputW := cpWidth - fmtW - 8 - alphaW
+	area := scene.Flex(scene.Horizontal, 4)
+	area.SetSize2(inputW, cpRowH)
+	switch c.format {
+	case "rgb":
+		r, g, b := c.rgbChannels()
+		vals := [3]float32{float32(r), float32(g), float32(b)}
+		names := [3]string{"color-rgb-r", "color-rgb-g", "color-rgb-b"}
+		w := (inputW - 8) / 3
+		for i := 0; i < 3; i++ {
+			in := c.vecInputs[i]
+			if in == nil {
+				in = &InputNumber{}
+				c.vecInputs[i] = in
+			}
+			in.Compact = true
+			in.Min, in.Max, in.Precision = 0, 255, 0
+			in.Width = w
+			in.HitLabel = names[i]
+			in.Value = vals[i]
+			ch := i
+			in.OnChange = func(v float32) {
+				if c.syncing {
+					return
+				}
+				r2, g2, b2 := c.rgbChannels()
+				switch ch {
+				case 0:
+					r2 = uint8(cpClampF(v, 0, 255) + 0.5)
+				case 1:
+					g2 = uint8(cpClampF(v, 0, 255) + 0.5)
+				default:
+					b2 = uint8(cpClampF(v, 0, 255) + 0.5)
+				}
+				c.setFromRGB(r2, g2, b2)
+				c.commitValue()
+			}
+			area.Add(in.Build(ctx))
+		}
+	case "hsb":
+		vals := [3]float32{float32(cpRound(c.h)), float32(cpRound(c.s * 100)), float32(cpRound(c.v * 100))}
+		names := [3]string{"color-hsb-h", "color-hsb-s", "color-hsb-b"}
+		w := (inputW - 8) / 3
+		for i := 0; i < 3; i++ {
+			in := c.vecInputs[i]
+			if in == nil {
+				in = &InputNumber{}
+				c.vecInputs[i] = in
+			}
+			in.Compact = true
+			in.Precision = 0
+			in.HitLabel = names[i]
+			in.Value = vals[i]
+			in.Width = w
+			if i == 0 {
+				in.Min, in.Max = 0, 360
+			} else {
+				in.Min, in.Max = 0, 100
+			}
+			ch := i
+			in.OnChange = func(v float32) {
+				if c.syncing {
+					return
+				}
+				switch ch {
+				case 0:
+					c.h = cpClampF(v, 0, 360)
+				case 1:
+					c.s = clamp01(v / 100)
+				default:
+					c.v = clamp01(v / 100)
+				}
+				c.commitValue()
+			}
+			area.Add(in.Build(ctx))
+		}
+	default:
+		if c.hexInput == nil {
+			c.hexInput = &Input{Size: ui.SizeSmall}
+		}
+		in := c.hexInput
+		in.Variant = InputOutlined
+		in.Width = inputW
+		in.HitLabel = "color-hex-input"
+		in.Prefix = &Label{Text: "#", Size: th.Font.SizeSM, Color: th.Color.TextPlaceholder}
+		in.Value = c.hexInputText()
+		in.OnChanged = func(text string) {
+			if c.syncing {
+				return
+			}
+			r, g, b, a, ok := cpParseColor(text)
+			if !ok {
+				return
+			}
+			// 光标/选区变化也会触发 OnChanged（同一文本）：与当前色相同
+			// 时不提交，否则点进输入框就会走一轮无意义的 commit+重建。
+			cr, cg, cb := c.rgbChannels()
+			if r == cr && g == cg && b == cb && uint8(a*255+0.5) == uint8(clamp01(c.alpha)*255+0.5) && !c.cleared {
+				return
+			}
+			c.setFromRGB(r, g, b)
+			c.alpha = a
+			c.commitValue()
+		}
+		area.Add(in.Build(ctx))
+	}
+	row.Add(area)
+
+	if !c.DisabledAlpha {
+		if c.alphaInput == nil {
+			c.alphaInput = &InputNumber{}
+		}
+		ai := c.alphaInput
+		ai.Compact = true
+		ai.Min, ai.Max, ai.Precision = 0, 100, 0
+		ai.Width = cpAlphaInputW
+		ai.HitLabel = "color-alpha-input"
+		ai.Value = float32(cpRound(clamp01(c.alpha) * 100))
+		ai.OnChange = func(v float32) {
+			if c.syncing {
+				return
+			}
+			c.alpha = clamp01(v / 100)
+			c.commitValue()
+		}
+		node := ai.Build(ctx)
+		node.SetMargin(geom.InLTRB(4, 0, 0, 0))
+		row.Add(node)
+	}
+	return row
+}
+
+// hexInputText hex 输入的显示值（无 #、大写；alpha<1 时 8 位）。
+func (c *ColorPicker) hexInputText() string {
+	hex := hsvToHex(c.h, c.s, c.v)
+	if c.alpha < 1 {
+		return strings.TrimPrefix(hsvToHexA(c.h, c.s, c.v, c.alpha), "#")
+	}
+	return strings.TrimPrefix(hex, "#")
+}
+
+// openFormatMenu 打开 format 下拉（面板内第二浮层，68 宽）。
+func (c *ColorPicker) openFormatMenu(ctx *ui.BuildContext, anchor *scene.Node, th *theme.Data) {
+	if c.fmtHandle != 0 || ctx == nil || ctx.Overlay == nil {
+		return
+	}
+	opts := []string{"hex", "hsb", "rgb"}
+	col := scene.Flex(scene.Vertical, 0)
+	col.SetWidth(68)
+	col.SetBox(scene.BoxSpec{
+		Fill:   scene.Solid(th.Color.Surface),
+		Radius: th.Radius.LG,
+		Shadow: func() *scene.ShadowSpec {
+			if len(th.Elevation) > 1 {
+				e := th.Elevation[1]
+				return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
+			}
+			return nil
+		}(),
+	})
+	col.SetPadding(geom.InLTRB(4, 4, 4, 4))
+	col.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-format-menu"})
+	for _, opt := range opts {
+		label := strings.ToUpper(opt)
+		font := ui.FontOf(th, th.Font.SizeSM)
+		if opt == c.format {
+			font = font.WithWeight(text.SemiBold)
+		}
+		layout := text.LayoutText(label, font, text.Options{})
+		row := scene.Box(scene.BoxSpec{Radius: th.Radius.SM}).SetSize2(60, 28)
+		if opt == c.format {
+			row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.InfoBg), Radius: th.Radius.SM})
+		}
+		tv := scene.Text(scene.TextSpec{Src: label, Layout: layout, Color: th.Color.Text})
+		tv.SetMargin(geom.InLTRB(12, (28-layout.Size.H)/2, 0, 0))
+		row.Add(tv)
+		row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-format-option", Cursor: scene.CursorPointer})
+		choice := opt
+		if ctx.Input != nil {
+			ctx.Input.Set(row, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
+				if !ev.Down() {
+					return false
+				}
+				c.setFormat(choice)
+				return true
+			}})
+		}
+		col.Add(row)
+	}
+	c.fmtHandle = ctx.Overlay.Show(overlay.Entry{
+		Band:      theme.BandPopup,
+		Anchor:    overlay.NodeAnchor(anchor),
+		Placement: overlay.PlacementBottomStart,
+		Offset:    geom.Pt(0, 4),
+		Size:      geom.Size{W: 68, H: 0},
+		Dismiss:   overlay.DismissOutsideClick | overlay.DismissOutsideKeepAnchor | overlay.DismissEsc | overlay.DismissAnchorGone,
+		Tag:       "colorpicker-format",
+		OnClose:   func() { c.fmtHandle = 0 },
+		Build:     func() *scene.Node { return col },
+	})
+}
+
+// setFormat 切换 format（关闭下拉、重建输入区、触发框文本联动）。
+func (c *ColorPicker) setFormat(format string) {
+	if c.host != nil && c.fmtHandle != 0 {
+		c.host.Close(c.fmtHandle)
+	}
+	c.fmtHandle = 0
+	next := cpNormalizeFormat(format)
+	if next == c.format {
+		return
+	}
+	c.format = next
+	c.hexInput = nil // 切回 hex 时重建编辑器
+	c.MarkDirty()
+	c.requestRefresh()
+	if c.OnFormatChange != nil {
+		c.OnFormatChange(next)
+	}
+}
+
+// closeFormatMenu 关闭 format 下拉。
+func (c *ColorPicker) closeFormatMenu() {
+	if c.host != nil && c.fmtHandle != 0 {
+		c.host.Close(c.fmtHandle)
+	}
+	c.fmtHandle = 0
+}
+
+// initGroups 预设组展开状态初始化（defaultOpen 默认 true；Presets 变化重算）。
+func (c *ColorPicker) initGroups() {
+	sig := ""
+	for i, p := range c.Presets {
+		sig += p.Label + "|" + p.Key + "|" + fmt.Sprint(i, len(p.Colors)) + ";"
+	}
+	if sig == c.groupSig && len(c.groups) == len(c.Presets) {
+		return
+	}
+	c.groupSig = sig
+	c.groups = make([]bool, len(c.Presets))
+	for i, p := range c.Presets {
+		open := true
+		if p.DefaultOpen != nil {
+			open = *p.DefaultOpen
+		}
+		c.groups[i] = open
+	}
+}
+
+// buildPresets 预设区（antd ColorPresets：Collapse ghost 分组 + 勾选）。
+func (c *ColorPicker) buildPresets(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
+	c.initGroups()
+	col := scene.Flex(scene.Vertical, cpGroupGap)
+	col.SetWidth(cpWidth)
+	for i, p := range c.Presets {
+		open := i < len(c.groups) && c.groups[i]
+		group := scene.Flex(scene.Vertical, 0)
+		group.SetWidth(cpWidth)
+
+		header := scene.Flex(scene.Horizontal, 4)
+		header.SetSize2(cpWidth, 20)
+		header.SetCrossAlign(scene.CrossCenter)
+		icon := (&Icon{Name: "right", Size: 12, Color: th.Color.TextPlaceholder}).Build(ctx)
+		if open {
+			tf := scene.Transform(geom.Rotate(math.Pi/2), icon)
+			tf.SetTransformOrigin(scene.Center)
+			icon = tf
+		}
+		icon.SetHit(scene.HitSpec{Label: "color-preset-arrow"})
+		header.Add(icon)
+		label := p.Label
+		if label == "" {
+			label = fmt.Sprint("分组 ", i+1)
+		}
+		fl := text.LayoutText(label, ui.FontOf(th, th.Font.SizeSM), text.Options{LineHeight: 20.0 / 12.0})
+		lv := scene.Text(scene.TextSpec{Src: label, Layout: fl, Color: th.Color.Text})
+		lv.SetHit(scene.HitSpec{Label: "color-preset-label"})
+		header.Add(lv)
+		header.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-preset-group", Cursor: scene.CursorPointer})
+		gi := i
+		if ctx.Input != nil {
+			ctx.Input.Set(header, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
+				if !ev.Down() {
+					return false
+				}
+				if gi < len(c.groups) {
+					c.groups[gi] = !c.groups[gi]
+					c.requestRefresh()
+				}
+				return true
+			}})
+		}
+		group.Add(header)
+
+		if open {
+			box := scene.Box(scene.BoxSpec{})
+			box.SetWidth(cpWidth)
+			box.SetPadding(geom.InLTRB(0, 8, 0, 8))
+			if len(p.Colors) == 0 {
+				el := text.LayoutText(cpPresetEmpty, ui.FontOf(th, th.Font.SizeSM), text.Options{})
+				ev := scene.Text(scene.TextSpec{Src: cpPresetEmpty, Layout: el, Color: th.Color.TextPlaceholder})
+				box.Add(ev)
+			} else {
+				items := make([]*scene.Node, 0, len(p.Colors))
+				for _, hex := range p.Colors {
+					items = append(items, c.buildPresetColor(ctx, th, hex))
+				}
+				wrap := scene.Wrap(scene.Horizontal, cpPresetGap, cpPresetGap, items...)
+				wrap.SetWidth(cpWidth)
+				box.Add(wrap)
+			}
+			group.Add(box)
+		}
+		col.Add(group)
+	}
+	return col
+}
+
+// cpColorKey 颜色键（argb）用于预设勾选（antd toHexString 全等语义）。
+func cpColorKey(hex string) (uint32, bool) {
+	r, g, b, a, ok := cpParseColor(hex)
+	if !ok {
+		return 0, false
+	}
+	ab := uint32(255)
+	if a < 1 {
+		ab = uint32(a*255 + 0.5)
+	}
+	return uint32(r)<<24 | uint32(g)<<16 | uint32(b)<<8 | ab, true
+}
+
+// cpIsBright 预设勾选色判定（antd isBright：a≤.5 用 v>.5，否则 luma>192）。
+func cpIsBright(hex string) bool {
+	r, g, b, a, ok := cpParseColor(hex)
+	if !ok {
+		return false
+	}
+	if a <= 0.5 {
+		rf, gf, bf := float32(r)/255, float32(g)/255, float32(b)/255
+		mx := rf
+		if gf > mx {
+			mx = gf
+		}
+		if bf > mx {
+			mx = bf
+		}
+		return mx > 0.5
+	}
+	return float32(r)*0.299+float32(g)*0.587+float32(b)*0.114 > 192
+}
+
+// buildPresetColor 预设色块（24 棋盘块 + hover 外环 + 选中勾）。
+func (c *ColorPicker) buildPresetColor(ctx *ui.BuildContext, th *theme.Data, hex string) *scene.Node {
+	pr, pg, pb, pa, ok := cpParseColor(hex)
+	if !ok {
+		pr, pg, pb, pa = 0, 0, 0, 1
+	}
+	st := scene.Stack()
+	st.SetSize2(cpPresetSize, cpPresetSize)
+	st.SetMargin(geom.InLTRB(0, 0, 0, 0))
+
+	ring := scene.Box(scene.BoxSpec{
+		Border: scene.Stroke(geom.Color{}, 1),
+		Radius: th.Radius.Base,
+	}).SetSize2(cpPresetSize+4, cpPresetSize+4)
+	ring.SetPositionKeepSize(true)
+	ring.SetStackPosition(geom.Pt(-2, -2))
+	st.Add(ring)
+
+	block := cpColorBlock(th, geom.RGBAa(pr, pg, pb, uint8(pa*255+0.5)), cpPresetSize, cpSliderRadius)
+	st.Add(block)
+
+	curKey, _ := cpColorKey(c.displayHex())
+	if c.cleared {
+		curKey = 0
+	}
+	if key, okc := cpColorKey(hex); okc && key == curKey {
+		checkColor := geom.RGBA(255, 255, 255)
+		if cpIsBright(hex) {
+			checkColor = geom.RGBAa(0, 0, 0, 115) // rgba(0,0,0,.45)
+		}
+		ck := (&Icon{Name: "check", Size: 14, Color: checkColor}).Build(ctx)
+		ck.SetPositionKeepSize(true)
+		ck.SetStackPosition(geom.Pt(5, 4))
+		ck.SetHit(scene.HitSpec{Label: "color-preset-check"})
+		st.Add(ck)
+	}
+
+	st.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-preset", Cursor: scene.CursorPointer})
+	if ctx.Input != nil {
+		ctx.Input.Set(st, input.Handler{
+			Pointer: func(ev *input.PointerEvent) bool {
+				if !ev.Down() {
+					return false
+				}
+				r2, g2, b2, a2, ok2 := cpParseColor(hex)
+				if !ok2 {
+					return false
+				}
+				c.setFromRGB(r2, g2, b2)
+				c.alpha = a2
+				c.commitValue()
+				return true
+			},
+			Enter: func(*input.PointerEvent) {
+				ring.SetBox(scene.BoxSpec{Border: scene.Stroke(th.Color.FillActive, 1), Radius: th.Radius.Base})
+				ring.MarkNeedsPaint()
+			},
+			Leave: func(*input.PointerEvent) {
+				ring.SetBox(scene.BoxSpec{Border: scene.Stroke(geom.Color{}, 1), Radius: th.Radius.Base})
+				ring.MarkNeedsPaint()
+			},
+		})
+	}
+	return st
 }

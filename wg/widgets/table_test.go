@@ -479,7 +479,8 @@ func TestMentionsKeyboard(t *testing.T) {
 }
 
 // TestColorPickerAlpha alpha 通道：hsvToHexA 8 位输出/parseHex 兼容 8 位/
-// parseHexAlpha 提取/commit ShowAlpha 分支。
+// parseHexAlpha 提取/commitValue alpha 分支（antd alpha 常驻；DisabledAlpha
+// 提交强制不透明）。
 func TestColorPickerAlpha(t *testing.T) {
 	if got := hsvToHexA(210, 1, 1, 0.5); got != "#0080FF80" {
 		t.Fatalf("hsvToHexA 0.5 应 8 位尾 80，got %s", got)
@@ -497,17 +498,23 @@ func TestColorPickerAlpha(t *testing.T) {
 	if a := parseHexAlpha("#1677FF"); a != 1 {
 		t.Fatalf("6 位应默认 1，got %v", a)
 	}
-	// commit 分支：ShowAlpha 时 alpha<1 输出 8 位。
+	// commit 分支：alpha<1 输出 8 位。
 	c := NewColorPicker()
-	c.ShowAlpha = true
 	c.h, c.s, c.v, c.alpha = 210, 1, 1, 0.5
-	c.commit(nil)
+	c.commitValue()
 	if c.Value != "#0080FF80" {
 		t.Fatalf("commit 应输出 8 位，got %s", c.Value)
 	}
 	c.alpha = 1
-	c.commit(nil)
+	c.commitValue()
 	if len(c.Value) != 7 {
 		t.Fatalf("alpha=1 commit 应 6 位，got %s", c.Value)
+	}
+	// DisabledAlpha：提交强制 alpha=1。
+	c.alpha = 0.5
+	c.DisabledAlpha = true
+	c.commitValue()
+	if len(c.Value) != 7 {
+		t.Fatalf("DisabledAlpha 提交应 6 位，got %s", c.Value)
 	}
 }

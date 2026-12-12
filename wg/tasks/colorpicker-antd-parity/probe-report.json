@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "colorpicker-antd-parity",
+  "treeHash": "12256b4fc8b24ef36dce62fea50a86fbc3bee8f6",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "colorpicker-perf-100",
+      "status": "PASS",
+      "durationMs": 5459,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\colorpicker-antd-parity\\logs\\12256b4fc8b24ef36dce62fea50a86fbc3bee8f6\\probe_colorpicker-perf-100.log"
+    }
+  ]
+}
