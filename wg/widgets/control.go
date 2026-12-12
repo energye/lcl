@@ -217,25 +217,32 @@ func NewCheckbox(label string, checked bool) *Checkbox {
 
 // Build 实现 ui.Widget。
 //
-// 视觉对齐 antd（官方 checkbox-demo-check-all 对照）：
-//   - 勾选：主色实底 + 白对勾；
-//   - 半选 indeterminate：**白底 + 主色框 + 主色横杠**（不是主色实底）；
-//   - 禁用：底/记号整体转 disabled 专色。
+// 视觉对齐 antd 5.29.3（官方 UMD 实测，见对齐卡 checkbox.md）：
+//   - 未选：底 colorBgContainer、边 colorBorder；hover 边框转 colorPrimary；
+//   - 勾选：主色实底 + 白勾（官方 inner::after 矩阵解析的折线，2px 方头尖角）；
+//     已选 hover 底转 colorPrimaryHover（官方边 transparent，背景垫在边框下视觉等价）；
+//   - 半选 indeterminate：白底 + **colorBorder 灰边**（hover 转主色）+
+//     8×8 主色实心方块居中（官方 fontSizeLG/2，非横杠）；
+//   - 禁用：底/记号整体转 disabled 专色（colorBgContainerDisabled /
+//     colorTextDisabled / colorBorder），不降透明度。
 func (b *Checkbox) Build(ctx *ui.BuildContext) *scene.Node {
 	th := ctx.ThemeOr()
 	var boxFill, markColor, borderColor geom.Color
 	switch {
 	case b.Disabled:
-		// antd disabled 全形态统一：底 colorBgContainerDisabled（#F5F5F5）、
-		// 勾/横杠与边框转灰（colorTextDisabled / colorBorder），不降透明度。
 		boxFill, markColor, borderColor = th.Color.SurfaceDisabled, th.Color.BorderStrong, th.Color.Border
 	case b.Indeterminate:
-		boxFill, markColor, borderColor = th.Color.Surface, th.Color.Primary, th.Color.Primary
+		// 官方 indeterminate 只负责样式：默认灰边，hover 才转主色（#50074）。
+		boxFill, markColor, borderColor = th.Color.Surface, th.Color.Primary, th.Color.Border
+		if b.hover {
+			borderColor = th.Color.Primary
+		}
 	case b.Checked:
 		boxFill, markColor, borderColor = th.Color.Primary, th.Color.OnPrimary, th.Color.Primary
+		if b.hover {
+			boxFill, borderColor = th.Color.PrimaryHover, th.Color.PrimaryHover
+		}
 	default:
-		// 未选：底 colorBgContainer、边 colorBorder；hover 边框转
-		// colorPrimary（antd checkbox hover 用主色本尊，非 hover 色）。
 		borderColor = th.Color.Border
 		if b.hover {
 			borderColor = th.Color.Primary
@@ -248,15 +255,17 @@ func (b *Checkbox) Build(ctx *ui.BuildContext) *scene.Node {
 		Radius: th.Radius.SM,
 	}).SetSize2(16, 16)
 	if b.Indeterminate {
-		dash := scene.Box(scene.BoxSpec{Fill: scene.Solid(markColor)}).SetSize2(8, 2)
-		dash.SetPositionKeepSize(true).SetStackPosition(geom.Pt(4, 7))
-		box.Add(dash)
+		sq := scene.Box(scene.BoxSpec{Fill: scene.Solid(markColor)}).SetSize2(8, 8)
+		sq.SetPositionKeepSize(true).SetStackPosition(geom.Pt(4, 4))
+		box.Add(sq)
 	} else if b.Checked {
-		// 自绘白对勾（两条线段）：Icon 缩放到 12px 后笔画只剩 1px 看不清。
+		// 官方勾形：inner::after 5.703×9.141 右边+底边 2px（lineWidthBold）白框，
+		// rotate(45°) 后等价于折线（16×16 盒内坐标，方头端帽+尖角）：
+		// A(12.608,5.400) → B(6.852,11.156) → C(3.526,7.830)。
 		check := scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
 			p := render.NewPath()
-			p.MoveTo(2.5, 8).LineTo(6.5, 12).LineTo(13.5, 3.5)
-			cv.StrokePath(p, render.Stroke(markColor, 2).WithCap(render.CapRound).WithJoin(render.JoinRound))
+			p.MoveTo(12.608, 5.400).LineTo(6.852, 11.156).LineTo(3.526, 7.830)
+			cv.StrokePath(p, render.Stroke(markColor, 2))
 		}).SetSize2(16, 16)
 		check.SetPositionKeepSize(true).SetStackPosition(geom.Pt(0, 0))
 		box.Add(check)
@@ -267,12 +276,16 @@ func (b *Checkbox) Build(ctx *ui.BuildContext) *scene.Node {
 	// opacity 仅 disabled 时可能非 1（专色方案下保持 1，见 input 轮结论）。
 	box.SetOpacity(1)
 	// Wave 波纹（antd：Checkbox 仅在"勾上"方向、wave-quick 0.3s，
-	// 光晕包小方盒；颜色随边框色）。
-	if wn, _ := b.wave.build(ctx, b, b.MarkDirty, geom.Sz(16, 16), 0, th.Radius.SM, borderColor); wn != nil {
+	// 光晕包小方盒）。官方 getTargetWaveColor 取的是 .ant-checkbox span
+	// （无边框）→ currentColor = colorText，不是主色/边框色（UMD 实测
+	// --wave-color=rgba(0,0,0,.88)）。
+	if wn, _ := b.wave.build(ctx, b, b.MarkDirty, geom.Sz(16, 16), 0, th.Radius.SM, th.Color.Text); wn != nil {
 		box.Add(wn)
 	}
 
-	// Label 文字必须渲染（修复：Label 字段此前从未画出来）；整行可点。
+	// Label 文字必须渲染；整行可点。官方 label span padding 左右各 8：
+	// 文字离盒 8（Flex gap），行尾再留 8（独立形态；嵌入形态自定义
+	// HitLabel 不加，避免行布局漂移——D6）。
 	root := scene.Flex(scene.Horizontal, 8).SetCrossAlign(scene.CrossCenter)
 	root.Add(box)
 	if b.Label != "" {
@@ -281,6 +294,9 @@ func (b *Checkbox) Build(ctx *ui.BuildContext) *scene.Node {
 			lc = th.Color.BorderStrong // antd colorTextDisabled #BFBFBF
 		}
 		root.Add((&Label{Text: b.Label, Size: th.Font.SizeBase, Color: lc}).Build(ctx))
+		if b.HitLabel == "" {
+			root.SetPadding(geom.InLTRB(0, 0, th.Space.MD, 0))
+		}
 	}
 	hitLabel := b.HitLabel
 	if hitLabel == "" {
@@ -292,13 +308,10 @@ func (b *Checkbox) Build(ctx *ui.BuildContext) *scene.Node {
 		if b.Disabled {
 			return
 		}
-		// antd 语义：半选态点击一次变全选（清除 Indeterminate），
-		// 否则视觉仍停在横杠，点击看起来没反应（--audit 实测）。
-		if b.Indeterminate {
-			b.Indeterminate, b.Checked = false, true
-		} else {
-			b.Checked = !b.Checked
-		}
+		// antd：indeterminate 只负责样式（“设置 indeterminate 状态，只负责
+		// 样式控制”），点击只 toggle checked；聚合态由宿主在 OnChange 里
+		// 更新（官方 check-all demo 同构）。
+		b.Checked = !b.Checked
 		b.MarkDirty()
 		// antd Checkbox 的 Wave 只在"变为勾选"的点击出现（取消勾选无波纹）。
 		if b.Checked && b.wave.press(th, true) {

@@ -370,5 +370,11 @@
     "component": "Cascader",
     "state": "CLOSED",
     "updatedAt": "2026-12-12T00:01:05.8780026+08:00"
+  },
+  {
+    "taskId": "checkbox-antd-parity",
+    "component": "Widgets",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-12T08:11:44.8589248+08:00"
   }
 ]

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "checkbox-antd-parity",
+  "title": "Checkbox antd 5.29.3 现有 API 对齐",
+  "component": "Widgets",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "现有 API（Checked/Indeterminate/Disabled/Label/OnChange/CheckboxGroup）对齐 antd 5.29.3：勾形/半选方块/hover 三态/禁用专色/Wave 方向/组间距与取值序/标签内距；官方 demo 映射与台账收口"
+  ],
+  "specs": [
+    "wg/examples/checkbox/spec.json"
+  ],
+  "probes": [
+    "checkbox-perf-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/checkbox-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-523cd5aef455357a0b8a3c13e57541db7fd2e3a2.json",
+    "verifiedTree": "ca04dd17f3b5664f633a4c3216422cae307204a4"
+  },
+  "createdAt": "2026-12-12T06:29:41.3216243+08:00",
+  "updatedAt": "2026-12-12T08:11:44.8550866+08:00",
+  "closedAt": "2026-12-12T08:11:44.8550866+08:00"
+}

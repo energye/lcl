@@ -1,36 +1,33 @@
 {
   "id": "checkbox",
   "structure": {
-    "apiRows": 6,
+    "apiRows": 7,
     "sections": [
-      "基本 / 半选 / 禁用",
-      "Checkbox.Group"
+      "基本用法",
+      "不可用",
+      "受控的 Checkbox",
+      "Checkbox 组",
+      "全选",
+      "布局（选项换行）"
     ]
   },
   "sections": [
     {
-      "name": "基本 / 半选 / 禁用",
+      "name": "基本用法",
       "cases": [
         {
-          "name": "勾选态盒子为 colorPrimary",
+          "name": "未选盒子为白底灰边",
           "target": {
             "label": "checkbox-box",
             "index": 0
           },
           "then": [
             {
-              "kind": "colorRatio",
-              "frac": [
-                0.25,
-                0.25,
-                0.5,
-                0.5
-              ],
+              "kind": "borderColor",
               "expect": {
-                "token": "Primary"
+                "token": "Border"
               },
-              "minRatio": 0.4,
-              "tol": 14
+              "tol": 24
             }
           ]
         },
@@ -38,7 +35,7 @@
           "name": "hover 边框转 colorPrimary",
           "target": {
             "label": "checkbox",
-            "text": "文字通道"
+            "text": "Checkbox"
           },
           "when": [
             {
@@ -53,7 +50,7 @@
               "kind": "borderColor",
               "target": {
                 "label": "checkbox-box",
-                "index": 4
+                "index": 0
               },
               "expect": {
                 "token": "Primary"
@@ -63,55 +60,100 @@
           ]
         },
         {
-          "name": "半选边框与横杠为主色",
+          "name": "点击勾选后为已选主色（点击后仍悬停）",
+          "target": {
+            "label": "checkbox",
+            "text": "Checkbox"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 250
+            }
+          ],
+          "then": [
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "checkbox-box",
+                "index": 0
+              },
+              "frac": [
+                0.2,
+                0.2,
+                0.8,
+                0.9
+              ],
+              "expect": {
+                "token": "PrimaryHover"
+              },
+              "minRatio": 0.4,
+              "tol": 14
+            }
+          ]
+        },
+        {
+          "name": "再次点击取消勾选",
+          "target": {
+            "label": "checkbox",
+            "text": "Checkbox"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 250
+            }
+          ],
+          "then": [
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "checkbox-box",
+                "index": 0
+              },
+              "frac": [
+                0.2,
+                0.2,
+                0.8,
+                0.9
+              ],
+              "expect": {
+                "token": "Surface"
+              },
+              "minRatio": 0.5,
+              "tol": 14
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "不可用",
+      "cases": [
+        {
+          "name": "禁用未选底色为 colorBgContainerDisabled",
           "target": {
             "label": "checkbox-box",
             "index": 1
           },
           "then": [
             {
-              "kind": "borderColor",
-              "expect": {
-                "token": "Primary"
-              },
-              "tol": 24
-            },
-            {
               "kind": "colorRatio",
               "frac": [
                 0.2,
-                0.3,
-                0.6,
-                0.4
-              ],
-              "expect": {
-                "token": "Primary"
-              },
-              "minRatio": 0.03,
-              "tol": 14
-            }
-          ]
-        },
-        {
-          "name": "禁用盒子底色为 colorBgContainerDisabled",
-          "target": {
-            "label": "checkbox-box",
-            "index": 2
-          },
-          "then": [
-            {
-              "kind": "colorRatio",
-              "frac": [
-                0.25,
-                0.25,
-                0.5,
-                0.5
+                0.2,
+                0.8,
+                0.8
               ],
               "expect": {
                 "hex": "#F5F5F5",
                 "note": "colorBgContainerDisabled"
               },
-              "minRatio": 0.7,
+              "minRatio": 0.6,
               "tol": 8
             },
             {
@@ -124,56 +166,32 @@
           ]
         },
         {
-          "name": "禁用项 label 为 colorTextDisabled",
+          "name": "禁用半选为灰色方块",
           "target": {
-            "label": "checkbox",
-            "text": "禁用项"
+            "label": "checkbox-box",
+            "index": 2
           },
           "then": [
             {
               "kind": "colorRatio",
               "frac": [
-                0.36,
-                0.2,
-                0.6,
-                0.6
+                0.25,
+                0.25,
+                0.75,
+                0.75
               ],
               "expect": {
                 "token": "BorderStrong"
               },
-              "minRatio": 0.02,
+              "minRatio": 0.12,
               "tol": 24
-            }
-          ]
-        },
-        {
-          "name": "基本项点击切换并可切回",
-          "target": {
-            "label": "checkbox",
-            "index": 0
-          },
-          "then": [
+            },
             {
-              "kind": "template",
-              "template": "toggle"
-            }
-          ]
-        },
-        {
-          "name": "半选点击变全选",
-          "target": {
-            "label": "checkbox",
-            "index": 1
-          },
-          "when": [
-            {
-              "click": {}
-            }
-          ],
-          "then": [
-            {
-              "kind": "colorDelta",
-              "minRatio": 0.02
+              "kind": "borderColor",
+              "expect": {
+                "token": "Border"
+              },
+              "tol": 24
             }
           ]
         },
@@ -181,6 +199,199 @@
           "name": "禁用项点击无反馈",
           "target": {
             "label": "checkbox",
+            "index": 1
+          },
+          "then": [
+            {
+              "kind": "template",
+              "template": "disabled-no-op"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "受控的 Checkbox",
+      "cases": [
+        {
+          "name": "初始为已选主色实底",
+          "target": {
+            "label": "checkbox-box",
+            "index": 4
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.2,
+                0.2,
+                0.8,
+                0.9
+              ],
+              "expect": {
+                "token": "Primary"
+              },
+              "minRatio": 0.4,
+              "tol": 14
+            }
+          ]
+        },
+        {
+          "name": "点击切换未选并更新文案",
+          "target": {
+            "label": "checkbox",
+            "text": "Checked-Enabled"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 250
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "checkbox",
+                "text": "Unchecked-Enabled"
+              },
+              "text": "Unchecked-Enabled"
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "checkbox-box",
+                "index": 4
+              },
+              "frac": [
+                0.2,
+                0.2,
+                0.8,
+                0.9
+              ],
+              "expect": {
+                "token": "Surface"
+              },
+              "minRatio": 0.5,
+              "tol": 14
+            }
+          ]
+        },
+        {
+          "name": "按钮切换禁用态",
+          "target": {
+            "label": "button",
+            "text": "切换禁用"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 250
+            }
+          ],
+          "then": [
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "checkbox-box",
+                "index": 4
+              },
+              "frac": [
+                0.2,
+                0.2,
+                0.8,
+                0.8
+              ],
+              "expect": {
+                "hex": "#F5F5F5",
+                "note": "colorBgContainerDisabled"
+              },
+              "minRatio": 0.6,
+              "tol": 8
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "checkbox",
+                "text": "Unchecked-Disabled"
+              },
+              "text": "Unchecked-Disabled"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Checkbox 组",
+      "cases": [
+        {
+          "name": "首组默认勾选 Apple",
+          "target": {
+            "label": "checkbox-box",
+            "index": 5
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.2,
+                0.2,
+                0.8,
+                0.9
+              ],
+              "expect": {
+                "token": "Primary"
+              },
+              "minRatio": 0.4,
+              "tol": 14
+            }
+          ]
+        },
+        {
+          "name": "点击 Pear 勾选",
+          "target": {
+            "label": "checkbox",
+            "text": "Pear",
+            "index": 0
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 250
+            }
+          ],
+          "then": [
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "checkbox-box",
+                "index": 6
+              },
+              "frac": [
+                0.2,
+                0.2,
+                0.8,
+                0.9
+              ],
+              "expect": {
+                "token": "PrimaryHover"
+              },
+              "minRatio": 0.4,
+              "tol": 14
+            }
+          ]
+        },
+        {
+          "name": "禁用组项点击无反馈",
+          "target": {
+            "label": "checkbox",
+            "text": "Apple",
             "disabled": true
           },
           "then": [
@@ -193,22 +404,65 @@
       ]
     },
     {
-      "name": "Checkbox.Group",
+      "name": "全选",
       "cases": [
         {
-          "name": "组选中项盒子为 colorPrimary",
+          "name": "初始父级为半选",
           "target": {
             "label": "checkbox-box",
-            "index": 3
+            "index": 14
           },
           "then": [
+            {
+              "kind": "borderColor",
+              "expect": {
+                "token": "Border"
+              },
+              "tol": 24
+            },
             {
               "kind": "colorRatio",
               "frac": [
                 0.25,
                 0.25,
-                0.5,
-                0.5
+                0.75,
+                0.75
+              ],
+              "expect": {
+                "token": "Primary"
+              },
+              "minRatio": 0.12,
+              "tol": 24
+            }
+          ]
+        },
+        {
+          "name": "点击组内 Pear 后父级全选",
+          "target": {
+            "label": "checkbox",
+            "text": "Pear",
+            "index": 3
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 250
+            }
+          ],
+          "then": [
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "checkbox-box",
+                "index": 14
+              },
+              "frac": [
+                0.2,
+                0.2,
+                0.8,
+                0.9
               ],
               "expect": {
                 "token": "Primary"
@@ -219,15 +473,211 @@
           ]
         },
         {
-          "name": "组项点击勾选并可切回",
+          "name": "再点 Pear 回到半选",
           "target": {
             "label": "checkbox",
+            "text": "Pear",
             "index": 3
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 250
+            }
+          ],
+          "then": [
+            {
+              "kind": "borderColor",
+              "target": {
+                "label": "checkbox-box",
+                "index": 14
+              },
+              "expect": {
+                "token": "Border"
+              },
+              "tol": 24
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "checkbox-box",
+                "index": 14
+              },
+              "frac": [
+                0.25,
+                0.25,
+                0.75,
+                0.75
+              ],
+              "expect": {
+                "token": "Primary"
+              },
+              "minRatio": 0.12,
+              "tol": 24
+            }
+          ]
+        },
+        {
+          "name": "点击父级全选",
+          "target": {
+            "label": "checkbox",
+            "text": "Check all"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 250
+            }
+          ],
+          "then": [
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "checkbox-box",
+                "index": 14
+              },
+              "frac": [
+                0.2,
+                0.2,
+                0.8,
+                0.9
+              ],
+              "expect": {
+                "token": "PrimaryHover"
+              },
+              "minRatio": 0.4,
+              "tol": 14
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "checkbox-box",
+                "index": 15
+              },
+              "frac": [
+                0.2,
+                0.2,
+                0.8,
+                0.9
+              ],
+              "expect": {
+                "token": "Primary"
+              },
+              "minRatio": 0.4,
+              "tol": 14
+            }
+          ]
+        },
+        {
+          "name": "再点父级清空",
+          "target": {
+            "label": "checkbox",
+            "text": "Check all"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 250
+            }
+          ],
+          "then": [
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "checkbox-box",
+                "index": 14
+              },
+              "frac": [
+                0.2,
+                0.2,
+                0.8,
+                0.9
+              ],
+              "expect": {
+                "token": "Surface"
+              },
+              "minRatio": 0.5,
+              "tol": 14
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "checkbox-box",
+                "index": 15
+              },
+              "frac": [
+                0.2,
+                0.2,
+                0.8,
+                0.9
+              ],
+              "expect": {
+                "token": "Surface"
+              },
+              "minRatio": 0.5,
+              "tol": 14
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "布局（选项换行）",
+      "cases": [
+        {
+          "name": "同行三项（Wrap 3 列）",
+          "target": {
+            "label": "checkbox",
+            "text": "L3"
           },
           "then": [
             {
-              "kind": "template",
-              "template": "toggle"
+              "kind": "geometry",
+              "yAnchor": {
+                "label": "checkbox",
+                "text": "L1"
+              },
+              "yDelta": 0
+            }
+          ]
+        },
+        {
+          "name": "四项换到第二行",
+          "target": {
+            "label": "checkbox",
+            "text": "L4"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yAnchor": {
+                "label": "checkbox",
+                "text": "L1"
+              },
+              "yDelta": 21
+            }
+          ]
+        },
+        {
+          "name": "五项与四项同排",
+          "target": {
+            "label": "checkbox",
+            "text": "L5"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yAnchor": {
+                "label": "checkbox",
+                "text": "L4"
+              },
+              "yDelta": 0
             }
           ]
         }

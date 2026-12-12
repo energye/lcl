@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "taskId": "checkbox-antd-parity",
+  "probeId": "checkbox-perf-100",
+  "covers": [
+    "wg/widgets/control.go",
+    "wg/widgets/group.go",
+    "wg/widgets/checkbox_test.go",
+    "wg/widgets/checkbox_visual_test.go",
+    "wg/examples/checkbox/main.go",
+    "wg/examples/checkbox/spec.json",
+    "wg/internal/gate/probes/checkbox_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeCheckbox100$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

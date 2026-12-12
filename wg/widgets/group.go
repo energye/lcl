@@ -44,18 +44,33 @@ func (g *CheckboxGroup) toggle(v string, on bool) {
 	if on {
 		out = append(out, v)
 	}
-	g.Values = out
+	// 官方 Group.onChange：先过滤已注册值（本组 options），再按 options
+	// 顺序排序——回调顺序与勾选先后无关。
+	ordered := make([]string, 0, len(out))
+	for _, opt := range g.Options {
+		for _, s := range out {
+			if s == opt {
+				ordered = append(ordered, s)
+				break
+			}
+		}
+	}
+	g.Values = ordered
 	if g.OnChange != nil {
-		g.OnChange(out)
+		g.OnChange(ordered)
 	}
 }
 
 // Build 实现 ui.Widget。
+//
+// 官方 group：inline-flex + flex-wrap + column-gap 8（无 row-gap）；每个
+// 子项是带 label 的 Checkbox（行尾 8 内距由 Checkbox 自带）。
 func (g *CheckboxGroup) Build(ctx *ui.BuildContext) *scene.Node {
+	th := ctx.ThemeOr()
 	if g.boxes == nil {
 		g.boxes = map[string]*Checkbox{}
 	}
-	row := scene.Flex(scene.Horizontal, 12).SetCrossAlign(scene.CrossCenter)
+	row := scene.Wrap(scene.Horizontal, th.Space.MD, 0).SetCrossAlign(scene.CrossCenter)
 	for _, opt := range g.Options {
 		cb, ok := g.boxes[opt]
 		if !ok {
@@ -65,6 +80,9 @@ func (g *CheckboxGroup) Build(ctx *ui.BuildContext) *scene.Node {
 			cb.OnChange = func(on bool) { g.toggle(checked, on) }
 		}
 		cb.Label = opt
+		// 受控同步：官方 Group 以 value 驱动子项 checked；每次 Build 从
+		// Values 回写，外部改 Values（如全选）才能反映到子项。
+		cb.Checked = g.has(opt)
 		cb.Disabled = g.Disabled
 		row.Add(cb.Build(ctx))
 	}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "checkbox-antd-parity",
+  "treeHash": "ca04dd17f3b5664f633a4c3216422cae307204a4",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "checkbox-perf-100",
+      "status": "PASS",
+      "durationMs": 3907,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\checkbox-antd-parity\\logs\\ca04dd17f3b5664f633a4c3216422cae307204a4\\probe_checkbox-perf-100.log"
+    }
+  ]
+}
