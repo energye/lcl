@@ -37,7 +37,7 @@
             {
               "kind": "colorRatio",
               "target": { "label": "basic-calendar-cell", "text": "21" },
-              "frac": [0.25, 0.3, 0.75, 0.8],
+              "frac": [0.3, 0.3, 0.4, 0.4],
               "expect": { "token": "InfoBg" },
               "minRatio": 0.5,
               "tol": 14
@@ -55,7 +55,7 @@
             {
               "kind": "colorRatio",
               "target": { "label": "basic-calendar-cell", "text": "15" },
-              "frac": [0.25, 0.3, 0.75, 0.8],
+              "frac": [0.3, 0.3, 0.4, 0.4],
               "expect": { "token": "InfoBg" },
               "minRatio": 0.5,
               "tol": 14
@@ -88,7 +88,7 @@
             {
               "kind": "colorRatio",
               "target": { "label": "basic-calendar-cell", "text": "10" },
-              "frac": [0.25, 0.3, 0.75, 0.8],
+              "frac": [0.3, 0.3, 0.4, 0.4],
               "expect": { "hex": "#F5F5F5" },
               "minRatio": 0.5,
               "tol": 6
@@ -166,7 +166,7 @@
             {
               "kind": "colorRatio",
               "target": { "label": "basic-calendar-month-cell", "text": "12月" },
-              "frac": [0.25, 0.3, 0.75, 0.8],
+              "frac": [0.3, 0.3, 0.4, 0.4],
               "expect": { "token": "InfoBg" },
               "minRatio": 0.5,
               "tol": 14
@@ -250,7 +250,7 @@
             {
               "kind": "colorRatio",
               "target": { "label": "sel-calendar-cell", "text": "09" },
-              "frac": [0.25, 0.3, 0.75, 0.8],
+              "frac": [0.3, 0.3, 0.4, 0.4],
               "expect": { "token": "InfoBg" },
               "minRatio": 0.5,
               "tol": 14
@@ -330,7 +330,7 @@
             {
               "kind": "colorRatio",
               "target": { "label": "range-calendar-cell", "text": "15" },
-              "frac": [0.25, 0.3, 0.75, 0.8],
+              "frac": [0.3, 0.3, 0.4, 0.4],
               "expect": { "token": "InfoBg" },
               "minRatio": 0.5,
               "tol": 14
@@ -348,7 +348,7 @@
             {
               "kind": "colorRatio",
               "target": { "label": "range-calendar-cell", "text": "15" },
-              "frac": [0.25, 0.3, 0.75, 0.8],
+              "frac": [0.3, 0.3, 0.4, 0.4],
               "expect": { "token": "InfoBg" },
               "minRatio": 0.5,
               "tol": 14

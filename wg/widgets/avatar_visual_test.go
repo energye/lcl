@@ -61,8 +61,8 @@ func TestAvatarVisualDefaultColor(t *testing.T) {
 		t.Fatalf("空头像中心 = %08X，应 TextPlaceholder %08X", got, avColor(th.Color.TextPlaceholder))
 	}
 	// 圆形角落（1,1 距圆心 21.2 > 16）透出页面背景。
-	if got := avPix(img, 8+1, 8+1); got != avColor(geom.RGBA(255, 255, 255)) {
-		t.Fatalf("圆形头像角落 = %08X，应页面背景 %08X（overflow:hidden 圆裁剪）", got, avColor(geom.RGBA(255, 255, 255)))
+	if got := avPix(img, 8+1, 8+1); got != avColor(th.Color.Background) {
+		t.Fatalf("圆形头像角落 = %08X，应页面背景 %08X（overflow:hidden 圆裁剪）", got, avColor(th.Color.Background))
 	}
 	// 文字头像左侧留白区仍是底色（"U" 14px 居中不触边）。
 	if got := avPix(img, 60+8+4, 8+16); got != avColor(th.Color.TextPlaceholder) {
@@ -79,13 +79,14 @@ func TestAvatarVisualSquare(t *testing.T) {
 		t.Fatalf("方形头像角落 = %08X，应填充 %08X", got, avColor(th.Color.TextPlaceholder))
 	}
 	// 方形最角 (0,0) 在圆角外。
-	if got := avPix(img, 8, 8); got != avColor(geom.RGBA(255, 255, 255)) {
-		t.Fatalf("方形圆角外 = %08X，应页面背景 %08X", got, avColor(geom.RGBA(255, 255, 255)))
+	if got := avPix(img, 8, 8); got != avColor(th.Color.Background) {
+		t.Fatalf("方形圆角外 = %08X，应页面背景 %08X", got, avColor(th.Color.Background))
 	}
 }
 
 // TestAvatarVisualImage 图片头像：圆形/方形裁剪（1px border-box 内缩）。
 func TestAvatarVisualImage(t *testing.T) {
+	th := theme.Default()
 	img := avSnapshot(t,
 		&Avatar{Src: newTestImage(16)},
 		&Avatar{Src: newTestImage(16), Shape: AvatarShapeSquare},
@@ -94,8 +95,8 @@ func TestAvatarVisualImage(t *testing.T) {
 	if got := avPix(img, 8+16, 8+16); got != want {
 		t.Fatalf("图片头像中心 = %08X，应 %08X", got, want)
 	}
-	if got := avPix(img, 8+1, 8+1); got != avColor(geom.RGBA(255, 255, 255)) {
-		t.Fatalf("图片圆形角落 = %08X，应页面背景 %08X", got, avColor(geom.RGBA(255, 255, 255)))
+	if got := avPix(img, 8+1, 8+1); got != avColor(th.Color.Background) {
+		t.Fatalf("图片圆形角落 = %08X，应页面背景 %08X", got, avColor(th.Color.Background))
 	}
 	if got := avPix(img, 60+8+2, 8+2); got != want {
 		t.Fatalf("图片方形角落 = %08X，应图片色 %08X", got, want)

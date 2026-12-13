@@ -413,6 +413,26 @@ func (s *TreeSelect) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *the
 		Size:      geom.Size{W: w, H: 0}, // 高自适应（按树行数）
 		Dismiss:   overlay.DismissOutsideClick | overlay.DismissEsc,
 		Tag:       "treeselect",
+		// 主题变更：换面板底色/阴影 + 重建内嵌树（保留展开状态）。
+		OnTheme: func() {
+			th := ctx.ThemeOr()
+			if s.panelNode != nil {
+				s.panelNode.SetBox(scene.BoxSpec{
+					Fill:   scene.Solid(th.Color.Surface),
+					Border: scene.Stroke(th.Color.Border, 1),
+					Radius: th.Radius.SM,
+					Shadow: func() *scene.ShadowSpec {
+						if len(th.Elevation) > 1 {
+							e := th.Elevation[1]
+							return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
+						}
+						return nil
+					}(),
+				})
+				s.panelNode.MarkNeedsPaint()
+			}
+			s.refreshPanel(ctx)
+		},
 		OnClose: func() {
 			s.handle = 0
 			s.panelOpen = false

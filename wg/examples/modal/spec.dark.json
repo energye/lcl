@@ -1,0 +1,51 @@
+{
+  "id": "modal",
+  "structure": {
+    "sections": [
+      "打开模态"
+    ]
+  },
+  "sections": [
+    {
+      "name": "暗色抽样",
+      "cases": [
+        {
+          "name": "暗色模态面板底为表面色",
+          "target": {
+            "label": "button",
+            "text": "打开模态框"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "band": "modal",
+              "count": 1
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "modal-panel"
+              },
+              "frac": [
+                0.5,
+                0.05,
+                0.4,
+                0.05
+              ],
+              "expect": "#141414",
+              "tol": 10
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

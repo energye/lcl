@@ -25,7 +25,7 @@ type Popover struct {
 	// Title 卡片标题（加粗行）。
 	Title string
 	// Content 卡片内容（Widget，尺寸按内容实测高度自适应）。
-	Content ui.Widget
+	Content   ui.Widget
 	Placement overlay.Placement
 	Width     float32
 
@@ -77,38 +77,42 @@ func (p *Popover) show(ctx *ui.BuildContext, anchor *scene.Node) {
 		return
 	}
 	p.fb = captureHost(ctx)
-	th := p.fb.th
 	placement := p.Placement
 	if placement == 0 {
 		placement = overlay.PlacementBottom
 	}
-	col := scene.Flex(scene.Vertical, th.Space.SM)
-	col.SetBox(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Border: scene.Stroke(th.Color.Border, 1),
-		Radius: th.Radius.Base,
-		Shadow: func() *scene.ShadowSpec {
-			if len(th.Elevation) > 1 {
-				e := th.Elevation[1]
-				return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
-			}
-			return nil
-		}(),
-	})
-	col.SetPadding(geom.InLTRB(th.Space.MD, th.Space.SM, th.Space.MD, th.Space.SM))
 	w := p.Width
 	if w <= 0 {
 		w = 260
 	}
-	col.SetWidth(w)
-	if p.Title != "" {
-		tl := textLayout(p.Title, th.Font.SizeBase)
-		col.Add(scene.Text(scene.TextSpec{Src: p.Title, Layout: tl, Color: th.Color.Text}))
+	// build 活读主题：宿主 SetTheme 广播时重产出全新内容。
+	build := func() *scene.Node {
+		th := ctx.ThemeOr()
+		col := scene.Flex(scene.Vertical, th.Space.SM)
+		col.SetBox(scene.BoxSpec{
+			Fill:   scene.Solid(th.Color.Surface),
+			Border: scene.Stroke(th.Color.Border, 1),
+			Radius: th.Radius.Base,
+			Shadow: func() *scene.ShadowSpec {
+				if len(th.Elevation) > 1 {
+					e := th.Elevation[1]
+					return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
+				}
+				return nil
+			}(),
+		})
+		col.SetPadding(geom.InLTRB(th.Space.MD, th.Space.SM, th.Space.MD, th.Space.SM))
+		col.SetWidth(w)
+		if p.Title != "" {
+			tl := textLayout(p.Title, th.Font.SizeBase)
+			col.Add(scene.Text(scene.TextSpec{Src: p.Title, Layout: tl, Color: th.Color.Text}))
+		}
+		if p.Content != nil {
+			col.Add(buildChild(ctx, p.Content))
+		}
+		col.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "popover"})
+		return col
 	}
-	if p.Content != nil {
-		col.Add(buildChild(ctx, p.Content))
-	}
-	col.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "popover"})
 	p.open = true
 	p.handle = ctx.Overlay.Show(overlay.Entry{
 		Band:      theme.BandPopup,
@@ -121,7 +125,7 @@ func (p *Popover) show(ctx *ui.BuildContext, anchor *scene.Node) {
 			p.handle = 0
 			p.open = false
 		},
-		Build: func() *scene.Node { return col },
+		Build: build,
 	})
 }
 
@@ -138,4 +142,3 @@ func (p *Popover) Close() { p.hide(nil) }
 
 // IsOpen 返回卡片是否打开。
 func (p *Popover) IsOpen() bool { return p.handle != 0 }
-

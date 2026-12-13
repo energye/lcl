@@ -1,0 +1,35 @@
+{
+  "id": "auto-complete",
+  "structure": {
+    "sections": [
+      "基本使用"
+    ]
+  },
+  "sections": [
+    {
+      "name": "暗色抽样",
+      "cases": [
+        {
+          "name": "暗色输入框底为表面色",
+          "target": {
+            "label": "input",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.6,
+                0.3,
+                0.2,
+                0.3
+              ],
+              "expect": "#141414",
+              "tol": 12
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

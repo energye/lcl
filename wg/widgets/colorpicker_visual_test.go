@@ -69,7 +69,7 @@ func TestColorPickerTriggerPixels(t *testing.T) {
 	if r, g, bb := pxRGB(img, bx, by); !near(r, 0x40, 4) || !near(g, 0x96, 4) || !near(bb, 0xFF, 4) {
 		t.Fatalf("hover 边框色=(%d,%d,%d)，应 #4096FF", r, g, bb)
 	}
-	// 点击开面板：边框主色 + 外 2px controlOutline 环（白底合成 ≈230,244,255）。
+	// 点击开面板：边框主色 + 外 2px controlOutline 环（页面底合成 ≈221,235,246）。
 	c.PushEvent(&input.PointerEvent{Kind: input.PointerDown, Pointer: input.MousePointer,
 		Device: input.DeviceMouse, Pos: p, PosRoot: p, Time: now.Add(10 * time.Millisecond)})
 	c.PushEvent(&input.PointerEvent{Kind: input.PointerUp, Pointer: input.MousePointer,
@@ -84,8 +84,9 @@ func TestColorPickerTriggerPixels(t *testing.T) {
 		t.Fatalf("开态边框色=(%d,%d,%d)，应 #1677FF", r, g, bb)
 	}
 	ringX := int(b.Max.X) + 1
-	if r, g, bb := pxRGB(img, ringX, by); !near(r, 230, 6) || !near(g, 244, 6) || !near(bb, 255, 3) {
-		t.Fatalf("开态外环色=(%d,%d,%d)，应≈(230,244,255)", r, g, bb)
+	// 页面底 #F5F5F5（主题 colorBgLayout）上合成 controlOutline(.1) ≈ (221,235,246)。
+	if r, g, bb := pxRGB(img, ringX, by); !near(r, 221, 6) || !near(g, 235, 6) || !near(bb, 246, 4) {
+		t.Fatalf("开态外环色=(%d,%d,%d)，应≈(221,235,246)", r, g, bb)
 	}
 }
 

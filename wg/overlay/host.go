@@ -122,11 +122,18 @@ type Entry struct {
 	// 超时 / 锚点消失 / 强制 CloseAll）。组件用它复位自己的 handle——
 	// 只在自关路径复位的话，Esc 关掉后再点打不开（--audit 实测）。
 	OnClose func()
+	// OnTheme 主题变更时就地刷新内容（refreshPanel 类路径：组件自己换
+	// 子节点、保留滚动位与焦点）。nil 时宿主重新调用 Build 换上全新
+	// 内容——Build 必须从组件当前状态 + 实时主题（ctx.ThemeOr() 活读）
+	// 产出新节点，不得返回打开时缓存的旧节点。
+	OnTheme func()
 
 	// mask 是模态遮罩节点（Modal 时创建）。
 	mask *scene.Node
 	// content 是内容节点。
 	content *scene.Node
+	// theme 是构建 content 时的主题盖章（SetTheme 差分用）。
+	theme *theme.Data
 	// shownAt 是弹出时刻（Timeout 计时起点）。
 	shownAt time.Time
 	// paused 表示计时暂停（hover 时 Toast 不消失）。
@@ -177,6 +184,8 @@ type Host struct {
 	next    Handle
 	root    *scene.Node
 	stats   Stats
+	// th 是当前主题（容器 SetTheme 时写入；Show 用它给条目盖章）。
+	th *theme.Data
 }
 
 // Stats 是宿主统计。
@@ -190,6 +199,8 @@ type Stats struct {
 	AnchorGone int
 	Flips      int
 	Shifts     int
+	// Rebuilt 是主题变更触发的条目内容重建次数（诊断/门禁断言）。
+	Rebuilt int
 }
 
 // New 创建宿主。
@@ -244,6 +255,7 @@ func (h *Host) Show(e Entry) Handle {
 		return 0
 	}
 	e.content = content
+	e.theme = h.th
 	e.shownAt = h.opts.Now()
 	if e.Modal {
 		e.mask = h.buildMask()
@@ -334,6 +346,56 @@ func (h *Host) SetSize(id Handle, size geom.Size) bool {
 	h.changed()
 	return true
 }
+
+// SetTheme 记录当前主题并让已开浮层跟随（容器 SetTheme 的广播入口）。
+//
+// 语义：主题是全局环境，已开浮层必须跟随（antd ConfigProvider 变更后
+// 弹出层 rerender；Flutter InheritedWidget 依赖失效重建）。组件两种
+// 配合方式：
+//   - 注册 OnTheme 就地刷新（refreshPanel 类路径，保留滚动位/焦点）；
+//   - 让 Build 从组件当前状态 + 实时主题（ctx.ThemeOr() 活读）产出全新
+//     节点，宿主替换 content。
+//
+// 返回重建的条目数（诊断/门禁断言）。
+func (h *Host) SetTheme(th *theme.Data) int {
+	if h.th == th {
+		return 0
+	}
+	h.th = th
+	if len(h.entries) == 0 {
+		return 0
+	}
+	rebuilt := 0
+	for _, e := range h.Entries() {
+		if e.theme == th {
+			continue
+		}
+		e.theme = th
+		rebuilt++
+		if e.OnTheme != nil {
+			e.OnTheme()
+			continue
+		}
+		if e.Build == nil {
+			continue
+		}
+		content := e.Build()
+		if content == nil || content == e.content {
+			continue
+		}
+		e.content = content
+	}
+	if rebuilt > 0 {
+		h.stats.Rebuilt += rebuilt
+		h.rebuild()
+		h.relayout()
+		h.changed()
+	}
+	return rebuilt
+}
+
+// StatsRebuilt 返回主题重建累计次数（诊断用）。
+func (h *Host) StatsRebuilt() int { return h.stats.Rebuilt }
 
 // CloseAll 关闭某层带的全部浮层（band 为零值表示全部）。
 func (h *Host) CloseAll(band theme.Band) int {

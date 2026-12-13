@@ -123,9 +123,9 @@ func TestCascaderVisualTriggerStates(t *testing.T) {
 	if r, g, bl := pxRGB(img, 112, 20); !near(r, 22, 6) || !near(g, 119, 6) || !near(bl, 255, 6) {
 		t.Fatalf("开态边框像素 = (%d,%d,%d)，want #1677FF", r, g, bl)
 	}
-	// 环带画在节点外 2px（y=18/19），rgba(5,145,255,.1) 叠白。
-	if r, g, bl := pxRGB(img, 112, 19); !near(r, 230, 8) || !near(g, 244, 6) || !near(bl, 255, 2) {
-		t.Fatalf("开态环带像素 = (%d,%d,%d)，want ≈(230,244,255)", r, g, bl)
+	// 环带画在节点外 2px（y=18/19），rgba(5,145,255,.1) 叠页面底 #F5F5F5。
+	if r, g, bl := pxRGB(img, 112, 19); !near(r, 221, 8) || !near(g, 235, 6) || !near(bl, 246, 4) {
+		t.Fatalf("开态环带像素 = (%d,%d,%d)，want ≈(221,235,246)", r, g, bl)
 	}
 }
 

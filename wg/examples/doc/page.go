@@ -5,6 +5,7 @@ import (
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/scene"
+	"github.com/energye/lcl/wg/theme"
 	"github.com/energye/lcl/wg/ui"
 	"github.com/energye/lcl/wg/widgets"
 )
@@ -92,8 +93,8 @@ func (p *page) buildContent(ctx *ui.BuildContext, w float32) *scene.Node {
 	col.SetWidth(w)
 	clearAnchorTargets(p.meta.ID)
 
-	// ① 标题区：组件名 + 分组脚注。
-	col.Add(widgets.Label{Text: p.meta.Title, Size: th.Font.SizeTitle}.Build(ctx))
+	// ① 标题区：主题切换页头（标题 + 浅/暗 + 预设主色）+ 分组脚注。
+	col.Add(themeHeader(ctx, p.meta.Title, w))
 	col.Add(widgets.Label{
 		Text:  "分组 " + p.meta.Group + " · 目录 examples/" + p.meta.ID,
 		Size:  th.Font.SizeSM,
@@ -222,4 +223,95 @@ func apiTable(ctx *ui.BuildContext, rows []APIRow) *scene.Node {
 		t.Height = 420 // 更长的表在表格内部滚动
 	}
 	return t.Build(ctx)
+}
+
+// ── 主题切换页头 ──────────────────────────────────────────────────────
+
+// 默认预设主色（antd blue #1677FF，与内置主题 seed 一致）。
+var defaultSeed = geom.RGBA(0x16, 0x77, 0xFF)
+
+// themeState 是文档壳的主题状态（跨页面重建持有）。
+var themeState struct {
+	dark bool
+	seed geom.Color
+}
+
+// SetThemeState 设置文档壳初始主题状态（launcher --theme 用；须在挂载前调用）。
+func SetThemeState(dark bool, seed geom.Color) {
+	themeState.dark = dark
+	themeState.seed = seed
+}
+
+// ThemeState 返回当前文档壳主题状态（审计门禁断言用）。
+func ThemeState() (dark bool, seed geom.Color) {
+	seed = themeState.seed
+	if seed == (geom.Color{}) {
+		seed = defaultSeed
+	}
+	return themeState.dark, seed
+}
+
+// currentTheme 由文档壳状态派生主题快照（antd seed 派生）。
+func currentTheme() *theme.Data {
+	dark, seed := ThemeState()
+	return theme.FromSeed(seed, dark)
+}
+
+// InitialTheme 返回文档壳当前状态对应的初始主题（launcher --theme 用）。
+func InitialTheme() *theme.Data { return currentTheme() }
+
+// themeHeader 构建页头：标题 + 浅/暗 Segmented + 预设主色块行。
+//
+// 交互语义（antd ConfigProvider 重载等价）：点击即 SetTheme 整窗换肤；
+// 浅/暗切换保留当前主色 seed，色块切换保留当前明暗。
+func themeHeader(ctx *ui.BuildContext, title string, w float32) *scene.Node {
+	th := ctx.ThemeOr()
+	col := scene.Flex(scene.Vertical, 8)
+	col.SetWidth(w)
+
+	row := scene.Flex(scene.Horizontal, 12)
+	row.SetCrossAlign(scene.CrossCenter)
+	row.Add(widgets.Label{Text: title, Size: th.Font.SizeTitle}.Build(ctx))
+	row.Add(scene.Box(scene.BoxSpec{}).SetFlex(1, scene.FlexTight).SetHeight(1))
+	seg := widgets.NewSegmented("浅色", "深色")
+	seg.HitLabel = "theme-mode" // 专属标签：不参与审计通用分段枚举/spec 索引
+	if themeState.dark {
+		seg.Selected = 1
+	}
+	seg.OnChange = func(i int) {
+		themeState.dark = i == 1
+		applyTheme(ctx)
+	}
+	row.Add(seg.Build(ctx))
+	col.Add(row)
+
+	// 预设主色块行（右对齐）。
+	chips := scene.Flex(scene.Horizontal, 10)
+	chips.SetCrossAlign(scene.CrossCenter)
+	chips.Add(scene.Box(scene.BoxSpec{}).SetFlex(1, scene.FlexTight).SetHeight(1))
+	_, cur := ThemeState()
+	for _, pc := range theme.Presets {
+		seed := pc.Seed
+		sw := &widgets.ColorSwatch{
+			Color:    seed,
+			Size:     18,
+			Selected: seed == cur,
+			Label:    "theme-preset:" + pc.Name,
+		}
+		sw.OnClick = func() {
+			themeState.seed = seed
+			applyTheme(ctx)
+		}
+		chips.Add(sw.Build(ctx))
+	}
+	col.Add(chips)
+	return col
+}
+
+// applyTheme 把文档壳状态落成容器主题（整树重建；浮层由宿主广播跟随）。
+func applyTheme(ctx *ui.BuildContext) {
+	if ctx.SetTheme == nil {
+		return
+	}
+	ctx.SetTheme(currentTheme())
 }

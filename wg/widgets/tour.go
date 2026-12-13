@@ -168,11 +168,9 @@ func (t *Tour) showCard(ctx *ui.BuildContext) {
 	if t.current < 0 || t.current >= len(t.Steps) {
 		return
 	}
-	th := ctx.ThemeOr()
 	t.panelOpen = true
 	vp := ctx.ViewportSize()
 	step := t.Steps[t.current]
-	card := t.buildCard(ctx, th)
 
 	if step.TargetNode == nil {
 		t.handle = ctx.Overlay.Show(overlay.Entry{
@@ -188,7 +186,8 @@ func (t *Tour) showCard(ctx *ui.BuildContext) {
 				t.handle = 0
 				t.panelOpen = false
 			},
-			Build: func() *scene.Node { return card },
+			// 活读主题：宿主 SetTheme 广播时重建卡片。
+			Build: func() *scene.Node { return t.buildCard(ctx, ctx.ThemeOr()) },
 		})
 		return
 	}
@@ -203,8 +202,9 @@ func (t *Tour) showCard(ctx *ui.BuildContext) {
 		cardX = 0
 	}
 	// 卡高实测（LooseConstraints 量一次）用于上/下放置判定。
-	card.Layout(scene.LooseConstraints(geom.Sz(t.Width, 10000)))
-	ch := card.Size().H
+	probe := t.buildCard(ctx, ctx.ThemeOr())
+	probe.Layout(scene.LooseConstraints(geom.Sz(t.Width, 10000)))
+	ch := probe.Size().H
 	gap := float32(8)
 	cardY := tr.Max.Y + gap
 	if cardY+ch > vp.H {
@@ -214,23 +214,28 @@ func (t *Tour) showCard(ctx *ui.BuildContext) {
 		}
 	}
 
-	mask := geom.RGBAa(0, 0, 0, 115) // antd 遮罩 rgba(0,0,0,0.45)
-	content := scene.Stack().SetSize2(vp.W, vp.H)
-	// 遮罩挖洞：四块矩形绕开目标 rect（CustomPaint 单节点）。
-	mp := scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
-		cv.FillRect(geom.RectXYWH(0, 0, sz.W, tr.Min.Y), render.Fill(mask))
-		cv.FillRect(geom.RectXYWH(0, tr.Max.Y, sz.W, sz.H-tr.Max.Y), render.Fill(mask))
-		cv.FillRect(geom.RectXYWH(0, tr.Min.Y, tr.Min.X, tr.H()), render.Fill(mask))
-		cv.FillRect(geom.RectXYWH(tr.Max.X, tr.Min.Y, sz.W-tr.Max.X, tr.H()), render.Fill(mask))
-	}).SetSize2(vp.W, vp.H)
-	mp.SetPositionKeepSize(true)
-	mp.SetStackPosition(geom.Pt(0, 0))
-	mp.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "tour-mask"})
-	content.Add(mp)
+	// build 活读主题：宿主 SetTheme 广播时重建遮罩+卡片（几何沿用实测值）。
+	build := func() *scene.Node {
+		card := t.buildCard(ctx, ctx.ThemeOr())
+		mask := geom.RGBAa(0, 0, 0, 115) // antd 遮罩 rgba(0,0,0,0.45)
+		content := scene.Stack().SetSize2(vp.W, vp.H)
+		// 遮罩挖洞：四块矩形绕开目标 rect（CustomPaint 单节点）。
+		mp := scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
+			cv.FillRect(geom.RectXYWH(0, 0, sz.W, tr.Min.Y), render.Fill(mask))
+			cv.FillRect(geom.RectXYWH(0, tr.Max.Y, sz.W, sz.H-tr.Max.Y), render.Fill(mask))
+			cv.FillRect(geom.RectXYWH(0, tr.Min.Y, tr.Min.X, tr.H()), render.Fill(mask))
+			cv.FillRect(geom.RectXYWH(tr.Max.X, tr.Min.Y, sz.W-tr.Max.X, tr.H()), render.Fill(mask))
+		}).SetSize2(vp.W, vp.H)
+		mp.SetPositionKeepSize(true)
+		mp.SetStackPosition(geom.Pt(0, 0))
+		mp.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "tour-mask"})
+		content.Add(mp)
 
-	card.SetPositionKeepSize(true)
-	card.SetStackPosition(geom.Pt(cardX, cardY))
-	content.Add(card)
+		card.SetPositionKeepSize(true)
+		card.SetStackPosition(geom.Pt(cardX, cardY))
+		content.Add(card)
+		return content
+	}
 
 	t.handle = ctx.Overlay.Show(overlay.Entry{
 		Band:      theme.BandModal,
@@ -245,7 +250,7 @@ func (t *Tour) showCard(ctx *ui.BuildContext) {
 			t.handle = 0
 			t.panelOpen = false
 		},
-		Build: func() *scene.Node { return content },
+		Build: build,
 	})
 }
 

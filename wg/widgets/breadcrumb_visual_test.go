@@ -61,9 +61,9 @@ func TestBreadcrumbVisualHover(t *testing.T) {
 
 	boxNode := bc.Node().Children()[0]
 	box := boxNode.BoundsInRoot()
-	// 未悬停：盒区为页面底（白），无底色。
-	if got := avPix(img, int(box.Min.X)+2, int(box.Min.Y)+3); got != avColor(geom.RGBA(255, 255, 255)) {
-		t.Fatalf("悬停前盒底 = %08X，应页面白", got)
+	// 未悬停：盒区为页面底（主题 colorBgLayout #F5F5F5），无底色。
+	if got := avPix(img, int(box.Min.X)+2, int(box.Min.Y)+3); got != avColor(th.Color.Background) {
+		t.Fatalf("悬停前盒底 = %08X，应页面底 %08X", got, avColor(th.Color.Background))
 	}
 	center := geom.Pt((box.Min.X+box.Max.X)/2, (box.Min.Y+box.Max.Y)/2)
 	bcHover(t, c, center)
@@ -73,18 +73,18 @@ func TestBreadcrumbVisualHover(t *testing.T) {
 	}
 	img = c.Snapshot()
 	boxNode = bc.Node().Children()[0]
-	// antd colorBgTextHover = rgba(0,0,0,.06) 白底合成 = #F0F0F0。
-	if got := avPix(img, int(box.Min.X)+2, int(box.Min.Y)+3); got != avColor(geom.RGBA(240, 240, 240)) {
-		t.Fatalf("悬停盒底 = %08X，应 #F0F0F0（colorBgTextHover 0.06）", got)
+	// antd colorBgTextHover = rgba(0,0,0,.06) 叠页面底 245 合成 = #E6E6E6。
+	if got := avPix(img, int(box.Min.X)+2, int(box.Min.Y)+3); got != avColor(geom.RGBA(230, 230, 230)) {
+		t.Fatalf("悬停盒底 = %08X，应 #E6E6E6（colorBgTextHover 0.06）", got)
 	}
 	// 4px 圆角：盒右上角最内像素在弧外（离弧心 (Max.X-4, Min.Y+4)
 	// 距离 >4）近白透底；直边中段为悬停底。
 	corner := avPix(img, int(box.Max.X)-1, int(box.Min.Y))
-	if r, g, b := corner&0xFF, (corner>>8)&0xFF, (corner>>16)&0xFF; r < 248 || g < 248 || b < 248 {
-		t.Fatalf("圆角外 = %08X，应近白透底（radius 4）", corner)
+	if r, g, b := corner&0xFF, (corner>>8)&0xFF, (corner>>16)&0xFF; r < 240 || g < 240 || b < 240 {
+		t.Fatalf("圆角外 = %08X，应接近页面底透出（radius 4）", corner)
 	}
-	if got := avPix(img, int(box.Max.X)-1, int(box.Min.Y)+11); got != avColor(geom.RGBA(240, 240, 240)) {
-		t.Fatalf("直边中段 = %08X，应悬停底 #F0F0F0", got)
+	if got := avPix(img, int(box.Max.X)-1, int(box.Min.Y)+11); got != avColor(geom.RGBA(230, 230, 230)) {
+		t.Fatalf("直边中段 = %08X，应悬停底 #E6E6E6", got)
 	}
 	// 前景色：hover 转 colorText。
 	if got := boxNode.Children()[0].Children()[0].Text().Color; got != th.Color.Text {
@@ -155,8 +155,8 @@ func TestBreadcrumbVisualMenuHover(t *testing.T) {
 	img := c.Snapshot()
 	box := wrap.BoundsInRoot()
 	// 盒内非文字/图标区采样（padX 左侧 2px）。
-	if got := avPix(img, int(box.Min.X)+1, int(box.Min.Y)+3); got != avColor(geom.RGBA(240, 240, 240)) {
-		t.Fatalf("菜单项悬停底 = %08X，应 #F0F0F0", got)
+	if got := avPix(img, int(box.Min.X)+1, int(box.Min.Y)+3); got != avColor(geom.RGBA(230, 230, 230)) {
+		t.Fatalf("菜单项悬停底 = %08X，应 #E6E6E6（BgTextHover .06 叠页面底 245）", got)
 	}
 	if got := wrap.Children()[0].Children()[0].Text().Color; got != th.Color.Text {
 		t.Fatalf("菜单项悬停前景 = %v，应 Text", got)

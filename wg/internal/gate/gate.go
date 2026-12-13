@@ -47,7 +47,10 @@ type Report struct {
 	Status       Status       `json:"status"`
 	ChangedFiles []string     `json:"changedFiles"`
 	Audits       AuditSummary `json:"audits"`
-	Steps        []Step       `json:"steps"`
+	// AuditsDark 是暗色抽样审计汇总（P4-B：关键窗 --audit --theme=dark，
+	// 独立报告目录 .shots/audit-dark；不并入 110 窗浅色门禁计数）。
+	AuditsDark AuditSummary `json:"auditsDark"`
+	Steps      []Step       `json:"steps"`
 }
 
 type Options struct {
@@ -116,6 +119,7 @@ func Run(ctx context.Context, root, tree string, opts Options) (*Report, error) 
 		StartedAt:    time.Now(),
 		ChangedFiles: files,
 		Audits:       AuditSummary{Expected: len(features)},
+		AuditsDark:   AuditSummary{Expected: len(darkAuditFeatures)},
 	}
 	logDir := filepath.Join(opts.ReportDir, "logs", tree)
 	if !filepath.IsAbs(logDir) {
@@ -189,7 +193,7 @@ func Run(ctx context.Context, root, tree string, opts Options) (*Report, error) 
 	if auditBuild.Status == StatusPass {
 		for _, feature := range features {
 			fmt.Fprintf(opts.Stdout, "[wg-gate] RUN audit:%s\n", feature)
-			step, _ := runAudit(ctx, root, filepath.Join(binDir, exeName(feature)), feature, logDir, opts.Stdout, opts.Stderr, opts.AuditTimeout)
+			step, _ := runAudit(ctx, root, filepath.Join(binDir, exeName(feature)), feature, logDir, opts.Stdout, opts.Stderr, opts.AuditTimeout, false)
 			fmt.Fprintf(opts.Stdout, "[wg-gate] %s audit:%s (%dms)\n", step.Status, feature, step.DurationMS)
 			report.Steps = append(report.Steps, step)
 			switch step.Status {
@@ -201,11 +205,29 @@ func Run(ctx context.Context, root, tree string, opts Options) (*Report, error) 
 				report.Audits.Failed++
 			}
 		}
+		// P4-B 暗色抽样审计：关键窗以 FromSeed(blue,dark) 打开，跑
+		// spec.dark.json 的暗色像素期望 + 结构断言；独立报告目录，
+		// 不并入上方 110 窗浅色门禁计数。
+		for _, feature := range darkAuditFeatures {
+			fmt.Fprintf(opts.Stdout, "[wg-gate] RUN audit-dark:%s\n", feature)
+			step, _ := runAudit(ctx, root, filepath.Join(binDir, exeName(feature)), feature, logDir, opts.Stdout, opts.Stderr, opts.AuditTimeout, true)
+			fmt.Fprintf(opts.Stdout, "[wg-gate] %s audit-dark:%s (%dms)\n", step.Status, feature, step.DurationMS)
+			report.Steps = append(report.Steps, step)
+			switch step.Status {
+			case StatusPass:
+				report.AuditsDark.Passed++
+			case StatusTimeout:
+				report.AuditsDark.TimedOut++
+			default:
+				report.AuditsDark.Failed++
+			}
+		}
 	}
 
 	report.FinishedAt = time.Now()
 	report.Status = StatusFail
-	if allPass(report.Steps) && report.Audits.Expected == report.Audits.Passed {
+	if allPass(report.Steps) && report.Audits.Expected == report.Audits.Passed &&
+		report.AuditsDark.Expected == report.AuditsDark.Passed {
 		report.Status = StatusPass
 	}
 	if err := WriteReport(root, opts.ReportDir, report); err != nil {
@@ -224,6 +246,15 @@ func allPass(steps []Step) bool {
 		}
 	}
 	return true
+}
+
+// darkAuditFeatures 是 P4-B 暗色抽样关键窗（button/input/select/table/
+// modal/dropdown/datepicker/colorpicker/cascader/collapse/auto-complete/
+// notification/message/tooltip/card）。
+var darkAuditFeatures = []string{
+	"button", "input", "select", "table", "modal", "dropdown", "datepicker",
+	"colorpicker", "cascader", "collapse", "auto-complete", "notification",
+	"message", "tooltip", "card",
 }
 
 func ReportPath(root, dir, tree string) string {
@@ -324,6 +355,11 @@ func Check(root, tree string, opts Options) error {
 		return fmt.Errorf("审计汇总不完整: expected=%d passed=%d failed=%d timeout=%d，当前窗口=%d",
 			report.Audits.Expected, report.Audits.Passed, report.Audits.Failed, report.Audits.TimedOut, len(features))
 	}
+	if report.AuditsDark.Expected != len(darkAuditFeatures) || report.AuditsDark.Passed != len(darkAuditFeatures) ||
+		report.AuditsDark.Failed != 0 || report.AuditsDark.TimedOut != 0 {
+		return fmt.Errorf("暗色抽样审计汇总不完整: expected=%d passed=%d failed=%d timeout=%d，关键窗=%d",
+			report.AuditsDark.Expected, report.AuditsDark.Passed, report.AuditsDark.Failed, report.AuditsDark.TimedOut, len(darkAuditFeatures))
+	}
 	cfg, err := LoadProbeConfig(root, opts.ProbeFile)
 	if err != nil {
 		return err
@@ -337,6 +373,9 @@ func Check(root, tree string, opts Options) error {
 	}
 	for _, feature := range features {
 		required["audit:"+feature] = true
+	}
+	for _, feature := range darkAuditFeatures {
+		required["audit-dark:"+feature] = true
 	}
 	if len(cfg.Probes) == 0 {
 		required["probes"] = true

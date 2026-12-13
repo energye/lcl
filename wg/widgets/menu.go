@@ -586,8 +586,7 @@ func (mi *menuItem) showSub(ctx *ui.BuildContext, anchor *scene.Node, th *theme.
 
 // showSubKids 弹出某级子面板（level 从 1 起；面板项有 kids → hover
 // **递归展开右侧**——PlacementRightStart，全深度支持）。
-func (mi *menuItem) showSubKids(ctx *ui.BuildContext, anchor *scene.Node, th *theme.Data, kids []menuKid, level int) {
-	m := mi.parent
+func (mi *menuItem) showSubKids(ctx *ui.BuildContext, anchor *scene.Node, _ *theme.Data, kids []menuKid, level int) {
 	if mi.hideTimer != nil {
 		mi.hideTimer.Stop()
 		mi.hideTimer = nil
@@ -600,6 +599,31 @@ func (mi *menuItem) showSubKids(ctx *ui.BuildContext, anchor *scene.Node, th *th
 	if mi.handleAt(level) != 0 {
 		return
 	}
+	placement := overlay.PlacementBottomStart
+	if level > 1 {
+		placement = overlay.PlacementRightStart // 二级起右侧展开（antd 竖向子菜单位）
+	}
+	mi.setHandle(level, ctx.Overlay.Show(overlay.Entry{
+		Band:      theme.BandPopup,
+		Anchor:    overlay.NodeAnchor(anchor),
+		Placement: placement,
+		Size:      geom.Size{W: 160, H: 0}, // 高自适应
+		Dismiss:   overlay.DismissOutsideClick | overlay.DismissEsc,
+		Tag:       "menu-sub",
+		OnClose: func() {
+			mi.clearHandle(level)
+		},
+		// build 活读主题：宿主 SetTheme 广播时重产出全新面板。
+		Build: func() *scene.Node {
+			return mi.buildSubPanel(ctx, kids, level)
+		},
+	}))
+}
+
+// buildSubPanel 构建一级子菜单面板（主题变更时经宿主广播重调用）。
+func (mi *menuItem) buildSubPanel(ctx *ui.BuildContext, kids []menuKid, level int) *scene.Node {
+	m := mi.parent
+	th := ctx.ThemeOr()
 	panel := scene.Flex(scene.Vertical, 0)
 	panel.SetBox(scene.BoxSpec{
 		Fill:   scene.Solid(th.Color.Surface),
@@ -646,7 +670,7 @@ func (mi *menuItem) showSubKids(ctx *ui.BuildContext, anchor *scene.Node, th *th
 						mi.hideTimer = nil
 					}
 					if len(kid.kids) > 0 {
-						mi.showSubKids(ctx, row, th, kid.kids, level+1)
+						mi.showSubKids(ctx, row, ctx.ThemeOr(), kid.kids, level+1)
 					}
 					row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover)})
 					row.MarkNeedsPaint()
@@ -661,7 +685,7 @@ func (mi *menuItem) showSubKids(ctx *ui.BuildContext, anchor *scene.Node, th *th
 					}
 					if len(kid.kids) > 0 {
 						// 有子级：down 展开右侧（与 hover 一致）。
-						mi.showSubKids(ctx, row, th, kid.kids, level+1)
+						mi.showSubKids(ctx, row, ctx.ThemeOr(), kid.kids, level+1)
 						return true
 					}
 					m.Selected = kid.key
@@ -676,22 +700,7 @@ func (mi *menuItem) showSubKids(ctx *ui.BuildContext, anchor *scene.Node, th *th
 		}
 		panel.Add(row)
 	}
-	placement := overlay.PlacementBottomStart
-	if level > 1 {
-		placement = overlay.PlacementRightStart // 二级起右侧展开（antd 竖向子菜单位）
-	}
-	mi.setHandle(level, ctx.Overlay.Show(overlay.Entry{
-		Band:      theme.BandPopup,
-		Anchor:    overlay.NodeAnchor(anchor),
-		Placement: placement,
-		Size:      geom.Size{W: 160, H: 0}, // 高自适应
-		Dismiss:   overlay.DismissOutsideClick | overlay.DismissEsc,
-		Tag:       "menu-sub",
-		OnClose: func() {
-			mi.clearHandle(level)
-		},
-		Build: func() *scene.Node { return panel },
-	}))
+	return panel
 }
 
 // handleAt 取某级面板 handle（0=未开）。

@@ -574,6 +574,12 @@ func (a *AutoComplete) present(ctx *ui.BuildContext) {
 		Dismiss: overlay.DismissOutsideClick | overlay.DismissOutsideKeepAnchor |
 			overlay.DismissEsc | overlay.DismissAnchorGone,
 		Tag: "autocomplete",
+		// 主题变更：重新 present（curTh 差分会使旧内容必然重建）。
+		OnTheme: func() {
+			if a.curCtx != nil {
+				a.present(a.curCtx)
+			}
+		},
 		OnClose: func() {
 			a.handle = 0
 			if a.replacing {

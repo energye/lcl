@@ -183,7 +183,8 @@ func TestCheckAllowsTaskOnlyDrift(t *testing.T) {
 	}
 	report := &Report{
 		Version: ReportVersion, TreeHash: tree, Status: StatusPass, ChangedFiles: files,
-		Audits: AuditSummary{Expected: 60, Passed: 60},
+		Audits:     AuditSummary{Expected: 60, Passed: 60},
+		AuditsDark: AuditSummary{Expected: len(darkAuditFeatures), Passed: len(darkAuditFeatures)},
 	}
 	for _, spec := range baseSteps() {
 		report.Steps = append(report.Steps, Step{ID: spec.ID, Status: StatusPass})
@@ -193,6 +194,9 @@ func TestCheckAllowsTaskOnlyDrift(t *testing.T) {
 	}
 	for i := 0; i < 60; i++ {
 		report.Steps = append(report.Steps, Step{ID: "audit:f" + fmt.Sprintf("%02d", i), Status: StatusPass})
+	}
+	for _, feature := range darkAuditFeatures {
+		report.Steps = append(report.Steps, Step{ID: "audit-dark:" + feature, Status: StatusPass})
 	}
 	report.Steps = append(report.Steps, Step{ID: "probes", Status: StatusPass})
 	if err := WriteReport(root, ".shots/gates", report); err != nil {

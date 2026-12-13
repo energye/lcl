@@ -856,35 +856,47 @@ func (g *AvatarGroup) show(ctx *ui.BuildContext, anchor *scene.Node, hidden []ui
 		}
 		return nil
 	}
-	row := scene.Flex(scene.Horizontal, th.Space.SM) // groupSpace = marginXXS = 4
-	for _, w := range hidden {
-		row.Add(buildChild(&hctx, w))
+	buildRow := func(register bool) *scene.Node {
+		th := ctx.ThemeOr()
+		row := scene.Flex(scene.Horizontal, th.Space.SM) // groupSpace = marginXXS = 4
+		for _, w := range hidden {
+			row.Add(buildChild(&hctx, w))
+		}
+		if register && ctx.Input != nil {
+			ctx.Input.Set(row, input.Handler{
+				Enter: func(*input.PointerEvent) { g.cancelHide() },
+				Leave: func(*input.PointerEvent) { g.scheduleHide(ctx) },
+			})
+		}
+		return row
 	}
-	row.Layout(scene.Unbounded())
-	width := row.Size().W + th.Space.LG*2 // antd popover inner padding 12
-	if width < 177 {                      // antd Popover min-width
+	// 宽度量测用不注册 handler 的探针行（废弃行不会留下事件登记）。
+	probe := buildRow(false)
+	probe.Layout(scene.Unbounded())
+	width := probe.Size().W + th.Space.LG*2 // antd popover inner padding 12
+	if width < 177 {                        // antd Popover min-width
 		width = 177
 	}
-	if ctx.Input != nil {
-		ctx.Input.Set(row, input.Handler{
-			Enter: func(*input.PointerEvent) { g.cancelHide() },
-			Leave: func(*input.PointerEvent) { g.scheduleHide(ctx) },
-		})
+	// build 活读主题：宿主 SetTheme 广播时重产出全新卡片。
+	build := func() *scene.Node {
+		th := ctx.ThemeOr()
+		row := buildRow(true)
+		card := scene.Box(scene.BoxSpec{
+			Fill:   scene.Solid(th.Color.Surface),
+			Radius: th.Radius.LG,
+			Shadow: func() *scene.ShadowSpec {
+				if len(th.Elevation) > 1 {
+					e := th.Elevation[1]
+					return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
+				}
+				return nil
+			}(),
+		}, row)
+		card.SetPadding(geom.InLTRB(th.Space.LG, th.Space.LG, th.Space.LG, th.Space.LG))
+		card.SetWidth(width)
+		card.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "avatar-group-popover"})
+		return card
 	}
-	card := scene.Box(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Radius: th.Radius.LG,
-		Shadow: func() *scene.ShadowSpec {
-			if len(th.Elevation) > 1 {
-				e := th.Elevation[1]
-				return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
-			}
-			return nil
-		}(),
-	}, row)
-	card.SetPadding(geom.InLTRB(th.Space.LG, th.Space.LG, th.Space.LG, th.Space.LG))
-	card.SetWidth(width)
-	card.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "avatar-group-popover"})
 	placement := overlay.PlacementTop
 	if g.MaxPopoverPlacement == AvatarPopoverBottom {
 		placement = overlay.PlacementBottom
@@ -902,7 +914,7 @@ func (g *AvatarGroup) show(ctx *ui.BuildContext, anchor *scene.Node, hidden []ui
 		Dismiss:   dismiss,
 		Tag:       "avatar-group-popover",
 		OnClose:   func() { g.handle = 0 },
-		Build:     func() *scene.Node { return card },
+		Build:     build,
 	})
 }
 
@@ -1313,6 +1325,10 @@ type Segmented struct {
 	Icons []string
 	// Width 轨道宽（Block=true 时必设——父列默认不拉伸交叉轴）。
 	Width float32
+	// HitLabel 自定义命中标签前缀（空 = "segment"/"segmented"）。
+	// 嵌入文档壳等复合组件时设成专属标签，避免被自动化审计按通用
+	// 分段控件枚举、与既有 spec 的 label+index 锚点撞车（Checkbox 同款）。
+	HitLabel string
 
 	// items 跨重建持有：分段项的 hover 态与手势实例必须稳定。
 	items []*segmentItem
@@ -1358,7 +1374,11 @@ func (s *Segmented) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 	}
 	// 被动定位锚（HitDeferToChild 不影响交互）：容器轨道色断言用。
-	n.SetHit(scene.HitSpec{Label: "segmented"})
+	trackLabel := "segmented"
+	if s.HitLabel != "" {
+		trackLabel = s.HitLabel + "-track"
+	}
+	n.SetHit(scene.HitSpec{Label: trackLabel})
 	s.node = n
 	return n
 }
@@ -1406,7 +1426,11 @@ func (s *segmentItem) Build(ctx *ui.BuildContext) *scene.Node {
 		label.SetMargin(geom.InLTRB(th.Space.SM, (h-layout.Size.H)/2, 0, 0))
 	}
 	item.Add(label)
-	item.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "segment", Cursor: scene.CursorPointer})
+	itemLabel := "segment"
+	if s.parent.HitLabel != "" {
+		itemLabel = s.parent.HitLabel
+	}
+	item.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: itemLabel, Cursor: scene.CursorPointer})
 	parent, index := s.parent, s.index
 	hnd := s.tapHandler(ctx, false, func() {
 		if parent.Selected == index {
@@ -1906,19 +1930,6 @@ func (b *Breadcrumb) showMenu(ctx *ui.BuildContext, c *crumbItem) {
 	th := ctx.ThemeOr()
 	// 切换分支：关掉旧面板（antd 每项独立 Dropdown，视觉上等同切换）。
 	b.closeMenu(ctx)
-	col := scene.Flex(scene.Vertical, 0)
-	col.SetBox(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Radius: th.Radius.LG,
-		Shadow: func() *scene.ShadowSpec {
-			if len(th.Elevation) > 1 {
-				e := th.Elevation[1]
-				return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
-			}
-			return nil
-		}(),
-	})
-	col.SetPadding(geom.InLTRB(4, 4, 4, 4))
 	font := ui.FontOf(th, th.Font.SizeBase)
 	layouts := make([]*text.Layout, len(menu))
 	maxW := float32(0)
@@ -1929,48 +1940,67 @@ func (b *Breadcrumb) showMenu(ctx *ui.BuildContext, c *crumbItem) {
 		}
 	}
 	lead := (32 - antdBreadcrumbItemH) / 2
-	for i, label := range menu {
-		idx, lbl, layout := c.index, label, layouts[i]
-		row := scene.Box(scene.BoxSpec{Radius: th.Radius.SM}).SetSize2(maxW, 32)
-		row.SetPadding(geom.InLTRB(12, 0, 12, 0))
-		tn := scene.Text(scene.TextSpec{Src: lbl, Layout: layout, Color: th.Color.Text, MaxLines: 1, LayoutFont: font})
-		tn.SetMargin(geom.InLTRB(0, lead+(antdBreadcrumbItemH-layout.Size.H)/2, 0, 0))
-		row.Add(tn)
-		row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "breadcrumb-menu-item", Cursor: scene.CursorPointer})
+	// build 活读主题：宿主 SetTheme 广播时重产出全新菜单。
+	build := func() *scene.Node {
+		th := ctx.ThemeOr()
+		font := ui.FontOf(th, th.Font.SizeBase)
+		col := scene.Flex(scene.Vertical, 0)
+		col.SetBox(scene.BoxSpec{
+			Fill:   scene.Solid(th.Color.Surface),
+			Radius: th.Radius.LG,
+			Shadow: func() *scene.ShadowSpec {
+				if len(th.Elevation) > 1 {
+					e := th.Elevation[1]
+					return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
+				}
+				return nil
+			}(),
+		})
+		col.SetPadding(geom.InLTRB(4, 4, 4, 4))
+		for i, label := range menu {
+			idx, lbl, layout := c.index, label, layouts[i]
+			row := scene.Box(scene.BoxSpec{Radius: th.Radius.SM}).SetSize2(maxW, 32)
+			row.SetPadding(geom.InLTRB(12, 0, 12, 0))
+			tn := scene.Text(scene.TextSpec{Src: lbl, Layout: layout, Color: th.Color.Text, MaxLines: 1, LayoutFont: font})
+			tn.SetMargin(geom.InLTRB(0, lead+(antdBreadcrumbItemH-layout.Size.H)/2, 0, 0))
+			row.Add(tn)
+			row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "breadcrumb-menu-item", Cursor: scene.CursorPointer})
+			if ctx.Input != nil {
+				// down 即执行（浮层 tap 配对在延迟隐藏时序下不可靠——
+				// Dropdown 同款结论）：关面板 → OnMenuClick。
+				ctx.Input.Set(row, input.Handler{
+					Pointer: func(ev *input.PointerEvent) bool {
+						if !ev.Down() {
+							return false
+						}
+						b.closeMenu(ctx)
+						if b.OnMenuClick != nil {
+							b.OnMenuClick(idx, lbl)
+						}
+						return true
+					},
+					Enter: func(*input.PointerEvent) {
+						b.cancelHide()
+						row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover), Radius: th.Radius.SM})
+						row.MarkNeedsPaint()
+					},
+					Leave: func(*input.PointerEvent) {
+						row.SetBox(scene.BoxSpec{Radius: th.Radius.SM})
+						row.MarkNeedsPaint()
+						b.scheduleHide(ctx)
+					},
+				})
+			}
+			col.Add(row)
+		}
+		// 面板级 Enter/Leave：指针停在 4px 内距（行外）也保持/延迟关闭。
 		if ctx.Input != nil {
-			// down 即执行（浮层 tap 配对在延迟隐藏时序下不可靠——
-			// Dropdown 同款结论）：关面板 → OnMenuClick。
-			ctx.Input.Set(row, input.Handler{
-				Pointer: func(ev *input.PointerEvent) bool {
-					if !ev.Down() {
-						return false
-					}
-					b.closeMenu(ctx)
-					if b.OnMenuClick != nil {
-						b.OnMenuClick(idx, lbl)
-					}
-					return true
-				},
-				Enter: func(*input.PointerEvent) {
-					b.cancelHide()
-					row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover), Radius: th.Radius.SM})
-					row.MarkNeedsPaint()
-				},
-				Leave: func(*input.PointerEvent) {
-					row.SetBox(scene.BoxSpec{Radius: th.Radius.SM})
-					row.MarkNeedsPaint()
-					b.scheduleHide(ctx)
-				},
+			ctx.Input.Set(col, input.Handler{
+				Enter: func(*input.PointerEvent) { b.cancelHide() },
+				Leave: func(*input.PointerEvent) { b.scheduleHide(ctx) },
 			})
 		}
-		col.Add(row)
-	}
-	// 面板级 Enter/Leave：指针停在 4px 内距（行外）也保持/延迟关闭。
-	if ctx.Input != nil {
-		ctx.Input.Set(col, input.Handler{
-			Enter: func(*input.PointerEvent) { b.cancelHide() },
-			Leave: func(*input.PointerEvent) { b.scheduleHide(ctx) },
-		})
+		return col
 	}
 	idx := c.index
 	b.openIdx = idx
@@ -1992,7 +2022,7 @@ func (b *Breadcrumb) showMenu(ctx *ui.BuildContext, c *crumbItem) {
 					b.openIdx = -1
 				}
 			},
-			Build: func() *scene.Node { return col },
+			Build: build,
 		}),
 	}
 }

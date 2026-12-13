@@ -136,18 +136,31 @@ func (c *SubtreeCache) put(id uint64, hash uint64, m geom.Matrix, clip geom.Rect
 // 哈希口径与录制趟一致（hashNode(id,signature) 逐子树 mix）；含层节点
 // 的子树标记 hasLayer 并**不参与复用**（层内容有自己的缓存/边界语义，
 // 且边界内容哈希在录制期才可知）。
-func gather(n *scene.Node, depth int, maxDepth int, out map[*scene.Node]nodeInfo) nodeInfo {
+//
+// layerDepth 与 builder.bctx.depth 同口径：**层嵌套深度**，只有真正
+// 开层的节点才让子级 +1（不是节点树深度）。两侧必须一致——若按节点
+// 深度判 `depth < maxDepth`，节点树里 ≥8 层的带阴影节点会被漏判
+// hasLayer=false，父级被错误当作"无层子树"缓存；而录制趟按层深度仍
+// 会为它开层（boundary 内部 closePicture→Restart 换表），快照截残，
+// 重放时整段文字丢失（doc 页头 Segmented 选中项阴影在节点树第 8 层
+// 即此形态；2026-12-13 真窗复现"开日期面板后页头消失"）。
+func gather(n *scene.Node, layerDepth int, maxDepth int, out map[*scene.Node]nodeInfo) nodeInfo {
 	if n == nil {
 		return nodeInfo{}
 	}
 	h := hashNode(n)
 	info := nodeInfo{count: 1}
 	reason := gatherReason(n)
-	if reason != ReasonNone && depth < maxDepth {
+	opened := reason != ReasonNone && layerDepth < maxDepth
+	if opened {
 		info.hasLayer = true
 	}
+	childDepth := layerDepth
+	if opened {
+		childDepth++
+	}
 	for _, ch := range n.Children() {
-		ci := gather(ch, depth+1, maxDepth, out)
+		ci := gather(ch, childDepth, maxDepth, out)
 		h = mix64(h, ci.hash)
 		info.count += ci.count
 		info.hasLayer = info.hasLayer || ci.hasLayer

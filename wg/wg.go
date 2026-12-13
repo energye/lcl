@@ -60,10 +60,12 @@ type Options struct {
 	// FrameInterval 是目标帧间隔（0 = 跟随显示器刷新率）。
 	FrameInterval time.Duration
 
-	// Background 是清屏色（零值 = 不透明白）。
+	// Background 是清屏色（脏区清屏 + resize 过渡帧填边）。
 	//
-	// 清屏只发生在脏区，不是整屏：这是"局部重绘"能真正省下像素的前提。
-	// resize 过渡帧新暴露的区域也用这个颜色填（见 ResizePresent）。
+	// 零值 = **跟随当前主题背景**（theme.Data.Color.Background：亮色
+	// #F5F5F5 / 暗色 #000000）——换主题时窗口底自动跟随（窗口背景
+	// 属于主题的一部分，不能只换组件区域）。需要固定底色（截图基线/
+	// 自绘应用）时显式赋值，显式值不随主题变化。
 	Background geom.Color
 
 	// ResizePresent 控制 resize 过渡帧（帧尺寸 ≠ 客户区）的呈现方式。
@@ -120,9 +122,6 @@ func (o Options) normalized() Options {
 	}
 	if o.FrameInterval < 0 {
 		o.FrameInterval = 0
-	}
-	if o.Background == (geom.Color{}) {
-		o.Background = geom.RGBA(255, 255, 255)
 	}
 	return o
 }

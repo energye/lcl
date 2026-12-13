@@ -1,0 +1,35 @@
+{
+  "id": "input",
+  "structure": {
+    "sections": [
+      "受控输入与 IME"
+    ]
+  },
+  "sections": [
+    {
+      "name": "暗色抽样",
+      "cases": [
+        {
+          "name": "暗色输入框底为表面色",
+          "target": {
+            "label": "input",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.6,
+                0.25,
+                0.2,
+                0.3
+              ],
+              "expect": "#141414",
+              "tol": 12
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

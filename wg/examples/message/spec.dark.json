@@ -1,0 +1,46 @@
+{
+  "id": "message",
+  "structure": {
+    "sections": [
+      "四类型触发"
+    ]
+  },
+  "sections": [
+    {
+      "name": "暗色抽样",
+      "cases": [
+        {
+          "name": "暗色消息底为表面色",
+          "target": {
+            "label": "button",
+            "text": "显示信息"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "color",
+              "target": {
+                "label": "message"
+              },
+              "frac": [
+                0.5,
+                0.08,
+                0.2,
+                0.06
+              ],
+              "expect": "#141414",
+              "tol": 10
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

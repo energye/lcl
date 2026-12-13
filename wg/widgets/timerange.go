@@ -129,7 +129,6 @@ func (r *TimeRangePicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th
 	r.activeEnd = 0
 	r.Start.curTh = th
 	r.End.curTh = th
-	panel := r.buildPanel(ctx, th)
 	// 浮层宽高需给显式值（W=0 会把 0 传给 Layout 约束，面板宽度算不对）。
 	// 宽 = 起列组宽 + 分隔 + 止列组宽。
 	_, sw := r.Start.columnsWidth()
@@ -145,7 +144,14 @@ func (r *TimeRangePicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th
 			r.handle = 0
 			r.panelOpen = false
 		},
-		Build: func() *scene.Node { return panel },
+		// 活读主题：宿主 SetTheme 广播时重建面板。
+		Build: func() *scene.Node {
+			th := ctx.ThemeOr()
+			r.curTh = th
+			r.Start.curTh = th
+			r.End.curTh = th
+			return r.buildPanel(ctx, th)
+		},
 	})
 }
 

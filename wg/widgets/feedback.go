@@ -93,7 +93,6 @@ func (m *Modal) Show(ctx *ui.BuildContext) {
 		return
 	}
 	m.fb = captureHost(ctx)
-	th := m.fb.th
 	title, confirm, cancel := m.Title, m.Confirm, m.Cancel
 	content := m.Content
 	w := m.Width
@@ -124,6 +123,7 @@ func (m *Modal) Show(ctx *ui.BuildContext) {
 		Tag:       "modal",
 		OnClose:   func() { m.handle = 0 },
 		Build: func() *scene.Node {
+			th := ctx.ThemeOr() // 活读：主题变更重建走新色
 			col := scene.Flex(scene.Vertical, th.Space.MD).SetWidth(w)
 			col.SetBox(scene.BoxSpec{
 				Fill:   scene.Solid(th.Color.Surface),
@@ -131,6 +131,7 @@ func (m *Modal) Show(ctx *ui.BuildContext) {
 				Radius: th.Radius.LG,
 			})
 			col.SetPadding(geom.InLTRB(th.Space.LG, th.Space.LG, th.Space.LG, th.Space.LG))
+			col.SetHit(scene.HitSpec{Label: "modal-panel"}) // 暗色采样锚
 			if preset {
 				if m.Loading {
 					if title != "" {
@@ -645,7 +646,6 @@ func (d *Drawer) Show(ctx *ui.BuildContext) {
 		return
 	}
 	d.fb = captureHost(ctx)
-	th := d.fb.th
 	placement := map[DrawerEdge]overlay.Placement{
 		DrawerLeft: overlay.PlacementLeftStart, DrawerRight: overlay.PlacementRightStart,
 		DrawerTop: overlay.PlacementTopStart, DrawerBottom: overlay.PlacementBottomStart,
@@ -682,6 +682,7 @@ func (d *Drawer) Show(ctx *ui.BuildContext) {
 		Tag:       "drawer",
 		OnClose:   func() { d.handle = 0 },
 		Build: func() *scene.Node {
+			th := ctx.ThemeOr() // 活读：主题变更重建走新色
 			colH := size.H
 			col := scene.Flex(scene.Vertical, th.Space.MD).SetWidth(size.W).SetHeight(colH)
 			col.SetBox(scene.BoxSpec{
@@ -765,7 +766,6 @@ func (n *Notification) Show(ctx *ui.BuildContext) {
 		return
 	}
 	n.fb = captureHost(ctx)
-	th := n.fb.th
 	title, body, dur := n.Title, n.Body, n.Duration
 	if dur <= 0 {
 		dur = 3 * time.Second
@@ -781,12 +781,15 @@ func (n *Notification) Show(ctx *ui.BuildContext) {
 		Tag:      "notification",
 		OnClose:  func() { n.handle = 0 },
 		Build: func() *scene.Node {
+			th := ctx.ThemeOr() // 活读：主题变更重建走新色
+			title := title
 			col := scene.Flex(scene.Vertical, 4).SetWidth(280)
 			col.SetBox(scene.BoxSpec{
 				Fill:   scene.Solid(th.Color.Surface),
 				Border: scene.Stroke(th.Color.Border, 1), Radius: th.Radius.Base,
 			})
 			col.SetPadding(geom.InLTRB(12, 10, 12, 10))
+			col.SetHit(scene.HitSpec{Label: "notification-panel"}) // 暗色采样锚
 			// Type 语义图标（antd notification 图标在标题左侧；零值=
 			// 无图标纯文本形态；loading 旋转同 Message）。
 			if n.Type != 0 {
@@ -932,7 +935,6 @@ func (m *Message) Show(ctx *ui.BuildContext) {
 	m.fb = captureHost(ctx)
 	host := m.fb.host
 	th := m.fb.th
-	fg, icon, spin := messagePalette(th, m.Type)
 	content, dur := m.Text, m.Duration
 	if dur <= 0 {
 		dur = 3 * time.Second
@@ -961,6 +963,8 @@ func (m *Message) Show(ctx *ui.BuildContext) {
 			m.handle = 0
 		},
 		Build: func() *scene.Node {
+			th := ctx.ThemeOr() // 活读：主题变更重建走新色
+			fg, icon, spin := messagePalette(th, m.Type)
 			row := scene.Flex(scene.Horizontal, th.Space.SM).SetCrossAlign(scene.CrossCenter)
 			row.SetBox(scene.BoxSpec{
 				Fill: scene.Solid(th.Color.Surface),
@@ -1122,7 +1126,6 @@ func (p *Popconfirm) show(ctx *ui.BuildContext, anchor *scene.Node) {
 		return
 	}
 	p.fb = captureHost(ctx)
-	th := p.fb.th
 	title, confirm, cancel := p.Title, p.Confirm, p.Cancel
 	content := p.Content
 	onConfirm, onCancel := p.OnConfirm, p.OnCancel
@@ -1135,6 +1138,7 @@ func (p *Popconfirm) show(ctx *ui.BuildContext, anchor *scene.Node) {
 		Tag:       "popconfirm",
 		OnClose:   func() { p.handle = 0 },
 		Build: func() *scene.Node {
+			th := ctx.ThemeOr() // 活读：主题变更重建走新色
 			col := scene.Flex(scene.Vertical, th.Space.SM).SetWidth(240)
 			col.SetBox(scene.BoxSpec{
 				Fill:   scene.Solid(th.Color.Surface),

@@ -175,6 +175,14 @@ func New(opts Options) (*Compositor, error) {
 // Cache 返回层缓存（诊断与调优用）。
 func (c *Compositor) Cache() *RasterCache { return c.cache }
 
+// SetBackground 更新清屏色（主题切换时由容器同步）。
+func (c *Compositor) SetBackground(bg geom.Color) {
+	if bg == (geom.Color{}) {
+		bg = geom.RGBA(255, 255, 255)
+	}
+	c.bg = bg
+}
+
 // SetRasterCache 开/关层缓存（A/B 对照用）。
 func (c *Compositor) SetRasterCache(on bool) {
 	c.cacheOn = on

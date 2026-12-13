@@ -66,14 +66,14 @@ func TestButtonVisualShadow(t *testing.T) {
 		NewButton("P"),
 		&Button{Text: "P", Size: ui.SizeMedium, Danger: true},
 	)
-	// primary：rgba(5,145,255,.1) 白底混合 ≈ (230,244,255)。
-	btnNear(t, "primary 投影", avPix(img, 30, 8+33), [3]int{230, 244, 255}, 2)
-	// default：rgba(0,0,0,.02) 白底混合 ≈ (250,250,250)。
-	btnNear(t, "default 投影", avPix(img, 30, 88+33), [3]int{250, 250, 250}, 1)
-	// danger：rgba(255,38,5,.06) 白底混合 ≈ (255,242,240)。
-	btnNear(t, "danger 投影", avPix(img, 30, 168+33), [3]int{255, 242, 240}, 2)
-	// 投影条带之外（底缘下 6px）回到页面白。
-	btnNear(t, "投影带外", avPix(img, 30, 8+38), [3]int{255, 255, 255}, 2)
+	// primary：rgba(5,145,255,.1) 叠页面底 #F5F5F5 ≈ (221,235,246)。
+	btnNear(t, "primary 投影", avPix(img, 30, 8+33), [3]int{221, 235, 246}, 2)
+	// default：rgba(0,0,0,.02) 叠页面底 #F5F5F5 ≈ (240,240,240)。
+	btnNear(t, "default 投影", avPix(img, 30, 88+33), [3]int{240, 240, 240}, 2)
+	// danger：rgba(255,38,5,.06) 叠页面底 #F5F5F5 ≈ (246,233,231)。
+	btnNear(t, "danger 投影", avPix(img, 30, 168+33), [3]int{246, 233, 231}, 2)
+	// 投影条带之外（底缘下 6px）回到页面底色 #F5F5F5。
+	btnNear(t, "投影带外", avPix(img, 30, 8+38), [3]int{245, 245, 245}, 2)
 }
 
 // TestButtonVisualDangerBg danger 交互底色（官方 5.29.3）：

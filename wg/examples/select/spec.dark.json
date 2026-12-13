@@ -1,0 +1,67 @@
+{
+  "id": "select",
+  "structure": {
+    "sections": [
+      "label/value 分离"
+    ]
+  },
+  "sections": [
+    {
+      "name": "暗色抽样",
+      "cases": [
+        {
+          "name": "暗色触发框底为表面色",
+          "target": {
+            "label": "select",
+            "text": "Go"
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.5,
+                0.3,
+                0.2,
+                0.3
+              ],
+              "expect": "#141414",
+              "tol": 12
+            }
+          ]
+        },
+        {
+          "name": "暗色下拉浮层底为表面色",
+          "target": {
+            "label": "select",
+            "text": "Go"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "color",
+              "target": {
+                "label": "select-option",
+                "index": 1
+              },
+              "frac": [
+                0.85,
+                0.5,
+                0.1,
+                0.2
+              ],
+              "expect": "#141414",
+              "tol": 12
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

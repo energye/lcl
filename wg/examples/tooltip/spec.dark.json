@@ -1,0 +1,46 @@
+{
+  "id": "tooltip",
+  "structure": {
+    "sections": [
+      "基本悬停"
+    ]
+  },
+  "sections": [
+    {
+      "name": "暗色抽样",
+      "cases": [
+        {
+          "name": "暗色提示为深色底",
+          "target": {
+            "label": "button",
+            "text": "把鼠标停在这里"
+          },
+          "when": [
+            {
+              "hover": {}
+            },
+            {
+              "wait": 900
+            }
+          ],
+          "then": [
+            {
+              "kind": "color",
+              "target": {
+                "label": "tooltip"
+              },
+              "frac": [
+                0.3,
+                0.1,
+                0.2,
+                0.06
+              ],
+              "expect": "#424242",
+              "tol": 10
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

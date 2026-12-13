@@ -1,0 +1,35 @@
+{
+  "id": "collapse",
+  "structure": {
+    "sections": [
+      "基础多开"
+    ]
+  },
+  "sections": [
+    {
+      "name": "暗色抽样",
+      "cases": [
+        {
+          "name": "暗色折叠头底为浅填充等价",
+          "target": {
+            "label": "collapse",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.5,
+                0.3,
+                0.3,
+                0.2
+              ],
+              "expect": "#1D1D1D",
+              "tol": 12
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

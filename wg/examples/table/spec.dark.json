@@ -1,0 +1,79 @@
+{
+  "id": "table",
+  "structure": {
+    "sections": [
+      "分页表格"
+    ]
+  },
+  "sections": [
+    {
+      "name": "暗色抽样",
+      "cases": [
+        {
+          "name": "暗色表格行底为表面色",
+          "target": {
+            "label": "table-row",
+            "index": 1
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.02,
+                0.5,
+                0.02,
+                0.2
+              ],
+              "expect": "#141414",
+              "tol": 10
+            }
+          ]
+        },
+        {
+          "name": "暗色卡片表面",
+          "target": {
+            "label": "demo-card",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.5,
+                0.02,
+                0.4,
+                0.04
+              ],
+              "expect": "#141414",
+              "tol": 10
+            }
+          ]
+        },
+        {
+          "name": "暗色翻页（页码 3 → field_11 入窗）",
+          "target": {
+            "label": "page",
+            "text": "3"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "table-row",
+                "text": "field_11"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

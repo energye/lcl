@@ -28,6 +28,7 @@ import (
 	"github.com/energye/lcl/types"
 	"github.com/energye/lcl/wg"
 	"github.com/energye/lcl/wg/examples/doc"
+	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/textinput"
 )
 
@@ -47,6 +48,7 @@ type options struct {
 	audit     bool
 	auditMode string
 	meta      bool
+	theme     string // "dark" / "light"（缺省 light；audit/selfcheck 恒 light）
 	w, h      int
 }
 
@@ -92,6 +94,8 @@ func parseArgs() options {
 			o.auditMode = strings.TrimPrefix(a, "--audit=")
 		case a == "--meta":
 			o.meta = true
+		case strings.HasPrefix(a, "--theme="):
+			o.theme = strings.TrimPrefix(a, "--theme=")
 		case strings.HasPrefix(a, "--width="):
 			fmt.Sscanf(a, "--width=%d", &o.w)
 		case strings.HasPrefix(a, "--height="):
@@ -126,10 +130,30 @@ func auditSpecFile(id string) string {
 	return filepath.Join("wg", "examples", id, "spec.json")
 }
 
+// auditDarkSpecFile 返回暗色审计用例路径（仅关键窗提供；缺失走结构断言）。
+// WG_AUDIT_SPEC 同样可覆盖。
+func auditDarkSpecFile(id string) string {
+	if p := os.Getenv("WG_AUDIT_SPEC"); p != "" {
+		return p
+	}
+	return filepath.Join("wg", "examples", id, "spec.dark.json")
+}
+
 // featureForm 是功能窗宿主。每个功能一个独立进程，天然一窗一种。
 type featureForm struct {
 	lcl.TEngForm
 	container *wg.Container
+}
+
+// themedOptions 按 --theme 构造容器选项（文档壳状态先行，页头控件与
+// 初始主题一致）。audit/selfcheck 不得调用本函数（恒浅色）。
+func themedOptions(o options) wg.Options {
+	opts := wg.DefaultOptions()
+	if o.theme == "dark" {
+		doc.SetThemeState(true, geom.Color{})
+		opts.Theme = doc.InitialTheme()
+	}
+	return opts
 }
 
 // realWindow 创建真窗并进入消息循环。返回进程退出码。
@@ -159,7 +183,7 @@ func realWindow(meta doc.Meta, o options) int {
 	// 场景自己持有离屏缓冲，关掉 LCL 层的二次缓冲，避免整窗多余拷贝。
 	form.SetDoubleBuffered(false)
 
-	form.container = wg.NewContainer(&form, wg.DefaultOptions())
+	form.container = wg.NewContainer(&form, themedOptions(o))
 	form.container.MountWidget(doc.Page(meta))
 
 	if o.shot != "" {
@@ -178,8 +202,25 @@ var exitCode = -1 // -1 = 正常窗口运行；>=0 = 自检结束后退出
 // auditWindow 打开真窗后运行全自动审计（滚动截屏 + 逐元素点击/键入），
 // 报告与全页截图写入 --audit 指定目录（默认 .shots/audit/<id>）。
 // 退出码 = 审计失败条数（上限 255）。
+//
+// --theme=dark 走暗色抽样审计（P4-B）：独立报告目录 .shots/audit-dark/<id>，
+// 读取 spec.dark.json（仅关键窗提供颜色期望；缺失则只做结构断言）；
+// 其余情况**强制浅色**——110 窗浅色 spec 的像素期望写死在浅色 token 上。
 func auditWindow(meta doc.Meta, o options) int {
+	dark := o.theme == "dark"
 	outDir := ".shots/audit/" + meta.ID
+	opts := wg.DefaultOptions()
+	if dark {
+		doc.SetThemeState(true, geom.Color{})
+		opts.Theme = doc.InitialTheme()
+		outDir = ".shots/audit-dark/" + meta.ID
+	} else if o.theme != "" && o.theme != "light" {
+		fmt.Fprintln(os.Stderr, "--theme 只接受 light|dark；审计按浅色执行")
+	}
+	specFile := auditSpecFile(meta.ID)
+	if dark {
+		specFile = auditDarkSpecFile(meta.ID)
+	}
 	lcl.Init()
 	lcl.Application.Initialize()
 	lcl.Application.SetMainFormOnTaskBar(true)
@@ -192,7 +233,7 @@ func auditWindow(meta doc.Meta, o options) int {
 	form.SetHeight(int32(o.h))
 	form.SetDoubleBuffered(false)
 
-	form.container = wg.NewContainer(&form, wg.DefaultOptions())
+	form.container = wg.NewContainer(&form, opts)
 	form.container.MountWidget(doc.Page(meta))
 	// 审计只认合成事件：平台指针/滚轮/键盘/IME 全部屏蔽，
 	// 避免真人操作鼠标/键盘干扰 hover、滚动与点击坐标。
@@ -222,9 +263,10 @@ func auditWindow(meta doc.Meta, o options) int {
 			return
 		}
 
-		// 声明式用例：wg/examples/<id>/spec.json（规范见 docs §06）。
+		// 声明式用例：wg/examples/<id>/spec.json（规范见 docs §06；
+		// 暗色审计读 spec.dark.json）。
 		var spec *audit.Spec
-		if data, err := os.ReadFile(auditSpecFile(meta.ID)); err == nil {
+		if data, err := os.ReadFile(specFile); err == nil {
 			if s, perr := audit.ParseSpec(data); perr != nil {
 				fmt.Fprintln(os.Stderr, "spec 解析失败:", perr)
 			} else {

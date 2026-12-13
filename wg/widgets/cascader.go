@@ -44,17 +44,17 @@ import (
 
 // 面板尺寸令牌（antd 5.29.3 Cascader 组件 token + UMD 实测）。
 const (
-	cascaderDefaultW   = float32(184) // controlWidth
-	cascaderHeight     = float32(32)  // controlHeight
-	cascaderMenuMinW   = float32(111) // controlItemWidth
-	cascaderMenuH      = float32(180) // dropdownHeight
-	cascaderMenuPad    = float32(4)   // menuPadding paddingXXS
-	cascaderItemH      = float32(32)  // optionPadding 5 + 行高 22 + 5
-	cascaderItemPadX   = float32(12)  // paddingSM
-	cascaderArrowSize  = float32(12)  // fontSizeIcon
-	cascaderArrowRight = float32(11)  // inputPaddingHorizontalBase（含边框在外的视觉右距）
-	cascaderTextLeft   = float32(12)  // border 1 + padding 11
-	cascaderTextReserve = float32(42) // 左 12 + 右 12 + 箭位 18
+	cascaderDefaultW    = float32(184) // controlWidth
+	cascaderHeight      = float32(32)  // controlHeight
+	cascaderMenuMinW    = float32(111) // controlItemWidth
+	cascaderMenuH       = float32(180) // dropdownHeight
+	cascaderMenuPad     = float32(4)   // menuPadding paddingXXS
+	cascaderItemH       = float32(32)  // optionPadding 5 + 行高 22 + 5
+	cascaderItemPadX    = float32(12)  // paddingSM
+	cascaderArrowSize   = float32(12)  // fontSizeIcon
+	cascaderArrowRight  = float32(11)  // inputPaddingHorizontalBase（含边框在外的视觉右距）
+	cascaderTextLeft    = float32(12)  // border 1 + padding 11
+	cascaderTextReserve = float32(42)  // 左 12 + 右 12 + 箭位 18
 	cascaderTagH        = float32(24)
 	cascaderTagGap      = float32(4)
 	cascaderEmptyH      = float32(99) // 官方空态实测外层高
@@ -854,6 +854,7 @@ func (c *Cascader) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *theme
 		// 属于浮层交互域）；由触发框自己的 Pointer 决策。
 		Dismiss: overlay.DismissOutsideClick | overlay.DismissOutsideKeepAnchor | overlay.DismissEsc | overlay.DismissAnchorGone,
 		Tag:     "cascader",
+		OnTheme: c.refreshPanel, // 主题变更就地重建面板（保留展开列/滚动位）
 		OnClose: func() {
 			c.handle = 0
 			c.panelOpen = false
@@ -1357,7 +1358,7 @@ func cascaderHighlight(label, search string) []cascaderPiece {
 }
 
 // buildEmptyPanel 空态（无选项/无匹配）：触发框宽、高 99、文案"暂无数据"
-//（官方为 Empty small 插图 + 描述；此处文本代替，如实标注）。
+// （官方为 Empty small 插图 + 描述；此处文本代替，如实标注）。
 func (c *Cascader) buildEmptyPanel(th *theme.Data) (*scene.Node, geom.Size) {
 	w := c.triggerWidth()
 	panel := scene.Box(cascaderPanelBox(th)).SetSize2(w, cascaderEmptyH)
@@ -1427,7 +1428,7 @@ func cascaderOptionValues(path []*CascaderOption) []string {
 }
 
 // selectSearchPath 搜索行选择：单选设值+清搜索+关闭；多选设活动路径
-//（官方 isMergedLeaf 行 onClick 先 triggerOpenPath）+ toggle+清搜索、不关面板。
+// （官方 isMergedLeaf 行 onClick 先 triggerOpenPath）+ toggle+清搜索、不关面板。
 func (c *Cascader) selectSearchPath(ctx *ui.BuildContext, path []string) {
 	if c.Multiple {
 		c.clearSearchText()
@@ -1706,7 +1707,7 @@ func formatConduct(cond casConduct, index map[string]*casEntity) [][]string {
 }
 
 // togglePath 多选路径切换（conduction + SHOW_PARENT 回填）；未知值
-//（不在选项树内）按"原样在/不在集合"切换并保留。
+// （不在选项树内）按"原样在/不在集合"切换并保留。
 func (c *Cascader) togglePath(ctx *ui.BuildContext, path []string) {
 	key := cascaderPathKey(path)
 	_, levels, index, cond, missing := c.casState()

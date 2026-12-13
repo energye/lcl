@@ -681,6 +681,7 @@ func (c *ColorPicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *th
 		Size:      geom.Size{W: cpWidth + cpPopoverPad*2, H: 0},
 		Dismiss:   overlay.DismissOutsideClick | overlay.DismissOutsideKeepAnchor | overlay.DismissEsc | overlay.DismissAnchorGone,
 		Tag:       "colorpicker",
+		OnTheme:   c.refreshPanel, // 主题变更就地重建面板（保留 SV 拖拽态）
 		OnClose: func() {
 			c.handle = 0
 			c.panelOpen = false
@@ -1150,52 +1151,56 @@ func (c *ColorPicker) hexInputText() string {
 }
 
 // openFormatMenu 打开 format 下拉（面板内第二浮层，68 宽）。
-func (c *ColorPicker) openFormatMenu(ctx *ui.BuildContext, anchor *scene.Node, th *theme.Data) {
+func (c *ColorPicker) openFormatMenu(ctx *ui.BuildContext, anchor *scene.Node, _ *theme.Data) {
 	if c.fmtHandle != 0 || ctx == nil || ctx.Overlay == nil {
 		return
 	}
 	opts := []string{"hex", "hsb", "rgb"}
-	col := scene.Flex(scene.Vertical, 0)
-	col.SetWidth(68)
-	col.SetBox(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Radius: th.Radius.LG,
-		Shadow: func() *scene.ShadowSpec {
-			if len(th.Elevation) > 1 {
-				e := th.Elevation[1]
-				return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
-			}
-			return nil
-		}(),
-	})
-	col.SetPadding(geom.InLTRB(4, 4, 4, 4))
-	col.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-format-menu"})
-	for _, opt := range opts {
-		label := strings.ToUpper(opt)
-		font := ui.FontOf(th, th.Font.SizeSM)
-		if opt == c.format {
-			font = font.WithWeight(text.SemiBold)
-		}
-		layout := text.LayoutText(label, font, text.Options{})
-		row := scene.Box(scene.BoxSpec{Radius: th.Radius.SM}).SetSize2(60, 28)
-		if opt == c.format {
-			row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.InfoBg), Radius: th.Radius.SM})
-		}
-		tv := scene.Text(scene.TextSpec{Src: label, Layout: layout, Color: th.Color.Text})
-		tv.SetMargin(geom.InLTRB(12, (28-layout.Size.H)/2, 0, 0))
-		row.Add(tv)
-		row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-format-option", Cursor: scene.CursorPointer})
-		choice := opt
-		if ctx.Input != nil {
-			ctx.Input.Set(row, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-				if !ev.Down() {
-					return false
+	build := func() *scene.Node {
+		th := ctx.ThemeOr()
+		col := scene.Flex(scene.Vertical, 0)
+		col.SetWidth(68)
+		col.SetBox(scene.BoxSpec{
+			Fill:   scene.Solid(th.Color.Surface),
+			Radius: th.Radius.LG,
+			Shadow: func() *scene.ShadowSpec {
+				if len(th.Elevation) > 1 {
+					e := th.Elevation[1]
+					return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
 				}
-				c.setFormat(choice)
-				return true
-			}})
+				return nil
+			}(),
+		})
+		col.SetPadding(geom.InLTRB(4, 4, 4, 4))
+		col.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-format-menu"})
+		for _, opt := range opts {
+			label := strings.ToUpper(opt)
+			font := ui.FontOf(th, th.Font.SizeSM)
+			if opt == c.format {
+				font = font.WithWeight(text.SemiBold)
+			}
+			layout := text.LayoutText(label, font, text.Options{})
+			row := scene.Box(scene.BoxSpec{Radius: th.Radius.SM}).SetSize2(60, 28)
+			if opt == c.format {
+				row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.InfoBg), Radius: th.Radius.SM})
+			}
+			tv := scene.Text(scene.TextSpec{Src: label, Layout: layout, Color: th.Color.Text})
+			tv.SetMargin(geom.InLTRB(12, (28-layout.Size.H)/2, 0, 0))
+			row.Add(tv)
+			row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-format-option", Cursor: scene.CursorPointer})
+			choice := opt
+			if ctx.Input != nil {
+				ctx.Input.Set(row, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
+					if !ev.Down() {
+						return false
+					}
+					c.setFormat(choice)
+					return true
+				}})
+			}
+			col.Add(row)
 		}
-		col.Add(row)
+		return col
 	}
 	c.fmtHandle = ctx.Overlay.Show(overlay.Entry{
 		Band:      theme.BandPopup,
@@ -1206,7 +1211,7 @@ func (c *ColorPicker) openFormatMenu(ctx *ui.BuildContext, anchor *scene.Node, t
 		Dismiss:   overlay.DismissOutsideClick | overlay.DismissOutsideKeepAnchor | overlay.DismissEsc | overlay.DismissAnchorGone,
 		Tag:       "colorpicker-format",
 		OnClose:   func() { c.fmtHandle = 0 },
-		Build:     func() *scene.Node { return col },
+		Build:     build,
 	})
 }
 

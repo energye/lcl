@@ -1,0 +1,46 @@
+{
+  "id": "notification",
+  "structure": {
+    "sections": [
+      "弹出通知"
+    ]
+  },
+  "sections": [
+    {
+      "name": "暗色抽样",
+      "cases": [
+        {
+          "name": "暗色通知面板底为表面色",
+          "target": {
+            "label": "button",
+            "text": "弹出通知"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "color",
+              "target": {
+                "label": "notification-panel"
+              },
+              "frac": [
+                0.5,
+                0.2,
+                0.3,
+                0.2
+              ],
+              "expect": "#141414",
+              "tol": 10
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

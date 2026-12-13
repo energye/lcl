@@ -194,7 +194,7 @@ func TestDatePickerTriggerPixels(t *testing.T) {
 	if r, g, bb := pxRGB(img, cx, cy); !near(r, 255, 6) || !near(g, 255, 6) || !near(bb, 255, 6) {
 		t.Fatalf("清除 X 洞色=(%d,%d,%d)，应白色", r, g, bb)
 	}
-	// 开面板：主色边 + 2px controlOutline 环（白底合成≈230,244,255）。
+	// 开面板：主色边 + 2px controlOutline 环（页面底合成 ≈216,230,241）。
 	d.Show(ctx)
 	frame(t, c)
 	frame(t, c)
@@ -206,9 +206,10 @@ func TestDatePickerTriggerPixels(t *testing.T) {
 		t.Fatalf("开态边框色=(%d,%d,%d)，应 #1677FF", r, g, bb)
 	}
 	ringX := int(b.Max.X) + 1
-	// 页面底 #F5F5F5 上合成 controlOutline(.1) ≈ (222,236,247)。
-	if r, g, bb := pxRGB(img, ringX, by); !near(r, 222, 8) || !near(g, 236, 8) || !near(bb, 247, 5) {
-		t.Fatalf("开态外环色=(%d,%d,%d)，应≈(222,236,247)", r, g, bb)
+	// 页面底 #F5F5F5 上合成 controlOutline(.1)，与触发框外沿 AA 混合后
+	// 实测 ≈ (216,230,241)。
+	if r, g, bb := pxRGB(img, ringX, by); !near(r, 216, 8) || !near(g, 230, 8) || !near(bb, 241, 6) {
+		t.Fatalf("开态外环色=(%d,%d,%d)，应≈(216,230,241)", r, g, bb)
 	}
 }
 

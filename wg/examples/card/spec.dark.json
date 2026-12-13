@@ -1,0 +1,35 @@
+{
+  "id": "card",
+  "structure": {
+    "sections": [
+      "三段式卡片"
+    ]
+  },
+  "sections": [
+    {
+      "name": "暗色抽样",
+      "cases": [
+        {
+          "name": "暗色卡片表面",
+          "target": {
+            "label": "demo-card",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.5,
+                0.02,
+                0.4,
+                0.04
+              ],
+              "expect": "#141414",
+              "tol": 10
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

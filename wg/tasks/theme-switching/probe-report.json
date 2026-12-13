@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "theme-switching",
+  "treeHash": "24fe193569a488e04fe656d8bb4da7696937154e",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "theme-switch",
+      "status": "PASS",
+      "durationMs": 5321,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\theme-switching\\logs\\24fe193569a488e04fe656d8bb4da7696937154e\\probe_theme-switch.log"
+    }
+  ]
+}

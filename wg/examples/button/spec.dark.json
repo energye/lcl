@@ -1,0 +1,75 @@
+{
+  "id": "button",
+  "structure": {
+    "sections": [
+      "五种 type"
+    ]
+  },
+  "sections": [
+    {
+      "name": "暗色抽样",
+      "cases": [
+        {
+          "name": "暗色 Primary 按钮底为主色",
+          "target": {
+            "label": "button",
+            "text": "Primary"
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.12,
+                0.12,
+                0.76,
+                0.13
+              ],
+              "expect": "#1668DC",
+              "tol": 14
+            }
+          ]
+        },
+        {
+          "name": "暗色 Default 按钮底为表面色",
+          "target": {
+            "label": "button",
+            "text": "Default"
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.12,
+                0.12,
+                0.76,
+                0.13
+              ],
+              "expect": "#141414",
+              "tol": 10
+            }
+          ]
+        },
+        {
+          "name": "暗色卡片表面",
+          "target": {
+            "label": "demo-card",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.5,
+                0.02,
+                0.4,
+                0.04
+              ],
+              "expect": "#141414",
+              "tol": 10
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

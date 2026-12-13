@@ -197,6 +197,11 @@ type builder struct {
 	ctx   []*bctx
 	cache *SubtreeCache            // 非 nil = 子树录制复用启用
 	infos map[*scene.Node]nodeInfo // 预遍历摘要（仅 cache 模式）
+	// picSeq 在每次 closePicture（含 Restart 换表）时递增：子树快照的
+	// Mark 只对"同一张录制表"有效，录制期间发生过分段就不能再 Snapshot
+	//（根因：boundary 内部 closePicture→Restart 换表，旧 Mark 索引落到
+	// 新表上截出残缺快照，重放时丢文字）。
+	picSeq int
 }
 
 // bctx 是一条录制流上下文：一个 recorder + 层落点 + 深度。
@@ -367,9 +372,15 @@ func (b *builder) walkCached(n *scene.Node) uint64 {
 			return info.hash
 		}
 		mark := c.rec.Mark()
+		seq := b.picSeq
 		_ = b.recordShape(n, info.hash)
-		dl := c.rec.Snapshot(mark)
-		b.cache.put(n.ID(), info.hash, m, c.clipRect, c.clipValid, dl)
+		// 录制期间发生过 boundary/closePicture（Restart 换表）时 Mark
+		// 已失效：快照会截到残缺指令（重放丢文字）——跳过回存，内容已
+		// 经分段层正确入树。hasLayer 预判是主防线，这里是机制级兜底。
+		if b.picSeq == seq {
+			dl := c.rec.Snapshot(mark)
+			b.cache.put(n.ID(), info.hash, m, c.clipRect, c.clipValid, dl)
+		}
 		return info.hash
 	}
 	return b.recordShape(n, info.hash)
@@ -595,6 +606,7 @@ func (b *builder) closePicture() {
 	if !ok {
 		return
 	}
+	b.picSeq++
 	// scissor 重放：clip 状态是设备空间（记录时的矩阵已并进 Rect），必须
 	// 用不映射的 ClipRectDevice——分裂点常在已平移的节点坐标系里（滤镜
 	// 层边界），走 ClipRect 会被当前矩阵二次平移，重放出的裁剪整体错位

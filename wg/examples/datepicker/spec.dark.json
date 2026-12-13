@@ -1,0 +1,60 @@
+{
+  "id": "datepicker",
+  "structure": {
+    "sections": [
+      "日期选择"
+    ]
+  },
+  "sections": [
+    {
+      "name": "暗色抽样",
+      "cases": [
+        {
+          "name": "暗色日期面板选中格为主色",
+          "target": {
+            "label": "date-picker"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "color",
+              "target": {
+                "label": "date-cell",
+                "text": "21"
+              },
+              "frac": [
+                0.3,
+                0.19,
+                0.3,
+                0.05
+              ],
+              "expect": "#1668DC",
+              "tol": 10
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "date-panel"
+              },
+              "frac": [
+                0.955,
+                0.4,
+                0.02,
+                0.2
+              ],
+              "expect": "#141414",
+              "tol": 8
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

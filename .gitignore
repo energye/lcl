@@ -51,6 +51,8 @@
 *.json
 # 组件测试规范用例是源码而非构建产物（docs/wg-engine/06-COMPONENT-TEST-SPEC.md）
 !wg/examples/*/spec.json
+# 暗色抽样审计用例（P4-B）同样是源码
+!wg/examples/*/spec.dark.json
 # wg-gate 性能探针注册表是验收源码
 !wg/gate.probes.json
 # wg-gate 任务清单、人工反馈与探针证据是验收源码
@@ -127,6 +129,9 @@ testdata
 # wg 示例的引擎测试数据（go:embed 资源/oracle 夹具）同样必须入库
 !wg/examples/*/testdata/
 !wg/examples/*/testdata/**
+# theme 对照表夹具（antd 5.29.3 官方实测派生值）是验收源码
+!wg/theme/testdata/
+!wg/theme/testdata/**
 
 # 审计 --audit 运行输出（页图+报告，生成产物不入库）
 .shots/

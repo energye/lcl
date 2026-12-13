@@ -683,6 +683,7 @@ func (d *DatePicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *the
 		Size:      geom.Size{W: d.panelWidth(), H: d.panelHeight()},
 		Dismiss:   overlay.DismissOutsideClick | overlay.DismissOutsideKeepAnchor | overlay.DismissEsc,
 		Tag:       "datepicker",
+		OnTheme:   d.refreshPanel, // 主题变更就地重建面板（保留活动端/悬停态）
 		OnClose: func() {
 			if d.sessValid {
 				d.Value, d.Value2 = d.sessV1, d.sessV2

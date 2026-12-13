@@ -64,19 +64,22 @@ func waveSnapshot(t *testing.T, start time.Duration) rasterBacking {
 // TestWaveRingPixels 波纹像素语义：点击后 150ms 按钮左侧 6px 带出现主色
 // 光晕；波纹过期（>1.2s）后完全消失（含伤害外扩清理）。
 func TestWaveRingPixels(t *testing.T) {
+	// 窗口底 = 主题 colorBgLayout（#F5F5F5，2026-12-13 起零值
+	// Options.Background 跟随主题）。
+	const bgTone = 245
 	// 按钮在 (8,8) 32 高；左缘 x=8。spread≈4.7px@150ms → x=6 在环带内。
 	img := waveSnapshot(t, -150*time.Millisecond)
 	r, g, b := btnRGB(avPix(img, 6, 24))
-	if r > 245 || b < 250 {
-		t.Fatalf("波纹带像素 = (%d,%d,%d)，期望主色光晕（r 明显低于 255）", r, g, b)
+	if r > bgTone-6 || b < bgTone {
+		t.Fatalf("波纹带像素 = (%d,%d,%d)，期望主色光晕（r 明显低于底色 %d）", r, g, b, bgTone)
 	}
-	// 环外（左缘再远 7px）保持页面白。
-	if r2, g2, b2 := btnRGB(avPix(img, 1, 24)); r2 != 255 || g2 != 255 || b2 != 255 {
-		t.Fatalf("环带外像素 = (%d,%d,%d)，期望纯白", r2, g2, b2)
+	// 环外（左缘再远 7px）保持页面底色。
+	if r2, g2, b2 := btnRGB(avPix(img, 1, 24)); r2 != bgTone || g2 != bgTone || b2 != bgTone {
+		t.Fatalf("环带外像素 = (%d,%d,%d)，期望页面底色 %d", r2, g2, b2, bgTone)
 	}
 	// 过期：>1.2s 截断后无任何墨迹。
 	img2 := waveSnapshot(t, -1500*time.Millisecond)
-	if r2, g2, b2 := btnRGB(avPix(img2, 6, 24)); r2 != 255 || g2 != 255 || b2 != 255 {
+	if r2, g2, b2 := btnRGB(avPix(img2, 6, 24)); r2 != bgTone || g2 != bgTone || b2 != bgTone {
 		t.Fatalf("过期波纹仍有残留 = (%d,%d,%d)", r2, g2, b2)
 	}
 }

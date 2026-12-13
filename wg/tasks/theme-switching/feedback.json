@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "id": "theme-switching-1",
+  "component": "Theme",
+  "severity": "P1",
+  "steps": [
+    "打开任意组件窗（如 button），点页头「深色」",
+    "观察窗口边缘/页面底与组件区域的颜色"
+  ],
+  "expected": "窗口背景与组件区域一起切换主题（窗口底属于主题的一部分）",
+  "actual": "只有组件区域变暗，窗口边缘/页面底仍是白色",
+  "reviewer": "user",
+  "evidence": [
+    "源码核对：DefaultOptions→normalized() 把 Options.Background 零值固定为不透明白；文档页根节点不铺底，露出的清屏色/合成器 bg 永不跟随主题",
+    "05-API-ROADMAP §21.12.2 既有契约「零值 Background 跟随当前主题背景」被 normalized 覆盖"
+  ],
+  "resolution": "Options.Background 零值恢复为跟随主题背景（清屏+t resize 填边同源）；SetTheme 同步合成器 bg 与 presenter 填边色；新增 TestSetThemeBackgroundFollows（浅 #F5F5F5 ↔ 暗 #000 ↔ 显式值不随主题）。",
+  "note": "同轮用户确认：预设主题色保持 antd seed 语义（只改主色族），非缺陷。"
+}

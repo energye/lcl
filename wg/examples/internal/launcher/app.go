@@ -83,7 +83,7 @@ func newMaximizedForm(meta AppMeta, o options) *featureForm {
 	form.SetHeight(int32(h))
 	form.SetWindowState(types.WsMaximized)
 	form.SetDoubleBuffered(false)
-	form.container = wg.NewContainer(&form, wg.DefaultOptions())
+	form.container = wg.NewContainer(&form, themedOptions(o))
 	form.container.MountWidget(meta.Build())
 	return &form
 }
@@ -165,7 +165,9 @@ func selfcheckApp(meta AppMeta, o options) int {
 }
 
 // auditApp 打开最大化真窗后运行审计（同文档页审计，读 <id>/spec.json）。
+// 审计恒浅色（--theme 忽略）：浅色 spec 的像素期望写死在浅色 token 上。
 func auditApp(meta AppMeta, o options) int {
+	o.theme = ""
 	outDir := ".shots/audit/" + meta.ID
 	lcl.Init()
 	lcl.Application.Initialize()

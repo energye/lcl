@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -402,19 +403,49 @@ func targetDesc(t *SpecTarget) string {
 // ensureVisible 滚动页面直到目标元素落在可视域（visMargin 内）。
 func (r *specRunner) ensureVisible(t SpecTarget) bool {
 	vh := r.c.Scene().Size().H
+	const margin = 48
+	// 首选：目标**整段**落在 [margin, vh-margin]（采样矩形不被视口底
+	// 截断）。只判"部分相交"会让下缘出界的元素通过，随后采样矩形被
+	// 视口截断读到滚动条/背景（card-cover 实例）。
+	preferred := func(b geom.Rect) bool {
+		if b.H() <= vh-2*margin {
+			return b.Min.Y >= margin && b.Max.Y <= vh-margin
+		}
+		return b.Max.Y > margin && b.Min.Y < vh-margin
+	}
+	// 兜底：目标整段在**客户区内**（[0,vh]）即采样安全。目标在嵌套
+	// 滚动容器/已贴内容末端时，外层滚轮再滚也会"卡住不动"（app 窗
+	// page[2] 实例）；只要矩形在客户区内就不会发生采样截断。
+	inClient := func(b geom.Rect) bool {
+		if b.H() <= vh {
+			return b.Min.Y >= 0 && b.Max.Y <= vh
+		}
+		return b.Max.Y > 0 && b.Min.Y < vh
+	}
+	last := geom.Rect{}
+	stalled := 0
 	for i := 0; i < 40; i++ {
 		n, ok := r.locate(t)
 		if !ok {
 			return false
 		}
 		b := n.BoundsInRoot()
-		if b.Max.Y > 48 && b.Min.Y < vh-48 {
+		if preferred(b) {
 			return true
 		}
-		if b.Min.Y >= vh-48 {
-			injectWheel(r.c, 1035, 400, -3)
+		if i > 0 && b == last {
+			stalled++
+			if stalled >= 2 {
+				break // 滚动饱和（嵌套滚动/内容末端）：走 inClient 兜底
+			}
 		} else {
-			injectWheel(r.c, 1035, 400, 3)
+			stalled = 0
+		}
+		last = b
+		if b.Min.Y < margin {
+			injectWheel(r.c, 1035, 400, 3) // 上缘出界：向上滚
+		} else {
+			injectWheel(r.c, 1035, 400, -3) // 下缘出界：向下滚
 		}
 		time.Sleep(170 * time.Millisecond)
 	}
@@ -422,8 +453,7 @@ func (r *specRunner) ensureVisible(t SpecTarget) bool {
 	if !ok {
 		return false
 	}
-	b := n.BoundsInRoot()
-	return b.Max.Y > 48 && b.Min.Y < vh-48
+	return inClient(n.BoundsInRoot())
 }
 
 // settleFrames 等待动作触发的重建落帧，直到 max 超时。
@@ -1258,7 +1288,7 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 		}
 		img := grab(r.c)
 		rect := r.sampleRect(target, as.Frac)
-		avg := sampleRect(img, rect)
+		avg := r.sampleInk(img, target, rect)
 		want := [3]float64{float64(expect.R), float64(expect.G), float64(expect.B)}
 		pass := abs3Diff(avg, want) <= tol
 		r.add(caseName, "color", pass,
@@ -2254,6 +2284,77 @@ func nodeSampleRect(n *scene.Node, frac []float32) geom.Rect {
 		return b
 	}
 	return geom.RectXYWH(b.Min.X+b.W()*frac[0], b.Min.Y+b.H()*frac[1], b.W()*frac[2], b.H()*frac[3])
+}
+
+// sampleInk 返回采样区平均色；细线目标（高≤2 或宽≤2）在范围外扩 1px
+// 的带内取"墨迹最强"的一行/列。
+//
+// 为什么：1px 线节点的 bounds 会落在亚像素位置（如 y=56.4），光栅化把
+// 线条画到相邻整数行，按 node 矩形逐行采样会读到背景行（实测
+// card-divider #FEFEFE / divider #F8F8F8，线行偏移约 0.5px）。取带内
+// 距离中位行最远的一行，等价于"线落在带内哪一行都能读到"，线缺失或
+// 颜色错误仍然失败。
+func (r *specRunner) sampleInk(img *image.RGBA, t *SpecTarget, rect geom.Rect) [3]float64 {
+	n, ok := r.locate(*t)
+	if !ok {
+		return sampleRect(img, rect)
+	}
+	b := n.BoundsInRoot()
+	switch {
+	case b.H() <= 2 && rect.W() > 0:
+		return pickMaxInk(img, rect.Min.X, rect.Max.X,
+			int(math.Floor(float64(b.Min.Y)))-1, int(math.Ceil(float64(b.Max.Y)))+1, true)
+	case b.W() <= 2 && rect.H() > 0:
+		return pickMaxInk(img, rect.Min.Y, rect.Max.Y,
+			int(math.Floor(float64(b.Min.X)))-1, int(math.Ceil(float64(b.Max.X)))+1, false)
+	}
+	return sampleRect(img, rect)
+}
+
+// pickMaxInk 在 [start,end) 的逐行（或逐列）条带中取离中位带最远者。
+func pickMaxInk(img *image.RGBA, lo, hi float32, start, end int, rows bool) [3]float64 {
+	if hi <= lo || end <= start {
+		return [3]float64{}
+	}
+	cands := make([][3]float64, 0, end-start)
+	for i := start; i < end; i++ {
+		var rr geom.Rect
+		if rows {
+			rr = geom.RectXYWH(lo, float32(i), hi-lo, 1)
+		} else {
+			rr = geom.RectXYWH(float32(i), lo, 1, hi-lo)
+		}
+		cands = append(cands, sampleRect(img, rr))
+	}
+	if len(cands) == 0 {
+		return [3]float64{}
+	}
+	// 每通道中位数（候选通常是个位数行，插入排序即可）。
+	mid := func(ch int) float64 {
+		vals := make([]float64, len(cands))
+		for i, c := range cands {
+			vals[i] = c[ch]
+		}
+		for i := 1; i < len(vals); i++ {
+			v := vals[i]
+			j := i - 1
+			for j >= 0 && vals[j] > v {
+				vals[j+1] = vals[j]
+				j--
+			}
+			vals[j+1] = v
+		}
+		return vals[len(vals)/2]
+	}
+	m := [3]float64{mid(0), mid(1), mid(2)}
+	best, bestD := cands[0], -1.0
+	for _, c := range cands {
+		d := abs3Diff(c, m)
+		if d > bestD {
+			best, bestD = c, d
+		}
+	}
+	return best
 }
 
 func sampleRect(img *image.RGBA, r geom.Rect) [3]float64 {

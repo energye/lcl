@@ -1,0 +1,52 @@
+{
+  "id": "dropdown",
+  "structure": {
+    "sections": [
+      "悬停下拉"
+    ]
+  },
+  "sections": [
+    {
+      "name": "暗色抽样",
+      "cases": [
+        {
+          "name": "暗色下拉菜单底为表面色",
+          "target": {
+            "label": "button",
+            "text": "悬停下拉"
+          },
+          "when": [
+            {
+              "hover": {}
+            },
+            {
+              "wait": 900
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "band": "popup",
+              "count": 1
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "dropdown-item",
+                "index": 0
+              },
+              "frac": [
+                0.9,
+                0.5,
+                0.08,
+                0.2
+              ],
+              "expect": "#141414",
+              "tol": 10
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

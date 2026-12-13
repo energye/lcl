@@ -197,41 +197,55 @@ func (m *Mentions) openPanel(ctx *ui.BuildContext, anchor *scene.Node) {
 	}
 	th := ctx.ThemeOr()
 	m.curTh = th
-	m.activeIdx = -1
-	m.rows = m.rows[:0]
+	if m.activeIdx < 0 {
+		m.activeIdx = -1
+	}
 	w := m.Width
 	if w <= 0 {
 		w = 260
 	}
-	panel := scene.Flex(scene.Vertical, 0)
-	panel.SetBox(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Border: scene.Stroke(th.Color.Border, 1),
-		Radius: th.Radius.Base,
-	})
-	panel.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "mentions-panel"})
-	for _, opt := range m.Options {
-		opt := opt
-		row := scene.Box(scene.BoxSpec{})
-		row.SetWidth(w)
-		row.SetHeight(30)
-		l := text.LayoutText(opt, ui.FontOf(th, th.Font.SizeBase), text.Options{})
-		txt := scene.Text(scene.TextSpec{Src: opt, Layout: l, Color: th.Color.Text})
-		txt.SetMargin(geom.InLTRB(12, (30-l.Size.H)/2, 0, 0))
-		row.Add(txt)
-		row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "mentions-option", Cursor: scene.CursorPointer})
-		if ctx.Input != nil {
-			ctx.Input.Set(row, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-				if !ev.Down() {
-					return false
-				}
-				// down 即执行（浮层内 tap 配对不可靠结论复用）。
-				m.pick(opt, ctx)
-				return true
-			}})
+	// build 活读主题：宿主 SetTheme 广播时重建面板并刷新 m.rows 指针。
+	build := func() *scene.Node {
+		th := ctx.ThemeOr()
+		m.curTh = th
+		m.rows = m.rows[:0]
+		panel := scene.Flex(scene.Vertical, 0)
+		panel.SetBox(scene.BoxSpec{
+			Fill:   scene.Solid(th.Color.Surface),
+			Border: scene.Stroke(th.Color.Border, 1),
+			Radius: th.Radius.Base,
+		})
+		panel.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "mentions-panel"})
+		for _, opt := range m.Options {
+			opt := opt
+			row := scene.Box(scene.BoxSpec{})
+			row.SetWidth(w)
+			row.SetHeight(30)
+			l := text.LayoutText(opt, ui.FontOf(th, th.Font.SizeBase), text.Options{})
+			txt := scene.Text(scene.TextSpec{Src: opt, Layout: l, Color: th.Color.Text})
+			txt.SetMargin(geom.InLTRB(12, (30-l.Size.H)/2, 0, 0))
+			row.Add(txt)
+			row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "mentions-option", Cursor: scene.CursorPointer})
+			if ctx.Input != nil {
+				ctx.Input.Set(row, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
+					if !ev.Down() {
+						return false
+					}
+					// down 即执行（浮层内 tap 配对不可靠结论复用）。
+					m.pick(opt, ctx)
+					return true
+				}})
+			}
+			panel.Add(row)
+			m.rows = append(m.rows, mentionsRow{node: row, txt: txt, src: opt, layout: l})
 		}
-		panel.Add(row)
-		m.rows = append(m.rows, mentionsRow{node: row, txt: txt, src: opt, layout: l})
+		// 主题重建时保留活动项高亮（节点已换，按新节点重画）。
+		if m.activeIdx >= 0 && m.activeIdx < len(m.rows) {
+			r := m.rows[m.activeIdx]
+			r.node.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.InfoBg)})
+			r.txt.SetTextPaint(scene.TextSpec{Src: r.src, Layout: r.layout, Color: th.Color.Primary})
+		}
+		return panel
 	}
 	h := ctx.Overlay.Show(overlay.Entry{
 		Band:      theme.BandPopup,
@@ -244,7 +258,7 @@ func (m *Mentions) openPanel(ctx *ui.BuildContext, anchor *scene.Node) {
 			m.handle = 0
 			m.panelOpen = false
 		},
-		Build: func() *scene.Node { return panel },
+		Build: build,
 	})
 	// panelOpen 只在真正登记成功后置位：Show 返回 0（逻辑错误/无宿主）
 	// 时保持关闭态，下一次 @ 仍能重试。

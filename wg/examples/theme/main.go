@@ -9,8 +9,19 @@ import (
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/render"
 	"github.com/energye/lcl/wg/scene"
+	"github.com/energye/lcl/wg/text"
 	"github.com/energye/lcl/wg/theme"
 	"github.com/energye/lcl/wg/ui"
+	"github.com/energye/lcl/wg/widgets"
+)
+
+// demoWidgets 是 seed 联动演示的持久控件实例：doc 演示每轮重建都会重跑
+// Build 闭包，控件状态（勾选/开关/按压反馈）必须跨重建持有。
+var (
+	demoPrimaryBtn = &widgets.Button{Text: "主色按钮", Type: widgets.TypePrimary}
+	demoPlainBtn   = widgets.NewButton("次按钮")
+	demoCheckbox   = widgets.NewCheckbox("选中", true)
+	demoSwitch     = widgets.NewSwitch(true)
 )
 
 func main() {
@@ -92,6 +103,41 @@ func main() {
 				col.Add(n)
 				col.Add(doc.Note(ctx, fmt.Sprintf("Tween(0.5)=%.1f Implicit.Target=%.1f Solid=%v Outline=%v",
 					tween.At(0.5), im.Target(), solid.Background, outline.Border)))
+				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
+			}},
+			{Title: "seed 主色色板与联动", Note: "页头切预设色/明暗后本节即时联动：antd seed → 10 级色板 + 典型组件取色", Build: func(ctx *ui.BuildContext) ui.Widget {
+				th := ctx.ThemeOr()
+				pal := theme.GeneratePalette(th.Color.Primary, th.Dark)
+				strip := scene.Flex(scene.Horizontal, 4)
+				strip.SetHit(scene.HitSpec{Label: "seed-palette"})
+				for i, c := range pal {
+					cell := scene.Box(scene.BoxSpec{Fill: scene.Solid(c), Radius: th.Radius.SM}).SetSize2(46, 30)
+					cell.SetHit(scene.HitSpec{Label: "seed-palette-cell"})
+					lum := 0.299*float32(c.R) + 0.587*float32(c.G) + 0.114*float32(c.B)
+					fg := geom.RGBA(255, 255, 255)
+					if lum > 150 {
+						fg = geom.RGBA(0, 0, 0)
+					}
+					label := fmt.Sprintf("%d", i+1)
+					l := text.LayoutText(label, text.DefaultFont(12), text.Options{})
+					tv := scene.Text(scene.TextSpec{Src: label, Layout: l, Color: fg})
+					tv.SetMargin(geom.InLTRB(4, (30-l.Size.H)/2, 0, 0))
+					cell.Add(tv)
+					strip.Add(cell)
+				}
+				row := scene.Flex(scene.Horizontal, 12)
+				row.SetCrossAlign(scene.CrossCenter)
+				row.Add(demoPrimaryBtn.Build(ctx))
+				row.Add(demoPlainBtn.Build(ctx))
+				row.Add(demoCheckbox.Build(ctx))
+				row.Add(demoSwitch.Build(ctx))
+				col := scene.Flex(scene.Vertical, 10)
+				col.Add(strip)
+				col.Add(row)
+				col.Add(doc.Note(ctx, fmt.Sprintf("seed=#%02X%02X%02X dark=%v hover=#%02X%02X%02X bg=#%02X%02X%02X",
+					th.Color.Primary.R, th.Color.Primary.G, th.Color.Primary.B, th.Dark,
+					th.Color.PrimaryHover.R, th.Color.PrimaryHover.G, th.Color.PrimaryHover.B,
+					th.Color.InfoBg.R, th.Color.InfoBg.G, th.Color.InfoBg.B)))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 		},

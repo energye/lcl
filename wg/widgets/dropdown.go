@@ -96,20 +96,8 @@ func (d *Dropdown) show(ctx *ui.BuildContext, anchor *scene.Node) {
 	items := d.Items
 	onClick := d.OnClick
 
-	// 菜单项列表：白底圆角浮层+阴影，每行图标+文本（Menu 纵向项同款形态）。
-	col := scene.Flex(scene.Vertical, 2)
-	col.SetBox(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Radius: th.Radius.Base,
-		Shadow: func() *scene.ShadowSpec {
-			if len(th.Elevation) > 1 {
-				e := th.Elevation[1]
-				return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
-			}
-			return nil
-		}(),
-	})
-	col.SetPadding(geom.InLTRB(4, 4, 4, 4))
+	// 最大项宽按文本排版算（不依赖已建节点）：主题变更重建时字号不变，
+	// 宽度沿用闭包外的量测结果。
 	maxW := float32(0)
 	for _, it := range items {
 		font := ui.FontOf(th, th.Font.SizeBase)
@@ -119,55 +107,74 @@ func (d *Dropdown) show(ctx *ui.BuildContext, anchor *scene.Node) {
 			maxW = w
 		}
 	}
-	for _, it := range items {
-		it2 := it
-		row := scene.Flex(scene.Horizontal, th.Space.SM).SetCrossAlign(scene.CrossCenter)
-		row.SetHeight(32).SetWidth(maxW)
-		row.SetPadding(geom.InLTRB(10, 0, 10, 0))
-		if it.Icon != "" {
-			ic := (&Icon{Name: it.Icon, Size: 14, Color: th.Color.Text}).Build(ctx)
-			row.Add(ic)
+	// build 每次都从当前主题产出全新内容（宿主 SetTheme 广播重调用）。
+	build := func() *scene.Node {
+		th := ctx.ThemeOr()
+		// 菜单项列表：白底圆角浮层+阴影，每行图标+文本（Menu 纵向项同款形态）。
+		col := scene.Flex(scene.Vertical, 2)
+		col.SetBox(scene.BoxSpec{
+			Fill:   scene.Solid(th.Color.Surface),
+			Radius: th.Radius.Base,
+			Shadow: func() *scene.ShadowSpec {
+				if len(th.Elevation) > 1 {
+					e := th.Elevation[1]
+					return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
+				}
+				return nil
+			}(),
+		})
+		col.SetPadding(geom.InLTRB(4, 4, 4, 4))
+		for _, it := range items {
+			it2 := it
+			row := scene.Flex(scene.Horizontal, th.Space.SM).SetCrossAlign(scene.CrossCenter)
+			row.SetHeight(32).SetWidth(maxW)
+			row.SetPadding(geom.InLTRB(10, 0, 10, 0))
+			if it.Icon != "" {
+				ic := (&Icon{Name: it.Icon, Size: 14, Color: th.Color.Text}).Build(ctx)
+				row.Add(ic)
+			}
+			font := ui.FontOf(th, th.Font.SizeBase)
+			layout := text.LayoutText(it.Label, font, text.Options{})
+			row.Add(scene.Text(scene.TextSpec{Src: it.Label, Layout: layout, Color: th.Color.Text}))
+			row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "dropdown-item", Cursor: scene.CursorPointer})
+			if ctx.Input != nil {
+				// **down 即执行**（不走 GestureDetector tap 配对）：浮层菜单项
+				// 的 tap 配对在"Child Leave→hideTimer→重建/隐藏"时序下实测
+				// 永不触发（DD-ONTAP trace 零输出）——菜单项就是点选语义，
+				// down 直接触发回调并关浮层，最可靠。
+				g := &ui.GestureDetector{}
+				h2 := input.Handler{Pointer: func(ev *input.PointerEvent) bool {
+					if !ev.Down() {
+						return false
+					}
+					if d.hideTimer != nil {
+						d.hideTimer.Stop()
+						d.hideTimer = nil
+					}
+					d.hide(ctx)
+					if onClick != nil {
+						onClick(it2.Key)
+					}
+					return true
+				}, Enter: func(e *input.PointerEvent) {
+					if d.hideTimer != nil {
+						d.hideTimer.Stop()
+						d.hideTimer = nil
+					}
+					// 悬停高亮（antd Menu item hover 浅底）——原地刷背景不重建。
+					row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover), Radius: th.Radius.SM})
+					row.MarkNeedsPaint()
+				}, Leave: func(*input.PointerEvent) {
+					row.SetBox(scene.BoxSpec{})
+					row.MarkNeedsPaint()
+				}}
+				_ = g
+				d.taps = append(d.taps, g)
+				ctx.Input.Set(row, h2)
+			}
+			col.Add(row)
 		}
-		font := ui.FontOf(th, th.Font.SizeBase)
-		layout := text.LayoutText(it.Label, font, text.Options{})
-		row.Add(scene.Text(scene.TextSpec{Src: it.Label, Layout: layout, Color: th.Color.Text}))
-		row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "dropdown-item", Cursor: scene.CursorPointer})
-		if ctx.Input != nil {
-			// **down 即执行**（不走 GestureDetector tap 配对）：浮层菜单项
-			// 的 tap 配对在"Child Leave→hideTimer→重建/隐藏"时序下实测
-			// 永不触发（DD-ONTAP trace 零输出）——菜单项就是点选语义，
-			// down 直接触发回调并关浮层，最可靠。
-			g := &ui.GestureDetector{}
-			h2 := input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-				if !ev.Down() {
-					return false
-				}
-				if d.hideTimer != nil {
-					d.hideTimer.Stop()
-					d.hideTimer = nil
-				}
-				d.hide(ctx)
-				if onClick != nil {
-					onClick(it2.Key)
-				}
-				return true
-			}, Enter: func(e *input.PointerEvent) {
-				if d.hideTimer != nil {
-					d.hideTimer.Stop()
-					d.hideTimer = nil
-				}
-				// 悬停高亮（antd Menu item hover 浅底）——原地刷背景不重建。
-				row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover), Radius: th.Radius.SM})
-				row.MarkNeedsPaint()
-			}, Leave: func(*input.PointerEvent) {
-				row.SetBox(scene.BoxSpec{})
-				row.MarkNeedsPaint()
-			}}
-			_ = g
-			d.taps = append(d.taps, g)
-			ctx.Input.Set(row, h2)
-		}
-		col.Add(row)
+		return col
 	}
 	d.handle = ctx.Overlay.Show(overlay.Entry{
 		Band:      theme.BandPopup,
@@ -178,7 +185,7 @@ func (d *Dropdown) show(ctx *ui.BuildContext, anchor *scene.Node) {
 		Dismiss: overlay.Dismiss(0),
 		Tag:     "dropdown",
 		OnClose: func() { d.handle = 0 },
-		Build:   func() *scene.Node { return col },
+		Build:   build,
 	})
 }
 

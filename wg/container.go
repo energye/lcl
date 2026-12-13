@@ -96,6 +96,9 @@ type Container struct {
 	tiFakeSvc *textinput.Service
 	tiFake    *textinput.FakeMethod
 	th        *theme.Data
+	// thLive 是主题的原子快照：BuildContext.ThemeLive 用它让捕获旧 ctx 的
+	// 闭包（浮层内容重建）读到当前主题；热路径不抢 c.mu。
+	thLive atomic.Pointer[theme.Data]
 	// inherited 是沿组件树向下传的配置（BuildContext.Inherited 的数据源）。
 	inherited map[any]any
 	// layoutAll 表示下一帧必须整树重排（挂载/换主题/resize）。
@@ -483,6 +486,10 @@ func (c *Container) buildContext() *ui.BuildContext {
 		PostUI: c.postUI,
 		// 布局落定钩子（Scroll 固定项结算等；每帧布局段后执行）。
 		AfterLayout: c.afterLayout,
+		// 组件侧主题切换（doc 页头等）：整树重建 + 浮层跟随由 SetTheme 内部处理。
+		SetTheme: c.SetTheme,
+		// 实时主题通道：捕获旧 ctx 的浮层重建闭包读到当前主题。
+		ThemeLive: func() *theme.Data { return c.thLive.Load() },
 	}
 }
 
@@ -703,6 +710,7 @@ func (c *Container) ensureScene() bool {
 			c.th = theme.Default()
 		}
 	}
+	c.thLive.Store(c.th)
 	c.scene = scene.Stack().SetSize2(sz.W, sz.H)
 	c.picCache = composite.NewSubtreeCache()
 	// 树变脏 → 申请下一帧。挂在组合根上，内容与浮层的任何变更都能叫醒帧泵。
@@ -715,6 +723,9 @@ func (c *Container) ensureScene() bool {
 		// 浮层集合变化必然要重画：靠这次请求帧把新浮层推到屏幕上。
 		OnChange: c.requestFrame,
 	})
+	// 让宿主记住当前主题：之后 Show 的条目按此刻主题盖章，SetTheme 时
+	// 只重建"盖章不等于当前主题"的条目。
+	c.ov.SetTheme(c.th)
 	c.disp = input.NewDispatcher(c.scene)
 	// 焦点管理器必须挂到分发器：否则 SetCurrent 只改内部状态，
 	// Key/IME 仍投给旧节点（表现为"输入框有焦点框但打不出字"）。
@@ -807,11 +818,18 @@ func (c *Container) SetTheme(t *theme.Data) {
 	c.mu.Lock()
 	c.th = t
 	c.opts.Theme = t
+	c.thLive.Store(t)
 	c.layoutAll = true
+	// 窗口清屏色跟随新主题（显式 Options.Background 除外）：只换组件树
+	// 不换窗口底会出现"内容变暗、边缘留白"的割裂（用户真窗反馈）。
+	if c.comp != nil {
+		c.comp.SetBackground(c.resizeBackground())
+	}
 	// 字号/行高/内边距都是度量，换主题必须让组件重新 Build。
 	if m, ok := c.widget.(interface{ MarkDirty() }); ok {
 		m.MarkDirty()
 	}
+	ov := c.ov
 	if c.scene != nil {
 		c.scene.Relayout(c.rootConstraints())
 	}
@@ -820,23 +838,44 @@ func (c *Container) SetTheme(t *theme.Data) {
 		c.presenter.SetResizePresent(c.opts.ResizePresent == ResizePresentStretch, c.resizeBackground())
 	}
 	c.mu.Unlock()
+	// 已开浮层跟随（P1 验收）：浮层内容不在组件树内，宿主按条目记录的
+	// 主题指针差分重建。广播在锁外——组件重建内容会登记新节点、也可能
+	// 回调 MarkDirty/RequestFrame（锁内会自锁）。语义 = antd ConfigProvider
+	// 变更后弹出层 rerender：单点广播，不做 per-widget 轮询。
+	if ov != nil {
+		ov.SetTheme(t)
+	}
+	// 被换下的旧浮层内容已脱离场景：handler 与焦点登记录取用同一口径
+	// 清扫（旧内容里的瞬时控件不清理就是无界增长）。
+	c.mu.Lock()
+	if c.scene != nil {
+		if c.disp != nil {
+			c.disp.RetainRoot(c.scene)
+		}
+		if c.focus != nil {
+			c.focus.PruneDetached(c.scene)
+		}
+	}
+	c.mu.Unlock()
 	c.RequestFrame()
 }
 
-// resizeBackground 返回 resize 过渡帧填边用的背景色。
+// resizeBackground 返回 resize 过渡帧填边/脏区清屏用的背景色。
 //
-// 优先 Options.Background；零值跟随当前主题背景（深色主题下不会闪白条），
-// 与根节点铺底颜一致是"先露底色、下一帧覆盖"观感正确的前提。
+// 优先显式 Options.Background；零值跟随当前主题背景（theme.Color.Background：
+// 亮 #F5F5F5 / 暗 #000）——换主题时窗口底与组件区域一起变，不会留白边
+// （P1 验收：窗口背景属于主题的一部分）。
 func (c *Container) resizeBackground() geom.Color {
-	bg := c.opts.Background
-	if bg == (geom.Color{}) {
-		if c.opts.Theme != nil {
-			bg = c.opts.Theme.Color.Background
-		} else {
-			bg = theme.Default().Color.Background
-		}
+	if bg := c.opts.Background; bg != (geom.Color{}) {
+		return bg
 	}
-	return bg
+	if th := c.thLive.Load(); th != nil {
+		return th.Color.Background
+	}
+	if th := c.opts.Theme; th != nil {
+		return th.Color.Background
+	}
+	return theme.Default().Color.Background
 }
 
 // rootConstraints 返回根节点的布局约束（调用方持锁）。
@@ -1443,7 +1482,7 @@ func (c *Container) ensureCompositor() error {
 		Text:       c.textPainter,
 		Width:      w,
 		Height:     h,
-		Background: c.opts.Background,
+		Background: c.resizeBackground(),
 	})
 	if err != nil {
 		return err

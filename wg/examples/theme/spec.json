@@ -3,7 +3,8 @@
   "structure": {
     "apiRows": 7,
     "sections": [
-      "语义色板"
+      "语义色板",
+      "seed 主色色板与联动"
     ]
   },
   "sections": [
@@ -17,6 +18,56 @@
             "index": 0
           },
           "widthAtLeast": 300
+        }
+      ]
+    },
+    {
+      "name": "seed 主色色板与联动",
+      "cases": [
+        {
+          "kind": "exists",
+          "target": {
+            "label": "seed-palette"
+          }
+        },
+        {
+          "kind": "color",
+          "target": {
+            "label": "seed-palette-cell",
+            "index": 0
+          },
+          "frac": [
+            0.5,
+            0.5
+          ],
+          "expect": "#E6F4FF",
+          "tol": 6
+        },
+        {
+          "kind": "color",
+          "target": {
+            "label": "seed-palette-cell",
+            "index": 5
+          },
+          "frac": [
+            0.5,
+            0.5
+          ],
+          "expect": "#1677FF",
+          "tol": 6
+        },
+        {
+          "kind": "color",
+          "target": {
+            "label": "seed-palette-cell",
+            "index": 9
+          },
+          "frac": [
+            0.5,
+            0.5
+          ],
+          "expect": "#001D66",
+          "tol": 6
         }
       ]
     }

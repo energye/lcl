@@ -3,7 +3,7 @@
   "id": "theme-switching",
   "title": "主题系统：示例窗浅/暗即时切换 + seed 自定义主题/预设色 + 暗色抽样回归",
   "component": "Theme",
-  "state": "NEW",
+  "state": "CLOSED",
   "source": {
     "type": "plan"
   },
@@ -15,8 +15,15 @@
   "specs": [
     "wg/examples/theme/spec.json"
   ],
-  "probes": null,
-  "evidence": {},
+  "probes": [
+    "theme-switch"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/theme-switching/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-de068ef553837decd5dbffb893aa560f3cea1ee4.json",
+    "verifiedTree": "24fe193569a488e04fe656d8bb4da7696937154e"
+  },
   "createdAt": "2026-12-13T09:11:41.2176884+08:00",
-  "updatedAt": "2026-12-13T09:11:41.2176884+08:00"
+  "updatedAt": "2026-12-13T22:02:46.3524369+08:00",
+  "closedAt": "2026-12-13T22:02:46.3524369+08:00"
 }

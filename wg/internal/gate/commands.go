@@ -195,18 +195,24 @@ type auditReport struct {
 	} `json:"findings"`
 }
 
-func runAudit(ctx context.Context, root, bin, id, logDir string, stdout, stderr io.Writer, timeout time.Duration) (Step, auditReport) {
-	spec := StepSpec{ID: "audit:" + id, Args: []string{bin, "--audit"}, Timeout: timeout}
+func runAudit(ctx context.Context, root, bin, id, logDir string, stdout, stderr io.Writer, timeout time.Duration, dark bool) (Step, auditReport) {
+	args := []string{bin, "--audit"}
+	stepID, outSub := "audit:"+id, "audit"
+	if dark {
+		args = []string{bin, "--audit", "--theme=dark"}
+		stepID, outSub = "audit-dark:"+id, "audit-dark"
+	}
+	spec := StepSpec{ID: stepID, Args: args, Timeout: timeout}
 	step := runStep(ctx, root, logDir, stdout, stderr, spec, timeout)
 	var rep auditReport
 	if step.Status != StatusPass {
 		return step, rep
 	}
-	if id == "multi-window" {
+	if id == "multi-window" && !dark {
 		step.Detail = "exit 0（multi-window 生命周期审计，无 report.json）"
 		return step, rep
 	}
-	data, err := os.ReadFile(filepath.Join(root, ".shots", "audit", id, "report.json"))
+	data, err := os.ReadFile(filepath.Join(root, ".shots", outSub, id, "report.json"))
 	if err != nil {
 		step.Status = StatusFail
 		step.Detail = "缺少 report.json: " + err.Error()

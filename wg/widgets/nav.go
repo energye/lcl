@@ -417,10 +417,12 @@ func (t *Tooltip) show(ctx *ui.BuildContext, anchor *scene.Node) {
 		Tag:     "tooltip",
 		OnClose: func() { t.handle = 0 },
 		Build: func() *scene.Node {
-			// antd Tooltip：深色底（colorBgSpotlight #1F1F1F）+ 白字，
-			// 无边框（白底黑字是旧形态，与官方对照不符）。
+			th := ctx.ThemeOr() // 活读：主题变更重建走新色
+			// antd Tooltip：深色底（colorBgSpotlight：亮 #1F1F1F / 暗
+			// #424242）+ 白字，无边框。不能用 Text 代替——暗色下 Text
+			// 是浅色，Tooltip 会变白底白字（P4-B 暗色抽样实测）。
 			n := scene.Box(scene.BoxSpec{
-				Fill:   scene.Solid(th.Color.Text),
+				Fill:   scene.Solid(th.Color.Spotlight),
 				Radius: th.Radius.Base,
 			}).SetSize2(w, 30)
 			label := scene.Text(scene.TextSpec{Src: text, Layout: layout, Color: th.Color.OnDark})

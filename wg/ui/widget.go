@@ -127,6 +127,16 @@ type BuildContext struct {
 	// nil 表示宿主不驱动帧泵（独立单测）。与 SetAnimating 的区别：
 	// 后者是粗粒度通道（整窗标脏+关缓存），只适合小控件。
 	Ticker func(owner any, fn func(now time.Duration))
+	// SetTheme 运行期替换整窗主题（Container.SetTheme 的组件侧入口）。
+	//
+	// 语义 = antd ConfigProvider theme 变更的重载：整树重建 + 已开浮层
+	// 跟随重建（overlay 宿主按主题版本广播）。传 nil 恢复默认浅色。
+	// nil 表示宿主不提供主题切换（部分 headless 测试）。
+	SetTheme func(th *theme.Data)
+	// ThemeLive 是实时主题读取通道（容器注入）。ThemeOr 优先走它：
+	// 捕获旧 BuildContext 的闭包（浮层内容在主题变更后重建）也能读到
+	// 当前主题，而不是打开浮层那一刻的快照。
+	ThemeLive func() *theme.Data
 }
 
 // ViewportSize 返回视口尺寸（DIP）并登记"本组件依赖视口"。
@@ -146,6 +156,11 @@ func (c *BuildContext) ViewportSize() geom.Size {
 
 // ThemeOr 返回主题（nil 时返回默认主题）。
 func (c *BuildContext) ThemeOr() *theme.Data {
+	if c != nil && c.ThemeLive != nil {
+		if th := c.ThemeLive(); th != nil {
+			return th
+		}
+	}
 	if c == nil || c.Theme == nil {
 		return theme.Default()
 	}

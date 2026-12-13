@@ -225,9 +225,14 @@ type ColorTokens struct {
 	TextPlaceholder geom.Color // 占位文本（colorTextPlaceholder #BFBFBF）
 	OnDark          geom.Color
 
-	// 图标（antd colorIcon/colorIconHover）：关闭按钮等弱化图标用。
-	Icon      geom.Color // colorIcon
-	IconHover geom.Color // colorIconHover
+		// 图标（antd colorIcon/colorIconHover）：关闭按钮等弱化图标用。
+		Icon      geom.Color // colorIcon
+		IconHover geom.Color // colorIconHover
+
+		// Spotlight 是深底提示面（antd colorBgSpotlight）：Tooltip 等
+		// "反相底"用。亮色 #1F1F1F、暗色 #424242（antd dark 实色）；
+		// 不能用 Text 代替——暗色下 Text 是浅色，Tooltip 会变白底白字。
+		Spotlight geom.Color
 
 	// 语义
 	Danger       geom.Color
@@ -441,6 +446,7 @@ func Light() *Data {
 			OnDark:          geom.RGBA(255, 255, 255),
 			Icon:            geom.RGBA(140, 140, 140), // colorIcon rgba(0,0,0,.45) 实色等价 #8C8C8C
 			IconHover:       geom.RGBA(31, 31, 31),    // colorIconHover rgba(0,0,0,.88) 实色等价
+			Spotlight:       geom.RGBA(31, 31, 31),    // Tooltip 深底（与既有视觉一致）
 
 			// #52C41A / #FAAD14 / #FF4D4F / #1677FF
 			Danger:            geom.RGBA(255, 77, 79),
@@ -528,6 +534,7 @@ func Dark() *Data {
 			OnDark:          geom.RGBA(255, 255, 255),
 			Icon:            geom.RGBA(126, 126, 126), // dark colorIcon rgba(255,255,255,.45)
 			IconHover:       geom.RGBA(219, 219, 219), // dark colorIconHover .85
+			Spotlight:       geom.RGBA(66, 66, 66),    // dark colorBgSpotlight #424242
 
 			// dark 算法：#49AA19 / #D89614 / #DC4446 / #1668DC
 			Danger:            geom.RGBA(220, 68, 70),

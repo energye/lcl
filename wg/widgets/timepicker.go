@@ -268,7 +268,6 @@ func (t *TimePicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *the
 	}
 	t.curTh = th
 	t.panelOpen = true
-	panel := t.buildPanel(ctx, th)
 	colN := 3
 	w := timeColW*3 + 2
 	if t.Use12Hours {
@@ -287,7 +286,12 @@ func (t *TimePicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *the
 			t.handle = 0
 			t.panelOpen = false
 		},
-		Build: func() *scene.Node { return panel },
+		// 活读主题：宿主 SetTheme 广播时重建面板（滚到选中列）。
+		Build: func() *scene.Node {
+			th := ctx.ThemeOr()
+			t.curTh = th
+			return t.buildPanel(ctx, th)
+		},
 	})
 }
 
