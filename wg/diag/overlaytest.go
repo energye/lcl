@@ -237,8 +237,8 @@ func outsideClickDismisses() (string, error) {
 	if h.Count() != 0 {
 		return got, fmt.Errorf("点击外部应关闭")
 	}
-	if pass {
-		return got, fmt.Errorf("关闭浮层的那次点击不该继续下传（会误触下面的按钮）")
+	if !pass {
+		return got, fmt.Errorf("关闭浮层的外部点击必须继续下传（web/antd 语义：一次点击既收起浮层也作用于被点元素——点另一个日期框触发框即直接切换）")
 	}
 	return got, nil
 }

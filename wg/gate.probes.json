@@ -531,6 +531,7 @@
         "wg/raster/textdraw/internal/dwrite/provider_windows.go",
         "wg/raster/textdraw/internal/dwrite/outline_windows.go",
         "wg/composite/cache.go",
+        "wg/composite/layer.go",
         "wg/text/font.go",
         "wg/text/shape.go",
         "wg/text/resolve.go"
@@ -1500,6 +1501,47 @@
         "-run",
         "^TestProbeColorPickerPerf100$",
         "-count=1"
+      ],
+      "timeout": 120000000000
+    },
+    {
+      "id": "datepicker-perf-100",
+      "covers": [
+        "wg/widgets/datepicker.go",
+        "wg/widgets/datepicker_icons.go",
+        "wg/examples/datepicker/main.go",
+        "wg/examples/datepicker/spec.json",
+        "wg/internal/gate/probes/datepicker_perf_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeDatePickerPerf100$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
+    },
+    {
+      "id": "autocomplete-text-lcd-probe",
+      "covers": [
+        "wg/composite/layer.go",
+        "wg/composite/tree.go",
+        "wg/composite/draw.go",
+        "wg/widgets/autocomplete.go",
+        "wg/widgets/autocomplete_visual_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "-run",
+        "TestTextOnOpaqueShadowPanelUsesLCD|TestAutoCompleteDropdownTextLCD",
+        "./wg/composite/",
+        "./wg/widgets/"
       ],
       "timeout": 120000000000
     }

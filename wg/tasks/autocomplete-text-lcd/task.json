@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "autocomplete-text-lcd",
+  "title": "AutoComplete 下拉面板文字 LCD 锐度（contents_opaque）",
+  "component": "AutoComplete",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "白底+圆角+模糊阴影的浮层面板（ReasonFilter 离屏）内文字按 Chromium contents_opaque 语义保留 LCD 子像素 AA；透明底/半透明层保持灰度 AA。用户反馈：AutoComplete 下拉列表文字发虚有锯齿。"
+  ],
+  "specs": [
+    "wg/examples/auto-complete/spec.json"
+  ],
+  "probes": [
+    "autocomplete-text-lcd-probe"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/autocomplete-text-lcd/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-d8b927e097509c8cfcea39dbc43eba9bbc815fa9.json",
+    "verifiedTree": "06ea95f1007fd19976b75ced44eb25d32ae16245"
+  },
+  "createdAt": "2026-12-13T08:50:09.9414607+08:00",
+  "updatedAt": "2026-12-13T13:30:29.6506696+08:00",
+  "closedAt": "2026-12-13T13:30:29.6506696+08:00"
+}

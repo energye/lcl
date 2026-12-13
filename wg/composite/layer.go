@@ -171,6 +171,11 @@ type Layer struct {
 
 	// offscreen 表示本层必须经过离屏缓冲才能正确合成。
 	offscreen bool
+	// opaqueContent 表示离屏缓冲内的**内容落点全不透明**：节点自身以
+	// 不透明纯色铺满整层（典型=带模糊盒阴影的白底面板），文字画在其上
+	// 的像素 alpha=255，仍可用 LCD 子像素 AA（Chromium contents_opaque
+	// 语义）。离屏缓冲仍从透明 Clear 起步，只是文字通道不再降级灰度。
+	opaqueContent bool
 	// cacheable 表示离屏缓冲可以留在 RasterCache 里复用（C7：只有合成器持有）。
 	cacheable bool
 	// cached 表示本帧的内容直接来自缓存（没有重新栅格化）。

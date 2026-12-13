@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "autocomplete-text-lcd",
+  "treeHash": "06ea95f1007fd19976b75ced44eb25d32ae16245",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "autocomplete-text-lcd-probe",
+      "status": "PASS",
+      "durationMs": 5249,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\autocomplete-text-lcd\\logs\\06ea95f1007fd19976b75ced44eb25d32ae16245\\probe_autocomplete-text-lcd-probe.log"
+    }
+  ]
+}

@@ -471,6 +471,54 @@ func TestTextOnOpacityLayerOffscreen(t *testing.T) {
 	}
 }
 
+// TestTextOnOpaqueShadowPanelUsesLCD 白底+圆角+模糊盒阴影的面板（浮层
+// 面板典型形态）：ReasonFilter 离屏只为"先铺阴影再叠内容"，文字落在
+// 不透明面板底的 alpha=255 像素上，必须仍走 LCD 子像素 AA（Chromium
+// contents_opaque 语义）；无填充的阴影层内容落点透明，保持灰度 AA。
+func TestTextOnOpaqueShadowPanelUsesLCD(t *testing.T) {
+	shadow := &scene.ShadowSpec{Dx: 0, Dy: 6, Blur: 6, Color: geom.RGBAa(0, 0, 0, 120)}
+	mk := func(fill bool) *fakeTextPainter {
+		spec := scene.BoxSpec{Radius: 8, Shadow: shadow}
+		if fill {
+			spec.Fill = scene.Solid(geom.RGBA(255, 255, 255))
+		}
+		panel := scene.Box(spec).SetSize2(60, 40)
+		panel.Add(testTextNode())
+		root := scene.Stack(panel)
+		root.SetSize2(120, 100)
+		root.Layout(scene.TightConstraints(geom.Sz(120, 100)))
+		tr := buildOnly(root)
+		c, p := newTextComp(t, 120, 100)
+		c.InvalidateAll()
+		if _, err := c.DrawTree(tr); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	opaque := mk(true)
+	if len(opaque.opaques) == 0 {
+		t.Fatal("不透明面板未渲染文字")
+	}
+	sawOpaque := false
+	for _, o := range opaque.opaques {
+		if o {
+			sawOpaque = true
+		}
+	}
+	if !sawOpaque {
+		t.Fatalf("不透明阴影面板内文字应走 LCD（opaqueDest=true），实际 %v", opaque.opaques)
+	}
+	clear := mk(false)
+	if len(clear.opaques) == 0 {
+		t.Fatal("透明面板未渲染文字")
+	}
+	for _, o := range clear.opaques {
+		if o {
+			t.Fatalf("无填充阴影层内文字须灰度 AA（opaqueDest=false），实际 %v", clear.opaques)
+		}
+	}
+}
+
 // TestTextOpacityLayerUsesGrayAA 断言文字通道的目标不透明上下文：
 // 根层直画 opaqueDest=true（LCD）；离屏组层缓冲透明，必须 false
 // （灰度 AA——LCD 子像素在预乘合成里会让半透明文字发深发粗）。

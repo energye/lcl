@@ -749,10 +749,11 @@ func TestTextAreaMenuClick(t *testing.T) {
 	if h.Count() != 1 {
 		t.Fatal("点击禁用项不应关闭菜单")
 	}
-	// 外部点击关闭。
-	if h.HandlePointer(&input.PointerEvent{Kind: input.PointerDown, Pointer: input.MousePointer,
+	// 外部点击关闭并穿透（web/antd 语义：一次点击既收起菜单，也作用于
+	// 被点元素）。
+	if !h.HandlePointer(&input.PointerEvent{Kind: input.PointerDown, Pointer: input.MousePointer,
 		Pos: geom.Pt(390, 290), PosRoot: geom.Pt(390, 290)}, geom.Pt(390, 290)) {
-		t.Fatal("外部点击应被浮层吞掉")
+		t.Fatal("外部点击应穿透（关闭浮层 + 作用于下层）")
 	}
 	if h.Count() != 0 {
 		t.Fatal("外部点击未关闭菜单")

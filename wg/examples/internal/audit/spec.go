@@ -342,6 +342,7 @@ func (r *specRunner) locateNear(t SpecTarget, center geom.Point) (*scene.Node, b
 	return nil, false
 }
 
+// nodeTextContains 判断子树文本是否包含子串。
 func nodeTextContains(n *scene.Node, sub string) bool {
 	// 拼接子树全部文本再判断：两字中文按钮被拆成两个 Text 节点
 	//（antd letter-spacing 的逐字排版），单节点匹配会漏。
@@ -358,6 +359,22 @@ func nodeTextAll(n *scene.Node) string {
 		return true
 	})
 	return sb.String()
+}
+
+// nodeHasText 目标子树是否含文本节点（typeText 自校验门槛：纯自绘编辑区
+// 文本不可观测，跳过自校验/补输，维持旧的固定等待语义）。
+func nodeHasText(n *scene.Node) bool {
+	if n == nil {
+		return false
+	}
+	found := false
+	n.Walk(func(c *scene.Node) bool {
+		if c.Text() != nil {
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 // truncText 截断诊断文本（失败详情用，避免超长）。
@@ -994,13 +1011,63 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 			}
 		}
 	case a.TypeText != "":
-		for _, ch := range a.TypeText {
-			injectChar(r.c, ch)
-			time.Sleep(15 * time.Millisecond)
+		typed := a.TypeText
+		inject := func() {
+			for _, ch := range typed {
+				injectChar(r.c, ch)
+				time.Sleep(15 * time.Millisecond)
+			}
+			// 键入后落帧等待：高负载下逐字符注入可能未全部落入编辑模型就
+			// 进入下一步（form 提交读到空用户名→校验失败偶发实证）。
+			settleFrames(r.c, 400*time.Millisecond)
 		}
-		// 键入后落帧等待：高负载下逐字符注入可能未全部落入编辑模型就
-		// 进入下一步（form 提交读到空用户名→校验失败偶发实证）。
-		settleFrames(r.c, 400*time.Millisecond)
+		// 自校验/补输（不硬失败）：键入目标候选=当前焦点控件（点击聚焦
+		// 后键入；建议项/按钮点击后键入也回输入框）。掩码/只读/转换类
+		// 输入合法地不出现原串，故本步只在"焦点文本完全未变化"（逐字符
+		// 注入整体丢失，典型是聚焦晚落帧）时点焦点节点自身中心重聚焦并
+		// 补输一次；真丢键仍由用例自身断言兜底（语义与旧固定等待一致，
+		// 只是多了补输与轮询）。
+		verifySink := func() (*scene.Node, bool) {
+			if f := r.c.Focus(); f != nil {
+				if cur := f.Current(); cur != nil && cur.Node != nil && nodeHasText(cur.Node) {
+					return cur.Node, true
+				}
+			}
+			return nil, false
+		}
+		sink, verifiable := verifySink()
+		before := ""
+		if verifiable {
+			before = nodeTextAll(sink)
+		}
+		matched := func() bool {
+			if !verifiable {
+				return true
+			}
+			s, ok := verifySink()
+			return ok && nodeTextContains(s, typed)
+		}
+		unchanged := func() bool {
+			s, ok := verifySink()
+			return ok && nodeTextAll(s) == before
+		}
+		poll := func(d time.Duration) {
+			deadline := time.Now().Add(d)
+			for !matched() && time.Now().Before(deadline) {
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
+		inject()
+		poll(1500 * time.Millisecond)
+		if verifiable && !matched() && unchanged() {
+			if s, ok := verifySink(); ok {
+				p := s.BoundsInRoot().Center()
+				injectClickBtn(r.c, p.X, p.Y, 1, input.ButtonLeft)
+				settleFrames(r.c, 300*time.Millisecond)
+				inject()
+				poll(1500 * time.Millisecond)
+			}
+		}
 	case a.Clear != nil:
 		// 清空输入框：click 聚焦 → 校验焦点 → Ctrl+A/Delete。
 		// 点击/焦点走 clickPointIntoView + 自校验：满屏目标的节点中心可能
@@ -1860,8 +1927,21 @@ func (r *specRunner) tplInputType(caseName string, t SpecTarget) {
 		injectChar(r.c, ch)
 		time.Sleep(20 * time.Millisecond)
 	}
-	time.Sleep(300 * time.Millisecond)
-	n, ok := r.locate(t)
+	// 轮询等键入落地（高负载下固定 300ms 会读到未处理的键入——canvas-editor
+	// 门禁 356ms 停顿实证）；2s 内未落地按真实失败报出。
+	var n *scene.Node
+	var ok bool
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		n, ok = r.locate(t)
+		if ok && nodeTextContains(n, "wg") {
+			break
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	pass := ok && nodeTextContains(n, "wg")
 	r.add(caseName, "template:input-type", pass, "输入框文本包含 wg")
 }

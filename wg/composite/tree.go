@@ -552,6 +552,21 @@ func (b *builder) boundary(n *scene.Node, reason Reason) uint64 {
 	}
 	layer.offscreen = needOff
 	layer.cacheable = needOff && b.opts.Cache
+	// 层内容"文字落点全不透明"判定（Chromium contents_opaque 语义）：
+	// 节点自身以不透明纯色铺满整层内容范围时（典型=白底+圆角+模糊盒阴影
+	// 的浮层面板，ReasonFilter 离屏只是为了"先铺阴影再叠内容"），层内
+	// 文字落在面板底的 alpha=255 像素上，仍可用 LCD 子像素 AA；否则
+	// （透明底/半透明层/内容越界）保持灰度 AA。颜色通道参与预乘合成时
+	// 两者逐像素等价，差异只在字形锐度。
+	if needOff && layer.opacity >= 1 {
+		if bs := n.Box(); bs != nil && bs.Fill.Style == render.StyleFill &&
+			bs.Fill.Shader == nil && bs.Fill.Color.A == 255 {
+			nb := geom.RectXYWH(0, 0, n.Size().W, n.Size().H).Expand(0.001)
+			lb := layer.bounds
+			layer.opaqueContent = nb.Min.X <= lb.Min.X && nb.Min.Y <= lb.Min.Y &&
+				nb.Max.X >= lb.Max.X && nb.Max.Y >= lb.Max.Y
+		}
+	}
 
 	if len(layer.children) == 0 || layer.bounds.IsEmpty() {
 		// 空层：没有内容可合成（全被裁剪、或本来就没画）。不留垃圾层。

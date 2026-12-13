@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "datepicker-antd-parity",
+  "title": "DatePicker antd 5.29.3 现有 API 对齐",
+  "component": "DatePicker",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "对齐官方 DatePicker 5.29.3 现有 API 视觉与交互：触发框（32/24/40、hover/open 环、禁用、清除、自动宽）、面板（288 宽、头 40+1、4 导航+年月视图按钮、6×7 含邻月、36 格/24 内格、今天/选中/区间/禁用/hover）、月/年/年代面板级联、ShowTime（右侧 56 列×3、28 格、秒、此刻/确定）、RangePicker（单框双段+箭头分隔、双月面板无 showTime、showTime 单活动端面板、悬停区间预览、半带圆角、确定提交）"
+  ],
+  "specs": [
+    "wg/examples/datepicker/spec.json"
+  ],
+  "probes": [
+    "datepicker-perf-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/datepicker-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-f90a0c1aac8513fbea0105045903dfdf72b5c180.json",
+    "verifiedTree": "3e52e54e31dc3613a9d491712cf1410ca4315895"
+  },
+  "createdAt": "2026-12-12T18:33:34.4744607+08:00",
+  "updatedAt": "2026-12-13T13:30:17.4148121+08:00",
+  "closedAt": "2026-12-13T13:30:17.4148121+08:00"
+}

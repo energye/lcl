@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "datepicker-antd-parity",
+  "treeHash": "3e52e54e31dc3613a9d491712cf1410ca4315895",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "datepicker-perf-100",
+      "status": "PASS",
+      "durationMs": 6734,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\datepicker-antd-parity\\logs\\3e52e54e31dc3613a9d491712cf1410ca4315895\\probe_datepicker-perf-100.log"
+    }
+  ]
+}

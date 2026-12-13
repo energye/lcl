@@ -49,7 +49,7 @@ func TestDatePickerShiftMonthPostsToUI(t *testing.T) {
 	d := NewDatePicker()
 	r.mount(d)
 	before := d.viewMonth
-	d.shiftMonth(1)
+	d.shiftView(2, 0)
 	fn := waitPost(t, ch)
 	if d.viewMonth == before {
 		t.Fatal("切月本身应同步发生")

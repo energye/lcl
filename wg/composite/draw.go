@@ -143,8 +143,11 @@ func (c *Compositor) drawGroup(l *Layer, dst *raster.Backing, ox, oy int, clip g
 		// 所以减掉 base 才是离屏像素坐标。
 		cx := roundf(ch.origin.X - base.X)
 		cy := roundf(ch.origin.Y - base.Y)
-		// 离屏缓冲从透明 Clear 起步：文字不能用 LCD 子像素。
-		c.drawLayer(ch, target, cx, cy, target.Bounds(), 1, false)
+		// 离屏缓冲从透明 Clear 起步：文字默认不能用 LCD 子像素。
+		// 例外=层内容全不透明（l.opaqueContent：节点以不透明纯色铺满整层，
+		// 如白底浮层面板）——文字落点的 alpha=255，LCD 与灰度路径在预乘
+		// 合成里逐像素等价，保留 ClearType 锐度（Chromium contents_opaque）。
+		c.drawLayer(ch, target, cx, cy, target.Bounds(), 1, l.opaqueContent)
 	}
 
 	if pad > 0 {

@@ -160,12 +160,32 @@ func TestOutsideClickCloses(t *testing.T) {
 	if h.Count() != 1 {
 		t.Fatal("内部点击误关闭")
 	}
-	// 点击外部：关闭，且这次点击不透传到下层（弹窗外的点击不该穿透，§B12）。
-	if h.HandlePointer(&input.PointerEvent{Kind: input.PointerDown}, geom.Pt(5, 5)) {
-		t.Fatal("关闭浮层的点击不该透传")
+	// 点击外部：关闭，且这次点击**穿透**到下层（web/antd 语义：一次点击
+	// 既收起浮层，也照常作用于被点元素——点另一个日期框触发框即切换）。
+	if !h.HandlePointer(&input.PointerEvent{Kind: input.PointerDown}, geom.Pt(5, 5)) {
+		t.Fatal("关闭浮层的点击应穿透到内容树")
 	}
 	if h.Count() != 0 {
 		t.Fatal("外部点击未关闭")
+	}
+}
+
+// TestOutsideClickClosesAllOutsideClickLayers 一次外部点击关闭所有可关闭
+// 浮层并穿透（web/antd：多个 dropdown 同开时单击外部全部收起）。
+func TestOutsideClickClosesAllOutsideClickLayers(t *testing.T) {
+	h := newHost()
+	h.Show(Entry{Band: theme.BandPopup, Size: geom.Sz(40, 20), Dismiss: DismissOutsideClick,
+		Build: func() *scene.Node { return mkNode(40, 20) }, Tag: "a"})
+	h.Show(Entry{Band: theme.BandPopup, Size: geom.Sz(40, 20), Dismiss: DismissOutsideClick,
+		Build: func() *scene.Node { return mkNode(40, 20) }, Tag: "b"})
+	if h.Count() != 2 {
+		t.Fatalf("应有 2 层，实际 %d", h.Count())
+	}
+	if !h.HandlePointer(&input.PointerEvent{Kind: input.PointerDown}, geom.Pt(300, 300)) {
+		t.Fatal("外部点击应穿透")
+	}
+	if h.Count() != 0 {
+		t.Fatalf("外部点击应关闭全部浮层，剩 %d", h.Count())
 	}
 }
 
@@ -378,7 +398,8 @@ func TestAnchorGoneIgnoresRectAnchor(t *testing.T) {
 
 func TestOutsideClickKeepAnchor(t *testing.T) {
 	// DismissOutsideKeepAnchor：锚点区内的点击不判定为外部（不关闭、
-	// 透传给锚点控件）；锚点外的点击仍关闭并吞掉。
+	// 透传给锚点控件）；锚点外的点击关闭浮层并**穿透**（web/antd 语义：
+	// 一次点击既收起浮层也作用于被点元素）。
 	h := newHost()
 	h.Show(Entry{
 		Band: theme.BandPopup, Anchor: RectAnchor(geom.RectXYWH(100, 100, 120, 32)),
@@ -392,8 +413,8 @@ func TestOutsideClickKeepAnchor(t *testing.T) {
 	if h.Count() != 1 {
 		t.Fatal("锚点内点击误关闭")
 	}
-	if h.HandlePointer(&input.PointerEvent{Kind: input.PointerDown}, geom.Pt(5, 5)) {
-		t.Fatal("外部点击不该透传")
+	if !h.HandlePointer(&input.PointerEvent{Kind: input.PointerDown}, geom.Pt(5, 5)) {
+		t.Fatal("外部点击应穿透（关闭浮层 + 作用于下层）")
 	}
 	if h.Count() != 0 {
 		t.Fatal("外部点击未关闭")

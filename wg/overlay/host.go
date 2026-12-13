@@ -657,8 +657,10 @@ func (h *Host) HitContent(p geom.Point) *scene.Node {
 //
 // 语义：
 //   - 命中某个浮层 → 只发给它（返回 false，调用方不要再往内容树分发）；
-//   - 命中模态遮罩 → 吞掉（返回 false）；
-//   - 什么都没命中且最上层有 OutsideClick → 关闭它（返回 false，点击不透传）。
+//   - 命中模态遮罩 → 吞掉（返回 false，不穿透、不关闭下层浮层）；
+//   - 未命中且存在 OutsideClick 浮层 → 关闭全部可关闭浮层后**穿透**
+//     （返回 true；web/antd 语义：同一次点击既收起浮层，也照常作用于
+//     被点元素——点另一个日期框触发框应立即关闭上一个并打开新的）。
 func (h *Host) HandlePointer(ev *input.PointerEvent, root geom.Point) bool {
 	if ev == nil || len(h.order) == 0 {
 		return true
@@ -672,9 +674,14 @@ func (h *Host) HandlePointer(ev *input.PointerEvent, root geom.Point) bool {
 		// 命中浮层：点击不透传到下层（浮层是"最上面的一层纸"）。
 		return false
 	}
-	// 未命中任何浮层：从最上层往下找第一个接受 OutsideClick 的。
+	// 未命中任何浮层：关闭所有接受 OutsideClick 的浮层（保持锚点例外），
+	// 点击继续下传内容树。
 	es := h.Entries()
 	for i := len(es) - 1; i >= 0; i-- {
+		if es[i].Modal {
+			// 模态遮罩挡住一切：不关闭下层浮层、点击不穿透。
+			return false
+		}
 		if es[i].Dismiss.Has(DismissOutsideClick) {
 			if es[i].Dismiss.Has(DismissOutsideKeepAnchor) &&
 				es[i].Anchor.Resolve().Contains(root) {
@@ -686,11 +693,6 @@ func (h *Host) HandlePointer(ev *input.PointerEvent, root geom.Point) bool {
 			h.stats.Outside++
 			h.stats.Dismissed++
 			h.closeEntry(es[i])
-			return false
-		}
-		if es[i].Modal {
-			// 模态遮罩挡住一切：点击落在弹窗外也不该穿透。
-			return false
 		}
 	}
 	return true

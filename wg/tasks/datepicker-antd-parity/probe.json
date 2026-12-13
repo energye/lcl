@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "taskId": "datepicker-antd-parity",
+  "probeId": "datepicker-perf-100",
+  "covers": [
+    "wg/widgets/datepicker.go",
+    "wg/widgets/datepicker_icons.go",
+    "wg/examples/datepicker/main.go",
+    "wg/examples/datepicker/spec.json",
+    "wg/internal/gate/probes/datepicker_perf_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeDatePickerPerf100$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

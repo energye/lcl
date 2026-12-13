@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "taskId": "autocomplete-text-lcd",
+  "probeId": "autocomplete-text-lcd-probe",
+  "covers": [
+    "wg/composite/layer.go",
+    "wg/composite/tree.go",
+    "wg/composite/draw.go",
+    "wg/widgets/autocomplete.go",
+    "wg/widgets/autocomplete_visual_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-count=1",
+    "-run",
+    "TestTextOnOpaqueShadowPanelUsesLCD|TestAutoCompleteDropdownTextLCD",
+    "./wg/composite/",
+    "./wg/widgets/"
+  ],
+  "timeout": 120000000000
+}

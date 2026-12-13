@@ -388,5 +388,23 @@
     "component": "ColorPicker",
     "state": "CLOSED",
     "updatedAt": "2026-12-12T18:06:26.6187067+08:00"
+  },
+  {
+    "taskId": "datepicker-antd-parity",
+    "component": "DatePicker",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-13T13:30:17.421675+08:00"
+  },
+  {
+    "taskId": "autocomplete-text-lcd",
+    "component": "AutoComplete",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-13T13:30:29.6549707+08:00"
+  },
+  {
+    "taskId": "theme-switching",
+    "component": "Theme",
+    "state": "NEW",
+    "updatedAt": "2026-12-13T09:11:41.2947625+08:00"
   }
 ]

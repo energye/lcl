@@ -1,42 +1,363 @@
 {
   "id": "datepicker",
   "structure": {
-    "apiRows": 9,
+    "apiRows": 12,
     "sections": [
-      "范围选择",
       "日期选择",
-      "自定义单元格",
+      "范围选择",
+      "禁用",
       "禁用日期",
       "日期时间",
-      "区间时间"
+      "区间时间",
+      "三种大小",
+      "日期格式",
+      "自定义单元格"
     ]
   },
   "sections": [
     {
-      "name": "范围选择",
+      "name": "日期选择",
       "cases": [
         {
-          "name": "双触发框存在（开始/结束占位）",
+          "name": "触发框 hover 边框转 #4096FF",
           "target": {
-            "label": "date-range-start"
+            "label": "date-picker"
           },
+          "when": [
+            {
+              "hover": {}
+            }
+          ],
           "then": [
             {
-              "kind": "exists"
+              "kind": "borderColor",
+              "expect": "#4096FF",
+              "tol": 24
             }
           ]
         },
         {
-          "name": "点击起框弹面板",
+          "name": "开面板结构与几何（288/348、6×7、四导航、页脚今天）",
           "target": {
-            "label": "date-range-start"
+            "label": "date-picker"
           },
           "when": [
             {
+              "click": {}
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "date-panel"
+              },
+              "widthBetween": [287, 289],
+              "heightBetween": [340, 356]
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-nav-super-prev"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-nav-prev"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-nav-next"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-nav-super-next"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-panel-year-btn",
+                "text": "2026年"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-panel-month-btn",
+                "text": "11月"
+              }
+            },
+            {
+              "kind": "exists",
+              "count": 30,
+              "target": {
+                "label": "date-cell"
+              }
+            },
+            {
+              "kind": "exists",
+              "count": 12,
+              "target": {
+                "label": "date-cell-adjacent"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "date-cell",
+                "text": "21"
+              },
+              "widthBetween": [35, 37],
+              "heightBetween": [35, 37]
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-footer-today"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-suffix"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "date-suffix"
+              },
+              "xAnchor": {
+                "label": "date-picker"
+              },
+              "xDelta": 123
+            },
+            {
+              "kind": "borderColor",
+              "expect": "#1677FF",
+              "tol": 24
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "date-panel"
+              },
+              "yAnchor": {
+                "label": "date-picker"
+              },
+              "yDelta": 36
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "date-nav-next"
+              },
+              "widthBetween": [21, 23.5],
+              "heightBetween": [39, 41]
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "date-cell",
+                "text": "21"
+              },
+              "frac": [0.3, 0.19, 0.3, 0.05],
+              "expect": "#1677FF",
+              "tol": 10
+            }
+          ]
+        },
+        {
+          "name": "‹ › 切月 + 点月视图进入月面板（12 格）",
+          "target": {
+            "label": "date-picker"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
               "click": {
                 "target": {
-                  "label": "date-range-start",
-                  "index": 0
+                  "label": "date-nav-next"
+                }
+              }
+            },
+            {
+              "wait": 250
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-panel-month-btn"
+                }
+              }
+            },
+            {
+              "wait": 250
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "count": 12,
+              "target": {
+                "label": "date-month-cell"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-panel-year-btn",
+                "text": "2026年"
+              }
+            }
+          ]
+        },
+        {
+          "name": "点月返回日期面板（3 月）",
+          "target": {
+            "label": "date-picker"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-panel-month-btn"
+                }
+              }
+            },
+            {
+              "wait": 250
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-month-cell",
+                  "text": "3月"
+                }
+              }
+            },
+            {
+              "wait": 250
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-cell"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-panel-month-btn",
+                "text": "3月"
+              }
+            }
+          ]
+        },
+        {
+          "name": "年面板 → 年代面板 → 点年代回年面板",
+          "target": {
+            "label": "date-picker"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-panel-year-btn"
+                }
+              }
+            },
+            {
+              "wait": 250
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-panel-decade-btn"
+                }
+              }
+            },
+            {
+              "wait": 250
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-decade-cell",
+                  "text": "2020-2029"
+                }
+              }
+            },
+            {
+              "wait": 250
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "count": 12,
+              "target": {
+                "label": "date-year-cell"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-panel-decade-btn",
+                "text": "2020-2029"
+              }
+            }
+          ]
+        },
+        {
+          "name": "点击日期格选择并关闭（值 2026-11-15）",
+          "target": {
+            "label": "date-picker"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-cell",
+                  "text": "15"
                 }
               }
             },
@@ -47,12 +368,105 @@
           "then": [
             {
               "kind": "overlay",
-              "count": 1
+              "count": 0
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-picker",
+                "text": "2026-11-15"
+              }
             }
           ]
         },
         {
-          "name": "点击起框弹出面板（overlay 1）",
+          "name": "打开后直接点另一个日期框切换",
+          "target": {
+            "label": "date-picker"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-picker",
+                  "text": "2026-11-18 09:30:05"
+                }
+              }
+            },
+            {
+              "wait": 350
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-time-panel"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-footer-ok"
+              }
+            }
+          ]
+        },
+        {
+          "name": "hover 清除钮清空为占位",
+          "target": {
+            "label": "date-picker",
+            "text": "2026-11-15"
+          },
+          "when": [
+            {
+              "hover": {}
+            },
+            {
+              "wait": 120
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-clear"
+                }
+              }
+            },
+            {
+              "wait": 250
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-picker",
+                "text": "请选择日期"
+              }
+            },
+            {
+              "kind": "overlay",
+              "count": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "范围选择",
+      "cases": [
+        {
+          "name": "开双月面板（576 宽、61 本月格、对侧导航隐藏）",
           "target": {
             "label": "date-range-start",
             "index": 0
@@ -69,23 +483,141 @@
             {
               "kind": "overlay",
               "count": 1
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "date-panel"
+              },
+              "widthBetween": [575, 577],
+              "heightBetween": [300, 320]
+            },
+            {
+              "kind": "exists",
+              "count": 61,
+              "target": {
+                "label": "date-cell"
+              }
+            },
+            {
+              "kind": "exists",
+              "count": 1,
+              "target": {
+                "label": "date-nav-prev"
+              }
+            },
+            {
+              "kind": "exists",
+              "count": 1,
+              "target": {
+                "label": "date-nav-next"
+              }
+            },
+            {
+              "kind": "absent",
+              "target": {
+                "label": "date-footer-today"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-range-arrow"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "date-range-arrow"
+              },
+              "widthBetween": [15, 17],
+              "heightBetween": [7, 9]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "date-panel"
+              },
+              "yAnchor": {
+                "label": "date-range",
+                "index": 0
+              },
+              "yDelta": 47
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "date-range",
+                "index": 0
+              },
+              "widthBetween": [287, 289]
             }
           ]
         },
         {
-          "name": "两击选起止后双触发框显示区间且面板保持",
+          "name": "双栏月面板：右栏点 3 月 → 基准月 2 月",
           "target": {
             "label": "date-range-start",
             "index": 0
           },
           "when": [
             {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
               "click": {
                 "target": {
-                  "label": "date-range-start",
-                  "index": 0
+                  "label": "date-panel-month-btn",
+                  "index": 1
                 }
               }
+            },
+            {
+              "wait": 250
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-month-cell",
+                  "index": 14
+                }
+              }
+            },
+            {
+              "wait": 250
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-panel-month-btn",
+                "index": 0,
+                "text": "2月"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-panel-month-btn",
+                "index": 1,
+                "text": "3月"
+              }
+            }
+          ]
+        },
+        {
+          "name": "首击起点 + 悬停预览浅主色带",
+          "target": {
+            "label": "date-range-start",
+            "index": 0
+          },
+          "when": [
+            {
+              "click": {}
             },
             {
               "wait": 300
@@ -99,7 +631,74 @@
               }
             },
             {
-              "wait": 200
+              "wait": 250
+            },
+            {
+              "hover": {
+                "target": {
+                  "label": "date-cell",
+                  "text": "13"
+                }
+              }
+            },
+            {
+              "wait": 150
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "date-cell",
+                "text": "13"
+              },
+              "frac": [0.02, 0.35, 0.1, 0.3],
+              "expect": "#E6F4FF",
+              "tol": 10
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-range-start",
+                "text": "2026-11-11"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-range-end",
+                "text": "2026-11-13"
+              }
+            }
+          ]
+        },
+        {
+          "name": "二击终点升序提交并关闭",
+          "target": {
+            "label": "date-range-start",
+            "index": 0
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-cell",
+                  "text": "11"
+                }
+              }
+            },
+            {
+              "wait": 250
             },
             {
               "click": {
@@ -115,42 +714,126 @@
           ],
           "then": [
             {
-              "kind": "text",
-              "text": "2026-11-11",
-              "target": {
-                "label": "date-range-start",
-                "index": 0
-              }
+              "kind": "overlay",
+              "count": 0
             },
             {
-              "kind": "text",
-              "text": "2026-11-15",
+              "kind": "exists",
               "target": {
-                "label": "date-range-end"
+                "label": "date-range-start",
+                "text": "2026-11-11"
               }
             },
             {
               "kind": "exists",
               "target": {
-                "label": "date-panel"
+                "label": "date-range-end",
+                "text": "2026-11-15"
               }
             }
           ]
         },
         {
-          "name": "逆序两击自动交换（先 20 后 12 → 起 12 止 20）",
+          "name": "已有完整区间再次悬停：预览跟随（锚=另一端）",
           "target": {
             "label": "date-range-start",
             "index": 0
           },
           "when": [
             {
-              "click": {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "hover": {
                 "target": {
-                  "label": "date-range-start",
-                  "index": 0
+                  "label": "date-cell",
+                  "text": "20"
                 }
               }
+            },
+            {
+              "wait": 150
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-range-start",
+                "text": "2026-11-20"
+              }
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "date-cell",
+                "text": "18"
+              },
+              "frac": [0.02, 0.35, 0.1, 0.3],
+              "expect": "#E6F4FF",
+              "tol": 10
+            }
+          ]
+        },
+        {
+          "name": "区间起止与带颜色（主色起止 + 浅主色带）",
+          "target": {
+            "label": "date-range-start",
+            "index": 0
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "color",
+              "target": {
+                "label": "date-cell",
+                "text": "11"
+              },
+              "frac": [0.3, 0.19, 0.3, 0.05],
+              "expect": "#1677FF",
+              "tol": 10
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "date-cell",
+                "text": "15"
+              },
+              "frac": [0.3, 0.19, 0.3, 0.05],
+              "expect": "#1677FF",
+              "tol": 10
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "date-cell",
+                "text": "13"
+              },
+              "frac": [0.02, 0.35, 0.1, 0.3],
+              "expect": "#E6F4FF",
+              "tol": 10
+            }
+          ]
+        },
+        {
+          "name": "重开完整区间后单击即提交（11..15 → 15..20）",
+          "target": {
+            "label": "date-range-start",
+            "index": 0
+          },
+          "when": [
+            {
+              "click": {}
             },
             {
               "wait": 300
@@ -164,89 +847,70 @@
               }
             },
             {
-              "wait": 200
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "date-cell",
-                  "text": "12"
-                }
-              }
-            },
-            {
               "wait": 300
             }
           ],
           "then": [
             {
-              "kind": "text",
-              "text": "2026-11-12",
+              "kind": "overlay",
+              "count": 0
+            },
+            {
+              "kind": "exists",
               "target": {
                 "label": "date-range-start",
-                "index": 0
+                "text": "2026-11-15"
               }
             },
             {
-              "kind": "text",
-              "text": "2026-11-20",
+              "kind": "exists",
               "target": {
-                "label": "date-range-end"
+                "label": "date-range-end",
+                "text": "2026-11-20"
               }
             }
           ]
         },
         {
-          "name": "第一击选 11 日后面板保持且 15 格子在",
+          "name": "hover 清除钮清空双端占位",
           "target": {
-            "label": "date-range-start",
+            "label": "date-range",
             "index": 0
           },
           "when": [
             {
+              "hover": {}
+            },
+            {
+              "wait": 120
+            },
+            {
               "click": {
                 "target": {
-                  "label": "date-range-start",
+                  "label": "date-clear",
                   "index": 0
                 }
               }
             },
             {
-              "wait": 300
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "date-cell",
-                  "text": "11"
-                }
-              }
-            },
-            {
-              "wait": 300
+              "wait": 250
             }
           ],
           "then": [
             {
               "kind": "exists",
               "target": {
-                "label": "date-cell",
-                "text": "11"
+                "label": "date-range-start",
+                "index": 0,
+                "text": "开始日期"
               }
             },
             {
               "kind": "exists",
               "target": {
-                "label": "date-cell",
-                "text": "15"
-              }
-            },
-            {
-              "kind": "text",
-              "text": "2026-11-11",
-              "target": {
-                "label": "date-range-start",
-                "index": 0
+                "label": "date-range-end",
+                "index": 0,
+                "text": "结束日期"
               }
             }
           ]
@@ -254,148 +918,55 @@
       ]
     },
     {
-      "name": "日期选择",
+      "name": "禁用",
       "cases": [
         {
-          "name": "触发框显示当前日期（非占位）",
+          "name": "禁用触发框（32 高、禁用锚）",
           "target": {
-            "label": "date-picker"
+            "label": "date-picker",
+            "text": "2026-11-07"
           },
           "then": [
             {
-              "kind": "exists"
+              "kind": "geometry",
+              "widthAtLeast": 120,
+              "heightBetween": [31, 33]
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-picker",
+                "text": "2026-11-07",
+                "disabled": true
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-range",
+                "disabled": true
+              }
+            },
+            {
+              "kind": "color",
+              "frac": [0.5, 0.15, 0.3, 0.1],
+              "expect": "#F5F5F5",
+              "tol": 8
             }
           ]
         },
         {
-          "name": "点击触发框弹出日历面板",
+          "name": "禁用点击不弹面板",
           "target": {
-            "label": "date-picker"
+            "label": "date-picker",
+            "text": "2026-11-07"
           },
           "when": [
             {
               "click": {}
             },
             {
-              "wait": 300
-            }
-          ],
-          "then": [
-            {
-              "kind": "overlay",
-              "count": 1
-            },
-            {
-              "kind": "exists",
-              "target": {
-                "label": "date-panel"
-              }
-            },
-            {
-              "kind": "exists",
-              "target": {
-                "label": "date-panel-title"
-              }
-            },
-            {
-              "kind": "exists",
-              "target": {
-                "label": "date-cell"
-              }
-            }
-          ]
-        },
-        {
-          "name": "面板月标题含当前年份",
-          "target": {
-            "label": "date-picker"
-          },
-          "then": [
-            {
-              "kind": "text",
-              "text": "2026",
-              "target": {
-                "label": "date-panel-title",
-                "text": "2026"
-              }
-            }
-          ],
-          "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "date-picker"
-                }
-              }
-            },
-            {
-              "wait": 300
-            }
-          ]
-        },
-        {
-          "name": "点击 › 切换到下月（标题月份变化）",
-          "target": {
-            "label": "date-picker"
-          },
-          "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "date-picker"
-                }
-              }
-            },
-            {
-              "wait": 300
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "date-nav",
-                  "index": 1
-                }
-              }
-            },
-            {
-              "wait": 300
-            }
-          ],
-          "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "date-panel-title"
-              }
-            }
-          ]
-        },
-        {
-          "name": "点击日期格选择并关闭面板",
-          "target": {
-            "label": "date-picker"
-          },
-          "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "date-picker"
-                }
-              }
-            },
-            {
-              "wait": 300
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "date-cell",
-                  "index": 10
-                }
-              }
-            },
-            {
-              "wait": 300
+              "wait": 250
             }
           ],
           "then": [
@@ -404,132 +975,19 @@
               "count": 0
             }
           ]
-        }
-      ]
-    },
-    {
-      "name": "自定义单元格",
-      "cases": [
-        {
-          "name": "触发框存在且显示固定日期",
-          "target": {
-            "label": "date-picker",
-            "text": "2026-11-21"
-          },
-          "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "date-picker",
-                "text": "2026-11-21"
-              }
-            }
-          ]
         },
         {
-          "name": "开面板后 15 格子追加事件 Badge（发布）",
+          "name": "禁用范围点击不弹面板",
           "target": {
-            "label": "date-picker"
+            "label": "date-range-start",
+            "disabled": true
           },
           "when": [
             {
-              "click": {
-                "target": {
-                  "label": "date-picker",
-                  "text": "2026-11-21"
-                }
-              }
+              "click": {}
             },
             {
-              "wait": 300
-            }
-          ],
-          "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "badge",
-                "text": "发布"
-              }
-            },
-            {
-              "kind": "exists",
-              "target": {
-                "label": "badge",
-                "text": "评审"
-              }
-            },
-            {
-              "kind": "exists",
-              "target": {
-                "label": "badge",
-                "text": "停机"
-              }
-            }
-          ]
-        },
-        {
-          "name": "事件格数字仍在（数字+追加并存）",
-          "target": {
-            "label": "date-picker"
-          },
-          "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "date-picker",
-                  "text": "2026-11-21"
-                }
-              }
-            },
-            {
-              "wait": 300
-            }
-          ],
-          "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "date-cell",
-                "text": "15"
-              }
-            },
-            {
-              "kind": "exists",
-              "target": {
-                "label": "date-cell",
-                "text": "11"
-              }
-            }
-          ]
-        },
-        {
-          "name": "点击事件格选择功能不回归（关面板）",
-          "target": {
-            "label": "date-picker"
-          },
-          "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "date-picker",
-                  "text": "2026-11-21"
-                }
-              }
-            },
-            {
-              "wait": 300
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "date-cell",
-                  "text": "15"
-                }
-              }
-            },
-            {
-              "wait": 300
+              "wait": 250
             }
           ],
           "then": [
@@ -545,19 +1003,14 @@
       "name": "禁用日期",
       "cases": [
         {
-          "name": "开面板后周末格灰置（11 月周末 9 天）",
+          "name": "周末 12 格禁用（含邻月）+ .04 带",
           "target": {
             "label": "date-picker",
             "text": "2026-11-06"
           },
           "when": [
             {
-              "click": {
-                "target": {
-                  "label": "date-picker",
-                  "text": "2026-11-06"
-                }
-              }
+              "click": {}
             },
             {
               "wait": 300
@@ -565,55 +1018,70 @@
           ],
           "then": [
             {
-              "kind": "exists",
-              "count": 9,
-              "target": {
-                "label": "date-cell-disabled"
-              }
-            }
-          ]
-        },
-        {
-          "name": "点标题切年面板（date-year-title + 12 月格）",
-          "target": {
-            "label": "date-picker",
-            "text": "2026-11-06"
-          },
-          "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "date-picker",
-                  "text": "2026-11-06"
-                }
-              }
-            },
-            {
-              "wait": 300
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "date-panel-title"
-                }
-              }
-            },
-            {
-              "wait": 300
-            }
-          ],
-          "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "date-year-title"
-              }
+              "kind": "overlay",
+              "count": 1
             },
             {
               "kind": "exists",
               "count": 12,
               "target": {
-                "label": "date-month-cell"
+                "label": "date-cell-disabled"
+              }
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "date-cell-disabled",
+                "text": "7"
+              },
+              "frac": [0.1, 0.3, 0.2, 0.4],
+              "expect": "#F5F5F5",
+              "tol": 8
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-footer-today",
+                "disabled": true
+              }
+            }
+          ]
+        },
+        {
+          "name": "点禁用格不选择不关面板",
+          "target": {
+            "label": "date-picker",
+            "text": "2026-11-06"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-cell-disabled",
+                  "text": "7"
+                }
+              }
+            },
+            {
+              "wait": 250
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-picker",
+                "text": "2026-11-06"
               }
             }
           ]
@@ -624,25 +1092,36 @@
       "name": "日期时间",
       "cases": [
         {
-          "name": "开面板后出现时间区（时/分两列+确定）",
+          "name": "ShowTime 面板 457 宽（三列 + 此刻/确定 + 头部时间）",
           "target": {
             "label": "date-picker",
-            "text": "2026-11-18 09:30"
+            "text": "2026-11-18 09:30:05"
           },
           "when": [
             {
-              "click": {
-                "target": {
-                  "label": "date-picker",
-                  "text": "2026-11-18 09:30"
-                }
-              }
+              "click": {}
             },
             {
               "wait": 300
             }
           ],
           "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "date-panel"
+              },
+              "widthBetween": [456, 458],
+              "heightBetween": [344, 360]
+            },
+            {
+              "kind": "geometry",
+              "widthBetween": [206, 208]
+            },
             {
               "kind": "exists",
               "target": {
@@ -664,25 +1143,178 @@
             {
               "kind": "exists",
               "target": {
-                "label": "date-time-ok"
+                "label": "date-time-second"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-time-head",
+                "text": "09:30:05"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-footer-now"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-footer-ok"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "date-time-panel"
+              },
+              "widthBetween": [168, 170]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "date-time-hour-col"
+              },
+              "widthBetween": [55, 57]
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "date-time-hour",
+                "text": "09"
+              },
+              "frac": [0.7, 0.3, 0.15, 0.3],
+              "expect": "#E6F4FF",
+              "tol": 10
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "date-time-hour-col"
+              },
+              "frac": [0.93, 0.4, 0.04, 0.2],
+              "expect": "#FFFFFF",
+              "tol": 8
+            }
+          ]
+        },
+        {
+          "name": "悬停日期/时间触发框灰字预览",
+          "target": {
+            "label": "date-picker",
+            "text": "2026-11-18 09:30:05"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "hover": {
+                "target": {
+                  "label": "date-cell",
+                  "text": "15"
+                }
+              }
+            },
+            {
+              "wait": 150
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-picker",
+                "text": "2026-11-15 09:30:05"
               }
             }
           ]
         },
         {
-          "name": "点确定关闭面板",
+          "name": "悬停时间列触发框灰字预览",
           "target": {
             "label": "date-picker",
-            "text": "2026-11-18 09:30"
+            "text": "2026-11-18 09:30:05"
           },
           "when": [
             {
-              "click": {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "hover": {
                 "target": {
-                  "label": "date-picker",
-                  "text": "2026-11-18 09:30"
+                  "label": "date-time-minute",
+                  "text": "28"
                 }
               }
+            },
+            {
+              "wait": 150
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-picker",
+                "text": "2026-11-18 09:28:05"
+              }
+            }
+          ]
+        },
+        {
+          "name": "hover 时间列显示滚动条",
+          "target": {
+            "label": "date-picker",
+            "text": "2026-11-18 09:30:05"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "hover": {
+                "target": {
+                  "label": "date-time-hour-col"
+                }
+              }
+            },
+            {
+              "wait": 150
+            }
+          ],
+          "then": [
+            {
+              "kind": "color",
+              "target": {
+                "label": "date-time-hour-col"
+              },
+              "frac": [0.9, 0.4, 0.08, 0.12],
+              "expect": "#8C8C8C",
+              "tol": 24
+            }
+          ]
+        },
+        {
+          "name": "点小时格头部与选择联动（不关面板）",
+          "target": {
+            "label": "date-picker",
+            "text": "2026-11-18 09:30:05"
+          },
+          "when": [
+            {
+              "click": {}
             },
             {
               "wait": 300
@@ -690,7 +1322,57 @@
             {
               "click": {
                 "target": {
-                  "label": "date-time-ok"
+                  "label": "date-time-hour",
+                  "text": "10"
+                }
+              }
+            },
+            {
+              "wait": 250
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-time-head",
+                "text": "10:30:05"
+              }
+            }
+          ]
+        },
+        {
+          "name": "确定提交并关闭（值含秒）",
+          "target": {
+            "label": "date-picker",
+            "text": "2026-11-18 09:30:05"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-time-hour",
+                  "text": "10"
+                }
+              }
+            },
+            {
+              "wait": 250
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-footer-ok"
                 }
               }
             },
@@ -702,43 +1384,13 @@
             {
               "kind": "overlay",
               "count": 0
-            }
-          ]
-        },
-        {
-          "name": "选日期不关面板（ShowTime 联动）",
-          "target": {
-            "label": "date-picker",
-            "text": "2026-11-18 09:30"
-          },
-          "when": [
+            },
             {
-              "click": {
-                "target": {
-                  "label": "date-picker",
-                  "text": "2026-11-18 09:30"
-                }
+              "kind": "exists",
+              "target": {
+                "label": "date-picker",
+                "text": "2026-11-18 10:30:05"
               }
-            },
-            {
-              "wait": 300
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "date-cell",
-                  "index": 9
-                }
-              }
-            },
-            {
-              "wait": 300
-            }
-          ],
-          "then": [
-            {
-              "kind": "overlay",
-              "count": 1
             }
           ]
         }
@@ -748,19 +1400,14 @@
       "name": "区间时间",
       "cases": [
         {
-          "name": "区间时间卡开面板出现时间区",
+          "name": "开单活动端 datetime 面板（确定禁用）",
           "target": {
             "label": "date-range-start",
-            "index": 1
+            "index": 2
           },
           "when": [
             {
-              "click": {
-                "target": {
-                  "label": "date-range-start",
-                  "index": 1
-                }
-              }
+              "click": {}
             },
             {
               "wait": 300
@@ -768,7 +1415,27 @@
           ],
           "then": [
             {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "date-panel"
+              },
+              "widthBetween": [456, 458]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "date-range",
+                "index": 2
+              },
+              "widthBetween": [403, 405]
+            },
+            {
               "kind": "exists",
+              "count": 1,
               "target": {
                 "label": "date-time-panel"
               }
@@ -776,25 +1443,21 @@
             {
               "kind": "exists",
               "target": {
-                "label": "date-time-ok"
+                "label": "date-footer-ok",
+                "disabled": true
               }
             }
           ]
         },
         {
-          "name": "先选起再选止后面板保持（时间联动）",
+          "name": "选起点日期（确定可用；点确定切到空止端保持面板）",
           "target": {
             "label": "date-range-start",
-            "index": 1
+            "index": 2
           },
           "when": [
             {
-              "click": {
-                "target": {
-                  "label": "date-range-start",
-                  "index": 1
-                }
-              }
+              "click": {}
             },
             {
               "wait": 300
@@ -803,7 +1466,7 @@
               "click": {
                 "target": {
                   "label": "date-cell",
-                  "index": 9
+                  "text": "5"
                 }
               }
             },
@@ -813,36 +1476,52 @@
             {
               "click": {
                 "target": {
-                  "label": "date-cell",
-                  "index": 14
+                  "label": "date-footer-ok"
                 }
               }
             },
             {
-              "wait": 250
+              "wait": 300
             }
           ],
           "then": [
             {
               "kind": "overlay",
               "count": 1
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-footer-ok",
+                "disabled": true
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-range-start",
+                "index": 2,
+                "text": "2026-11-05 09:00:00"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-time-head",
+                "text": "\u00A0"
+              }
             }
           ]
         },
         {
-          "name": "点确定提交区间并关面板",
+          "name": "点止段切活动端（面板保持）",
           "target": {
             "label": "date-range-start",
-            "index": 1
+            "index": 2
           },
           "when": [
             {
-              "click": {
-                "target": {
-                  "label": "date-range-start",
-                  "index": 1
-                }
-              }
+              "click": {}
             },
             {
               "wait": 300
@@ -851,18 +1530,57 @@
               "click": {
                 "target": {
                   "label": "date-cell",
-                  "index": 9
+                  "text": "5"
                 }
               }
             },
             {
               "wait": 250
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-range-end",
+                  "index": 2
+                }
+              }
+            },
+            {
+              "wait": 350
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-footer-ok",
+                "disabled": true
+              }
+            }
+          ]
+        },
+        {
+          "name": "选止点后确定可用并提交区间",
+          "target": {
+            "label": "date-range-start",
+            "index": 2
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
             },
             {
               "click": {
                 "target": {
                   "label": "date-cell",
-                  "index": 14
+                  "text": "5"
                 }
               }
             },
@@ -872,7 +1590,29 @@
             {
               "click": {
                 "target": {
-                  "label": "date-time-ok"
+                  "label": "date-range-end",
+                  "index": 2
+                }
+              }
+            },
+            {
+              "wait": 350
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-cell",
+                  "text": "12"
+                }
+              }
+            },
+            {
+              "wait": 250
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-footer-ok"
                 }
               }
             },
@@ -884,6 +1624,225 @@
             {
               "kind": "overlay",
               "count": 0
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-range-start",
+                "index": 2,
+                "text": "2026-11-05 09:00:00"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-range-end",
+                "index": 2,
+                "text": "2026-11-12 09:00:00"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "date-range",
+                "index": 2
+              },
+              "widthBetween": [403, 405]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "三种大小",
+      "cases": [
+        {
+          "name": "三档触发框高度 24/32/40",
+          "target": {
+            "label": "date-picker",
+            "text": "2026-11-01"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "heightBetween": [23, 25],
+              "widthBetween": [140, 142]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "date-picker",
+                "text": "2026-11-02"
+              },
+              "heightBetween": [31, 33],
+              "widthBetween": [148, 150]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "date-picker",
+                "text": "2026-11-03"
+              },
+              "heightBetween": [39, 41],
+              "widthBetween": [163.5, 165]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "日期格式",
+      "cases": [
+        {
+          "name": "自定义格式显示（/ 与 年月日）",
+          "target": {
+            "label": "date-picker",
+            "text": "2026/11/21"
+          },
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-picker",
+                "text": "2026/11/21"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-picker",
+                "text": "2026年12月05日"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自定义单元格",
+      "cases": [
+        {
+          "name": "1 日返回圆圈内容（替换默认内格）",
+          "target": {
+            "label": "date-picker",
+            "text": "2026-11-21"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "exists",
+              "count": 1,
+              "target": {
+                "label": "date-cell-render"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-cell-render",
+                "text": "1"
+              }
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-cell",
+                "text": "15"
+              }
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "date-cell-render"
+              },
+              "frac": [0.0, 0.0, 0.1, 0.1],
+              "expect": "#FFFFFF",
+              "tol": 12
+            }
+          ]
+        },
+        {
+          "name": "点自定义格仍可选择并关闭",
+          "target": {
+            "label": "date-picker",
+            "text": "2026-11-21"
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "date-cell-render"
+                }
+              }
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 0
+            },
+            {
+              "kind": "exists",
+              "target": {
+                "label": "date-picker",
+                "text": "2026-11-01"
+              }
+            }
+          ]
+        },
+        {
+          "name": "选中后圆圈实心蓝圆（无方框）",
+          "target": {
+            "label": "date-picker",
+            "text": "2026-11-01",
+            "index": 1
+          },
+          "when": [
+            {
+              "click": {}
+            },
+            {
+              "wait": 300
+            }
+          ],
+          "then": [
+            {
+              "kind": "overlay",
+              "count": 1
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "date-cell-render"
+              },
+              "frac": [0.25, 0.4, 0.1, 0.2],
+              "expect": "#1677FF",
+              "tol": 12
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "date-cell-render"
+              },
+              "frac": [0.0, 0.0, 0.1, 0.1],
+              "expect": "#FFFFFF",
+              "tol": 12
             }
           ]
         }

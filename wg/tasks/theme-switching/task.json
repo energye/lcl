@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "id": "theme-switching",
+  "title": "主题系统：示例窗浅/暗即时切换 + seed 自定义主题/预设色 + 暗色抽样回归",
+  "component": "Theme",
+  "state": "NEW",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "P1 示例壳主题切换：每个组件窗可即时切浅色/暗色（含已开浮层跟随刷新）；launcher 增加 --theme 参数；audit 模式强制浅色隔离。",
+    "P2 自定义主题：antd 式 seed 派生（改主色联动 hover/active/浅底/轮廓/10 级色板）+ 预设色板 + 主题窗演示（浅/暗/自定义实时预览）。",
+    "P4 暗色抽样回归：每窗 dark 打开+结构断言，关键 10~15 窗配暗色像素期望；与浅色全量门禁并行不翻倍。"
+  ],
+  "specs": [
+    "wg/examples/theme/spec.json"
+  ],
+  "probes": null,
+  "evidence": {},
+  "createdAt": "2026-12-13T09:11:41.2176884+08:00",
+  "updatedAt": "2026-12-13T09:11:41.2176884+08:00"
+}
