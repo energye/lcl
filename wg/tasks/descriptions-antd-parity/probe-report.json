@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "descriptions-antd-parity",
+  "treeHash": "87b62b58c26eb212995059c60f035ecaae9a994d",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "descriptions-perf-100",
+      "status": "PASS",
+      "durationMs": 6352,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\descriptions-antd-parity\\logs\\87b62b58c26eb212995059c60f035ecaae9a994d\\probe_descriptions-perf-100.log"
+    }
+  ]
+}

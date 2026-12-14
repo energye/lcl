@@ -406,5 +406,11 @@
     "component": "Theme",
     "state": "CLOSED",
     "updatedAt": "2026-12-13T22:02:46.3588919+08:00"
+  },
+  {
+    "taskId": "descriptions-antd-parity",
+    "component": "Widgets",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-14T09:47:55.8218256+08:00"
   }
 ]

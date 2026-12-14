@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "descriptions-antd-parity",
+  "title": "Descriptions antd 对齐（网格重写）",
+  "component": "Widgets",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "按 antd 5.29.3 对齐现有 Descriptions：表格网格行分组(row算法/行尾span拉伸/filled)、bordered 三档内距16-24/12-24/8-16与 labelBg colorFillAlter/Split 分割线/圆角、无边框行布局(1px UA内距/底16-12-8/冒号2-8间距)、vertical 列网格(label/content 双行)、内容驱动行高与换行、title 16-24-600+header mb20、Widget 内容、响应式默认列(\u003e=768-3,\u003e=576-2,else 1)、Colon 开关；示例/spec/单测/像素/§6A/全量门禁"
+  ],
+  "specs": [
+    "wg/examples/descriptions/spec.json"
+  ],
+  "probes": [
+    "descriptions-perf-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/descriptions-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-c519ced82ecf63916661d96364c8e5ac06f943f3.json",
+    "verifiedTree": "87b62b58c26eb212995059c60f035ecaae9a994d"
+  },
+  "createdAt": "2026-12-13T22:31:21.5523393+08:00",
+  "updatedAt": "2026-12-14T09:47:55.8172854+08:00",
+  "closedAt": "2026-12-14T09:47:55.8172854+08:00"
+}

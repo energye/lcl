@@ -207,6 +207,9 @@ type ColorTokens struct {
 	// colorFillSecondary：light rgba(0,0,0,.06) / dark rgba(255,255,255,.12)；
 	// 比 FillHover（colorFillTertiary .04/.08）重一档，Breadcrumb 链接用）。
 	BgTextHover geom.Color
+	// FillAlter 是最浅一档填充（antd colorFillAlter .02/.04，
+	// Descriptions bordered label 底等"提示性底纹"用）。
+	FillAlter geom.Color
 
 	// 描边
 	Border       geom.Color
@@ -431,6 +434,7 @@ func Light() *Data {
 			FillHover:       geom.RGBAa(0, 0, 0, 10),  // colorFillTertiary rgba(0,0,0,.04)
 			FillActive:      geom.RGBAa(0, 0, 0, 38),  // rgba(0,0,0,.15)
 			BgTextHover:     geom.RGBAa(0, 0, 0, 15),  // colorBgTextHover=colorFillSecondary rgba(0,0,0,.06)
+			FillAlter:       geom.RGBAa(0, 0, 0, 5),   // colorFillAlter rgba(0,0,0,.02)
 
 			// colorBorder rgba(5,5,5,.15) 与 borderHover 的实色等价
 			Border:       geom.RGBA(217, 217, 217), // #D9D9D9
@@ -521,6 +525,7 @@ func Dark() *Data {
 			FillHover:       geom.RGBAa(255, 255, 255, 20), // rgba(255,255,255,.08)
 			FillActive:      geom.RGBAa(255, 255, 255, 41), // rgba(255,255,255,.16)
 			BgTextHover:     geom.RGBAa(255, 255, 255, 31), // dark colorBgTextHover rgba(255,255,255,.12)
+			FillAlter:       geom.RGBAa(255, 255, 255, 10), // dark colorFillAlter rgba(255,255,255,.04)
 
 			Border:       geom.RGBA(48, 48, 48), // rgba(253,253,253,.12) 实色等价
 			BorderStrong: geom.RGBA(57, 57, 57), // .16

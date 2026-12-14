@@ -44,7 +44,7 @@ go run ./wg/examples/<id> --audit  # 真窗审计（报告在 .shots/audit/<id>/
 | [container](./container) | 容器与生命周期 | Media 查询、清屏色与独立 main 骨架 |
 | [damage](./damage) | Damage 脏区 | 相邻脏矩形清除与并集/遮挡 |
 | [datepicker](./datepicker) | DatePicker 日期选择 | 日期、范围、禁用日期与时间联动 |
-| [descriptions](./descriptions) | Descriptions 描述列表 | 带边框、竖排、跨列与操作区 |
+| [descriptions](./descriptions) | Descriptions 描述列表 | 基本/带边框/垂直/垂直带边框/自定义尺寸/整行/复杂文本/间距/扩展 |
 | [divider](./divider) | Divider 分隔线 | 水平分隔与带文字分隔 |
 | [drawer](./drawer) | Drawer 抽屉 | 滑出面板、预设尺寸与自定义 footer |
 | [dropdown](./dropdown) | Dropdown 下拉菜单 | 悬停展开菜单浮层 |

@@ -53,9 +53,10 @@ func TestFontSizeParity(t *testing.T) {
 		}
 	}
 
-	// 数据展示：Descriptions label/content、Statistic title 均继承 fontSize(14)。
+	// 数据展示：Descriptions label 与冒号均为 fontSize(14)，正文 14。
 	desc := &Descriptions{Items: []DescriptionItem{{Label: "用户名", Content: "张三"}}}
-	assertText("Descriptions label", desc.Build(ctx), "用户名:", th.Font.SizeBase)
+	assertText("Descriptions label", desc.Build(ctx), "用户名", th.Font.SizeBase)
+	assertText("Descriptions colon", desc.Build(ctx), ":", th.Font.SizeBase)
 	assertText("Descriptions content", desc.Build(ctx), "张三", th.Font.SizeBase)
 
 	stat := &Statistic{Title: "总销售额", Value: 1234}

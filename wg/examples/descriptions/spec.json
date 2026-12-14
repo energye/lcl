@@ -1,242 +1,913 @@
 {
-  "id": "descriptions", 
+  "id": "descriptions",
+  "structure": {
+    "apiRows": 12,
+    "sections": [
+      "基本",
+      "带边框",
+      "垂直",
+      "垂直带边框",
+      "自定义尺寸",
+      "整行",
+      "复杂文本",
+      "间距",
+      "响应式",
+      "组件 Token",
+      "扩展（wg）"
+    ]
+  },
   "sections": [
     {
+      "name": "基本",
       "cases": [
         {
-          "name": "\u6807\u9898\u884c\u5b58\u5728", 
+          "name": "标题与 label/冒号结构",
           "target": {
-            "label": "descriptions-title"
-          }, 
+            "label": "descriptions-title",
+            "text": "用户信息"
+          },
           "then": [
             {
-              "kind": "text", 
+              "kind": "text",
               "target": {
-                "label": "descriptions-title"
-              }, 
-              "text": "\u7528\u6237\u4fe1\u606f"
+                "label": "descriptions-title",
+                "text": "用户信息"
+              },
+              "text": "用户信息"
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "desc-label",
+                "text": "姓名"
+              },
+              "text": ":"
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "desc-label",
+                "text": "姓名"
+              },
+              "text": "周毛毛"
             }
           ]
-        }, 
+        },
         {
-          "name": "\u516d\u7ec4 label/value \u5b58\u5728\uff08\u542b Widget \u72b6\u6001\u9879\uff09", 
+          "name": "无边框行高 39（1+22+16）",
           "target": {
-            "label": "desc-label"
-          }, 
+            "label": "desc-label",
+            "text": "姓名"
+          },
           "then": [
             {
-              "count": 6, 
-              "kind": "exists", 
+              "kind": "geometry",
               "target": {
-                "label": "desc-label"
+                "label": "desc-label",
+                "text": "姓名"
+              },
+              "heightBetween": [
+                38,
+                40
+              ]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-label",
+                "text": "联系地址"
+              },
+              "below": {
+                "label": "desc-label",
+                "text": "姓名"
               }
-            }, 
+            }
+          ]
+        },
+        {
+          "name": "行尾末项拉伸补满",
+          "target": {
+            "label": "desc-label",
+            "text": "联系地址"
+          },
+          "then": [
             {
-              "kind": "text", 
+              "kind": "geometry",
               "target": {
-                "label": "desc-label", 
-                "text": "\u7528\u6237\u540d"
-              }, 
-              "text": "\u7528\u6237\u540d"
-            }, 
+                "label": "desc-label",
+                "text": "联系地址"
+              },
+              "widthBetween": [
+                590,
+                610
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "带边框",
+      "cases": [
+        {
+          "name": "行高 54 与 label 底色",
+          "target": {
+            "label": "desc-label",
+            "text": "产品"
+          },
+          "then": [
             {
-              "kind": "text", 
+              "kind": "geometry",
               "target": {
-                "label": "desc-value"
-              }, 
-              "text": "\u5f20\u4e09"
-            }, 
+                "label": "desc-label",
+                "text": "产品"
+              },
+              "heightBetween": [
+                53,
+                55
+              ]
+            },
             {
-              "kind": "text", 
+              "kind": "colorRatio",
               "target": {
-                "label": "desc-value", 
-                "text": "zhangsan@example.com"
-              }, 
-              "text": "zhangsan@example.com"
-            }, 
-            {
+                "label": "desc-label",
+                "text": "产品"
+              },
               "expect": {
-                "hex": "#E4F6DB"
-              }, 
+                "hex": "#FAFAFA"
+              },
               "frac": [
-                0.15, 
-                0.08, 
-                0.7, 
-                0.2
-              ], 
-              "note": "Tag 小尺寸：绿底主要在文字上下边缘，中心 50% 被「活跃」笔画占满（雅黑比 Segoe 宽更甚）。改采样顶部边缘带，对字体不敏感", 
-              "kind": "colorRatio", 
-              "minRatio": 0.3, 
-              "target": {
-                "label": "desc-value", 
-                "text": "\u6d3b\u8dc3"
-              }, 
-              "tol": 20
+                0.05,
+                0.03,
+                0.6,
+                0.12
+              ],
+              "minRatio": 0.85,
+              "tol": 10,
+              "note": "label 底 colorFillAlter(rgba .02) 叠在舞台 #FAFAFA 上 ≈ #F5F5F5；取样带上沿避开文字"
             }
           ]
-        }, 
+        },
         {
-          "name": "bordered label \u683c\u7070\u5e95", 
+          "name": "content 格在 label 格右侧（1px 线）",
           "target": {
-            "label": "desc-label", 
-            "text": "\u7528\u6237\u540d"
-          }, 
+            "label": "desc-value",
+            "text": "云数据库"
+          },
           "then": [
             {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-value",
+                "text": "云数据库"
+              },
+              "rightOf": {
+                "label": "desc-label",
+                "text": "产品"
+              }
+            }
+          ]
+        },
+        {
+          "name": "span=3 状态行 content 跨列",
+          "target": {
+            "label": "desc-value",
+            "text": "运行中"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-value",
+                "text": "运行中"
+              },
+              "widthAtLeast": 500
+            }
+          ]
+        },
+        {
+          "name": "多行内容撑高行",
+          "target": {
+            "label": "desc-label",
+            "text": "配置信息"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-label",
+                "text": "配置信息"
+              },
+              "heightAtLeast": 90
+            }
+          ]
+        },
+        {
+          "name": "content 格为容器白（表头/内容双色）",
+          "target": {
+            "label": "desc-value",
+            "text": "云数据库"
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "desc-value",
+                "text": "云数据库"
+              },
               "expect": {
-                "hex": "#F5F5F5"
-              }, 
+                "hex": "#FFFFFF"
+              },
               "frac": [
-                0.3, 
-                0.3, 
-                0.5, 
-                0.5
-              ], 
-              "kind": "colorRatio", 
-              "minRatio": 0.3, 
-              "target": {
-                "label": "desc-label", 
-                "text": "\u7528\u6237\u540d"
-              }, 
-              "tol": 14
+                0.5,
+                0.75,
+                0.4,
+                0.15
+              ],
+              "minRatio": 0.95,
+              "tol": 4,
+              "note": "单行文本下方带避开文字；官方白容器"
             }
           ]
         }
-      ], 
-      "name": "\u5e26\u8fb9\u6846"
-    }, 
+      ]
+    },
     {
+      "name": "垂直",
       "cases": [
         {
-          "name": "label \u5e26\u5192\u53f7\u4e14\u65e0\u8fb9\u6846\uff08\u7070\u5e95\u5360\u6bd4\u4e3a\u96f6\uff09", 
+          "name": "label 行在上 content 行在下",
           "target": {
-            "label": "desc-label"
-          }, 
+            "label": "desc-value",
+            "text": "周林"
+          },
           "then": [
             {
-              "kind": "text", 
+              "kind": "geometry",
               "target": {
-                "label": "desc-label", 
-                "text": "\u521b\u5efa\u65f6\u95f4"
-              }, 
-              "text": "\u521b\u5efa\u65f6\u95f4:"
-            }, 
+                "label": "desc-value",
+                "text": "周林"
+              },
+              "below": {
+                "label": "desc-label",
+                "text": "用户名"
+              }
+            }
+          ]
+        },
+        {
+          "name": "竖排无边框冒号可见",
+          "target": {
+            "label": "desc-label",
+            "text": "用户名"
+          },
+          "then": [
             {
+              "kind": "text",
+              "target": {
+                "label": "desc-label",
+                "text": "用户名"
+              },
+              "text": ":"
+            }
+          ]
+        },
+        {
+          "name": "竖排列宽 = 总宽/column",
+          "target": {
+            "label": "desc-label",
+            "text": "用户名"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-label",
+                "text": "用户名"
+              },
+              "widthBetween": [
+                295,
+                305
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "垂直带边框",
+      "cases": [
+        {
+          "name": "label 底色且冒号隐藏",
+          "target": {
+            "label": "desc-label",
+            "text": "货物"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-label",
+                "text": "货物"
+              },
+              "heightBetween": [
+                53,
+                55
+              ]
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "desc-label",
+                "text": "货物"
+              },
               "expect": {
-                "hex": "#F5F5F5"
-              }, 
+                "hex": "#FAFAFA"
+              },
               "frac": [
-                0.3, 
-                0.3, 
-                0.5, 
-                0.5
-              ], 
-              "kind": "colorRatio", 
-              "minRatio": 0.0, 
+                0.05,
+                0.03,
+                0.6,
+                0.12
+              ],
+              "minRatio": 0.85,
+              "tol": 10
+            },
+            {
+              "kind": "text",
               "target": {
-                "label": "desc-label", 
-                "text": "\u521b\u5efa\u65f6\u95f4"
-              }, 
-              "tol": 8
+                "label": "desc-label",
+                "text": "货物"
+              },
+              "text": ":",
+              "notContains": true
+            }
+          ]
+        },
+        {
+          "name": "content 行在 label 行下且行高 54",
+          "target": {
+            "label": "desc-value",
+            "text": "云数据库 V2"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-value",
+                "text": "云数据库 V2"
+              },
+              "below": {
+                "label": "desc-label",
+                "text": "货物"
+              },
+              "heightBetween": [
+                53,
+                55
+              ]
             }
           ]
         }
-      ], 
-      "name": "\u9ed8\u8ba4\u65e0\u8fb9\u6846"
-    }, 
+      ]
+    },
     {
+      "name": "自定义尺寸",
       "cases": [
         {
-          "name": "\u7ad6\u6392 label \u5728 content \u4e0a\u65b9\uff08\u5b9e\u4f8b ID \u5b58\u5728\uff09", 
+          "name": "默认档行高 54",
           "target": {
-            "label": "desc-label", 
-            "text": "\u5b9e\u4f8b ID"
-          }, 
+            "label": "desc-label",
+            "text": "商品"
+          },
           "then": [
             {
-              "kind": "exists", 
+              "kind": "geometry",
               "target": {
-                "label": "desc-label", 
-                "text": "\u5b9e\u4f8b ID"
-              }
-            }, 
+                "label": "desc-label",
+                "text": "商品"
+              },
+              "heightBetween": [
+                53,
+                55
+              ]
+            }
+          ]
+        },
+        {
+          "name": "切到 small：bordered 38 / plain 31",
+          "target": {
+            "label": "radio",
+            "text": "small"
+          },
+          "when": [
             {
-              "kind": "exists", 
-              "target": {
-                "label": "desc-value", 
-                "text": "i-2ze8f3a1"
+              "click": {
+                "target": {
+                  "label": "radio",
+                  "text": "small"
+                }
               }
+            }
+          ],
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-label",
+                "text": "商品",
+                "index": 0
+              },
+              "heightBetween": [
+                37,
+                39
+              ]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-label",
+                "text": "商品",
+                "index": 1
+              },
+              "heightBetween": [
+                30,
+                32
+              ]
+            }
+          ]
+        },
+        {
+          "name": "切到 middle：bordered 46 / plain 35",
+          "target": {
+            "label": "radio",
+            "text": "middle"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "radio",
+                  "text": "middle"
+                }
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-label",
+                "text": "商品",
+                "index": 0
+              },
+              "heightBetween": [
+                45,
+                47
+              ]
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-label",
+                "text": "商品",
+                "index": 1
+              },
+              "heightBetween": [
+                34,
+                36
+              ]
             }
           ]
         }
-      ], 
-      "name": "\u7ad6\u6392"
-    }, 
+      ]
+    },
     {
+      "name": "整行",
       "cases": [
         {
-          "name": "span=2 \u5907\u6ce8\u5185\u5bb9\u5b58\u5728", 
+          "name": "filled 断行后与首项同排",
           "target": {
-            "label": "desc-value", 
-            "text": "\u8de8\u53cc\u5217\u7684\u957f\u5907\u6ce8\u5185\u5bb9"
-          }, 
+            "label": "desc-label",
+            "text": "角色"
+          },
           "then": [
             {
-              "kind": "exists", 
+              "kind": "vAlign",
               "target": {
-                "label": "desc-value", 
-                "text": "\u8de8\u53cc\u5217\u7684\u957f\u5907\u6ce8\u5185\u5bb9"
-              }
+                "label": "desc-label",
+                "text": "角色"
+              },
+              "ref": {
+                "label": "desc-label",
+                "text": "账号"
+              },
+              "tol": 2
             }
           ]
-        }, 
+        },
         {
-          "name": "Item.Extra \u64cd\u4f5c\u94fe\u63a5\u5b58\u5728", 
+          "name": "filled 行末项补满剩余列",
           "target": {
-            "label": "desc-extra"
-          }, 
+            "label": "desc-value",
+            "text": "管理员"
+          },
           "then": [
             {
-              "kind": "exists", 
+              "kind": "geometry",
               "target": {
-                "label": "desc-extra"
-              }
+                "label": "desc-value",
+                "text": "管理员"
+              },
+              "widthBetween": [
+                230,
+                245
+              ]
+            }
+          ]
+        },
+        {
+          "name": "单独 filled 项整行",
+          "target": {
+            "label": "desc-value",
+            "text": "暂无简介"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-value",
+                "text": "暂无简介"
+              },
+              "widthAtLeast": 650
             }
           ]
         }
-      ], 
-      "name": "\u8de8\u5217\u4e0e\u64cd\u4f5c\u533a"
-    }, 
+      ]
+    },
     {
+      "name": "复杂文本",
       "cases": [
         {
-          "name": "\u5c0f\u5c3a\u5bf8\u533a\u57df\u9879\u5b58\u5728", 
+          "name": "多行内容撑高（6 行）",
           "target": {
-            "label": "desc-value", 
-            "text": "cn-hangzhou"
-          }, 
+            "label": "desc-label",
+            "text": "参数"
+          },
           "then": [
             {
-              "kind": "exists", 
+              "kind": "geometry",
               "target": {
-                "label": "desc-value", 
-                "text": "cn-hangzhou"
+                "label": "desc-label",
+                "text": "参数"
+              },
+              "heightAtLeast": 120
+            }
+          ]
+        },
+        {
+          "name": "Table Widget 作为 content",
+          "target": {
+            "label": "desc-value",
+            "text": "胡彦斌"
+          },
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "desc-table"
+              },
+              "count": 2
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "desc-value",
+                "text": "胡彦斌"
+              },
+              "text": "西湖区湖底公园1号"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "间距",
+      "cases": [
+        {
+          "name": "横排长文本换行行高 ≥60",
+          "target": {
+            "label": "desc-label",
+            "text": "long"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-label",
+                "text": "long"
+              },
+              "heightAtLeast": 60
+            }
+          ]
+        },
+        {
+          "name": "竖排长文本 content 行高 ≥44",
+          "target": {
+            "label": "desc-value",
+            "text": "loooooooooooooooooooooooooooooooooooooooooooooooong-v"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-value",
+                "text": "loooooooooooooooooooooooooooooooooooooooooooooooong-v"
+              },
+              "heightAtLeast": 44
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "响应式",
+      "cases": [
+        {
+          "name": "span 断点：折扣低于首行（行分组随断点变化）",
+          "target": {
+            "label": "desc-label",
+            "text": "云折扣"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-label",
+                "text": "云折扣"
+              },
+              "below": {
+                "label": "desc-label",
+                "text": "云商品"
+              }
+            }
+          ]
+        },
+        {
+          "name": "span 覆盖：配置清单在硬件信息之上且内容宽 ≥300",
+          "target": {
+            "label": "desc-label",
+            "text": "硬件信息"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-label",
+                "text": "硬件信息"
+              },
+              "below": {
+                "label": "desc-label",
+                "text": "配置清单"
+              }
+            },
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-value",
+                "text": "CPU: 6 核 3.5 GHz"
+              },
+              "widthAtLeast": 300
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "组件 Token",
+      "cases": [
+        {
+          "name": "labelBg 红 + bordered 行高 54",
+          "target": {
+            "label": "desc-label",
+            "text": "红底"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-label",
+                "text": "红底"
+              },
+              "heightBetween": [
+                53,
+                55
+              ]
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "desc-label",
+                "text": "红底"
+              },
+              "expect": {
+                "hex": "#FF0000"
+              },
+              "frac": [
+                0.05,
+                0.03,
+                0.6,
+                0.12
+              ],
+              "minRatio": 0.8,
+              "tol": 40,
+              "note": "labelBg token=红；取样带上沿避开文字"
+            }
+          ]
+        },
+        {
+          "name": "titleMarginBottom=2（title 底 +2 = view 顶）",
+          "target": {
+            "label": "descriptions-view",
+            "text": "红底"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "descriptions-view",
+                "text": "红底"
+              },
+              "yAnchor": {
+                "label": "descriptions-title",
+                "text": "组件 Token"
+              },
+              "yDelta": 26
+            }
+          ]
+        },
+        {
+          "name": "plain itemPaddingBottom=8 → 行高 31；labelColor 红",
+          "target": {
+            "label": "desc-label",
+            "text": "红字"
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": {
+                "label": "desc-label",
+                "text": "红字"
+              },
+              "heightBetween": [
+                30,
+                32
+              ]
+            },
+            {
+              "kind": "colorRatio",
+              "target": {
+                "label": "desc-label",
+                "text": "红字"
+              },
+              "expect": {
+                "hex": "#FF0000"
+              },
+              "frac": [
+                0,
+                0.1,
+                0.4,
+                0.8
+              ],
+              "minRatio": 0.008,
+              "tol": 60,
+              "note": "labelColor token=红；文字墨迹占比低"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "扩展（wg）",
+      "cases": [
+        {
+          "name": "Colon=false：label 无冒号",
+          "target": {
+            "label": "desc-label",
+            "text": "运维状态"
+          },
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "desc-label",
+                "text": "运维状态"
+              },
+              "text": "运维状态"
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "desc-label",
+                "text": "运维状态"
+              },
+              "text": ":",
+              "notContains": true
+            }
+          ]
+        },
+        {
+          "name": "Item.Extra 操作区存在",
+          "target": {
+            "label": "desc-extra",
+            "text": "编 辑"
+          },
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "desc-extra",
+                "text": "编 辑"
+              },
+              "count": 1
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "desc-extra",
+                "text": "编 辑"
+              },
+              "text": "编 辑"
+            }
+          ]
+        },
+        {
+          "name": "编辑闭环：编辑→多行输入→保存",
+          "target": {
+            "label": "button",
+            "text": "编 辑"
+          },
+          "when": [
+            {
+              "click": {
+                "target": {
+                  "label": "desc-extra",
+                  "text": "编 辑"
+                }
+              }
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "textarea"
+                }
+              }
+            },
+            {
+              "typeText": "已更新"
+            },
+            {
+              "click": {
+                "target": {
+                  "label": "desc-extra",
+                  "text": "保 存"
+                }
+              }
+            }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": {
+                "label": "desc-value",
+                "text": "已更新"
+              },
+              "text": "已更新"
+            },
+            {
+              "kind": "absent",
+              "target": {
+                "label": "textarea"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Widget 内容（Tag）",
+          "target": {
+            "label": "tag",
+            "text": "活跃"
+          },
+          "then": [
+            {
+              "kind": "exists",
+              "target": {
+                "label": "tag",
+                "text": "活跃"
               }
             }
           ]
         }
-      ], 
-      "name": "\u5c0f\u5c3a\u5bf8"
+      ]
     }
-  ], 
-  "structure": {
-    "apiRows": 9, 
-    "sections": [
-      "\u5e26\u8fb9\u6846", 
-      "\u9ed8\u8ba4\u65e0\u8fb9\u6846", 
-      "\u7ad6\u6392", 
-      "\u8de8\u5217\u4e0e\u64cd\u4f5c\u533a", 
-      "\u5c0f\u5c3a\u5bf8"
-    ]
-  }
+  ]
 }

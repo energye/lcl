@@ -1133,14 +1133,49 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 			r.add(caseName, "操作", false, "paste 文本为空")
 			return false
 		}
-		host.NewClipboard().WriteText(s)
-		time.Sleep(40 * time.Millisecond)
-		r.c.PushEvent(&input.KeyEvent{Kind: input.KeyDown, Code: input.CodeV,
-			Mods: input.ModControl, Time: time.Now()})
-		time.Sleep(40 * time.Millisecond)
-		r.c.PushEvent(&input.KeyEvent{Kind: input.KeyUp, Code: input.CodeV,
-			Mods: input.ModControl, Time: time.Now()})
-		settleFrames(r.c, 400*time.Millisecond)
+		injectPaste := func() {
+			host.NewClipboard().WriteText(s)
+			time.Sleep(40 * time.Millisecond)
+			r.c.PushEvent(&input.KeyEvent{Kind: input.KeyDown, Code: input.CodeV,
+				Mods: input.ModControl, Time: time.Now()})
+			time.Sleep(40 * time.Millisecond)
+			r.c.PushEvent(&input.KeyEvent{Kind: input.KeyUp, Code: input.CodeV,
+				Mods: input.ModControl, Time: time.Now()})
+			settleFrames(r.c, 400*time.Millisecond)
+		}
+		// 自校验/补发（同 typeText 口径）：焦点控件子树应出现粘贴文本
+		// 的尾段；整体未变化（平台丢输入/剪贴板被占）时重写剪贴板并
+		// 重发一次。真丢粘贴仍由用例断言兜底，不在此硬失败。
+		tail := []rune(s)
+		if len(tail) > 8 {
+			tail = tail[len(tail)-8:]
+		}
+		sinkText := func() (string, bool) {
+			if f := r.c.Focus(); f != nil {
+				if cur := f.Current(); cur != nil && cur.Node != nil && nodeHasText(cur.Node) {
+					return nodeTextAll(cur.Node), true
+				}
+			}
+			return "", false
+		}
+		before, verifiable := sinkText()
+		injectPaste()
+		pollUntil := func(d time.Duration) bool {
+			deadline := time.Now().Add(d)
+			for time.Now().Before(deadline) {
+				if cur, ok := sinkText(); ok && strings.Contains(cur, string(tail)) {
+					return true
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			return false
+		}
+		if !pollUntil(1200*time.Millisecond) && verifiable {
+			if cur, ok := sinkText(); ok && cur == before {
+				injectPaste()
+				pollUntil(1200 * time.Millisecond)
+			}
+		}
 	case a.Key != "":
 		code, ok := keyCodeOf(a.Key)
 		if !ok {

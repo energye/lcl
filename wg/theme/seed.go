@@ -76,6 +76,7 @@ func Build(cfg Config) *Data {
 			FillHover:   t["colorFillTertiary"].toGeom(),
 			FillActive:  t["colorFill"].toGeom(),
 			BgTextHover: t["colorFillSecondary"].toGeom(),
+			FillAlter:   t["colorFillAlter"].toGeom(),
 
 			Border:       t["colorBorder"].toGeom(),
 			BorderStrong: onSurface("colorTextQuaternary"),

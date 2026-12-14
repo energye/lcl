@@ -1569,6 +1569,32 @@
         "-count=1"
       ],
       "timeout": 120000000000
+    },
+    {
+      "id": "descriptions-perf-100",
+      "covers": [
+        "wg/widgets/descriptions.go",
+        "wg/widgets/descriptions_grid.go",
+        "wg/widgets/descriptions_test.go",
+        "wg/widgets/descriptions_visual_test.go",
+        "wg/widgets/fontsize_parity_test.go",
+        "wg/theme/theme.go",
+        "wg/theme/seed.go",
+        "wg/examples/descriptions/main.go",
+        "wg/examples/descriptions/spec.json",
+        "wg/internal/gate/probes/descriptions_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeDescriptions100$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
     }
   ]
 }
