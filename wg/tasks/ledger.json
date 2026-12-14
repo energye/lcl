@@ -412,5 +412,17 @@
     "component": "Widgets",
     "state": "CLOSED",
     "updatedAt": "2026-12-14T09:47:55.8218256+08:00"
+  },
+  {
+    "taskId": "divider-antd-parity",
+    "component": "Widgets",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-14T19:21:19.4612574+08:00"
+  },
+  {
+    "taskId": "raster-mature-quality",
+    "component": "Engine",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-15T00:14:37.3853314+08:00"
   }
 ]

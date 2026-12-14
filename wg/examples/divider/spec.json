@@ -1,10 +1,16 @@
 {
   "id": "divider",
   "structure": {
-    "apiRows": 5,
+    "apiRows": 11,
     "sections": [
       "水平分隔线",
-      "带文字分隔线"
+      "带文字分隔线",
+      "间距尺寸",
+      "文字非标题样式",
+      "竖直分隔线",
+      "线型变体",
+      "组件 token",
+      "自定义线色"
     ]
   },
   "sections": [
@@ -12,19 +18,7 @@
       "name": "水平分隔线",
       "cases": [
         {
-          "name": "两条分隔线存在",
-          "target": {
-            "label": "divider"
-          },
-          "then": [
-            {
-              "kind": "exists",
-              "count": 2
-            }
-          ]
-        },
-        {
-          "name": "分隔线为细线（1-3px）",
+          "name": "实线通栏 560×1",
           "target": {
             "label": "divider",
             "index": 0
@@ -32,15 +26,56 @@
           "then": [
             {
               "kind": "geometry",
+              "widthBetween": [
+                560,
+                560
+              ]
+            },
+            {
+              "kind": "geometry",
               "heightBetween": [
-                0.5,
-                4
+                1,
+                1
               ]
             }
           ]
         },
         {
-          "name": "分隔线颜色为描边色",
+          "name": "实线上边距 24",
+          "target": {
+            "label": "divider",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yBottomAnchor": {
+                "label": "label",
+                "text": "上方内容："
+              },
+              "yDelta": -24
+            }
+          ]
+        },
+        {
+          "name": "实线下边距 24",
+          "target": {
+            "label": "label",
+            "text": "下方内容："
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yBottomAnchor": {
+                "label": "divider",
+                "index": 0
+              },
+              "yDelta": -24
+            }
+          ]
+        },
+        {
+          "name": "实线线色 colorSplit",
           "target": {
             "label": "divider",
             "index": 0
@@ -48,10 +83,38 @@
           "then": [
             {
               "kind": "color",
+              "frac": [
+                0.1,
+                0,
+                0.8,
+                1
+              ],
               "expect": {
-                "token": "Border"
+                "token": "Split"
               },
-              "tol": 30
+              "tol": 10
+            }
+          ]
+        },
+        {
+          "name": "虚线线色 colorSplit",
+          "target": {
+            "label": "divider",
+            "index": 1
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.1,
+                0,
+                0.8,
+                1
+              ],
+              "expect": {
+                "token": "Split"
+              },
+              "tol": 12
             }
           ]
         }
@@ -61,7 +124,7 @@
       "name": "带文字分隔线",
       "cases": [
         {
-          "name": "带文字分隔线显式宽 400",
+          "name": "居中标题高 25.14 与文本",
           "target": {
             "label": "divider",
             "index": 2
@@ -69,33 +132,613 @@
           "then": [
             {
               "kind": "geometry",
-              "widthBetween": [
-                400,
-                400
+              "heightBetween": [
+                25.1,
+                25.2
               ]
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "divider-text",
+                "index": 0
+              },
+              "text": "居中标题"
             }
           ]
         },
         {
-          "name": "文字为 TextMuted",
+          "name": "带文字上边距 16",
           "target": {
             "label": "divider",
             "index": 2
           },
           "then": [
             {
-              "kind": "colorRatio",
+              "kind": "geometry",
+              "yBottomAnchor": {
+                "label": "label",
+                "text": "带文字：上面的段落。"
+              },
+              "yDelta": -16
+            }
+          ]
+        },
+        {
+          "name": "start 默认标题靠左",
+          "target": {
+            "label": "divider-text",
+            "index": 1
+          },
+          "then": [
+            {
+              "kind": "sideIn",
+              "ref": {
+                "label": "divider",
+                "index": 3
+              },
+              "side": "left"
+            }
+          ]
+        },
+        {
+          "name": "end 默认标题靠右",
+          "target": {
+            "label": "divider-text",
+            "index": 2
+          },
+          "then": [
+            {
+              "kind": "sideIn",
+              "ref": {
+                "label": "divider",
+                "index": 4
+              },
+              "side": "right"
+            }
+          ]
+        },
+        {
+          "name": "orientationMargin=0 标题贴左缘",
+          "target": {
+            "label": "divider-text",
+            "index": 3
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "xAnchor": {
+                "label": "divider",
+                "index": 5
+              },
+              "xDelta": 0,
+              "tol": 1
+            }
+          ]
+        },
+        {
+          "name": "orientationMargin=50 右侧留白",
+          "target": {
+            "label": "divider",
+            "index": 6
+          },
+          "then": [
+            {
+              "kind": "color",
               "frac": [
-                0.4,
-                0.15,
-                0.2,
-                0.7
+                0.95,
+                0,
+                0.04,
+                1
               ],
               "expect": {
-                "token": "TextMuted"
+                "token": "Surface"
               },
-              "minRatio": 0.02,
-              "tol": 24
+              "tol": 6
+            },
+            {
+              "kind": "sideIn",
+              "target": {
+                "label": "divider-text",
+                "index": 4
+              },
+              "ref": {
+                "label": "divider",
+                "index": 6
+              },
+              "side": "right"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "间距尺寸",
+      "cases": [
+        {
+          "name": "small 上边距 8",
+          "target": {
+            "label": "divider",
+            "index": 7
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yBottomAnchor": {
+                "label": "label",
+                "text": "small 分隔线上方。"
+              },
+              "yDelta": -8
+            }
+          ]
+        },
+        {
+          "name": "middle 上边距 16",
+          "target": {
+            "label": "divider",
+            "index": 8
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yBottomAnchor": {
+                "label": "label",
+                "text": "small 分隔线下方（middle 上方）。"
+              },
+              "yDelta": -16
+            }
+          ]
+        },
+        {
+          "name": "large 回退默认 24",
+          "target": {
+            "label": "divider",
+            "index": 9
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yBottomAnchor": {
+                "label": "label",
+                "text": "middle 分隔线下方（large 上方）。"
+              },
+              "yDelta": -24
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "文字非标题样式",
+      "cases": [
+        {
+          "name": "plain 行高 22",
+          "target": {
+            "label": "divider",
+            "index": 10
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "heightBetween": [
+                21.9,
+                22.1
+              ]
+            },
+            {
+              "kind": "text",
+              "target": {
+                "label": "divider-text",
+                "index": 5
+              },
+              "text": "正文标题"
+            }
+          ]
+        },
+        {
+          "name": "plain start 靠左",
+          "target": {
+            "label": "divider-text",
+            "index": 6
+          },
+          "then": [
+            {
+              "kind": "sideIn",
+              "ref": {
+                "label": "divider",
+                "index": 11
+              },
+              "side": "left"
+            }
+          ]
+        },
+        {
+          "name": "plain end 靠右",
+          "target": {
+            "label": "divider-text",
+            "index": 7
+          },
+          "then": [
+            {
+              "kind": "sideIn",
+              "ref": {
+                "label": "divider",
+                "index": 12
+              },
+              "side": "right"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "竖直分隔线",
+      "cases": [
+        {
+          "name": "竖线 1×12.6",
+          "target": {
+            "label": "divider",
+            "index": 13
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                1,
+                1
+              ]
+            },
+            {
+              "kind": "geometry",
+              "heightBetween": [
+                12.5,
+                12.7
+              ]
+            }
+          ]
+        },
+        {
+          "name": "竖线左距 8",
+          "target": {
+            "label": "divider",
+            "index": 13
+          },
+          "then": [
+            {
+              "kind": "gapBetween",
+              "ref": {
+                "label": "label",
+                "text": "链接一"
+              },
+              "gapExpect": 8
+            }
+          ]
+        },
+        {
+          "name": "竖线右距 8",
+          "target": {
+            "label": "label",
+            "text": "竖直示例文本"
+          },
+          "then": [
+            {
+              "kind": "gapBetween",
+              "ref": {
+                "label": "divider",
+                "index": 13
+              },
+              "gapExpect": 8
+            }
+          ]
+        },
+        {
+          "name": "虚线竖线线色",
+          "target": {
+            "label": "divider",
+            "index": 15
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0,
+                0.1,
+                1,
+                0.8
+              ],
+              "expect": {
+                "token": "Split"
+              },
+              "tol": 12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "线型变体",
+      "cases": [
+        {
+          "name": "实线标题文本",
+          "target": {
+            "label": "divider-text",
+            "index": 8
+          },
+          "then": [
+            {
+              "kind": "text",
+              "text": "实线 Solid"
+            }
+          ]
+        },
+        {
+          "name": "点线线色",
+          "target": {
+            "label": "divider",
+            "index": 17
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.1,
+                0,
+                0.8,
+                1
+              ],
+              "expect": {
+                "token": "Split"
+              },
+              "tol": 14
+            }
+          ]
+        },
+        {
+          "name": "虚线线色（with-text）",
+          "target": {
+            "label": "divider-line",
+            "index": 20
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.1,
+                0,
+                0.8,
+                1
+              ],
+              "expect": {
+                "token": "Split"
+              },
+              "tol": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "组件 token",
+      "cases": [
+        {
+          "name": "token 内距 16 居中标题",
+          "target": {
+            "label": "divider-text",
+            "index": 11
+          },
+          "then": [
+            {
+              "kind": "text",
+              "text": "居中标题"
+            }
+          ]
+        },
+        {
+          "name": "token 分割比 0.2 start 靠左",
+          "target": {
+            "label": "divider-text",
+            "index": 12
+          },
+          "then": [
+            {
+              "kind": "sideIn",
+              "ref": {
+                "label": "divider",
+                "index": 20
+              },
+              "side": "left"
+            }
+          ]
+        },
+        {
+          "name": "token end 靠右",
+          "target": {
+            "label": "divider-text",
+            "index": 13
+          },
+          "then": [
+            {
+              "kind": "sideIn",
+              "ref": {
+                "label": "divider",
+                "index": 21
+              },
+              "side": "right"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自定义线色",
+      "cases": [
+        {
+          "name": "绿色实线 #7CB305",
+          "target": {
+            "label": "divider",
+            "index": 22
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.1,
+                0,
+                0.8,
+                1
+              ],
+              "expect": {
+                "hex": "#7CB305"
+              },
+              "tol": 10
+            }
+          ]
+        },
+        {
+          "name": "绿色虚线 #7CB305",
+          "target": {
+            "label": "divider",
+            "index": 23
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.05,
+                -1,
+                0.9,
+                3
+              ],
+              "expect": {
+                "hex": "#7CB305"
+              },
+              "minRatio": 0.12,
+              "tol": 14
+            }
+          ]
+        },
+        {
+          "name": "绿色标题文本与线色",
+          "target": {
+            "label": "divider-text",
+            "index": 14
+          },
+          "then": [
+            {
+              "kind": "text",
+              "text": "绿色标题"
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "divider-line",
+                "index": 28
+              },
+              "frac": [
+                0.1,
+                0,
+                0.8,
+                1
+              ],
+              "expect": {
+                "hex": "#7CB305"
+              },
+              "tol": 10
+            }
+          ]
+        },
+        {
+          "name": "竖向三色 绿/主色/危险",
+          "target": {
+            "label": "divider",
+            "index": 25
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0,
+                0.1,
+                1,
+                0.8
+              ],
+              "expect": {
+                "hex": "#7CB305"
+              },
+              "tol": 12
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "divider",
+                "index": 26
+              },
+              "frac": [
+                0,
+                0.1,
+                1,
+                0.8
+              ],
+              "expect": {
+                "token": "Primary"
+              },
+              "tol": 12
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "divider",
+                "index": 27
+              },
+              "frac": [
+                0,
+                0.1,
+                1,
+                0.8
+              ],
+              "expect": {
+                "token": "Danger"
+              },
+              "tol": 12
+            }
+          ]
+        },
+        {
+          "name": "主色与危险色实线",
+          "target": {
+            "label": "divider",
+            "index": 28
+          },
+          "then": [
+            {
+              "kind": "color",
+              "frac": [
+                0.1,
+                0,
+                0.8,
+                1
+              ],
+              "expect": {
+                "token": "Primary"
+              },
+              "tol": 10
+            },
+            {
+              "kind": "color",
+              "target": {
+                "label": "divider",
+                "index": 29
+              },
+              "frac": [
+                0.1,
+                0,
+                0.8,
+                1
+              ],
+              "expect": {
+                "token": "Danger"
+              },
+              "tol": 10
             }
           ]
         }

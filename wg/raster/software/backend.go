@@ -247,8 +247,13 @@ func (b *Backend) fillPath(dst *raster.Backing, path *render.Path, m geom.Matrix
 	b.fill.reset()
 	b.fill.aa = b.aa && paint.AntiAlias
 	b.fill.mask = b.mask
-	for _, pl := range polys {
-		b.fill.addPolyline(b.transform(pl.Pts, m))
+	if paint.FillRule == render.NonZero {
+		// 精确面积覆盖率（stb v2）：fill() 内按行缓冲 x 裁剪后建边。
+		b.fill.setPolysFlat(polys, m)
+	} else {
+		for _, pl := range polys {
+			b.fill.addPolyline(b.transform(pl.Pts, m))
+		}
 	}
 	inv, ok := m.Invert()
 	if !ok {
@@ -277,10 +282,8 @@ func (b *Backend) strokePath(dst *raster.Backing, path *render.Path, m geom.Matr
 	b.fill.reset()
 	b.fill.aa = b.aa && paint.AntiAlias
 	b.fill.mask = b.mask
-	for i := 0; i < b.outline.count(); i++ {
-		b.fill.addPolyline(b.transform(b.outline.poly(i), m))
-	}
-	// 描边一律 nonzero：线段四边形与拐角补丁会重叠，靠环绕数求并
+	// 描边一律 nonzero：线段四边形与拐角补丁会重叠，靠环绕数求并。
+	b.fill.setPolysCount(b.outline.count(), b.outline.poly, m)
 	inv, ok := m.Invert()
 	if !ok {
 		inv = geom.Identity
@@ -375,7 +378,7 @@ func (b *Backend) fillRect(dst *raster.Backing, r geom.Rect, m geom.Matrix, pain
 				row := dst.Row(y)
 				for x := ix0; x < ix1; x++ {
 					lp := inv.MapPoint(geom.Pt(float32(x)+0.5, float32(y)+0.5))
-					col := shader.Sample(shader.GradientT(lp))
+					col := shader.SampleD(shader.GradientT(lp), int(floorf(lp.X)), int(floorf(lp.Y)))
 					cr, cg, cb, ca := premulScaled(col, 255)
 					row[x] = blendPremul(row[x], cr, cg, cb, ca)
 				}
@@ -533,7 +536,7 @@ func coverRow(dst *raster.Backing, r geom.Rect, y, xa, xb int, base uint32, opaq
 		}
 		if shader != nil {
 			lp := inv.MapPoint(geom.Pt(float32(x)+0.5, float32(y)+0.5))
-			col := shader.Sample(shader.GradientT(lp))
+			col := shader.SampleD(shader.GradientT(lp), int(floorf(lp.X)), int(floorf(lp.Y)))
 			cr, cg, cb, ca := premulScaled(col, a)
 			row[x] = blendPremul(row[x], cr, cg, cb, ca)
 		} else if a == 255 {
@@ -580,7 +583,7 @@ func (b *Backend) transform(pts []geom.Point, m geom.Matrix) []geom.Point {
 		out = make([]geom.Point, 0, len(pts))
 	}
 	for _, p := range pts {
-		out = append(out, m.MapPoint(p))
+		out = append(out, m.MapPointSubpixel(p))
 	}
 	b.scratch = out
 	return out

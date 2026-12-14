@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "raster-mature-quality",
+  "title": "光栅成熟语义收口（设备像素吸附/精确面积覆盖率/渐变抖动）",
+  "component": "Engine",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "按 Skia/Chromium/WPF 成熟语义收口三处偏差：①1px 细线/边框设备像素吸附扩展到任意设备缩放（DIP 布局×DeviceScale，Snap 到物理像素整数边界，厚度=max(1,round(S)) 设备像素；S=1 回归不变）；②软件光栅垂直覆盖率由 8 子扫描线量化改为折线精确面积覆盖率（FreeType/stb 面积+覆盖双缓冲语义，覆盖单位 0..255；evenodd/nonzero/蒙版/渐变/实心快路径保持；A/B 64× 参考 ≤1 级；性能不回退）；③渐变 4×4 Bayer 抖动（Blink 语义默认开、可 A/B 关闭；带内极差/级数 oracle）；机制级回归 + §6A + 全量门禁（110 窗含 auditsDark）"
+  ],
+  "specs": [
+    "wg/examples/render-paint/spec.json"
+  ],
+  "probes": [
+    "fill-solid-run",
+    "scroll-blit",
+    "divider-perf-100",
+    "collapse-perf-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/raster-mature-quality/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-442faddd80d818f933730d50f6f9e81e5981aa1c.json",
+    "verifiedTree": "34eb4c5c8eae662d11519da304e82b9cb731b511"
+  },
+  "createdAt": "2026-12-14T19:34:04.4137418+08:00",
+  "updatedAt": "2026-12-15T00:14:37.3805448+08:00",
+  "closedAt": "2026-12-15T00:14:37.3805448+08:00"
+}

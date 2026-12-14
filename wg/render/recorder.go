@@ -221,7 +221,7 @@ func (r *Recorder) Concat(m geom.Matrix) {
 
 // ClipRect 与当前裁剪求交。
 func (r *Recorder) ClipRect(rc geom.Rect) {
-	dev := r.matrix.MapRect(rc)
+	dev := r.matrix.MapRectSubpixel(rc)
 	if r.clipValid {
 		dev = dev.Intersect(r.clip)
 	}
@@ -262,7 +262,7 @@ func (r *Recorder) ClipRRect(rc geom.Rect, radius float32) {
 			sy = -sy
 		}
 		if d := sx - sy; d > -1e-4 && d < 1e-4 {
-			dev := r.matrix.MapRect(rc)
+			dev := r.matrix.MapRectSubpixel(rc)
 			// 命令里存**原始**圆角矩形（几何来源）；录制态只维护求交后的
 			// 包围盒（后续 ClipRect 的 scissor 用），后端会再按当前 scissor 收。
 			scissor := dev
@@ -286,7 +286,7 @@ func (r *Recorder) ClipPath(p *Path) {
 	if p == nil || p.IsEmpty() {
 		return
 	}
-	dev := r.matrix.MapRect(p.Bounds())
+	dev := r.matrix.MapRectSubpixel(p.Bounds())
 	if r.clipValid {
 		dev = dev.Intersect(r.clip)
 	}
@@ -302,7 +302,7 @@ func (r *Recorder) FillRect(rc geom.Rect, paint Paint) {
 		return
 	}
 	if r.matrix.IsAxisAligned() {
-		dev := r.matrix.MapRect(rc)
+		dev := r.matrix.MapRectSubpixel(rc)
 		if !r.visible(dev) {
 			return
 		}
@@ -360,7 +360,7 @@ func (r *Recorder) FillPath(p *Path, paint Paint) {
 	if p == nil || p.IsEmpty() {
 		return
 	}
-	dev := r.matrix.MapRect(p.Bounds())
+	dev := r.matrix.MapRectSubpixel(p.Bounds())
 	if !r.visible(dev) {
 		return
 	}
@@ -378,7 +378,7 @@ func (r *Recorder) StrokePath(p *Path, paint Paint) {
 	}
 	w := paint.StrokeWidthOr()
 	// 描边包围盒 = 路径包围盒外扩半个线宽（斜接时略小，保守即可）。
-	dev := r.matrix.MapRect(p.Bounds()).Expand(w * 0.5 * r.matrix.ScaleFactor())
+	dev := r.matrix.MapRectSubpixel(p.Bounds()).Expand(w * 0.5 * r.matrix.ScaleFactor())
 	if !r.visible(dev) {
 		return
 	}
@@ -404,12 +404,12 @@ func (r *Recorder) DrawText(l *text.Layout, origin geom.Point, color geom.Color)
 	if l.Empty() || color.IsTransparent() {
 		return
 	}
-	dev := r.matrix.MapPoint(origin)
+	dev := r.matrix.MapPointSubpixel(origin)
 	// 绘制矩形取变换后排版盒的轴对齐包围盒：旋转/斜切时不能再用
 	// "宽度×scale"（会把墨迹裁在包围盒外）。高度取 PaintHeight
 	// （行盒 ∪ 末行字形单元），与 CSS/Qt/Flutter 的 overflow 语义一致。
 	box := geom.RectXYWH(origin.X, origin.Y, l.Size.W, l.PaintHeight())
-	rect := r.matrix.MapRect(box)
+	rect := r.matrix.MapRectSubpixel(box)
 	if r.clipValid {
 		// 文字命令的 Rect 同时是文字通道的裁剪矩形；不在这里与录制期
 		// 裁剪求交，ClipRect 之后的文字就会溢出裁剪区。
@@ -431,7 +431,7 @@ func (r *Recorder) DrawImage(img *ImageRef, dst geom.Rect, q ImageQuality) {
 	if img == nil || dst.IsEmpty() {
 		return
 	}
-	dev := r.matrix.MapRect(dst)
+	dev := r.matrix.MapRectSubpixel(dst)
 	if !r.visible(dev) {
 		return
 	}

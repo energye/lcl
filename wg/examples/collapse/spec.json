@@ -663,23 +663,29 @@
         {
           "name": "项间 1px 线仍为 colorBorder",
           "target": {
-            "label": "collapse-root",
-            "text": "简洁 · 第一节"
+            "label": "collapse-divider",
+            "index": 6
           },
           "then": [
             {
-              "kind": "colorRatio",
+              "kind": "geometry",
+              "heightBetween": [
+                1,
+                1
+              ]
+            },
+            {
+              "kind": "color",
               "frac": [
                 0.3,
-                0.462,
+                0,
                 0.4,
-                0.02
+                1
               ],
               "expect": {
                 "token": "Border"
               },
-              "minRatio": 0.1,
-              "tol": 14
+              "tol": 12
             }
           ]
         }

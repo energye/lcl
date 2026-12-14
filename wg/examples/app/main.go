@@ -360,7 +360,7 @@ func (a *appRoot) Build(ctx *ui.BuildContext) *scene.Node {
 	header.SetPadding(geom.InLTRB(20, 12, 20, 12))
 	header.Add((&widgets.Icon{Name: "apartment", Size: 22, Color: th.Color.Primary}).Build(ctx))
 	header.Add(widgets.Title{Text: "云巢运营台", Level: 4}.Build(ctx))
-	header.Add((&widgets.Divider{Vertical: true, Length: 24}).Build(ctx))
+	header.Add((&widgets.Divider{Vertical: true}).Build(ctx))
 	header.Add((&widgets.Label{Text: "工作台 / " + pageTitle(page), Color: th.Color.TextMuted}).Build(ctx))
 	spacer := scene.Box(scene.BoxSpec{})
 	spacer.SetFlex(1, scene.FlexTight)

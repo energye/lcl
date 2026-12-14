@@ -162,7 +162,7 @@ func mainPage() ui.Widget {
 	return page(widgets.Column{Gap: 14, Children: []ui.Widget{
 		widgets.Title{Text: "wg 多窗口", Level: 2},
 		&widgets.Label{Text: "一个进程 · 多个 wg 窗口 · 每窗独立的帧泵/事件分发/呈现"},
-		&widgets.Divider{Length: 560},
+		&widgets.SizedBox{Width: 560, Child: &widgets.Divider{}},
 		widgets.Title{Text: "窗口构成", Level: 4},
 		&widgets.Label{Text: "· 主窗（本窗）：关我 = 程序退出"},
 		&widgets.Label{Text: "· 动画副窗：60Hz 持续帧窗，验证多窗并发渲染与空闲隔离"},
@@ -192,7 +192,7 @@ func interactivePage() ui.Widget {
 	return page(widgets.Column{Gap: 12, Children: []ui.Widget{
 		widgets.Title{Text: "交互副窗", Level: 3},
 		&widgets.Label{Text: "本窗的点击/切换/拖动只影响本窗；主窗与动画窗不受干扰"},
-		&widgets.Divider{Length: 480},
+		&widgets.SizedBox{Width: 480, Child: &widgets.Divider{}},
 		counter,
 		&widgets.Row{Gap: 16, Children: []ui.Widget{sw, &widgets.Label{Text: "开关"}}},
 		sl,

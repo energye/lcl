@@ -333,9 +333,9 @@ func (d *Descriptions) buildHeader(ctx *ui.BuildContext, th *theme.Data, st desc
 
 // descTextNode 构建 14px 桌面正文文本节点（行盒 22，antd 同值）。
 //
-// 文本外面包一层横向 Flex：引擎的文本重排通道在受限宽度下会以默认
-// 行高（丢 LineHeight 选项）重排；Flex 主轴的 flex-0 子项拿到无界
-// 约束，文本保持构建期排版（换行宽度由 maxW 预算决定）。
+// 文本外面包一层横向 Flex：Flex 主轴的 flex-0 子项拿到无界约束，文本
+// 始终按 maxW 预算排版且不被窄格二次折行（行高倍数由引擎重排通道保留，
+// 见 scene.desiredText 的反推逻辑）。
 func descTextNode(src string, f text.Font, color geom.Color, maxW float32) *scene.Node {
 	l := text.LayoutText(src, f, text.Options{MaxWidth: maxW, LineHeight: descLineRatio})
 	t := scene.Text(scene.TextSpec{Src: src, Layout: l, Color: color})

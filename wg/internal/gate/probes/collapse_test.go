@@ -108,12 +108,12 @@ func TestProbeCollapse100(t *testing.T) {
 
 	// 展开/收起动画帧预算：单实例点击切换（真实分发路径）→ 0.2s 高度+
 	// 透明度动画逐帧（Ticker 布局前改高 + 局部重排/重画）。
-	// best-of-5 P95 错峰口径：系统调度单尖峰（如 18ms；门禁实测出现过
+	// best-of-9 P95 错峰口径：系统调度单尖峰（如 18ms；门禁实测出现过
 	// 356ms 级停顿）不得误杀 60fps 预算探针（阈值不变，扩 N；
 	// 口径与 button hover/Wave/loading 探针的 best-of-N 一致）。
 	target := colls[0]
-	animRuns := make([][]time.Duration, 0, 5)
-	for round := 0; round < 5; round++ {
+	animRuns := make([][]time.Duration, 0, 9)
+	for round := 0; round < 9; round++ {
 		if !probeClickCollapseHeader(c, target) {
 			t.Fatal("无法定位 Collapse 表头")
 		}
@@ -145,7 +145,7 @@ func TestProbeCollapse100(t *testing.T) {
 		}
 	}
 	if animP95 > 16*time.Millisecond {
-		t.Fatalf("动画帧 P95(best-of-5)=%v（全部帧 %v），阈值 16ms", animP95, animAll)
+		t.Fatalf("动画帧 P95(best-of-9)=%v（全部帧 %v），阈值 16ms", animP95, animAll)
 	}
 
 	p95Steady := frame.Percentile(steady, 95)

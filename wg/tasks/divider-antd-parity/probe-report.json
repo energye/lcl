@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "divider-antd-parity",
+  "treeHash": "f3c901f8867ab7a814769c290ac205cb4e1543ac",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "divider-perf-100",
+      "status": "PASS",
+      "durationMs": 15464,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\divider-antd-parity\\logs\\f3c901f8867ab7a814769c290ac205cb4e1543ac\\probe_divider-perf-100.log"
+    }
+  ]
+}

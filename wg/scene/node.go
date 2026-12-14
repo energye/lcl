@@ -345,6 +345,14 @@ type Node struct {
 	// fillWidth 表示宽度铺满父级内容宽（CSS width:100%）。父级内宽无界
 	// 或不定时退化为自然宽度（百分比在不定宽包含块中按 auto 处理）。
 	fillWidth bool
+	// hairline 请求把节点的 1px 细线（宽或高恰为 1 DIP）在纯平移矩阵下
+	// 对齐到设备像素行：否则分数布局坐标会把 1px 线 AA 拆成相邻两行各
+	// 半，浅色线（colorSplit）与背景混、边缘发虚（WPF SnapsToDevicePixels/
+	// 引擎 1px 边框同款语义）。
+	hairline bool
+	// deviceScale 是 DIP→设备像素缩放（仅根节点持有；容器每帧写入）。
+	// 1px 细线/边框吸附在设备空间取整，任意 DPI 下都落在物理像素行。
+	deviceScale float32
 	// position 是 Stack 内的绝对定位偏移（positioned=true 时生效）。
 	position   geom.Point
 	positioned bool
@@ -1266,6 +1274,52 @@ func (n *Node) SetFillWidth(on bool) *Node {
 	n.fillWidth = on
 	n.MarkNeedsLayout()
 	return n
+}
+
+// SetHairline 把 1px 细线节点对齐到设备像素行（纯平移、无旋转缩放时生效）。
+//
+// 布局是分数坐标（行高 1.5×14=21、25.14 行盒等），1px 线不吸附时会被 AA
+// 拆成相邻两行各半——浅色分割线与背景混、边缘发虚。语义与引擎 1px 边框
+// 的「CSS border 渲染语义：1px 就是 1px 实色」一致（scene/paint.go）。
+func (n *Node) SetHairline(on bool) *Node {
+	n.hairline = on
+	n.MarkNeedsPaint()
+	return n
+}
+
+// SetDeviceScale 设置根节点的 DIP→设备缩放（容器每帧写入；<=0 视为 1）。
+func (n *Node) SetDeviceScale(s float32) *Node {
+	if s <= 0 {
+		s = 1
+	}
+	n.deviceScale = s
+	return n
+}
+
+// DeviceScale 返回根节点设备缩放（非根节点沿 parent 上溯）。
+func (n *Node) DeviceScale() float32 {
+	r := n.rootNode()
+	if r.deviceScale <= 0 {
+		return 1
+	}
+	return r.deviceScale
+}
+
+// SnapHairlineOffset 返回 1px 细线在设备空间对齐后的 DIP 位移。
+//
+// 语义（WPF SnapsToDevicePixels 等价）：细线顶边落到物理像素整数边界，
+// 厚度取 max(1, round(thick×S)) 个物理像素；S=1 时退化为整 DIP 行。
+func SnapHairlineOffset(offsetDev, thick, scale float32) float32 {
+	if scale <= 0 {
+		scale = 1
+	}
+	tDev := thick * scale
+	if tDev < 1 {
+		tDev = 1
+	}
+	tDev = float32(math.Round(float64(tDev)))
+	topDev := float32(math.Round(float64(offsetDev)))
+	return topDev / scale
 }
 
 // SetStackPosition 设置 Stack 内的绝对定位偏移。

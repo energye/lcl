@@ -122,12 +122,19 @@ func (n *Node) desiredText(c Constraints) geom.Size {
 		if font.Size <= 0 && n.text.Layout != nil {
 			font = n.text.Layout.Font
 		}
+		// 行高倍数按初次排版还原（Options 不存倍数，用 LineHeight/字号反推）。
+		// 缺了这条，受限宽重排会把显式行高退回字体默认行高——Divider 标题
+		// 25.14→20 的根因（带文字分隔线在真窗被父级有界宽触发重排）。
+		lineMul := float32(0)
+		if lay := n.text.Layout; lay != nil && lay.LineHeight > 0 && lay.Font.Size > 0 {
+			lineMul = lay.LineHeight / lay.Font.Size
+		}
 		opts := text.Options{
 			MaxWidth:   target,
 			MaxLines:   n.text.MaxLines,
 			Ellipsis:   n.text.Ellipsis,
 			Align:      n.text.Layout.Align,
-			LineHeight: 0,
+			LineHeight: lineMul,
 		}
 		n.text.Layout = text.LayoutText(n.text.Src, font, opts)
 		n.text.LayoutW = target

@@ -74,8 +74,18 @@ func TestBreadcrumbVisualHover(t *testing.T) {
 	img = c.Snapshot()
 	boxNode = bc.Node().Children()[0]
 	// antd colorBgTextHover = rgba(0,0,0,.06) 叠页面底 245 合成 = #E6E6E6。
-	if got := avPix(img, int(box.Min.X)+2, int(box.Min.Y)+3); got != avColor(geom.RGBA(230, 230, 230)) {
-		t.Fatalf("悬停盒底 = %08X，应 #E6E6E6（colorBgTextHover 0.06）", got)
+	// 精确面积覆盖率下单像素量化可为 254/255，颜色身份按 ±1 级断言。
+	nearGray := func(got uint32, want uint8) bool {
+		for i := 0; i < 3; i++ {
+			d := int((got >> (8 * i)) & 0xFF)
+			if d-int(want) > 1 || int(want)-d > 1 {
+				return false
+			}
+		}
+		return true
+	}
+	if got := avPix(img, int(box.Min.X)+2, int(box.Min.Y)+3); !nearGray(got, 230) {
+		t.Fatalf("悬停盒底 = %08X，应 #E6E6E6（colorBgTextHover 0.06，±1）", got)
 	}
 	// 4px 圆角：盒右上角最内像素在弧外（离弧心 (Max.X-4, Min.Y+4)
 	// 距离 >4）近白透底；直边中段为悬停底。
@@ -83,8 +93,8 @@ func TestBreadcrumbVisualHover(t *testing.T) {
 	if r, g, b := corner&0xFF, (corner>>8)&0xFF, (corner>>16)&0xFF; r < 240 || g < 240 || b < 240 {
 		t.Fatalf("圆角外 = %08X，应接近页面底透出（radius 4）", corner)
 	}
-	if got := avPix(img, int(box.Max.X)-1, int(box.Min.Y)+11); got != avColor(geom.RGBA(230, 230, 230)) {
-		t.Fatalf("直边中段 = %08X，应悬停底 #E6E6E6", got)
+	if got := avPix(img, int(box.Max.X)-1, int(box.Min.Y)+11); !nearGray(got, 230) {
+		t.Fatalf("直边中段 = %08X，应悬停底 #E6E6E6（±1）", got)
 	}
 	// 前景色：hover 转 colorText。
 	if got := boxNode.Children()[0].Children()[0].Text().Color; got != th.Color.Text {

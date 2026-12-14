@@ -1,6 +1,10 @@
 package render
 
-import "github.com/energye/lcl/wg/geom"
+import (
+	"sync/atomic"
+
+	"github.com/energye/lcl/wg/geom"
+)
 
 // Style 是绘制方式。
 type Style uint8
@@ -156,17 +160,28 @@ func NewRadialGradient(center geom.Point, radius float32, stops ...Stop) *Shader
 
 // Sample 在归一化位置 t 采样颜色（t 会按 Spread 处理）。
 func (s *Shader) Sample(t float32) geom.Color {
+	r, g, b, a := s.sampleF(t)
+	return geom.Color{
+		R: uint8(clamp255(r) + 0.5), G: uint8(clamp255(g) + 0.5),
+		B: uint8(clamp255(b) + 0.5), A: uint8(clamp255(a) + 0.5),
+	}
+}
+
+// sampleF 以浮点通道采样（0..255，未取整）；dither 需要量化前噪声。
+func (s *Shader) sampleF(t float32) (float32, float32, float32, float32) {
 	if s == nil || len(s.Stops) == 0 {
-		return geom.Color{}
+		return 0, 0, 0, 0
 	}
 	t = s.applySpread(t)
 	stops := s.Stops
 	if t <= stops[0].Offset {
-		return stops[0].Color
+		c := stops[0].Color
+		return float32(c.R), float32(c.G), float32(c.B), float32(c.A)
 	}
 	last := stops[len(stops)-1]
 	if t >= last.Offset {
-		return last.Color
+		c := last.Color
+		return float32(c.R), float32(c.G), float32(c.B), float32(c.A)
 	}
 	// 二分定位区间：色标通常很少，线性扫描也够，但二分更稳。
 	lo, hi := 0, len(stops)-1
@@ -181,9 +196,55 @@ func (s *Shader) Sample(t float32) geom.Color {
 	a, b := stops[lo], stops[hi]
 	span := b.Offset - a.Offset
 	if span <= 0 {
-		return b.Color
+		c := b.Color
+		return float32(c.R), float32(c.G), float32(c.B), float32(c.A)
 	}
-	return a.Color.Lerp(b.Color, (t-a.Offset)/span)
+	f := (t - a.Offset) / span
+	return float32(a.Color.R) + (float32(b.Color.R)-float32(a.Color.R))*f,
+		float32(a.Color.G) + (float32(b.Color.G)-float32(a.Color.G))*f,
+		float32(a.Color.B) + (float32(b.Color.B)-float32(a.Color.B))*f,
+		float32(a.Color.A) + (float32(b.Color.A)-float32(a.Color.A))*f
+}
+
+func clamp255(v float32) float32 {
+	if v < 0 {
+		return 0
+	}
+	if v > 255 {
+		return 255
+	}
+	return v
+}
+
+// bayer4x4 是有序抖动矩阵（Blink/Skia 屏幕渐变默认 dither 同款 4×4）。
+var bayer4x4 = [4][4]float32{
+	{0, 8, 2, 10},
+	{12, 4, 14, 6},
+	{3, 11, 1, 9},
+	{15, 7, 13, 5},
+}
+
+// ditherEnabled 是渐变抖动开关（Blink 语义：屏幕默认开；打印/对照可关）。
+var ditherEnabled atomic.Bool
+
+func init() { ditherEnabled.Store(true) }
+
+// SetDither 开启/关闭渐变抖动（A/B 与打印路径用；默认开）。
+func SetDither(on bool) { ditherEnabled.Store(on) }
+
+// SampleD 在设备像素 (x, y) 处采样并施加 4×4 Bayer 抖动（振幅 1 个
+// 8bit 级）：在量化前给浮点通道加 (bayer+0.5)/16−0.5，消除大面积
+// 渐变的可见 banding（Chromium 对屏幕渐变默认 dither）。
+func (s *Shader) SampleD(t float32, x, y int) geom.Color {
+	r, g, b, a := s.sampleF(t)
+	if ditherEnabled.Load() {
+		d := (bayer4x4[y&3][x&3]+0.5)/16 - 0.5
+		r, g, b = r+d, g+d, b+d
+	}
+	return geom.Color{
+		R: uint8(clamp255(r) + 0.5), G: uint8(clamp255(g) + 0.5),
+		B: uint8(clamp255(b) + 0.5), A: uint8(clamp255(a) + 0.5),
+	}
 }
 
 // applySpread 把 t 映射回 [0,1]。

@@ -38,8 +38,26 @@ func (n *Node) PaintFrame(c render.Canvas) bool {
 		return false
 	}
 	c.Save()
-	if n.offset.X != 0 || n.offset.Y != 0 {
-		c.Translate(n.offset.X, n.offset.Y)
+	dx, dy := n.offset.X, n.offset.Y
+	// 1px 细线的设备像素行吸附：分数布局坐标会把 1px 线 AA 拆成两行各半
+	// （浅色分割线与背景混、边缘发虚）。按根节点 DeviceScale 在**设备
+	// 空间**取整（任意 DPI 下都落在物理像素行；S=1 时退化为整 DIP 行，
+	// 像素零变化）；位移 ≤0.5 设备像素，伤害外扩已覆盖。
+	if n.hairline && n.transform.IsIdentity() {
+		if rc, ok := c.(*render.Recorder); ok {
+			if m := rc.Matrix(); m.A == 1 && m.B == 0 && m.C == 0 && m.D == 1 {
+				s := n.DeviceScale()
+				if absf(n.size.H-1) < 0.01 {
+					dy = SnapHairlineOffset((m.F+dy)*s, 1, s) - m.F
+				}
+				if absf(n.size.W-1) < 0.01 {
+					dx = SnapHairlineOffset((m.E+dx)*s, 1, s) - m.E
+				}
+			}
+		}
+	}
+	if dx != 0 || dy != 0 {
+		c.Translate(dx, dy)
 	}
 	if !n.transform.IsIdentity() {
 		px, py := n.transformOrigin()

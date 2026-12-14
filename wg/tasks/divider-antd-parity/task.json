@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "divider-antd-parity",
+  "title": "Divider antd 对齐（现有实现收口）",
+  "component": "Widgets",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "按 antd 5.29.3 对齐 Divider：type/orientation(center/start/end)/orientationMargin/plain/variant(solid/dashed/dotted)/dashed/size(small/middle/large)/children(字符串)；CSS 类/DOM 属性与富 Node 标 N/A；官方 UMD 实测值（行高 25.14/22、margin 24/16/8、1em 内距、5%/95% 剩余宽分割、竖线 0.9em+margin 8、Chrome 虚线 3/2 点线 1/1）；示例 8 demo 映射、spec、单测/像素、§6A 100 实例与全量门禁"
+  ],
+  "specs": [
+    "wg/examples/divider/spec.json"
+  ],
+  "probes": [
+    "divider-perf-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/divider-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-7b009f8249448c371aab3d9425c43273d3509f70.json",
+    "verifiedTree": "f3c901f8867ab7a814769c290ac205cb4e1543ac"
+  },
+  "createdAt": "2026-12-14T10:07:09.5632165+08:00",
+  "updatedAt": "2026-12-14T19:21:19.4566078+08:00",
+  "closedAt": "2026-12-14T19:21:19.4566078+08:00"
+}

@@ -10,6 +10,8 @@
 //   - 颜色为**非预乘** sRGB8，预乘转换发生在光栅边界（geom.Color.PremulBGRA）。
 package geom
 
+import "math"
+
 // Point 是二维点/向量，单位 DIP。
 type Point struct {
 	X, Y float32
@@ -239,6 +241,37 @@ func (m Matrix) MapPoint(p Point) Point {
 		X: m.A*p.X + m.C*p.Y + m.E,
 		Y: m.B*p.X + m.D*p.Y + m.F,
 	}
+}
+
+// subpixelGrid 是设备坐标子像素栅格（1/64 DIP，Skia SkFDot6 同源语义）。
+const subpixelGrid = 64
+
+// QuantizeSubpixel 把设备坐标吸附到 1/64 栅格。
+func QuantizeSubpixel(v float64) float64 { return math.Round(v*subpixelGrid) / subpixelGrid }
+
+// MapPointSubpixel 与 MapPoint 同义，但以 float64 中间量计算并吸附 1/64
+// 子像素栅格。绘制期统一走这里：整像素平移下设备坐标逐位一致，AA 覆盖
+// 率与移动 blit 的像素等价前提才成立（float32 绝对坐标在 512/1024/2048
+// 等指数边界处 ulp 变化，会让亚像素相位漂移、AA 逐位翻转——collapse
+// move-blit oracle 在行高修复后跨 1024 边界 1 级翻转的根因）。
+func (m Matrix) MapPointSubpixel(p Point) Point {
+	x := float64(m.A)*float64(p.X) + float64(m.C)*float64(p.Y) + float64(m.E)
+	y := float64(m.B)*float64(p.X) + float64(m.D)*float64(p.Y) + float64(m.F)
+	return Point{X: float32(QuantizeSubpixel(x)), Y: float32(QuantizeSubpixel(y))}
+}
+
+// MapRectSubpixel 是 MapRect 的 1/64 栅格版本（四角映射后取外包）。
+func (m Matrix) MapRectSubpixel(r Rect) Rect {
+	if r.Max.X < r.Min.X || r.Max.Y < r.Min.Y {
+		return ZeroRect
+	}
+	p0 := m.MapPointSubpixel(r.Min)
+	p1 := m.MapPointSubpixel(Point{X: r.Max.X, Y: r.Min.Y})
+	p2 := m.MapPointSubpixel(r.Max)
+	p3 := m.MapPointSubpixel(Point{X: r.Min.X, Y: r.Max.Y})
+	minX, maxX := minf(minf(p0.X, p1.X), minf(p2.X, p3.X)), maxf(maxf(p0.X, p1.X), maxf(p2.X, p3.X))
+	minY, maxY := minf(minf(p0.Y, p1.Y), minf(p2.Y, p3.Y)), maxf(maxf(p0.Y, p1.Y), maxf(p2.Y, p3.Y))
+	return RectLTRB(minX, minY, maxX, maxY)
 }
 
 // MapVector 变换向量（忽略平移）。

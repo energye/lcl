@@ -8,6 +8,7 @@ package widgets
 import (
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/input"
+	"github.com/energye/lcl/wg/render"
 	"github.com/energye/lcl/wg/scene"
 	"github.com/energye/lcl/wg/text"
 	"github.com/energye/lcl/wg/ui"
@@ -33,71 +34,257 @@ func buildChildren(ctx *ui.BuildContext, ws []ui.Widget) []*scene.Node {
 
 // ── Divider ────────────────────────────────────────────────────────
 
-// Divider 是一条分隔线。
+// DividerOrientation 是带文字分隔线的标题位置（antd orientation；
+// 官方旧别名 left/right 与 start/end 同值）。
+type DividerOrientation uint8
+
+const (
+	// DividerOrientationCenter 标题居中（antd 默认）。
+	DividerOrientationCenter DividerOrientation = iota
+	// DividerOrientationStart 标题靠前（LTR 左侧）。
+	DividerOrientationStart
+	// DividerOrientationEnd 标题靠后（LTR 右侧）。
+	DividerOrientationEnd
+)
+
+// DividerVariant 是分隔线线型（antd 5.20 variant）。
+type DividerVariant uint8
+
+const (
+	// DividerVariantSolid 实线（默认）。
+	DividerVariantSolid DividerVariant = iota
+	// DividerVariantDashed 虚线（Chrome 1px 边框节奏 3 实/2 空）。
+	DividerVariantDashed
+	// DividerVariantDotted 点线（1 实/1 空）。
+	DividerVariantDotted
+)
+
+// DividerSize 是水平分隔线的间距档位（antd 5.25 size）。
+// Unset 与 Large 同形（官方 large 不生成类名，回退默认间距）。
+type DividerSize uint8
+
+const (
+	// DividerSizeUnset 未设（默认间距）。
+	DividerSizeUnset DividerSize = iota
+	// DividerSizeSmall 8px。
+	DividerSizeSmall
+	// DividerSizeMiddle 16px。
+	DividerSizeMiddle
+	// DividerSizeLarge 与 Unset 同形（官方不生成类名）。
+	DividerSizeLarge
+)
+
+// DividerTokens 是组件级 token 覆盖（antd Divider ComponentToken）。
+type DividerTokens struct {
+	// TextPaddingInline 是带文字标题的横向内距；0 = antd 默认 1em
+	// （随标题字号：常规 16、plain 14）。
+	TextPaddingInline float32
+	// OrientationMargin 是 start/end 标题与最近边缘的距离占比；0 = 官方
+	// 默认 0.05。官方语义：剩余宽（去掉标题后）按该占比分给近端线段。
+	OrientationMargin float32
+	// VerticalMarginInline 是竖直分隔线横向外边距；0 = 主题 Space.MD（8）。
+	VerticalMarginInline float32
+}
+
+// dividerLineHeight 是 antd lineHeight token（22/14）的本地复算：标题行高
+// 25.14（16px）/ 22（plain 14px），不改进全局主题行高。
+const dividerLineHeight = 22.0 / 14.0
+
+// Divider 是分隔线（antd 5.29.3 语义）。
 //
-// 带文字形态（antd orientation="center"）：Text 非空时主线分列文字两侧
-// （左段 flex 1、右段 flex 1，gap 12），文字 TextMuted。
+// 水平形态是块级通栏（fillWidth：父级内容宽有界时铺满）；带文字时
+// 线-标题-线，标题按 Orientation 分割剩余宽（center 等分、start/end
+// 默认 5%/95%，显式 OrientationMargin 时近端线段归零并把间距交给标题）。
+// 竖直形态 1px × 0.9em，横向外边距 8；置于 Row 中由使用方 CrossCenter。
 type Divider struct {
 	ui.Base
-	// Vertical 为真时竖直，默认为水平。
+	// Vertical 为真时竖直（antd type="vertical"），默认水平。
 	Vertical bool
-	// Length 是主线长度；<=0 时水平取 120、竖直取 32。
-	Length float32
-	// Thickness 是粗细；<=0 时用 1。
-	Thickness float32
-	// Color 零值时取主题边框色。
-	Color geom.Color
-	// Text 带文字分隔线（水平向专用；非空时忽略 Length，通栏铺满父级）。
+	// Text 是带文字分隔线的标题（antd children；仅字符串，富 Node N/A；
+	// 竖直形态不渲染，官方同语义）。
 	Text string
+	// Orientation 是标题位置；仅水平带文字生效。
+	Orientation DividerOrientation
+	// OrientationMargin 是标题与最近边缘的像素距离（antd orientationMargin
+	// 数值形态）；nil = 未设（走 token 0.05 分割），仅 start/end 生效。
+	OrientationMargin *float32
+	// Plain 把标题改为普通文本样式（14/400，替代标题 16/500）。
+	Plain bool
+	// Variant 是线型；非 solid 时优先于 Dashed（官方 CSS 后序覆盖）。
+	Variant DividerVariant
+	// Dashed 为真时虚线（antd legacy dashed）。
+	Dashed bool
+	// Size 是水平间距档位：small 8 / middle 16 / Unset·Large 默认
+	// （裸线 24、带文字 16）。
+	Size DividerSize
+	// Color 是线色覆盖；零值 = 主题 Color.Split。antd 通过 style
+	// borderColor / 全局 colorSplit 定制线色（customize-style demo），
+	// wg 无 CSS 与全局 token 入口，用本字段表达同一需求。
+	Color geom.Color
+	// Tokens 组件级 token 覆盖。
+	Tokens *DividerTokens
 }
 
 // NewDivider 创建水平分隔线。
 func NewDivider() *Divider { return &Divider{} }
 
+// dividerPaint 把线型解析成描边画笔（Chrome 实测节奏：dashed 3/2、
+// dotted 1/1；实线无 Dash）。
+func dividerPaint(v DividerVariant, dashed bool, color geom.Color) render.Paint {
+	p := render.Stroke(color, 1)
+	style := DividerVariantSolid
+	if v != DividerVariantSolid {
+		style = v
+	} else if dashed {
+		style = DividerVariantDashed
+	}
+	switch style {
+	case DividerVariantDashed:
+		p = render.Dashed(color, 1, 3, 2)
+	case DividerVariantDotted:
+		p = render.Dashed(color, 1, 1, 1)
+	}
+	return p
+}
+
+// dividerLineNode 返回一条 1px 分隔线节点（主轴由父级约束/权重决定）。
+// SetHairline：1px 线吸附设备像素行——分数坐标不吸附会被 AA 拆成两行各半，
+// 浅色线与背景混、边缘发虚（与引擎 1px 边框同款语义）。
+func dividerLineNode(horizontal bool, paint render.Paint) *scene.Node {
+	n := scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
+		if horizontal {
+			cv.DrawLine(0, sz.H/2, sz.W, sz.H/2, paint)
+		} else {
+			cv.DrawLine(sz.W/2, 0, sz.W/2, sz.H, paint)
+		}
+	})
+	if horizontal {
+		n.SetHeight(1)
+	} else {
+		n.SetWidth(1)
+	}
+	n.SetHairline(true)
+	n.SetHit(scene.HitSpec{Label: "divider-line"})
+	return n
+}
+
 // Build 实现 ui.Widget。
-//
-// 带文字形态需要交叉轴拉伸来源：放在 ShrinkWrap 列里时父级必须
-// CrossStretch（同 Card 分隔线的教训——固定 1px 线没有宽度来源）。
 func (d *Divider) Build(ctx *ui.BuildContext) *scene.Node {
 	th := ctx.ThemeOr()
-	color := d.Color
-	if color == (geom.Color{}) {
-		color = th.Color.Border
+	var tk DividerTokens
+	if d.Tokens != nil {
+		tk = *d.Tokens
 	}
-	length, thick := d.Length, d.Thickness
-	if length <= 0 {
-		if d.Vertical {
-			length = 32
-		} else {
-			length = 120
+	lineColor := d.Color
+	if lineColor == (geom.Color{}) {
+		lineColor = th.Color.Split
+	}
+	paint := dividerPaint(d.Variant, d.Dashed, lineColor)
+
+	if d.Vertical {
+		h := 0.9 * th.Font.SizeBase
+		mx := tk.VerticalMarginInline
+		if mx <= 0 {
+			mx = th.Space.MD // 8
+		}
+		line := dividerLineNode(false, paint)
+		line.SetHeight(h)
+		line.SetMargin(geom.InLTRB(mx, 0, mx, 0))
+		line.SetHit(scene.HitSpec{Label: "divider"})
+		return line
+	}
+
+	withText := d.Text != ""
+	mt := th.Space.XXL // 裸线 24（antd marginLG）
+	if withText {
+		mt = th.Space.XL // 带文字 16（antd margin）
+	}
+	switch d.Size {
+	case DividerSizeSmall:
+		mt = th.Space.MD // 8
+	case DividerSizeMiddle:
+		mt = th.Space.XL // 16
+	}
+
+	if !withText {
+		line := dividerLineNode(true, paint)
+		line.SetFillWidth(true)
+		line.SetMargin(geom.InLTRB(0, mt, 0, mt))
+		line.SetHit(scene.HitSpec{Label: "divider"})
+		return line
+	}
+
+	// 标题样式：plain = 14/400，常规 = 16/500（antd colorTextHeading /
+	// fontSizeLG / fontWeight 500）。
+	size := th.Font.SizeLG
+	weight := text.Medium
+	if d.Plain {
+		size = th.Font.SizeBase
+		weight = text.Normal
+	}
+	font := text.DefaultFont(size).WithWeight(weight)
+	layout := text.LayoutText(d.Text, font, text.Options{LineHeight: dividerLineHeight})
+
+	pad := tk.TextPaddingInline
+	if pad <= 0 {
+		pad = size // 1em
+	}
+	startPad, endPad := pad, pad
+	var startMargin, endMargin float32
+
+	ratio := float32(0.05)
+	if tk.OrientationMargin > 0 {
+		ratio = tk.OrientationMargin
+	}
+	leftW, rightW := float32(1), float32(1)
+	switch d.Orientation {
+	case DividerOrientationStart:
+		leftW, rightW = ratio, 1-ratio
+	case DividerOrientationEnd:
+		leftW, rightW = 1-ratio, ratio
+	}
+	// 显式 orientationMargin：近端线段归零、间距交给标题 margin，近端
+	// padding 归零（官方 no-default-orientation-margin-* 语义）。
+	if d.OrientationMargin != nil && d.Orientation != DividerOrientationCenter {
+		switch d.Orientation {
+		case DividerOrientationStart:
+			leftW, rightW = 0, 1
+			startMargin, startPad = *d.OrientationMargin, 0
+		case DividerOrientationEnd:
+			leftW, rightW = 1, 0
+			endMargin, endPad = *d.OrientationMargin, 0
 		}
 	}
-	if thick <= 0 {
-		thick = 1
+
+	row := scene.Flex(scene.Horizontal, 0)
+	row.SetCrossAlign(scene.CrossCenter)
+	row.SetFillWidth(true)
+	row.SetMargin(geom.InLTRB(0, mt, 0, mt))
+
+	left := dividerLineNode(true, paint)
+	// 线段 top margin 1 复刻官方 translateY(50%)：1px 线顶边=容器中线。
+	left.SetMargin(geom.InLTRB(0, 1, 0, 0))
+	if leftW > 0 {
+		left.SetFlex(leftW, scene.FlexTight)
 	}
-	if d.Text != "" && !d.Vertical {
-		layout := text.LayoutText(d.Text, ui.FontOf(th, th.Font.SizeBase), text.Options{})
-		row := scene.Flex(scene.Horizontal, th.Space.MD).SetCrossAlign(scene.CrossCenter)
-		left := scene.Box(scene.BoxSpec{Fill: scene.Solid(color)}).SetHeight(thick).SetFlex(1, scene.FlexTight)
-		right := scene.Box(scene.BoxSpec{Fill: scene.Solid(color)}).SetHeight(thick).SetFlex(1, scene.FlexTight)
-		t := scene.Text(scene.TextSpec{Src: d.Text, Layout: layout, Color: th.Color.TextMuted})
-		row.Add(left)
-		row.Add(t)
-		row.Add(right)
-		// 行宽：Length 显式时用之（ShrinkWrap 父级里 flex 段无宽度来源会
-		// 塌缩成 58——文字 26+gap 12×2）；父级通栏由使用方传 Length 铺满。
-		row.SetWidth(length)
-		row.SetHit(scene.HitSpec{Label: "divider"})
-		return row
+
+	span := scene.Box(scene.BoxSpec{})
+	span.SetPadding(geom.InLTRB(startPad, 0, endPad, 0))
+	if startMargin != 0 || endMargin != 0 {
+		span.SetMargin(geom.InLTRB(startMargin, 0, endMargin, 0))
 	}
-	if d.Vertical {
-		v := scene.Box(scene.BoxSpec{Fill: scene.Solid(color)}).SetSize2(thick, length)
-		v.SetHit(scene.HitSpec{Label: "divider"})
-		return v
+	span.Add(scene.Text(scene.TextSpec{Src: d.Text, Layout: layout, Color: th.Color.Text, LayoutFont: font}))
+	span.SetHit(scene.HitSpec{Label: "divider-text"})
+
+	right := dividerLineNode(true, paint)
+	right.SetMargin(geom.InLTRB(0, 1, 0, 0))
+	if rightW > 0 {
+		right.SetFlex(rightW, scene.FlexTight)
 	}
-	h := scene.Box(scene.BoxSpec{Fill: scene.Solid(color)}).SetSize2(length, thick)
-	h.SetHit(scene.HitSpec{Label: "divider"})
-	return h
+
+	row.Add(left, span, right)
+	row.SetHit(scene.HitSpec{Label: "divider"})
+	return row
 }
 
 // ── Spacer / SizedBox ──────────────────────────────────────────────

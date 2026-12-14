@@ -57,6 +57,13 @@ type filler struct {
 	// 热路径用一次判空挡住。
 	mask *clipMask
 
+	// 精确面积覆盖率（NonZero）：折线副本（x 裁剪前）与行缓冲。
+	exactPolys [][]geom.Point
+	clipOut    []geom.Point
+	clipTmp    []geom.Point
+	exactScan  []float32
+	exactFill  []float32
+
 	// rowFullOne：相干行里唯一跨度是否满覆盖 [0,w)（整行实心快路径判定用）。
 	rowFullOne bool
 	rowNSpans  int
@@ -76,7 +83,231 @@ func maskCoverage(m *clipMask, x, y int) uint32 {
 
 func (f *filler) reset() {
 	f.edges = f.edges[:0]
+	f.exactPolys = f.exactPolys[:0]
 	f.stats = raster.Stats{}
+}
+
+// setPolys 登记精确面积模式的折线（设备空间，未裁剪）。fill() 会按
+// 行缓冲 x 范围做半平面裁剪后重建边表。
+func (f *filler) setPolysFlat(polys []render.Polyline, m geom.Matrix) {
+	f.exactPolys = f.exactPolys[:0]
+	for _, pl := range polys {
+		if len(pl.Pts) < 2 {
+			continue
+		}
+		dst := f.polyBuf(len(pl.Pts))
+		for i, p := range pl.Pts {
+			dst[i] = m.MapPoint(p)
+		}
+	}
+}
+
+// polyBuf 从 exactPolys 池里取一段可复用的点缓冲（避免每帧分配）。
+func (f *filler) polyBuf(n int) []geom.Point {
+	idx := len(f.exactPolys)
+	if idx >= cap(f.exactPolys) {
+		f.exactPolys = append(f.exactPolys, nil)
+	} else {
+		f.exactPolys = f.exactPolys[:idx+1]
+	}
+	buf := f.exactPolys[idx]
+	if cap(buf) < n {
+		buf = make([]geom.Point, n)
+	} else {
+		buf = buf[:n]
+	}
+	f.exactPolys[idx] = buf
+	return buf
+}
+
+// setPolysCount 同 setPolysFlat，供描边多边形（按索引取）使用。
+func (f *filler) setPolysCount(count int, get func(int) []geom.Point, m geom.Matrix) {
+	f.exactPolys = f.exactPolys[:0]
+	for i := 0; i < count; i++ {
+		pl := get(i)
+		if len(pl) < 2 {
+			continue
+		}
+		dst := f.polyBuf(len(pl))
+		for j, p := range pl {
+			dst[j] = m.MapPoint(p)
+		}
+	}
+}
+
+func softAbs(v float32) float32 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+func sizedTrapezoidArea(height, topWidth, bottomWidth float32) float32 {
+	return (topWidth + bottomWidth) / 2 * height
+}
+
+func sizedTriangleArea(height, width float32) float32 {
+	return height * width / 2
+}
+
+// exactRow 以 stb_truetype v2（公有领域）非零环绕精确面积算法累加当前
+// 行覆盖率到 f.cov（0..255）。返回是否有墨迹、是否整行满覆盖。
+//
+// 与 8 子扫描线采样的区别：每条边在行内是直线段，梯形面积/覆盖双缓冲
+// 求出的像素覆盖率是**精确**的（无 1/8 垂直量化台阶）；Skia 对非零
+// 环绕同样走分析式覆盖（EvenOdd 回退超采样，语义一致）。
+func (f *filler) exactRow(y, x0, w int) (bool, bool) {
+	if cap(f.exactScan) < w {
+		f.exactScan = make([]float32, w)
+	}
+	if cap(f.exactFill) < w+1 {
+		f.exactFill = make([]float32, w+1)
+	}
+	scan := f.exactScan[:w]
+	fillA := f.exactFill[:w+1]
+	for i := range scan {
+		scan[i] = 0
+	}
+	for i := range fillA {
+		fillA[i] = 0
+	}
+	rowTop := float32(y)
+	rowBot := rowTop + 1
+	for _, ei := range f.active {
+		e := &f.edges[ei]
+		if e.y1 <= rowTop || e.y0 >= rowBot {
+			continue
+		}
+		sy0, sy1 := e.y0, e.y1
+		if sy0 < rowTop {
+			sy0 = rowTop
+		}
+		if sy1 > rowBot {
+			sy1 = rowBot
+		}
+		xTop := e.x0 + (sy0-e.y0)*e.dxdy - float32(x0)
+		xBot := e.x0 + (sy1-e.y0)*e.dxdy - float32(x0)
+		f.addEdgeRow(scan, fillA, w, xTop, xBot, sy0-rowTop, sy1-rowTop, float32(e.dir), e.dxdy)
+	}
+	sum := float32(0)
+	touched, allFull := false, true
+	for i := 0; i < w; i++ {
+		sum += fillA[i]
+		m := int(softAbs(scan[i]+sum)*255 + 0.5)
+		if m > 255 {
+			m = 255
+		}
+		if m < 0 {
+			m = 0
+		}
+		f.cov[i] = uint16(m)
+		if m != 0 {
+			touched = true
+		}
+		if m != 255 {
+			allFull = false
+		}
+	}
+	return touched, allFull && touched
+}
+
+// addEdgeRow 把一条边在当前行的梯形面积/覆盖贡献累加到 scan/fillA
+// （stb_truetype v2 快速路径；x 已裁剪到 [0,length)）。
+func (f *filler) addEdgeRow(scan, fillA []float32, length int, xTop, xBot, sy0, sy1, dir, dxdy float32) {
+	if sy1 <= sy0 {
+		return
+	}
+	// 右边界用 len 的次小可表示值（精确到 ulp）：固定 0.01 夹取会给
+	// 贴右裁剪边的形状带来 ~2-3 级覆盖误差（Scroll 视口边 blit≠全量
+	// 单像素实证）；ulp 级误差 <1/255 量化。
+	lim := math.Nextafter32(float32(length), 0)
+	clamp := func(v float32) float32 {
+		if v < 0 {
+			return 0
+		}
+		if v > lim {
+			return lim
+		}
+		return v
+	}
+	xTop, xBot = clamp(xTop), clamp(xBot)
+	if int(xTop) == int(xBot) {
+		x := int(xTop)
+		height := (sy1 - sy0) * dir
+		scan[x] += sizedTrapezoidArea(height, float32(x+1)-xTop, float32(x+1)-xBot)
+		// 覆盖增量落在 x+1：右侧所有像素被填充（与 stb 的
+		// scanline_fill+1 偏移一致）。
+		fillA[x+1] += height
+		return
+	}
+	x0, xb := xTop, xBot
+	dydx := float32(1) / dxdy // 斜率 dy/dx
+	// 下左向（x 随 y 减小）：垂直翻转，有向面积不变。
+	if x0 > xb {
+		sy0, sy1 = 1-sy1, 1-sy0
+		x0, xb = xb, x0
+		dydx = -dydx
+	}
+	x1 := int(x0)
+	x2 := int(xb)
+	yCrossing := dydx * (float32(x1+1) - x0)
+	yFinal := dydx * (float32(x2) - x0)
+	if yCrossing > 1 {
+		yCrossing = 1
+	}
+	sign := dir
+	area := sign * (yCrossing - sy0)
+	scan[x1] += sizedTriangleArea(area, float32(x1+1)-x0)
+	if yFinal > 1 {
+		denom := float32(x2 - (x1 + 1))
+		yFinal = 1
+		if denom != 0 {
+			dydx = (yFinal - yCrossing) / denom
+		}
+	}
+	step := sign * dydx
+	for x := x1 + 1; x < x2; x++ {
+		scan[x] += area + step/2
+		area += step
+	}
+	scan[x2] += area + sign*sizedTrapezoidArea(sy1-yFinal, 1, float32(x2+1)-xb)
+	fillA[x2+1] += sign * (sy1 - sy0)
+}
+
+// clipPolyX 把闭合折线裁剪到竖直半平面 [lo,hi]（Sutherland–Hodgman）。
+// 中间结果写入 tmp（复用，避免每帧分配）。
+func clipPolyX(pts []geom.Point, lo, hi float32, out, tmp []geom.Point) ([]geom.Point, []geom.Point) {
+	out = clipHalfX(pts, lo, true, out)
+	if len(out) == 0 {
+		return out, tmp
+	}
+	tmp = clipHalfX(out, hi, false, tmp)
+	return tmp, out
+}
+
+func clipHalfX(pts []geom.Point, x float32, keepGreater bool, out []geom.Point) []geom.Point {
+	if len(pts) == 0 {
+		return out
+	}
+	inside := func(p geom.Point) bool {
+		if keepGreater {
+			return p.X >= x
+		}
+		return p.X <= x
+	}
+	prev := pts[len(pts)-1]
+	for _, cur := range pts {
+		ci, pi := inside(cur), inside(prev)
+		if ci != pi {
+			t := (x - prev.X) / (cur.X - prev.X)
+			out = append(out, geom.Pt(x, prev.Y+(cur.Y-prev.Y)*t))
+		}
+		if ci {
+			out = append(out, cur)
+		}
+		prev = cur
+	}
+	return out
 }
 
 // addPolyline 追加一条折线的边（自动闭合）。
@@ -148,30 +379,57 @@ func (f *filler) buildOrder() {
 // 三四百条边，而一行通常只有个位数条真正相交，这是 M1 首轮 --bench
 // 只有 30 FPS 的主因（见 05-API-ROADMAP.md §12）。
 func (f *filler) fill(dst *raster.Backing, clip geom.Rect, rule render.FillRule, paint *render.Paint, inv geom.Matrix) {
-	if len(f.edges) == 0 {
-		return
-	}
-	// 计算边的包围盒并与裁剪求交，避免遍历整幅图。
-	minY, maxY := f.edges[0].y0, f.edges[0].y1
-	minX, maxX := f.edges[0].x0, f.edges[0].x0
-	for _, e := range f.edges {
-		if e.y0 < minY {
-			minY = e.y0
+	exact := rule == render.NonZero && f.exactPolys != nil
+	// 计算包围盒并与裁剪求交，避免遍历整幅图（精确面积模式从折线取，
+	// 边在 x 裁剪后重建）。
+	var minY, maxY, minX, maxX float32
+	if exact {
+		if len(f.exactPolys) == 0 {
+			return
 		}
-		if e.y1 > maxY {
-			maxY = e.y1
+		minX, minY = math.MaxFloat32, math.MaxFloat32
+		maxX, maxY = -math.MaxFloat32, -math.MaxFloat32
+		for _, pl := range f.exactPolys {
+			for _, p := range pl {
+				if p.X < minX {
+					minX = p.X
+				}
+				if p.X > maxX {
+					maxX = p.X
+				}
+				if p.Y < minY {
+					minY = p.Y
+				}
+				if p.Y > maxY {
+					maxY = p.Y
+				}
+			}
 		}
-		if e.x0 < minX {
-			minX = e.x0
+	} else {
+		if len(f.edges) == 0 {
+			return
 		}
-		if e.x0 > maxX {
-			maxX = e.x0
-		}
-		if e.x1 < minX {
-			minX = e.x1
-		}
-		if e.x1 > maxX {
-			maxX = e.x1
+		minY, maxY = f.edges[0].y0, f.edges[0].y1
+		minX, maxX = f.edges[0].x0, f.edges[0].x0
+		for _, e := range f.edges {
+			if e.y0 < minY {
+				minY = e.y0
+			}
+			if e.y1 > maxY {
+				maxY = e.y1
+			}
+			if e.x0 < minX {
+				minX = e.x0
+			}
+			if e.x0 > maxX {
+				maxX = e.x0
+			}
+			if e.x1 < minX {
+				minX = e.x1
+			}
+			if e.x1 > maxX {
+				maxX = e.x1
+			}
 		}
 	}
 	box := geom.RectLTRB(minX, minY, maxX, maxY).Intersect(clip)
@@ -223,6 +481,22 @@ func (f *filler) fill(dst *raster.Backing, clip geom.Rect, rule render.FillRule,
 	// 用字段会让每像素付一次整数除法（实测一帧多出 1.5ms 以上）。
 	invSub := 1.0 / float32(subSamples)
 
+	// 覆盖率单位：精确面积模式 0..255；EvenOdd 超采样模式 0..255*sub。
+	covFull := uint16(255)
+	covDiv := uint32(1)
+	if !exact {
+		covFull = 255 * subSamples
+		covDiv = subSamples
+	} else {
+		// 精确面积：先把折线按行缓冲 x 范围做半平面裁剪（Sutherland–
+		// Hodgman），保证每条边都落在 [x0,x1] 内（stb v2 快速路径前提）。
+		f.edges = f.edges[:0]
+		for _, pl := range f.exactPolys {
+			f.clipOut, f.clipTmp = clipPolyX(pl, float32(x0), float32(x1), f.clipOut[:0], f.clipTmp[:0])
+			f.addPolyline(f.clipOut)
+		}
+	}
+
 	f.buildOrder()
 	f.active = f.active[:0]
 	next := 0
@@ -262,28 +536,47 @@ func (f *filler) fill(dst *raster.Backing, clip geom.Rect, rule render.FillRule,
 		f.rowFullOne = false
 		f.rowNSpans = 0
 
-		// 相干行判定：整行里没有斜边，也没有边端点落在行内，
-		// 那么 sub 条子扫描线求出的交点完全相同——算一次就够。
-		// 矩形与圆角矩形的内部行全部属于这一类，能省掉 7/8 的覆盖率累加。
-		coherent := true
-		for _, ei := range f.active {
-			e := &f.edges[ei]
-			if e.dxdy != 0 || e.y0 > rowTop || e.y1 < rowBot {
-				coherent = false
-				break
+		var rowTouched, coherent bool
+		if exact {
+			// 相干行（无斜边且无行内端点）：交点恒定，直接按解析跨度
+			// 累加（覆盖率单位恰为 0..255，wmul=1）——矩形/圆角直边行
+			// 的主要成本路径；斜边行走精确面积逐边梯形。
+			coherent = true
+			for _, ei := range f.active {
+				e := &f.edges[ei]
+				if e.dxdy != 0 || e.y0 > rowTop || e.y1 < rowBot {
+					coherent = false
+					break
+				}
 			}
-		}
-
-		rowTouched := false
-		if coherent {
-			f.wmul = uint16(subSamples)
-			rowTouched = f.spans(rowTop+0.5, rule, x0, w)
-			f.wmul = 1
+			if coherent {
+				f.wmul = 1
+				rowTouched = f.spans(rowTop+0.5, rule, x0, w)
+			} else {
+				rowTouched, _ = f.exactRow(y, x0, w)
+				f.rowFullOne = false
+			}
 		} else {
-			for k := 0; k < subSamples; k++ {
-				sy := rowTop + (float32(k)+0.5)*invSub
-				if f.spans(sy, rule, x0, w) {
-					rowTouched = true
+			// 相干行判定：整行里没有斜边，也没有边端点落在行内，
+			// 那么 sub 条子扫描线求出的交点完全相同——算一次就够。
+			coherent = true
+			for _, ei := range f.active {
+				e := &f.edges[ei]
+				if e.dxdy != 0 || e.y0 > rowTop || e.y1 < rowBot {
+					coherent = false
+					break
+				}
+			}
+			if coherent {
+				f.wmul = uint16(subSamples)
+				rowTouched = f.spans(rowTop+0.5, rule, x0, w)
+				f.wmul = 1
+			} else {
+				for k := 0; k < subSamples; k++ {
+					sy := rowTop + (float32(k)+0.5)*invSub
+					if f.spans(sy, rule, x0, w) {
+						rowTouched = true
+					}
 				}
 			}
 		}
@@ -313,7 +606,6 @@ func (f *filler) fill(dst *raster.Backing, clip geom.Rect, rule render.FillRule,
 		// 此前的实现只在 f.aa 时生效，关 AA 时整条路径失效、退回逐像素循环——
 		// 关 AA 反而比开 AA 慢（--bench-aa-off 实测 raster 6.99→8.81ms）。
 		if !disableSolidRun && opaque && !hasShader && f.mask == nil {
-			fullCov := uint16(255 * subSamples)
 			i := 0
 			for i < w {
 				c := f.cov[i]
@@ -321,9 +613,9 @@ func (f *filler) fill(dst *raster.Backing, clip geom.Rect, rule render.FillRule,
 					i++
 					continue
 				}
-				if f.aa && c != fullCov {
+				if f.aa && c != covFull {
 					// 部分覆盖像素：逐像素 AA（与下方逻辑一致）
-					a := uint32(c) / uint32(subSamples)
+					a := uint32(c) / covDiv
 					if a != 0 {
 						dstRow[x0+i] = blendPremul(dstRow[x0+i],
 							sr0*a/255, sg0*a/255, sb0*a/255, sa0*a/255)
@@ -335,7 +627,7 @@ func (f *filler) fill(dst *raster.Backing, clip geom.Rect, rule render.FillRule,
 				// 满色段起点：向后扩展到连续满覆盖像素。
 				j := i + 1
 				if f.aa {
-					for j < w && f.cov[j] == fullCov {
+					for j < w && f.cov[j] == covFull {
 						j++
 					}
 				} else {
@@ -358,7 +650,7 @@ func (f *filler) fill(dst *raster.Backing, clip geom.Rect, rule render.FillRule,
 			if c == 0 {
 				continue
 			}
-			a := uint32(c) / uint32(subSamples)
+			a := uint32(c) / covDiv
 			if !f.aa {
 				a = 255
 			}
@@ -382,7 +674,7 @@ func (f *filler) fill(dst *raster.Backing, clip geom.Rect, rule render.FillRule,
 			if hasShader {
 				// 渐变：逐像素采样（设备中心 → 用户空间）
 				lp := inv.MapPoint(geom.Point{X: float32(px) + 0.5, Y: rowTop + 0.5})
-				col := paint.Shader.Sample(paint.Shader.GradientT(lp))
+				col := paint.Shader.SampleD(paint.Shader.GradientT(lp), int(floorf(lp.X)), int(floorf(lp.Y)))
 				cr, cg, cb, ca := premulScaled(col, a)
 				dstRow[px] = blendPremul(dstRow[px], cr, cg, cb, ca)
 				f.stats.Pixels++
@@ -416,7 +708,13 @@ func (f *filler) spans(sy float32, rule render.FillRule, x0, w int) bool {
 		if sy < e.y0 || sy >= e.y1 {
 			continue
 		}
-		f.xs = append(f.xs, e.x0+(sy-e.y0)*e.dxdy)
+		// 扫描线交点：float32 插值 + 1/64 子像素吸附。设备端点是 1/64
+		// 栅格值（geom.MapPointSubpixel），整像素平移下插值结果仅可能在
+		// float32 ulp 边界差 ~1e-4，吸附后被抹平；交点因此恰差整数，
+		// AA 与移动 blit 的像素等价前提成立（回归：collapse move-blit
+		// oracle、raster/software 平移不变性用例）。
+		x := e.x0 + (sy-e.y0)*e.dxdy
+		f.xs = append(f.xs, float32(geom.QuantizeSubpixel(float64(x))))
 		f.dirs = append(f.dirs, e.dir)
 	}
 	if len(f.xs) < 2 {

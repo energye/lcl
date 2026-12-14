@@ -424,6 +424,22 @@ func (r *specRunner) ensureVisible(t SpecTarget) bool {
 	}
 	last := geom.Rect{}
 	stalled := 0
+	// 滚轮注入点轮换：固定 (vw−44,400) 可能落在内层滚动（Table/滚动
+	// demo）上被吞——滚动饱和后换点重试，全点耗尽才走 inClient 兜底。
+	// （Divider 引擎行高修复引起布局位移后，descriptions 竖排长文本卡
+	// 目标偶发不可见一次；复跑通过，属注入点脆弱性。）
+	vw := r.c.Scene().Size().W
+	x := vw - 44
+	if x < 8 {
+		x = 8
+	}
+	points := []geom.Point{
+		geom.Pt(x, 400),
+		geom.Pt(x, 60),
+		geom.Pt(x, vh-60),
+		geom.Pt(30, vh*0.5),
+	}
+	pointIdx := 0
 	for i := 0; i < 40; i++ {
 		n, ok := r.locate(t)
 		if !ok {
@@ -436,16 +452,22 @@ func (r *specRunner) ensureVisible(t SpecTarget) bool {
 		if i > 0 && b == last {
 			stalled++
 			if stalled >= 2 {
-				break // 滚动饱和（嵌套滚动/内容末端）：走 inClient 兜底
+				if pointIdx < len(points)-1 {
+					pointIdx++
+					stalled = 0
+				} else {
+					break // 滚动饱和（嵌套滚动/内容末端）：走 inClient 兜底
+				}
 			}
 		} else {
 			stalled = 0
 		}
 		last = b
+		pt := points[pointIdx]
 		if b.Min.Y < margin {
-			injectWheel(r.c, 1035, 400, 3) // 上缘出界：向上滚
+			injectWheel(r.c, pt.X, pt.Y, 3) // 上缘出界：向上滚
 		} else {
-			injectWheel(r.c, 1035, 400, -3) // 下缘出界：向下滚
+			injectWheel(r.c, pt.X, pt.Y, -3) // 下缘出界：向下滚
 		}
 		time.Sleep(170 * time.Millisecond)
 	}
@@ -2029,10 +2051,22 @@ func (r *specRunner) tplTableRowSelect(caseName string, t SpecTarget) {
 		return
 	}
 	// 采样行顶部条带避开行内文字（文字垂直居中；纯背景才可比 token）。
-	avg := sampleRect(grab(r.c), nodeSampleRect(n2, []float32{0.10, 0.05, 0.80, 0.12}))
+	// 高负载下点击到选中重绘可能晚于固定等待：轮询到期望色或超时
+	// （不削弱断言，最终状态仍须达标；门禁尾载偶发读到 hover 底色实证）。
 	want, ok := tokenColor("Selection")
 	tol := 18.0
+	rect := []float32{0.10, 0.05, 0.80, 0.12}
+	avg := sampleRect(grab(r.c), nodeSampleRect(n2, rect))
 	pass := ok && abs3Diff(avg, [3]float64{float64(want.R), float64(want.G), float64(want.B)}) <= tol
+	deadline := time.Now().Add(1500 * time.Millisecond)
+	for !pass && time.Now().Before(deadline) {
+		settleFrames(r.c, 200*time.Millisecond)
+		time.Sleep(80 * time.Millisecond)
+		if nx, okX := r.locate(t); okX {
+			avg = sampleRect(grab(r.c), nodeSampleRect(nx, rect))
+			pass = ok && abs3Diff(avg, [3]float64{float64(want.R), float64(want.G), float64(want.B)}) <= tol
+		}
+	}
 	r.add(caseName, "template:table-row-select", pass,
 		fmt.Sprintf("行背景 %s ≈ token Selection", fmtHex(avg)))
 }

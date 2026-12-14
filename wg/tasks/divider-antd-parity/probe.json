@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "taskId": "divider-antd-parity",
+  "probeId": "divider-perf-100",
+  "covers": [
+    "wg/widgets/basic.go",
+    "wg/widgets/divider_test.go",
+    "wg/widgets/divider_visual_test.go",
+    "wg/examples/divider/main.go",
+    "wg/examples/divider/spec.json",
+    "wg/internal/gate/probes/divider_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeDivider100$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

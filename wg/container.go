@@ -1719,6 +1719,10 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	if c.ensureScene() {
 		// 布局帧序号：本帧的移动/尺寸变化在 TakeRigidMove 中按序号消费。
 		c.scene.BeginMoveFrame()
+		// 设备缩放（DIP→物理像素）：1px 细线/边框吸附在设备空间取整。
+		if c.host != nil {
+			c.scene.SetDeviceScale(c.host.Scale())
+		}
 		if c.layoutAll {
 			c.scene.Relayout(c.rootConstraints())
 			c.layoutAll = false

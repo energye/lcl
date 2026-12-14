@@ -105,7 +105,7 @@ func (f *DemoForm) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	return Column{Gap: 12, Children: []ui.Widget{
 		Padding{Insets: geom.InLTRB(16, 16, 16, 0), Child: Label{Text: "账号设置", Size: 22}},
-		&Divider{Length: 320},
+		&SizedBox{Width: 320, Child: &Divider{}},
 		f.Tabs,
 		Row{Gap: 8, Children: []ui.Widget{
 			Spacer{Width: 16, Height: 1},

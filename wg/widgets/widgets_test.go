@@ -11,19 +11,6 @@ import (
 
 func testCtx() *ui.BuildContext { return &ui.BuildContext{Theme: theme.Default()} }
 
-func TestDividerSize(t *testing.T) {
-	h := NewDivider().Build(testCtx())
-	h.Layout(scene.Unbounded())
-	if s := h.Size(); s.W != 120 || s.H != 1 {
-		t.Fatalf("水平分隔线尺寸 = %+v", s)
-	}
-	v := (&Divider{Vertical: true, Length: 40, Thickness: 2}).Build(testCtx())
-	v.Layout(scene.Unbounded())
-	if s := v.Size(); s.W != 2 || s.H != 40 {
-		t.Fatalf("竖直分隔线尺寸 = %+v", s)
-	}
-}
-
 func TestRowColumnLayout(t *testing.T) {
 	row := Row{Gap: 10, Children: []ui.Widget{
 		Spacer{Width: 20, Height: 20}, Spacer{Width: 20, Height: 20},

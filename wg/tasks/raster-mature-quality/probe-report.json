@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "taskId": "raster-mature-quality",
+  "treeHash": "34eb4c5c8eae662d11519da304e82b9cb731b511",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "fill-solid-run",
+      "status": "PASS",
+      "durationMs": 7250,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\raster-mature-quality\\logs\\34eb4c5c8eae662d11519da304e82b9cb731b511\\probe_fill-solid-run.log"
+    },
+    {
+      "probeId": "scroll-blit",
+      "status": "PASS",
+      "durationMs": 7022,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\raster-mature-quality\\logs\\34eb4c5c8eae662d11519da304e82b9cb731b511\\probe_scroll-blit.log"
+    },
+    {
+      "probeId": "divider-perf-100",
+      "status": "PASS",
+      "durationMs": 6014,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\raster-mature-quality\\logs\\34eb4c5c8eae662d11519da304e82b9cb731b511\\probe_divider-perf-100.log"
+    },
+    {
+      "probeId": "collapse-perf-100",
+      "status": "PASS",
+      "durationMs": 8045,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\raster-mature-quality\\logs\\34eb4c5c8eae662d11519da304e82b9cb731b511\\probe_collapse-perf-100.log"
+    }
+  ]
+}
