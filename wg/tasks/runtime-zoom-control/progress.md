@@ -79,3 +79,47 @@
 - 复验：app 审计 failed=0（含新增缩放三用例）；app-container failed=0；
   额外 drive：150%/190% 下逐页切换（订单/商品/设置/总览）文本断言全过、
   恢复 100% 后口径复原。
+
+### 用户真机复验反馈轮（reopen，2026-12-15）
+- **问题1：zoom≠100% 时刷新/导出提示消息偏右**。根因：`Container.viewport()`
+  返回**物理**客户区（overlay PlacementTop 按 2880/2=1440 当 DIP 居中，
+  而 DIP 中心 960 → 150% 右偏 480 DIP）。修：viewport 归位 DIP
+  （ClientSize÷S，S=1 逐位不变）；已打开的提示随 Relayout 重新居中。
+  A/B：`TestZoomOverlayPlacementDIP` 禁用修复必红（S=1.25 中心 200≠160）。
+- **问题2：拖动 DPI 滑块时画面放大>缩小循环抖到松手**。根因：拖动期间
+  S 变化 → Normalizer DPI 每帧跟随 → 同一物理指针被重映射成不同 DIP →
+  滑块值反复变化 → 正反馈振荡。修：**手势坐标基准冻结**——指针按下
+  期间输入归一化 DPI 固定在按下基准（`pointerDowns/inputFrozenBits/
+  normScaleBits` 原子三元组；多键按住持续冻结，全部抬起/取消/离开解冻），
+  松开后恢复当帧缩放。A/B：`TestZoomInputBasisFrozen` 禁用必红。
+- 复验：两条新测试 + 全量单测；重走 verify → 全量门禁 → close。
+
+### 会话中断交接（2026-12-15 晚）
+- 本任务状态：**VERIFIED（tree=b15d8bea）但未 close、未提交**。该树含
+  "用户复验轮"两修复（视口归位 DIP + 手势坐标基准冻结），两新测试
+  A/B 自证通过、全量单测 34 包绿、真窗 zoom 审计（app@1.25 /
+  message@1.5）failed=0。
+- 第一次门禁在跑（tree=b15d8bea）时用户新增需求「app 顶部主题切换」，
+  已**手动中止该轮门禁**——主题切换与复验修复并入下一轮同一门禁。
+- 主题切换是独立任务 `app-theme-switch`（已 NEW，plan/progress 齐备，
+  实现已完成到单测绿，细节见其 progress.md §1/§2）。
+- 断点续作入口：先读 `wg/tasks/app-theme-switch/progress.md` §2 剩余步骤；
+  完成后 **本任务需重新 verify**（树会变），再与 app-theme-switch 一并
+  run 门禁、逐 close。
+- 门禁第二轮（双任务同树 8d010eaf）audits=109/110：audit:message 静默
+  退出 `exit status 0xffffffff`（无输出、5.8s，auditsDark:message 同窗
+  PASS、手动单跑 PASS）。该签名在**历史报告**已出现（report-83411e8c
+  的 audit:transfer 同码），属既有环境偶发（窗口消息循环早退），非本轮
+  代码引入；按纪律记录证据并整轮重跑门禁。
+- 门禁第三轮（同树重跑）audit:affix 单点失败：`目标不可见：
+  affix-inner-status`（ensureVisible 内层滚动饱和；代码注释早已登记该
+  注入点脆弱性）。单跑两连过（17 页 failed=0）。两轮门禁各挂一个**不同
+  窗**的已知瞬时点（message 静默 -1 / affix ensureVisible），S=1 下本轮
+  改动（viewport DIP、手势冻结、app 工具条）均不触及 doc 窗路径，判定
+  环境级 flake；继续整轮重跑，若再挂新窗则停下做系统性根查。
+- 门禁第四轮前加固（两处，非调阈值）：①carousel 圆点过渡测试加**停顿
+  自愈泵**（值 300ms 不推进且未到终态 → MarkDirty 补 Build，Step 按墙钟
+  直达终态；卡死仍 30s 兜底报错）；②审计 `absent` 断言改**轮询**（与
+  colorDelta 同口径，最多 1.5s，只对"期望消失"方向；autocomplete 过滤组
+  高负载晚落帧的实证）。加固后：carousel 5 连击、audit 包单测、真窗
+  auto-complete failed=0；全量预检 35 包绿。重新 verify 双任务后重跑门禁。

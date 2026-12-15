@@ -18,10 +18,10 @@
   ],
   "evidence": {
     "probeReport": "wg/tasks/runtime-zoom-control/probe-report.json",
-    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-8298870288d2d08d0553432a57598f41672b363a.json",
-    "verifiedTree": "a90151a65b5bcb25ae66aa0253315e6765671f56"
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-d5390a51030a2f90aaeab00b3ccc9c9a54294207.json",
+    "verifiedTree": "c6b12cd13f3af4943e527937058c3b0272f5a679"
   },
   "createdAt": "2026-12-15T11:53:16.643369+08:00",
-  "updatedAt": "2026-12-15T14:57:10.8313504+08:00",
-  "closedAt": "2026-12-15T14:57:10.8313504+08:00"
+  "updatedAt": "2026-12-15T22:17:44.0078273+08:00",
+  "closedAt": "2026-12-15T22:17:44.0078273+08:00"
 }

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "app-theme-switch",
+  "title": "app 示例顶部主题切换（浅/深，与文档页 themeHeader 同款）",
+  "component": "Engine",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "在 app 型示例窗顶部缩放工具条右侧增加主题切换（Segmented 浅色/深色，专属标签 theme-mode）；点击即 Container.SetTheme 整窗换肤（浮层广播跟随、窗口底跟随）；与文档页同款 seed 派生语义（theme.FromSeed(#1677FF, dark)）；单测（点击换肤/往返）+ 探针补主题切换帧成本 + 全量门禁"
+  ],
+  "specs": [
+    "wg/examples/app/spec.json"
+  ],
+  "probes": [
+    "zoom-switch-perf"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/app-theme-switch/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-a1f16c0557698d61ed3e82b29d171e1920618809.json",
+    "verifiedTree": "3095f36451a580ad974d86f09a66b9f151069cc5"
+  },
+  "createdAt": "2026-12-15T16:34:11.4541578+08:00",
+  "updatedAt": "2026-12-15T22:18:05.403621+08:00",
+  "closedAt": "2026-12-15T22:18:05.403621+08:00"
+}

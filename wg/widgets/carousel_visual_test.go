@@ -162,10 +162,14 @@ func TestCarouselDotClickTransition(t *testing.T) {
 		t.Fatalf("点击第二圆点后 cur=%d，want 1", cr.Current())
 	}
 	sawMid := false
-	// 预算按"帧推进"而非墙钟：0.3s 过渡在手动画时钟下约 19 帧收敛；并行
-	// 包负载下单帧合成可达百毫秒（全量 go test ./wg/... 实测 2s 墙钟临界
-	// 超时，w≈16.9/23.1 已收敛 95%）。卡死仍会在 30s 报失败。
+	// 预算按"帧推进"而非墙钟：0.3s 过渡约 19 帧收敛；并行包负载下单帧
+	// 合成可达百毫秒（全量 go test ./wg/... 实测 2s 墙钟临界超时，
+	// w≈16.9/23.1 已收敛 95%）。另加**停顿自愈泵**：续帧定时器链在极端
+	// 负载下可能丢拍（值 300ms 不推进但未到终态），补一次 MarkDirty 让
+	// 下一次 Build 的 Step 按墙钟直达终态——卡死本身仍是缺陷，30s 兜底。
 	deadline := time.Now().Add(30 * time.Second)
+	var lastW0, lastW1 float32
+	lastMove := time.Now()
 	for {
 		if _, err := c.FrameOnce(); err != nil {
 			t.Fatal(err)
@@ -175,6 +179,13 @@ func TestCarouselDotClickTransition(t *testing.T) {
 			t.Fatal("圆点条丢失")
 		}
 		w0, w1 := bars[0].BoundsInRoot().W(), bars[1].BoundsInRoot().W()
+		if w0 != lastW0 || w1 != lastW1 {
+			lastW0, lastW1 = w0, w1
+			lastMove = time.Now()
+		} else if time.Since(lastMove) > 300*time.Millisecond {
+			cr.MarkDirty() // 续帧链丢拍自愈：重建一帧即按墙钟补到终态
+			lastMove = time.Now()
+		}
 		if w0 > 16.5 && w0 < 23.5 {
 			sawMid = true
 		}

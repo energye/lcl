@@ -18,10 +18,11 @@ go run ./wg/examples/<id> --audit --zoom=1.5    # 缩放下跑同一批 spec 用
 点击/滚动注入仍是 DIP。门禁默认不传该参数（110 窗口径不变）。
 
 app 型示例窗（[app](./app) / [app-container](./app-container)）顶部常驻
-**DPI 缩放工具条**：100/125/150/175/200 按钮 + 100–200% 连续滑块 + 当前
-百分比（运行时 `wg.Container.SetZoom`，浏览器 zoom 语义：物理窗口不动、
-布局/文字/命中/浮层自动跟随重排重绘）。任意窗口也可直接用
-`Container.SetZoom(scale)`（<=0 恢复跟随系统/Options）。
+**DPI 缩放 + 主题工具条**：100/125/150/175/200 按钮 + 100–200% 连续滑块 +
+当前百分比（运行时 `wg.Container.SetZoom`，浏览器 zoom 语义：物理窗口不动、
+布局/文字/命中/浮层自动跟随重排重绘），右侧 浅色/深色 Segmented 一键换肤
+（与文档页同款 `theme.FromSeed` 语义，浮层/窗口底跟随）。任意窗口也可直接
+用 `Container.SetZoom(scale)` / `Container.SetTheme(t)`。
 
 `doc/`（文档页框架）、`internal/`（审计与启动器）、`gates/`（全窗枚举门禁）是基础设施，不是功能窗。
 

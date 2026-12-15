@@ -435,6 +435,12 @@
     "taskId": "runtime-zoom-control",
     "component": "Engine",
     "state": "CLOSED",
-    "updatedAt": "2026-12-15T14:57:10.8369325+08:00"
+    "updatedAt": "2026-12-15T22:17:44.0139797+08:00"
+  },
+  {
+    "taskId": "app-theme-switch",
+    "component": "Engine",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-15T22:18:05.4101849+08:00"
   }
 ]

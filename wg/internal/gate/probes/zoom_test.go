@@ -15,6 +15,7 @@ import (
 	"github.com/energye/lcl/wg/frame"
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/scene"
+	"github.com/energye/lcl/wg/theme"
 	"github.com/energye/lcl/wg/ui"
 	"github.com/energye/lcl/wg/widgets"
 )
@@ -127,6 +128,39 @@ func TestProbeZoomSwitch(t *testing.T) {
 	if got := c.Zoom(); got != 1 {
 		t.Fatalf("回位后 Zoom=%v，应为 1", got)
 	}
-	t.Logf("zoomProbe@%dx%d: mount=%v switchBest=%v switchAll=%v drag30P95=%v",
-		vw, vh, mountCost, switchBest, switchAll, p95)
+
+	// 主题切换帧成本（app 工具条 theme-mode 同路径：SetTheme 整树重排
+	// + 重录 + 整屏重绘），与缩放档位切换同档阈值。
+	light, dark := theme.Default(), theme.Dark()
+	var themeBest time.Duration
+	var themeAll []time.Duration
+	for i := 0; i < 3; i++ {
+		beginT := time.Now()
+		c.SetTheme(dark)
+		if _, err := c.FrameOnce(); err != nil {
+			t.Fatal(err)
+		}
+		clk.Advance()
+		d := time.Since(beginT)
+		themeAll = append(themeAll, d)
+		if themeBest == 0 || d < themeBest {
+			themeBest = d
+		}
+		beginT = time.Now()
+		c.SetTheme(light)
+		if _, err := c.FrameOnce(); err != nil {
+			t.Fatal(err)
+		}
+		clk.Advance()
+		d = time.Since(beginT)
+		themeAll = append(themeAll, d)
+		if d < themeBest {
+			themeBest = d
+		}
+	}
+	if themeBest > 60*time.Millisecond {
+		t.Fatalf("主题切换帧 best=%v（%v），阈值 60ms", themeBest, themeAll)
+	}
+	t.Logf("zoomProbe@%dx%d: mount=%v switchBest=%v switchAll=%v drag30P95=%v themeBest=%v themeAll=%v",
+		vw, vh, mountCost, switchBest, switchAll, p95, themeBest, themeAll)
 }

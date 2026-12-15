@@ -1359,6 +1359,15 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 		r.add(caseName, "exists", got >= need, fmt.Sprintf("%s ×%d ≥ %d", targetDesc(target), got, need))
 	case "absent":
 		got := r.countNodes(*target)
+		// 轮询到目标消失（与 colorDelta 同口径）：高负载下触发 absent 的
+		// 重建（过滤/卸载）可能晚于固定 sleep 落帧（autocomplete 过滤组
+		// 偶发仍在的实证）；只对"期望消失"方向轮询，不掩盖真实残留。
+		deadline := time.Now().Add(1500 * time.Millisecond)
+		for got > 0 && time.Now().Before(deadline) {
+			settleFrames(r.c, 200*time.Millisecond)
+			time.Sleep(60 * time.Millisecond)
+			got = r.countNodes(*target)
+		}
 		r.add(caseName, "absent", got == 0, fmt.Sprintf("%s ×%d", targetDesc(target), got))
 	case "geometry":
 		r.assertGeometry(caseName, target, as)

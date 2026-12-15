@@ -109,6 +109,13 @@ type Container struct {
 	// Build 在 MountWidget/重建时**持 c.mu** 执行，组件（如缩放工具条）
 	// 需要无锁读取当前缩放（ZoomLive），不能再抢同一把锁（自死锁实证）。
 	zoomBits atomic.Uint32
+	// pointerDowns/inputFrozenBits/normScaleBits 实现"手势坐标基准冻结"：
+	// 指针按下期间（pointerDowns>0）输入归一化 DPI 固定在按下时刻的
+	// normScaleBits；否则跟随当帧 effectiveScale。中途改缩放不改变
+	// 本手势的指针→DIP 映射，拖动滑块控制缩放的"自反馈振荡"由此消除。
+	pointerDowns    atomic.Uint32
+	inputFrozenBits atomic.Uint32
+	normScaleBits   atomic.Uint32
 
 	// layerTree 是当前帧的层树（缓存命中的层跨帧复用）。
 	layerTree *composite.Tree
@@ -470,21 +477,8 @@ func (c *Container) buildContext() *ui.BuildContext {
 			}
 			c.deferred.Store(true)
 		},
-		// 视口是 **DIP**（契约见 ui.BuildContext.Viewport）：客户区物理
-		// 尺寸 ÷ 设备缩放 S（S=1 与旧值逐位一致）。zoom 下组件按 DIP
-		// 排版的"整窗"推算（vp.H−顶栏）才能与场景坐标系对齐——曾直接
-		// 报物理像素，zoom=150% 时内容按 1.5 倍 DIP 尺寸排版溢出窗口
-		//（app 工具条 zoom 后"页面消失"实证）。
-		Viewport: func() geom.Size {
-			if c.host == nil {
-				return geom.Size{}
-			}
-			sz := c.host.ClientSize()
-			if s := c.effectiveScale(); s > 0 && s != 1 {
-				sz = geom.Sz(roundf(sz.W/s), roundf(sz.H/s))
-			}
-			return sz
-		}(),
+		// 视口是 **DIP**（契约见 ui.BuildContext.Viewport / c.viewport）。
+		Viewport: c.viewport().Size(),
 		// 视口依赖登记：本次 Build 有组件调用 ViewportSize() 即置位。
 		ViewportUse: func() { c.viewportDep = true },
 		// IME 光标锚点：输入控件在 Build 里上报（局部坐标，布局后换算）。
@@ -756,11 +750,18 @@ func (c *Container) ensureScene() bool {
 }
 
 // viewport 返回根空间可用区域。
+//
+// 契约与 BuildContext.Viewport 一致：**DIP**（客户区物理 ÷ S；S=1 逐位
+// 不变）。浮层 PlacementTop 居中/Toast 贴底都按它计算——曾直接报物理
+// 像素，zoom≠1 时提示消息按物理中心当 DIP 居中（150% 下右偏 480 DIP）。
 func (c *Container) viewport() geom.Rect {
 	if c.host == nil {
 		return geom.ZeroRect
 	}
 	sz := c.host.ClientSize()
+	if s := c.effectiveScale(); s > 0 && s != 1 {
+		sz = geom.Sz(roundf(sz.W/s), roundf(sz.H/s))
+	}
 	return geom.RectXYWH(0, 0, sz.W, sz.H)
 }
 
@@ -1006,6 +1007,32 @@ func (c *Container) PushEvent(ev input.Event) bool {
 func (c *Container) pushEvent(ev input.Event) bool {
 	switch e := ev.(type) {
 	case *input.PointerEvent:
+		// 手势基准冻结（见 pointerDowns 字段注释）：首个按键按下时快照
+		// 归一化基准，全部抬起/取消/离开后解冻。
+		switch e.Kind {
+		case input.PointerDown:
+			if c.pointerDowns.Add(1) == 1 {
+				base := c.effectiveScale()
+				if b := c.normScaleBits.Load(); b != 0 {
+					base = math.Float32frombits(b)
+				}
+				c.inputFrozenBits.Store(math.Float32bits(base))
+			}
+		case input.PointerUp:
+			if n := c.pointerDowns.Load(); n > 0 {
+				if n == 1 {
+					c.pointerDowns.Store(0)
+					c.inputFrozenBits.Store(0)
+				} else {
+					c.pointerDowns.Store(n - 1)
+				}
+			}
+		case input.PointerCancel, input.PointerLeave:
+			if c.pointerDowns.Load() > 0 {
+				c.pointerDowns.Store(0)
+				c.inputFrozenBits.Store(0)
+			}
+		}
 		return c.HandlePointer(e)
 	case *input.KeyEvent:
 		// 按键先给浮层（Esc 关闭），未消费再走焦点链。
@@ -1458,6 +1485,18 @@ func (c *Container) Zoom() float32 {
 // 重建），组件不能在 Build 里调 Zoom（自死锁）；读缩放显示值用本方法。
 func (c *Container) ZoomLive() float32 { return c.effectiveScale() }
 
+// inputScaleFor 返回本帧写入输入归一化的缩放：指针按下期间冻结在手势
+// 起点基准（inputFrozenBits），否则为当帧有效缩放。冻结让拖动过程中
+// 指针→DIP 的映射保持不变（缩放控件自身拖动时防止自反馈振荡）。
+func (c *Container) inputScaleFor(frameScale float32) float32 {
+	if c.pointerDowns.Load() > 0 {
+		if b := c.inputFrozenBits.Load(); b != 0 {
+			return math.Float32frombits(b)
+		}
+	}
+	return frameScale
+}
+
 // Resize 修改客户区尺寸并重建帧缓冲。
 //
 // 这里**不做旧帧缩放**：resize 节流窗口是一帧，每次尺寸落地后
@@ -1827,9 +1866,12 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 		c.comp.SetDeviceScale(scale)
 	}
 	// 输入归一化跟随同一个缩放源：Pointer 坐标为物理像素，命中在 DIP。
-	// （DPIChanged 只写系统 DPI；zoom 覆盖必须在每帧收敛回 effectiveScale。）
+	// 指针按下期间冻结在手势起点基准（inputScaleFor）——拖动缩放滑块时
+	// 映射不随 S 漂移，否则滑块值被反复重映射 → 放大/缩小振荡。
 	if c.binder != nil {
-		c.binder.Normalizer().SetDPI(host.NewDPI(scale))
+		ns := c.inputScaleFor(scale)
+		c.normScaleBits.Store(math.Float32bits(ns))
+		c.binder.Normalizer().SetDPI(host.NewDPI(ns))
 	}
 	if c.ensureScene() {
 		// 布局帧序号：本帧的移动/尺寸变化在 TakeRigidMove 中按序号消费。

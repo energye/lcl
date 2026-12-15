@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "app-theme-switch",
+  "treeHash": "3095f36451a580ad974d86f09a66b9f151069cc5",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "zoom-switch-perf",
+      "status": "PASS",
+      "durationMs": 6827,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\app-theme-switch\\logs\\3095f36451a580ad974d86f09a66b9f151069cc5\\probe_zoom-switch-perf.log"
+    }
+  ]
+}

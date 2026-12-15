@@ -18,9 +18,14 @@ import (
 	"github.com/energye/lcl/wg"
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/scene"
+	"github.com/energye/lcl/wg/theme"
 	"github.com/energye/lcl/wg/ui"
 	"github.com/energye/lcl/wg/widgets"
 )
+
+// appThemeSeed 与文档页默认预设主色一致（antd blue #1677FF，内置主题
+// seed）；浅/深切换只改明暗、保留同一 seed（themeHeader 同语义）。
+var appThemeSeed = geom.RGBA(0x16, 0x77, 0xFF)
 
 // zoomPresets 是预设档位（与 Windows 常见 DPI 档一致）。
 var zoomPresets = []int{100, 125, 150, 175, 200}
@@ -106,6 +111,25 @@ func (z *zoomBarApp) Build(ctx *ui.BuildContext) *scene.Node {
 	pctNode := (&widgets.Label{Text: fmt.Sprintf("%d%%", cur), Color: th.Color.TextMuted}).Build(ctx)
 	pctNode.SetHit(scene.HitSpec{Label: "zoom-percent"})
 	bar.Add(pctNode)
+
+	// 主题切换（与文档页 themeHeader 同款）：浅色/深色 Segmented，
+	// 点击即 Container.SetTheme 整窗换肤（浮层广播/窗口底跟随由引擎处理）。
+	sp := scene.Box(scene.BoxSpec{})
+	sp.SetFlex(1, scene.FlexTight)
+	sp.SetHeight(1)
+	bar.Add(sp)
+	seg := widgets.NewSegmented("浅色", "深色")
+	seg.HitLabel = "theme-mode" // 专属标签：不参与审计通用枚举
+	// 选中态按背景亮度判定（FromSeed 派生的暗色主题 Name 仍是 "seed"，
+	// 不能用 Name=="dark" 判断）。
+	if th.Color.Background.R < 128 {
+		seg.Selected = 1
+	}
+	seg.OnChange = func(i int) {
+		z.c.SetTheme(theme.FromSeed(appThemeSeed, i == 1))
+		z.MarkDirty()
+	}
+	bar.Add(seg.Build(ctx))
 	col.Add(bar)
 
 	// 内容直接作为列的权重子项：flex=1 给**紧主高**、fillWidth 给紧宽

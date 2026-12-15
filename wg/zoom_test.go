@@ -173,3 +173,118 @@ func TestSetZoomRoundTripPixels(t *testing.T) {
 		}
 	}
 }
+
+// zoomCtxPage 记录 BuildContext（浮层放置测试用）。
+type zoomCtxPage struct {
+	ui.Base
+	ctx *ui.BuildContext
+}
+
+func (p *zoomCtxPage) Build(ctx *ui.BuildContext) *scene.Node {
+	p.ctx = ctx
+	col := scene.Flex(scene.Vertical, 0)
+	sp := scene.Box(scene.BoxSpec{})
+	sp.SetSize2(120, 60)
+	col.Add(sp)
+	return col
+}
+
+// TestZoomOverlayPlacementDIP 锁定浮层视口契约（DIP）：PlacementTop 居中
+// 必须按 DIP 视口宽（客户区 ÷ S）；zoom 后已打开的提示消息随 Relayout
+// 重新居中（曾按物理宽当 DIP → 150% 右偏 480 DIP）。
+func TestZoomOverlayPlacementDIP(t *testing.T) {
+	newEnv := func() (*Container, *zoomCtxPage) {
+		c := NewHeadless(DefaultOptions())
+		p := &zoomCtxPage{}
+		c.Resize(400, 300)
+		c.MountWidget(p)
+		if _, err := c.FrameOnce(); err != nil {
+			t.Fatal(err)
+		}
+		return c, p
+	}
+	msgX := func(c *Container) (float32, float32) {
+		var n *scene.Node
+		c.Walk(func(nd *scene.Node) bool {
+			if nd.HitSpec().Label == "message" {
+				n = nd
+				return false
+			}
+			return true
+		})
+		if n == nil {
+			t.Fatal("未找到 message 浮层")
+		}
+		b := n.BoundsInRoot()
+		return b.Min.X + b.W()/2, b.W()
+	}
+	c, p := newEnv()
+	defer c.Close()
+	m := &widgets.Message{Text: "放置测试", Duration: time.Hour}
+	m.Show(p.ctx)
+	for i := 0; i < 4; i++ {
+		c.TickTime(time.Now().Add(time.Duration(i) * 20 * time.Millisecond))
+		if _, err := c.FrameOnce(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cx1, _ := msgX(c)
+	if d := cx1 - 200; d > 2 || d < -2 {
+		t.Fatalf("S=1 消息中心 x=%v，期望 200（±2）", cx1)
+	}
+	// zoom 后已打开的消息必须重新居中到 DIP 视口（400/1.25=320 → 160）。
+	c.SetZoom(1.25)
+	for i := 0; i < 3; i++ {
+		c.TickTime(time.Now().Add(time.Duration(i) * 20 * time.Millisecond))
+		if _, err := c.FrameOnce(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cx2, _ := msgX(c)
+	if d := cx2 - 160; d > 2 || d < -2 {
+		t.Fatalf("S=1.25 消息中心 x=%v，期望 160（DIP 视口 320 的中线，±2）", cx2)
+	}
+}
+
+// TestZoomInputBasisFrozen 锁定"手势坐标基准冻结"：指针按下期间输入
+// 归一化缩放保持按下时刻基准；全部抬起后恢复当帧缩放。
+func TestZoomInputBasisFrozen(t *testing.T) {
+	c := NewHeadless(DefaultOptions())
+	defer c.Close()
+	c.Resize(400, 300)
+	c.MountWidget(&zoomPage{})
+	if _, err := c.FrameOnce(); err != nil {
+		t.Fatal(err)
+	}
+	pt := geom.Pt(30, 30)
+	down := func() {
+		c.PushEvent(&input.PointerEvent{Kind: input.PointerDown, Pointer: input.MousePointer,
+			Device: input.DeviceMouse, Buttons: input.ButtonLeft, Pos: pt, PosRoot: pt, Time: time.Now()})
+	}
+	up := func() {
+		c.PushEvent(&input.PointerEvent{Kind: input.PointerUp, Pointer: input.MousePointer,
+			Device: input.DeviceMouse, Buttons: input.ButtonLeft, Pos: pt, PosRoot: pt, Time: time.Now()})
+	}
+	down()
+	c.SetZoom(1.5)
+	if got := c.inputScaleFor(1.5); got != 1 {
+		t.Fatalf("拖动期间输入基准=%v，应为按下时的 1（冻结）", got)
+	}
+	// 双键：抬起一个仍冻结。
+	down()
+	up()
+	if got := c.inputScaleFor(1.5); got != 1 {
+		t.Fatalf("仍有一个键按住，输入基准=%v，应保持 1", got)
+	}
+	up()
+	if got := c.inputScaleFor(1.5); got != 1.5 {
+		t.Fatalf("全部抬起后输入基准=%v，应恢复当帧缩放 1.5", got)
+	}
+	// 取消/离开立即解冻。
+	down()
+	c.PushEvent(&input.PointerEvent{Kind: input.PointerLeave, Pointer: input.MousePointer,
+		Device: input.DeviceMouse, Time: time.Now()})
+	if got := c.inputScaleFor(1.5); got != 1.5 {
+		t.Fatalf("Leave 后输入基准=%v，应恢复 1.5", got)
+	}
+}
