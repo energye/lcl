@@ -145,7 +145,11 @@ func selfcheck(meta doc.Meta, o options) int {
 		return fail("功能窗至少要有一个演示块")
 	}
 
-	c := wg.NewHeadless(wg.DefaultOptions())
+	opts := wg.DefaultOptions()
+	if o.zoom > 0 {
+		opts.Scale = o.zoom // 缩放数值自检（缺省 1，门禁枚举口径不变）
+	}
+	c := wg.NewHeadless(opts)
 	c.Resize(o.w, o.h)
 	c.MountWidget(doc.Page(meta))
 	finishCount := layoutCountProbe(meta.ID, c)

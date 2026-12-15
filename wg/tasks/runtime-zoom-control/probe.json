@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "taskId": "runtime-zoom-control",
+  "probeId": "zoom-switch-perf",
+  "covers": [
+    "wg/container.go",
+    "wg/widgets/button.go",
+    "wg/widgets/slider.go",
+    "wg/examples/internal/launcher/zoombar.go",
+    "wg/internal/gate/probes/zoom_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeZoomSwitch$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

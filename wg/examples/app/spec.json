@@ -155,6 +155,43 @@
           ]
         }
       ]
+    },
+    {
+      "name": "DPI 缩放工具条（运行时 zoom）",
+      "cases": [
+        {
+          "name": "缩放按钮切到150%",
+          "target": { "label": "zoom-btn", "text": "150%" },
+          "when": [
+            { "click": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "zoom-percent" }, "text": "150%" }
+          ]
+        },
+        {
+          "name": "滑块连续缩放生效",
+          "when": [
+            { "drag": { "target": { "label": "zoom-slider" }, "from": [0.10, 0.5], "to": [0.90, 0.5] } },
+            { "wait": 500 }
+          ],
+          "then": [
+            { "kind": "absent", "target": { "label": "zoom-percent", "text": "100%" } }
+          ]
+        },
+        {
+          "name": "恢复100%",
+          "target": { "label": "zoom-btn", "text": "100%" },
+          "when": [
+            { "click": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "zoom-percent" }, "text": "100%" }
+          ]
+        }
+      ]
     }
   ]
 }

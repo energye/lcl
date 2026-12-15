@@ -435,6 +435,32 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 	rep := &Report{Findings: []Finding{}}
 	_ = os.MkdirAll(outDir, 0o755)
 
+	// DIP→物理像素：grab 返回物理缓冲，像素采样 rect/点 ×px；注入仍 DIP。
+	// px 实时读取：spec 用例可中途改缩放（app 工具条），采样坐标须跟着变。
+	pxNow := func() float32 {
+		s := c.DeviceScale()
+		if !(s > 0) {
+			return 1
+		}
+		return s
+	}
+	pxr := func(v geom.Rect) geom.Rect {
+		px := pxNow()
+		if !(px > 1) || v.IsEmpty() {
+			return v
+		}
+		return geom.RectLTRB(v.Min.X*px, v.Min.Y*px, v.Max.X*px, v.Max.Y*px)
+	}
+	// wheelX 是页面滚动注入点的横坐标（DIP）：贴右侧避免砸中可交互控件，
+	// 随场景宽度自适应（zoom 后场景 DIP 宽 = 客户区物理 ÷ S）。
+	wheelX := func() float32 {
+		w := c.Scene().Size().W - 45
+		if w < 10 {
+			w = 10
+		}
+		return w
+	}
+
 	// 等首批帧落地再开始采样（PresentStats 有锁，可安全轮询）。
 	deadline := time.Now().Add(3 * time.Second)
 	for int(c.PresentStats().Frames) < 3 && time.Now().Before(deadline) {
@@ -470,7 +496,7 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 			break
 		}
 		prevOff = off
-		injectWheel(c, 1035, 400, 3)
+		injectWheel(c, wheelX(), 400, 3)
 		time.Sleep(110 * time.Millisecond)
 	}
 	time.Sleep(220 * time.Millisecond)
@@ -519,7 +545,7 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 			return
 		}
 		before := grab(c)
-		centerBefore := sampleAt(before, cx, cy)
+		centerBefore := sampleAt(before, cx*pxNow(), cy*pxNow())
 
 		// 分步注入：按住期间抓一帧，捕获 hover/pressed 反馈（无回调的
 		// 展示控件也有指针反馈，证明事件链路有效）。
@@ -529,12 +555,12 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 		injectUp(c, cx, cy)
 		time.Sleep(430 * time.Millisecond)
 		after := grab(c)
-		centerAfter := sampleAt(after, cx, cy)
+		centerAfter := sampleAt(after, cx*pxNow(), cy*pxNow())
 
-		ratio := regionChanged(before, after, b)
+		ratio := regionChanged(before, after, pxr(b))
 		frameRatio := frameChanged(before, after)
 		// 按住反馈的底色变化通常只有几个色阶（#FFF→#FAFAFA），低阈值单判。
-		pressedRatio := regionChangedThresh(before, mid, b, 3)
+		pressedRatio := regionChangedThresh(before, mid, pxr(b), 3)
 		// 持久变化（切换/选中/弹层），或按住期间的指针反馈。
 		// 全帧阈值放到 0.05%：评分星这类连锁变化发生在被点元素之外，
 		// 整帧变化很小（3 颗星变灰 ≈ 0.1%）；确定性渲染噪声远低于此。
@@ -580,7 +606,7 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 			injectChar(c, 'g')
 			time.Sleep(330 * time.Millisecond)
 			afterType := grab(c)
-			typeRatio := regionChanged(preType, afterType, b)
+			typeRatio := regionChanged(preType, afterType, pxr(b))
 			typed := typeRatio > 0.005 // 短文本（如 borderless 占位）变化区域很小
 			rep.Findings = append(rep.Findings, Finding{Element: el.name, Check: "键入",
 				OK: typed, Detail: fmt.Sprintf("ratio=%.3f", typeRatio)})
@@ -594,18 +620,18 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 			// 点击已选中项（或滑块值已等于点击位置）无区域变化属正常：
 			// 换位置/邻居再验。滑块换到 10% 处——值必然不同于先前的中心点。
 			if !ok && !curDisabled {
-				retryTarget := func(px, py float32, target geom.Rect) bool {
+				retryTarget := func(rx, ry float32, target geom.Rect) bool {
 					before2 := grab(c)
-					injectDown(c, px, py)
+					injectDown(c, rx, ry)
 					time.Sleep(60 * time.Millisecond)
 					mid2 := grab(c)
-					injectUp(c, px, py)
+					injectUp(c, rx, ry)
 					time.Sleep(430 * time.Millisecond)
 					after2 := grab(c)
-					return regionChanged(before2, after2, target) > 0.02 ||
+					return regionChanged(before2, after2, pxr(target)) > 0.02 ||
 						frameChanged(before2, after2) > 0.0005 ||
-						regionChangedThresh(before2, mid2, target, 3) > 0.02 ||
-						colorDist(sampleAt(before2, px, py), sampleAt(after2, px, py)) > 400
+						regionChangedThresh(before2, mid2, pxr(target), 3) > 0.02 ||
+						colorDist(sampleAt(before2, rx*pxNow(), ry*pxNow()), sampleAt(after2, rx*pxNow(), ry*pxNow())) > 400
 				}
 				if el.label == "slider" {
 					// 换到 10% / 90% 两个位置：必然与"中心=当前值"不同。
@@ -646,10 +672,10 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 			injectUp(c, cx, cy)
 			time.Sleep(430 * time.Millisecond)
 			after2 := grab(c)
-			ok = regionChanged(before2, after2, b) > 0.02 ||
+			ok = regionChanged(before2, after2, pxr(b)) > 0.02 ||
 				frameChanged(before2, after2) > 0.0005 ||
-				regionChangedThresh(before2, mid2, b, 3) > 0.02 ||
-				colorDist(sampleAt(before2, cx, cy), sampleAt(after2, cx, cy)) > 400
+				regionChangedThresh(before2, mid2, pxr(b), 3) > 0.02 ||
+				colorDist(sampleAt(before2, cx*pxNow(), cy*pxNow()), sampleAt(after2, cx*pxNow(), cy*pxNow())) > 400
 		}
 		rep.Findings = append(rep.Findings, Finding{Element: el.name, Check: checkName,
 			OK: ok, Detail: fmt.Sprintf("at %.0f,%.0f h=%v region=%.3f frame=%.3f press=%.3f center=%.0f",
@@ -727,7 +753,7 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 			done[el.key] = true
 		}
 
-		injectWheel(c, 1035, 400, -3)
+		injectWheel(c, wheelX(), 400, -3)
 		time.Sleep(250 * time.Millisecond)
 	}
 	return rep

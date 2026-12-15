@@ -43,14 +43,26 @@ func (n *Node) PaintFrame(c render.Canvas) bool {
 	// （浅色分割线与背景混、边缘发虚）。按根节点 DeviceScale 在**设备
 	// 空间**取整（任意 DPI 下都落在物理像素行；S=1 时退化为整 DIP 行，
 	// 像素零变化）；位移 ≤0.5 设备像素，伤害外扩已覆盖。
+	// 厚度轴判定：设备厚度为 ≤4 的整数的轴视为细线轴（Divider 经
+	// HairlineSize 把厚度折算成整物理行数，见 widgets.Divider）。
 	if n.hairline && n.transform.IsIdentity() {
 		if rc, ok := c.(*render.Recorder); ok {
 			if m := rc.Matrix(); m.A == 1 && m.B == 0 && m.C == 0 && m.D == 1 {
 				s := n.DeviceScale()
-				if absf(n.size.H-1) < 0.01 {
+				// 细线轴判定：①DIP 尺寸恰为 1（旧语义，任意 S 下吸附顶边）；
+				// ②设备厚度为 ≤4 的整数（Divider 经 HairlineSize 折算的整
+				// 物理行厚度）。
+				thinDev := func(size float32) bool {
+					if absf(size-1) < 0.01 {
+						return true
+					}
+					t := size * s
+					return t > 0 && t <= 4.01 && absf(t-float32(math.Round(float64(t)))) < 0.01
+				}
+				if thinDev(n.size.H) {
 					dy = SnapHairlineOffset((m.F+dy)*s, 1, s) - m.F
 				}
-				if absf(n.size.W-1) < 0.01 {
+				if thinDev(n.size.W) {
 					dx = SnapHairlineOffset((m.E+dx)*s, 1, s) - m.E
 				}
 			}

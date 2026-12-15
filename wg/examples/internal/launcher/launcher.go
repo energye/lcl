@@ -50,6 +50,7 @@ type options struct {
 	meta      bool
 	theme     string // "dark" / "light"（缺省 light；audit/selfcheck 恒 light）
 	w, h      int
+	zoom      float32 // DIP→物理缩放模拟（0 = 跟随系统 DPI；audit/selfcheck 恒 0）
 }
 
 // Main 是每个功能 main 的唯一入口：解析参数 → 分派到对应运行模式。
@@ -96,6 +97,8 @@ func parseArgs() options {
 			o.meta = true
 		case strings.HasPrefix(a, "--theme="):
 			o.theme = strings.TrimPrefix(a, "--theme=")
+		case strings.HasPrefix(a, "--zoom="):
+			fmt.Sscanf(a, "--zoom=%f", &o.zoom)
 		case strings.HasPrefix(a, "--width="):
 			fmt.Sscanf(a, "--width=%d", &o.w)
 		case strings.HasPrefix(a, "--height="):
@@ -147,11 +150,17 @@ type featureForm struct {
 
 // themedOptions 按 --theme 构造容器选项（文档壳状态先行，页头控件与
 // 初始主题一致）。audit/selfcheck 不得调用本函数（恒浅色）。
+//
+// --zoom 注入 Options.Scale：DIP→物理设备缩放模拟（渲染等价于系统
+// DPI，见 docs 03-ENGINE §9）；审计窗口不经本函数，zoom 恒 1。
 func themedOptions(o options) wg.Options {
 	opts := wg.DefaultOptions()
 	if o.theme == "dark" {
 		doc.SetThemeState(true, geom.Color{})
 		opts.Theme = doc.InitialTheme()
+	}
+	if o.zoom > 0 {
+		opts.Scale = o.zoom
 	}
 	return opts
 }
@@ -210,6 +219,9 @@ func auditWindow(meta doc.Meta, o options) int {
 	dark := o.theme == "dark"
 	outDir := ".shots/audit/" + meta.ID
 	opts := wg.DefaultOptions()
+	if o.zoom > 0 {
+		opts.Scale = o.zoom // 手动缩放复验（门禁不传 --zoom，口径不变）
+	}
 	if dark {
 		doc.SetThemeState(true, geom.Color{})
 		opts.Theme = doc.InitialTheme()

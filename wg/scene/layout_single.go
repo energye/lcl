@@ -199,6 +199,9 @@ func (n *Node) predictFlexSize(c Constraints) {
 	}
 
 	// ③ 权重子按份额一次布局（与 placeFlex ③/⑤ 的收敛约束一致）。
+	// fillWidth（CSS width:100%）在纵向容器的交叉轴同样生效——权重子项
+	// 此前漏了钉宽，fillWidth+flex 的包装层会收缩到内容自然宽
+	//（缩放工具条 body 787≠2880 实证：app 内容区半宽、交互全偏）。
 	var mainSum, crossMax float32
 	for _, ch := range n.children {
 		if !ch.visible || ch.flex <= 0 {
@@ -214,6 +217,9 @@ func (n *Node) predictFlexSize(c Constraints) {
 			cs = NewConstraints(shMin, shMax, 0, crossBound)
 		} else {
 			cs = NewConstraints(0, crossBound, shMin, shMax)
+			if ch.fillWidth && wKnown {
+				cs.MinW, cs.MaxW = pinW, pinW
+			}
 		}
 		ch.Layout(cs)
 		s := addMargin(ch, ch.Size())

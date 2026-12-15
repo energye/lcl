@@ -135,11 +135,37 @@ func (b *Backend) CoverageBytes() int { return cap(b.fill.cov) * 2 }
 
 // Draw 实现 raster.Backend。
 func (b *Backend) Draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect) raster.Stats {
+	return b.draw(dst, dl, clip, 1, 0, 0)
+}
+
+// DrawScaled 实现 raster.ScaledBackend：把 DIP 录制的指令表按
+// device = Translate(dx,dy)∘Scale(S) 回放到物理像素。
+//
+// 映射点只有三类（其余全部由 cmd.Matrix 派生，天然跟随缩放）：
+//   - 已固化的绝对矩形（cmd.Rect，scissor/包围盒）；
+//   - 圆角裁剪半径（录制期按 sx 折算过，这里补 S）；
+//   - 命令矩阵本身（路径几何是 local + Matrix 形式）。
+func (b *Backend) DrawScaled(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, scale float32, dx, dy int) raster.Stats {
+	if scale <= 0 {
+		scale = 1
+	}
+	return b.draw(dst, dl, clip, scale, dx, dy)
+}
+
+// draw 是 Draw/DrawScaled 的共同实现。S=1 且无平移时逐位等价于旧路径。
+func (b *Backend) draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, scale float32, dx, dy int) raster.Stats {
 	var total raster.Stats
 	if dst == nil || dl == nil || dl.Empty() {
 		return total
 	}
 	b.textOps = 0
+
+	// 设备变换（DIP 录制空间 → 物理像素）。
+	scaled := scale != 1 || dx != 0 || dy != 0
+	dev := geom.Matrix{}
+	if scaled {
+		dev = geom.Translate(float32(dx), float32(dy)).Concat(geom.ScaleUniform(scale))
+	}
 
 	// 裁剪栈：指令里的矩阵是绝对值，裁剪也按设备空间逐步求交。
 	var clips []geom.Rect
@@ -152,6 +178,13 @@ func (b *Backend) Draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Re
 	b.maskStack = b.maskStack[:0]
 
 	for _, cmd := range dl.Commands() {
+		if scaled {
+			cmd.Rect = dev.MapRectSubpixel(cmd.Rect)
+			cmd.Matrix = dev.Concat(cmd.Matrix)
+			if cmd.Op == render.OpClipRRect {
+				cmd.Radius *= scale
+			}
+		}
 		total.Ops++
 		switch cmd.Op {
 		case render.OpSave:

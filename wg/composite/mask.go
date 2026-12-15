@@ -30,22 +30,47 @@ func buildMask(l *Layer, w, h int) []uint8 {
 // buildMaskAt 与 buildMask 相同，但显式指定离屏缓冲原点对应的局部坐标。
 // 滤镜层会向外扩 pad，此时原点不是 bounds.Min，必须用这个版本。
 func buildMaskAt(l *Layer, w, h int, off geom.Point) []uint8 {
+	return buildMaskAtScale(l, w, h, off, 1)
+}
+
+// buildMaskAtScale 是 buildMaskAt 的设备缩放版本：离屏缓冲为物理像素，
+// 层裁剪（DIP）×S 后相对设备原点 off 落到缓冲坐标。S=1 逐位等价旧路径。
+func buildMaskAtScale(l *Layer, w, h int, off geom.Point, scale float32) []uint8 {
 	if l == nil || w <= 0 || h <= 0 || l.clip == ClipNone || l.clip == ClipRect {
 		// 矩形裁剪由指令流的 scissor 精确完成，不需要蒙版。
 		return nil
 	}
-	r := l.clipRect.Offset(-off.X, -off.Y)
+	r := l.clipRect
+	if scale != 1 {
+		r = geom.RectLTRB(r.Min.X*scale, r.Min.Y*scale, r.Max.X*scale, r.Max.Y*scale)
+	}
+	r = r.Offset(-off.X, -off.Y)
 
 	m := make([]uint8, w*h)
 	if l.clip == ClipRRect {
-		fillRRectMask(m, w, h, r, l.clipRadius)
+		radius := l.clipRadius
+		if scale != 1 {
+			radius *= scale
+		}
+		fillRRectMask(m, w, h, r, radius)
 		return m
 	}
 	if l.clipPath != nil {
-		polys := l.clipPath.Flatten(0.25, nil)
+		// 路径是局部 DIP 几何：缩放路径按设备容差展平（0.25/S 局部 ≈
+		// 0.25 设备），再 ×S 并相对设备原点平移。
+		tol := float32(0.25)
+		if scale != 1 {
+			tol = 0.25 / scale
+		}
+		polys := l.clipPath.Flatten(tol, nil)
 		for i := range polys {
 			for j := range polys[i].Pts {
-				polys[i].Pts[j] = polys[i].Pts[j].Sub(off)
+				p := polys[i].Pts[j]
+				if scale != 1 {
+					polys[i].Pts[j] = geom.Pt(p.X*scale-off.X, p.Y*scale-off.Y)
+				} else {
+					polys[i].Pts[j] = p.Sub(off)
+				}
 			}
 		}
 		fillPathMask(m, w, h, polys)

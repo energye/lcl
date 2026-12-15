@@ -1308,18 +1308,35 @@ func (n *Node) DeviceScale() float32 {
 // SnapHairlineOffset 返回 1px 细线在设备空间对齐后的 DIP 位移。
 //
 // 语义（WPF SnapsToDevicePixels 等价）：细线顶边落到物理像素整数边界，
-// 厚度取 max(1, round(thick×S)) 个物理像素；S=1 时退化为整 DIP 行。
+// 厚度取 max(1, round(thick×S)) 个物理像素（见 HairlineSize）；S=1 时
+// 退化为整 DIP 行。
 func SnapHairlineOffset(offsetDev, thick, scale float32) float32 {
 	if scale <= 0 {
 		scale = 1
+	}
+	topDev := float32(math.Round(float64(offsetDev)))
+	return topDev / scale
+}
+
+// HairlineSize 返回细线在给定设备缩放下的 **DIP 尺寸**，使物理厚度为
+// max(1, round(thick×S)) 整像素行（WPF SnapsToDevicePixels 的厚度半边；
+// 位置半边由 SnapHairlineOffset 负责）。
+//
+// 用它的组件（如 Divider 的 1px 线）在缩放屏上得到整行实色而不是跨行
+// 半覆盖；S=1 时返回 thick 本身（像素零变化）。
+func HairlineSize(thick, scale float32) float32 {
+	if scale <= 0 {
+		scale = 1
+	}
+	if thick <= 0 {
+		thick = 1
 	}
 	tDev := thick * scale
 	if tDev < 1 {
 		tDev = 1
 	}
 	tDev = float32(math.Round(float64(tDev)))
-	topDev := float32(math.Round(float64(offsetDev)))
-	return topDev / scale
+	return tDev / scale
 }
 
 // SetStackPosition 设置 Stack 内的绝对定位偏移。

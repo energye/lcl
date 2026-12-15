@@ -205,6 +205,35 @@ type specRunner struct {
 	caseBounds geom.Rect   // case target 的初始位置（点击改变文本后的回退锚）
 }
 
+// pxNow 返回当前 DIP→物理像素（容器 DeviceScale）。**实时读取**：spec 用例
+// 可中途改缩放（运行时 zoom 控件），像素采样坐标必须跟着变；点击/滚动
+// 注入仍是 DIP。<=0 视为 1。
+func (r *specRunner) pxNow() float32 {
+	s := r.c.DeviceScale()
+	if !(s > 0) {
+		return 1
+	}
+	return s
+}
+
+// pxr 把 DIP 矩形换算到物理像素（S=1 原样，零误差）。
+func (r *specRunner) pxr(v geom.Rect) geom.Rect {
+	s := r.pxNow()
+	if !(s > 1) || v.IsEmpty() {
+		return v
+	}
+	return geom.RectLTRB(v.Min.X*s, v.Min.Y*s, v.Max.X*s, v.Max.Y*s)
+}
+
+// pxp 把 DIP 点换算到物理像素。
+func (r *specRunner) pxp(x, y float32) (float32, float32) {
+	s := r.pxNow()
+	if !(s > 1) {
+		return x, y
+	}
+	return x * s, y * s
+}
+
 // runSpecModel 执行整份 spec，返回被用例覆盖的标签集合（供启发式兜底跳过）。
 func runSpecModel(c *wg.Container, rep *Report, outDir string, spec *Spec) map[string]bool {
 	r := &specRunner{c: c, outDir: outDir, rep: rep, covered: map[string]bool{}}
@@ -1363,7 +1392,7 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 		}
 		img := grab(r.c)
 		rect := r.sampleRect(target, as.Frac)
-		ratio := regionChangedThresh(r.start, img, rect, thresh)
+		ratio := regionChangedThresh(r.start, img, r.pxr(rect), thresh)
 		// 高负载串行回归下，hover/交互触发的重建可能晚于固定 sleep 落帧，
 		// 抓到的仍是基线帧（delta=0.000 偶发实证）。不足时轮询多等几帧
 		//（最多 1.5s），不削弱断言——只是给异步重建落帧留时间。
@@ -1372,7 +1401,7 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 			settleFrames(r.c, 200*time.Millisecond)
 			time.Sleep(80 * time.Millisecond)
 			img = grab(r.c)
-			ratio = regionChangedThresh(r.start, img, rect, thresh)
+			ratio = regionChangedThresh(r.start, img, r.pxr(rect), thresh)
 		}
 		r.add(caseName, "colorDelta", ratio >= minRatio,
 			fmt.Sprintf("%s 变化 %.3f ≥ %.3f（阈值 %d）", targetDesc(target), ratio, minRatio, thresh))
@@ -1441,7 +1470,9 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 	case "borderWidth":
 		img := grab(r.c)
 		rect := r.sampleRect(target, as.Frac)
-		got := borderWidthOf(img, rect)
+		// 像素宽度换算回 DIP（S≠1 时物理边框厚 = DIP×S；断言口径保持 DIP）。
+		raw := borderWidthOf(img, r.pxr(rect))
+		got := int(float64(raw)/float64(r.pxNow()) + 0.5)
 		tol := 1
 		if as.Tol != nil {
 			tol = int(*as.Tol)
@@ -1465,7 +1496,7 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 		if as.Tol != nil {
 			tol = *as.Tol
 		}
-		got, found := borderColorOf(img, rect)
+		got, found := borderColorOf(img, r.pxr(rect))
 		// frac 带采样对 1px 边框不可靠：边框行随设备像素对齐落在带内不同
 		// 行，整数截断还会把 crisp 行裁掉。扫描线找"与内部参考色差异最大
 		// 的行"=边框行（光晕/阴影行差异小），取该行横向前 10%..90% 均色。
@@ -1477,7 +1508,7 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 			settleFrames(r.c, 200*time.Millisecond)
 			time.Sleep(80 * time.Millisecond)
 			img = grab(r.c)
-			got, found = borderColorOf(img, rect)
+			got, found = borderColorOf(img, r.pxr(rect))
 		}
 		pass := found && abs3Diff(got, want) <= tol
 		r.add(caseName, "borderColor", pass,
@@ -1601,7 +1632,7 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 		}
 		img := grab(r.c)
 		rect := r.sampleRect(at, as.Frac)
-		ratio := colorRatioOf(img, rect, expect, tol)
+		ratio := colorRatioOf(img, r.pxr(rect), expect, tol)
 		// 不足时轮询多等几帧（最多 1.5s）：hover 触发的转色重建在高负载下
 		// 可能晚于固定 sleep（button hover 文字转主色偶发 0.010 实证）。
 		// 只在不足方向等待，不削弱阈值。
@@ -1615,7 +1646,7 @@ func (r *specRunner) doAssert(caseName string, def *SpecTarget, as SpecAssertion
 			time.Sleep(80 * time.Millisecond)
 			img = grab(r.c)
 			rect = r.sampleRect(at, as.Frac)
-			ratio = colorRatioOf(img, rect, expect, tol)
+			ratio = colorRatioOf(img, r.pxr(rect), expect, tol)
 		}
 		r.add(caseName, "colorRatio", ratio >= minRatio,
 			fmt.Sprintf("%s %s 占比 %.3f ≥ %.3f", targetDesc(target), note, ratio, minRatio))
@@ -1897,7 +1928,7 @@ func (r *specRunner) tplWaveRipple(caseName string, t SpecTarget) {
 	for time.Now().Before(deadline) {
 		settleFrames(r.c, 60*time.Millisecond)
 		img := grab(r.c)
-		if ratio := regionChangedThresh(before, img, band, 3); ratio > best {
+		if ratio := regionChangedThresh(before, img, r.pxr(band), 3); ratio > best {
 			best = ratio
 			if best >= 0.01 {
 				break
@@ -1920,7 +1951,7 @@ func (r *specRunner) tplToggle(caseName string, t SpecTarget) {
 	}
 	rect := n.BoundsInRoot()
 	before := grab(r.c)
-	avgBefore := sampleRect(before, rect)
+	avgBefore := sampleRect(before, r.pxr(rect))
 
 	p := clickPoint(rect, nil)
 	injectDown(r.c, p.X, p.Y)
@@ -1928,7 +1959,7 @@ func (r *specRunner) tplToggle(caseName string, t SpecTarget) {
 	injectUp(r.c, p.X, p.Y)
 	time.Sleep(280 * time.Millisecond)
 	mid := grab(r.c)
-	ratio := regionChanged(before, mid, rect)
+	ratio := regionChanged(before, mid, r.pxr(rect))
 	r.add(caseName, "template:toggle", ratio >= 0.02,
 		fmt.Sprintf("切换变化 %.3f ≥ 0.020", ratio))
 
@@ -1939,7 +1970,7 @@ func (r *specRunner) tplToggle(caseName string, t SpecTarget) {
 	injectLeave(r.c)
 	time.Sleep(300 * time.Millisecond)
 	back := grab(r.c)
-	avgBack := sampleRect(back, rect)
+	avgBack := sampleRect(back, r.pxr(rect))
 	pass := abs3Diff(avgBefore, avgBack) <= 12
 	r.add(caseName, "template:toggle", pass,
 		fmt.Sprintf("往返复原 Δ=%.1f ≤ 12", abs3Diff(avgBefore, avgBack)))
@@ -1976,7 +2007,7 @@ func (r *specRunner) tplDisabledNoOp(caseName string, t SpecTarget, as SpecAsser
 	injectUp(r.c, p.X, p.Y)
 	time.Sleep(280 * time.Millisecond)
 	after := grab(r.c)
-	region := regionChangedThreshExcl(before, after, rect, 3, excl)
+	region := regionChangedThreshExcl(before, after, r.pxr(rect), 3, r.pxr(excl))
 	frame := frameChanged(before, after)
 	// 主判据=目标区域零变化；全帧阈值 0.002 容纳滚动条 thumb/页面级微噪
 	//（带滚动条的页面整帧 3px 步进采样会扫到非零差异，实测 0.0015）。
@@ -2056,14 +2087,14 @@ func (r *specRunner) tplTableRowSelect(caseName string, t SpecTarget) {
 	want, ok := tokenColor("Selection")
 	tol := 18.0
 	rect := []float32{0.10, 0.05, 0.80, 0.12}
-	avg := sampleRect(grab(r.c), nodeSampleRect(n2, rect))
+	avg := sampleRect(grab(r.c), r.pxr(nodeSampleRect(n2, rect)))
 	pass := ok && abs3Diff(avg, [3]float64{float64(want.R), float64(want.G), float64(want.B)}) <= tol
 	deadline := time.Now().Add(1500 * time.Millisecond)
 	for !pass && time.Now().Before(deadline) {
 		settleFrames(r.c, 200*time.Millisecond)
 		time.Sleep(80 * time.Millisecond)
 		if nx, okX := r.locate(t); okX {
-			avg = sampleRect(grab(r.c), nodeSampleRect(nx, rect))
+			avg = sampleRect(grab(r.c), r.pxr(nodeSampleRect(nx, rect)))
 			pass = ok && abs3Diff(avg, [3]float64{float64(want.R), float64(want.G), float64(want.B)}) <= tol
 		}
 	}
@@ -2139,7 +2170,7 @@ func (r *specRunner) tplTooltipDark(caseName string, t SpecTarget) {
 	ratioOf := func() float64 {
 		img := grab(r.c)
 		dark, total := 0, 0
-		for _, region := range []geom.Rect{above, below} {
+		for _, region := range []geom.Rect{r.pxr(above), r.pxr(below)} {
 			x0, y0 := int(region.Min.X), int(region.Min.Y)
 			x1, y1 := int(region.Max.X), int(region.Max.Y)
 			bounds := img.Bounds()
@@ -2363,21 +2394,27 @@ func nodeSampleRect(n *scene.Node, frac []float32) geom.Rect {
 // card-divider #FEFEFE / divider #F8F8F8，线行偏移约 0.5px）。取带内
 // 距离中位行最远的一行，等价于"线落在带内哪一行都能读到"，线缺失或
 // 颜色错误仍然失败。
+//
+// 像素坐标一律经 pxr 换算到物理：S≠1 时细线厚 round(S) 物理行，外扩带
+// 同步放大，保证"线落在带内哪一行都读得到"。
 func (r *specRunner) sampleInk(img *image.RGBA, t *SpecTarget, rect geom.Rect) [3]float64 {
 	n, ok := r.locate(*t)
 	if !ok {
-		return sampleRect(img, rect)
+		return sampleRect(img, r.pxr(rect))
 	}
-	b := n.BoundsInRoot()
+	b := r.pxr(n.BoundsInRoot())
+	pr := r.pxr(rect)
+	// 细线判定按**物理**厚度 ≤2px（S=1 时即 DIP≤2，旧口径不变；缩放下
+	// 细线设备厚 = max(1,round(S)) 行仍落在带内）。
 	switch {
-	case b.H() <= 2 && rect.W() > 0:
-		return pickMaxInk(img, rect.Min.X, rect.Max.X,
+	case b.H() <= 2 && pr.W() > 0:
+		return pickMaxInk(img, pr.Min.X, pr.Max.X,
 			int(math.Floor(float64(b.Min.Y)))-1, int(math.Ceil(float64(b.Max.Y)))+1, true)
-	case b.W() <= 2 && rect.H() > 0:
-		return pickMaxInk(img, rect.Min.Y, rect.Max.Y,
+	case b.W() <= 2 && pr.H() > 0:
+		return pickMaxInk(img, pr.Min.Y, pr.Max.Y,
 			int(math.Floor(float64(b.Min.X)))-1, int(math.Ceil(float64(b.Max.X)))+1, false)
 	}
-	return sampleRect(img, rect)
+	return sampleRect(img, pr)
 }
 
 // pickMaxInk 在 [start,end) 的逐行（或逐列）条带中取离中位带最远者。
@@ -2756,7 +2793,7 @@ func (r *specRunner) tplSliderJump(caseName string, t SpecTarget) {
 		time.Sleep(60 * time.Millisecond)
 		injectUp(r.c, p.X, p.Y)
 		time.Sleep(300 * time.Millisecond)
-		return regionChanged(before, grab(r.c), rect)
+		return regionChanged(before, grab(r.c), r.pxr(rect))
 	}
 	ratio := try(0.25)
 	if ratio < 0.02 {
@@ -2782,7 +2819,7 @@ func (r *specRunner) tplRateSet(caseName string, t SpecTarget) {
 
 	img := grab(r.c)
 	picked := func(n2 *scene.Node) [3]float64 {
-		return sampleRect(img, nodeSampleRect(n2, []float32{0.35, 0.35, 0.30, 0.30}))
+		return sampleRect(img, r.pxr(nodeSampleRect(n2, []float32{0.35, 0.35, 0.30, 0.30})))
 	}
 	n2, ok := r.locate(t)
 	if !ok {
@@ -2823,7 +2860,7 @@ func (r *specRunner) tplSegmentSelect(caseName string, t SpecTarget) {
 	time.Sleep(60 * time.Millisecond)
 	injectUp(r.c, p.X, p.Y)
 	time.Sleep(300 * time.Millisecond)
-	ratio := regionChanged(before, grab(r.c), rect)
+	ratio := regionChanged(before, grab(r.c), r.pxr(rect))
 	if ratio >= 0.02 {
 		r.add(caseName, "template:segment-select", true, fmt.Sprintf("点击选中变化 %.3f", ratio))
 		return
@@ -2870,7 +2907,7 @@ func (r *specRunner) tplTreeNodeSelect(caseName string, t SpecTarget) {
 		r.add(caseName, "template:tree-node-select", false, "重建后目标不存在")
 		return
 	}
-	avg := sampleRect(grab(r.c), nodeSampleRect(n2, []float32{0.05, 0.05, 0.90, 0.15}))
+	avg := sampleRect(grab(r.c), r.pxr(nodeSampleRect(n2, []float32{0.05, 0.05, 0.90, 0.15})))
 	want, ok := tokenColor("Selection")
 	pass := ok && abs3Diff(avg, [3]float64{float64(want.R), float64(want.G), float64(want.B)}) <= 20
 	r.add(caseName, "template:tree-node-select", pass,
@@ -2925,7 +2962,7 @@ func (r *specRunner) tplButtonPress(caseName string, t SpecTarget) {
 	}
 	mid := grab(r.c)
 	pollDeadline := time.Now().Add(1500 * time.Millisecond)
-	for colorRatioOf(mid, rect, active, 40) < 0.02 && time.Now().Before(pollDeadline) {
+	for colorRatioOf(mid, r.pxr(rect), active, 40) < 0.02 && time.Now().Before(pollDeadline) {
 		settleFrames(r.c, 200*time.Millisecond)
 		time.Sleep(100 * time.Millisecond)
 		mid = grab(r.c)
@@ -2934,8 +2971,8 @@ func (r *specRunner) tplButtonPress(caseName string, t SpecTarget) {
 	injectLeave(r.c)
 	time.Sleep(200 * time.Millisecond)
 
-	rBefore := colorRatioOf(before, rect, active, 40)
-	rMid := colorRatioOf(mid, rect, active, 40)
+	rBefore := colorRatioOf(before, r.pxr(rect), active, 40)
+	rMid := colorRatioOf(mid, r.pxr(rect), active, 40)
 	pass := rMid-rBefore >= 0.02
 	r.add(caseName, "template:button-press", pass,
 		fmt.Sprintf("按下 active 色占比 %.3f（hover 基线 %.3f，需 +0.02）", rMid, rBefore))
@@ -2995,7 +3032,7 @@ func (r *specRunner) tplSpinnerSpin(caseName string, t SpecTarget, as SpecAssert
 
 	// 采样框稍大于图标槽（0.06..0.34 × 0.20..0.80）：弧线扫过整槽，
 	// 采样框只框弧线本体会把"扫出框"的变化漏掉。
-	iconRect := nodeSampleRect(n, []float32{0.06, 0.20, 0.28, 0.60})
+	iconRect := r.pxr(nodeSampleRect(n, []float32{0.06, 0.20, 0.28, 0.60}))
 
 	// 相对判据：loading 中两帧必须有差异，loading 结束后的静止两帧必须一致。
 	// 弧线细（1.2px）且半透明，逐像素阈值计数会漏掉小相位差（实测 0.000），
@@ -3013,6 +3050,7 @@ func (r *specRunner) tplSpinnerSpin(caseName string, t SpecTarget, as SpecAssert
 	movingAC := meanAbsDiff(a, c2, iconRect)
 	if os.Getenv("WG_SPIN_DEBUG") != "" {
 		dbg := geom.RectXYWH(rect.Min.X-4, rect.Min.Y-4, rect.W()+8, rect.H()+8)
+		dbg = r.pxr(dbg)
 		saveCropRGBA(a, dbg, ".shots/audit/button/audit-spin-a.png")
 		saveCropRGBA(b, dbg, ".shots/audit/button/audit-spin-b.png")
 		saveCropRGBA(c2, dbg, ".shots/audit/button/audit-spin-c.png")
@@ -3055,6 +3093,7 @@ func (r *specRunner) tplAnimate(caseName string, t SpecTarget, as SpecAssertion)
 		return
 	}
 	rect := r.sampleRect(&t, as.Frac)
+	pxRect := r.pxr(rect)
 	interval := 500 * time.Millisecond
 	if as.Tol != nil { // 复用 tol 字段作"帧间隔 ms"的便捷通道（模板专用）
 		interval = time.Duration(*as.Tol) * time.Millisecond
@@ -3072,7 +3111,7 @@ func (r *specRunner) tplAnimate(caseName string, t SpecTarget, as SpecAssertion)
 	for i := 1; i < frames; i++ {
 		time.Sleep(interval)
 		cur := grab(r.c)
-		diffs = append(diffs, meanAbsDiff(last, cur, rect))
+		diffs = append(diffs, meanAbsDiff(last, cur, pxRect))
 		last = cur
 	}
 	f1 := r.c.PresentStats().Frames

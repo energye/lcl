@@ -150,14 +150,35 @@ func dividerPaint(v DividerVariant, dashed bool, color geom.Color) render.Paint 
 // dividerLineNode 返回一条 1px 分隔线节点（主轴由父级约束/权重决定）。
 // SetHairline：1px 线吸附设备像素行——分数坐标不吸附会被 AA 拆成两行各半，
 // 浅色线与背景混、边缘发虚（与引擎 1px 边框同款语义）。
-func dividerLineNode(horizontal bool, paint render.Paint) *scene.Node {
-	n := scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
-		if horizontal {
-			cv.DrawLine(0, sz.H/2, sz.W, sz.H/2, paint)
-		} else {
-			cv.DrawLine(sz.W/2, 0, sz.W/2, sz.H, paint)
-		}
-	})
+//
+// 厚度契约（WPF SnapsToDevicePixels 厚度半边）：布局盒保持 1 DIP（antd
+// 1px 语义，几何断言按 DIP），**绘制**按 scene.HairlineSize(1,S) 折算为
+// 物理厚度 max(1,round(S)) 整像素行——线从盒顶（已吸附整像素）向下画满
+// tDev 行；S=1 时与旧描边路径逐像素一致。
+func dividerLineNode(horizontal bool, paint render.Paint, scale float32) *scene.Node {
+	thickDP := scene.HairlineSize(1, scale)
+	var n *scene.Node
+	if len(paint.Dash) == 0 {
+		fill := paint
+		fill.Style = render.StyleFill
+		fill.StrokeWidth = 0
+		n = scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
+			if horizontal {
+				cv.FillRect(geom.RectXYWH(0, 0, sz.W, thickDP), fill)
+			} else {
+				cv.FillRect(geom.RectXYWH(0, 0, thickDP, sz.H), fill)
+			}
+		})
+	} else {
+		paint.StrokeWidth = thickDP
+		n = scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
+			if horizontal {
+				cv.DrawLine(0, thickDP/2, sz.W, thickDP/2, paint)
+			} else {
+				cv.DrawLine(thickDP/2, 0, thickDP/2, sz.H, paint)
+			}
+		})
+	}
 	if horizontal {
 		n.SetHeight(1)
 	} else {
@@ -180,6 +201,7 @@ func (d *Divider) Build(ctx *ui.BuildContext) *scene.Node {
 		lineColor = th.Color.Split
 	}
 	paint := dividerPaint(d.Variant, d.Dashed, lineColor)
+	lineScale := ctx.Media.Scale
 
 	if d.Vertical {
 		h := 0.9 * th.Font.SizeBase
@@ -187,7 +209,7 @@ func (d *Divider) Build(ctx *ui.BuildContext) *scene.Node {
 		if mx <= 0 {
 			mx = th.Space.MD // 8
 		}
-		line := dividerLineNode(false, paint)
+		line := dividerLineNode(false, paint, lineScale)
 		line.SetHeight(h)
 		line.SetMargin(geom.InLTRB(mx, 0, mx, 0))
 		line.SetHit(scene.HitSpec{Label: "divider"})
@@ -207,7 +229,7 @@ func (d *Divider) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 
 	if !withText {
-		line := dividerLineNode(true, paint)
+		line := dividerLineNode(true, paint, lineScale)
 		line.SetFillWidth(true)
 		line.SetMargin(geom.InLTRB(0, mt, 0, mt))
 		line.SetHit(scene.HitSpec{Label: "divider"})
@@ -261,7 +283,7 @@ func (d *Divider) Build(ctx *ui.BuildContext) *scene.Node {
 	row.SetFillWidth(true)
 	row.SetMargin(geom.InLTRB(0, mt, 0, mt))
 
-	left := dividerLineNode(true, paint)
+	left := dividerLineNode(true, paint, lineScale)
 	// 线段 top margin 1 复刻官方 translateY(50%)：1px 线顶边=容器中线。
 	left.SetMargin(geom.InLTRB(0, 1, 0, 0))
 	if leftW > 0 {
@@ -276,7 +298,7 @@ func (d *Divider) Build(ctx *ui.BuildContext) *scene.Node {
 	span.Add(scene.Text(scene.TextSpec{Src: d.Text, Layout: layout, Color: th.Color.Text, LayoutFont: font}))
 	span.SetHit(scene.HitSpec{Label: "divider-text"})
 
-	right := dividerLineNode(true, paint)
+	right := dividerLineNode(true, paint, lineScale)
 	right.SetMargin(geom.InLTRB(0, 1, 0, 0))
 	if rightW > 0 {
 		right.SetFlex(rightW, scene.FlexTight)

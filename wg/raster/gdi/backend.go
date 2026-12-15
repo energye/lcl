@@ -63,11 +63,28 @@ func (b *Backend) TextOps() int { return b.textOps }
 
 // Draw 实现 raster.Backend：把形状画进内部 DIB，再转成像素写入 dst。
 func (b *Backend) Draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect) raster.Stats {
+	return b.draw(dst, dl, clip, 1, 0, 0)
+}
+
+// DrawScaled 实现 raster.ScaledBackend（DIP 录制 → 物理像素）。
+func (b *Backend) DrawScaled(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, scale float32, dx, dy int) raster.Stats {
+	if scale <= 0 {
+		scale = 1
+	}
+	return b.draw(dst, dl, clip, scale, dx, dy)
+}
+
+func (b *Backend) draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, scale float32, dx, dy int) raster.Stats {
 	var st raster.Stats
 	if dst == nil || dl == nil || dl.Empty() {
 		return st
 	}
 	b.textOps = 0
+	scaled := scale != 1 || dx != 0 || dy != 0
+	dev := geom.Matrix{}
+	if scaled {
+		dev = geom.Translate(float32(dx), float32(dy)).Concat(geom.ScaleUniform(scale))
+	}
 	if b.dib == nil || b.dib.W != dst.W() || b.dib.H != dst.H() {
 		if b.dib != nil {
 			b.dib.Delete()
@@ -88,6 +105,10 @@ func (b *Backend) Draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Re
 	black := uint32(0x00000000)
 
 	for _, cmd := range dl.Commands() {
+		if scaled {
+			cmd.Rect = dev.MapRectSubpixel(cmd.Rect)
+			cmd.Matrix = dev.Concat(cmd.Matrix)
+		}
 		st.Ops++
 		switch cmd.Op {
 		case render.OpSave:

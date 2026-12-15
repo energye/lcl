@@ -2,6 +2,7 @@ package wg
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"sync"
@@ -103,6 +104,11 @@ type Container struct {
 	inherited map[any]any
 	// layoutAll 表示下一帧必须整树重排（挂载/换主题/resize）。
 	layoutAll bool
+	// zoomBits 是运行时 DPI 缩放覆盖（SetZoom 写入 Float32bits；0 = 无
+	// 覆盖，回落到 Options.Scale 再回落到系统 DPI）。用原子存储是因为
+	// Build 在 MountWidget/重建时**持 c.mu** 执行，组件（如缩放工具条）
+	// 需要无锁读取当前缩放（ZoomLive），不能再抢同一把锁（自死锁实证）。
+	zoomBits atomic.Uint32
 
 	// layerTree 是当前帧的层树（缓存命中的层跨帧复用）。
 	layerTree *composite.Tree
@@ -409,10 +415,7 @@ func (c *Container) Widget() ui.Widget {
 
 // buildContext 组装 Build 环境（调用方持锁）。
 func (c *Container) buildContext() *ui.BuildContext {
-	scale := c.opts.Scale
-	if scale <= 0 {
-		scale = 1
-	}
+	scale := c.effectiveScale()
 	th := c.th
 	if th == nil {
 		th = c.opts.Theme
@@ -467,11 +470,20 @@ func (c *Container) buildContext() *ui.BuildContext {
 			}
 			c.deferred.Store(true)
 		},
+		// 视口是 **DIP**（契约见 ui.BuildContext.Viewport）：客户区物理
+		// 尺寸 ÷ 设备缩放 S（S=1 与旧值逐位一致）。zoom 下组件按 DIP
+		// 排版的"整窗"推算（vp.H−顶栏）才能与场景坐标系对齐——曾直接
+		// 报物理像素，zoom=150% 时内容按 1.5 倍 DIP 尺寸排版溢出窗口
+		//（app 工具条 zoom 后"页面消失"实证）。
 		Viewport: func() geom.Size {
 			if c.host == nil {
 				return geom.Size{}
 			}
-			return c.host.ClientSize()
+			sz := c.host.ClientSize()
+			if s := c.effectiveScale(); s > 0 && s != 1 {
+				sz = geom.Sz(roundf(sz.W/s), roundf(sz.H/s))
+			}
+			return sz
 		}(),
 		// 视口依赖登记：本次 Build 有组件调用 ViewportSize() 即置位。
 		ViewportUse: func() { c.viewportDep = true },
@@ -884,8 +896,41 @@ func (c *Container) rootConstraints() scene.Constraints {
 	if c.host != nil {
 		sz = c.host.ClientSize()
 	}
+	// 客户区是物理像素；布局在 DIP：按设备缩放折算。S=1 零变化。
+	if s := c.effectiveScale(); s > 0 && s != 1 {
+		sz = geom.Sz(roundf(sz.W/s), roundf(sz.H/s))
+	}
 	return scene.TightConstraints(sz)
 }
+
+// effectiveScale 返回 DIP→物理缩放源。
+//
+// 优先级：运行时 SetZoom 覆盖 > Options.Scale（启动期显式覆盖：--zoom
+// 模拟 / golden 固定出图）> 系统 DPI（host.Scale）。0/缺省表示跟随下一级。
+// 可无锁调用：zoom 覆盖是原子量、Options 不可变、host.Scale 有自身锁。
+func (c *Container) effectiveScale() float32 {
+	if bits := c.zoomBits.Load(); bits != 0 {
+		return math.Float32frombits(bits)
+	}
+	if s := c.opts.Scale; s > 0 {
+		return s
+	}
+	if c.host != nil {
+		if s := c.host.Scale(); s > 0 {
+			return s
+		}
+	}
+	return 1
+}
+
+// DeviceScale 返回当前 DIP→物理缩放（审计像素映射/诊断用）。
+func (c *Container) DeviceScale() float32 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.effectiveScale()
+}
+
+func roundf(v float32) float32 { return float32(int(v + 0.5)) }
 
 // ── 浮层便捷入口 ────────────────────────────────────────────────────
 
@@ -1134,6 +1179,9 @@ func (c *Container) updateIMECaretLocked() {
 // 仅当光标矩形变化时才调用平台：每次 SetCaret 会触发 IMM 摆位往返或
 // TSF 记录；组合期每键一帧，无条件下发会在部分输入法上明显卡顿。
 // 只有会话存在时才记录已推矩形——会话晚于锚点建立时不会丢首次定位。
+//
+// 推送的是**物理像素**客户区矩形：IMM/TSF 的候选窗定位（GetTextExt）
+// 以屏幕物理像素为单位，场景/DIP 坐标必须经 S 换算。
 func (c *Container) syncIMECaretLocked() {
 	c.updateIMECaretLocked()
 	if !c.imeCaretOK || c.imeCaret == c.imeCaretLast {
@@ -1144,7 +1192,11 @@ func (c *Container) syncIMECaretLocked() {
 		return
 	}
 	c.imeCaretLast = c.imeCaret
-	sess.SetCaret(c.imeCaret)
+	caret := c.imeCaret
+	if s := c.effectiveScale(); s != 1 {
+		caret = geom.RectLTRB(caret.Min.X*s, caret.Min.Y*s, caret.Max.X*s, caret.Max.Y*s)
+	}
+	sess.SetCaret(caret)
 }
 
 // syncIMECaret 帧尾同步（持锁入口）。
@@ -1360,6 +1412,52 @@ func (c *Container) DPIChanged(scale float32) {
 
 var _ host.DPISink = (*Container)(nil)
 
+// SetZoom 设置运行时 DPI 缩放覆盖（浏览器 zoom 语义：物理窗口不动，
+// DIP 视口 = 客户区物理 ÷ S；<=0 清除覆盖，回落到 Options.Scale/系统 DPI）。
+//
+// 只置状态、不立刻布局：layoutAll + 整树重建 + 整根失效 + requestFrame，
+// 布局/重排/整屏重绘在下一帧 FrameOnce 统一执行——拖动滑块的 60Hz 事件
+// 自然合并为"每帧最多一次全量"，无需额外节流。合成器在帧首
+// SetDeviceScale(S) 变化时清层缓存并整屏标脏（见 hidpi T2）。
+func (c *Container) SetZoom(scale float32) {
+	if scale < 0 {
+		scale = 0
+	}
+	c.mu.Lock()
+	if c.st == stateClosed || c.host == nil {
+		c.mu.Unlock()
+		return
+	}
+	if old := c.zoomBits.Load(); old != 0 && math.Float32frombits(old) == scale {
+		c.mu.Unlock()
+		return
+	}
+	if scale == 0 {
+		c.zoomBits.Store(0)
+	} else {
+		c.zoomBits.Store(math.Float32bits(scale))
+	}
+	c.layoutAll = true
+	if m, ok := c.widget.(interface{ MarkDirty() }); ok {
+		m.MarkDirty()
+	}
+	c.host.Root().Invalidate(c.host.Root().LocalBounds())
+	c.requested.Store(true)
+	c.mu.Unlock()
+	c.RequestFrame()
+}
+
+// Zoom 返回当前 DIP→物理缩放（运行时覆盖 > Options.Scale > 系统 DPI）。
+func (c *Container) Zoom() float32 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.effectiveScale()
+}
+
+// ZoomLive 是 Zoom 的**无锁**版本：Build 在容器锁内执行（MountWidget/
+// 重建），组件不能在 Build 里调 Zoom（自死锁）；读缩放显示值用本方法。
+func (c *Container) ZoomLive() float32 { return c.effectiveScale() }
+
 // Resize 修改客户区尺寸并重建帧缓冲。
 //
 // 这里**不做旧帧缩放**：resize 节流窗口是一帧，每次尺寸落地后
@@ -1380,8 +1478,14 @@ func (c *Container) Resize(w, h int) {
 	}
 	c.host.Root().Invalidate(c.host.Root().LocalBounds())
 	if c.scene != nil {
-		// 根节点跟着视口走；整树重排因为换行/份额都会变。
-		c.scene.SetSize2(float32(w), float32(h))
+		// 根节点按 DIP 跟随视口（客户区物理尺寸 ÷ 设备缩放）；
+		// 整树重排因为换行/份额都会变。
+		s := c.effectiveScale()
+		lw, lh := float32(w), float32(h)
+		if s > 0 && s != 1 {
+			lw, lh = roundf(lw/s), roundf(lh/s)
+		}
+		c.scene.SetSize2(lw, lh)
 		c.layoutAll = true
 	}
 	// 组件可能按 MediaQuery 分支（窄屏换布局），尺寸变了就得重建。
@@ -1716,13 +1820,21 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 		sceneDirty scene.Dirty
 		needLayout bool
 	)
+	// 设备缩放（DIP→物理像素）：合成出口统一乘 S；1px 细线/边框吸附在
+	// 设备空间取整。缩放源 = Options.Scale（覆盖）或系统 DPI。
+	scale := c.effectiveScale()
+	if c.comp != nil {
+		c.comp.SetDeviceScale(scale)
+	}
+	// 输入归一化跟随同一个缩放源：Pointer 坐标为物理像素，命中在 DIP。
+	// （DPIChanged 只写系统 DPI；zoom 覆盖必须在每帧收敛回 effectiveScale。）
+	if c.binder != nil {
+		c.binder.Normalizer().SetDPI(host.NewDPI(scale))
+	}
 	if c.ensureScene() {
 		// 布局帧序号：本帧的移动/尺寸变化在 TakeRigidMove 中按序号消费。
 		c.scene.BeginMoveFrame()
-		// 设备缩放（DIP→物理像素）：1px 细线/边框吸附在设备空间取整。
-		if c.host != nil {
-			c.scene.SetDeviceScale(c.host.Scale())
-		}
+		c.scene.SetDeviceScale(scale)
 		if c.layoutAll {
 			c.scene.Relayout(c.rootConstraints())
 			c.layoutAll = false
@@ -1787,7 +1899,9 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	// 子树之外的任何布局/绘制脏源）。
 	if dirty && c.paint == nil && c.scene != nil && !root.StructureDirty() {
 		sc, delta, pureScroll := c.scene.PureScrollDelta()
-		if pureScroll && !c.disableScrollBlit {
+		// S≠1 时 blit 的像素量与设备像素对不上（blit 按 DIP 量搬运物理缓冲）：
+		// 退回全量重绘，正确性优先（成熟框架的缩放层同样禁用缓存平移）。
+		if pureScroll && !c.disableScrollBlit && c.effectiveScale() == 1 {
 			// 有效视口 = 滚动节点自身矩形 ∩ 祖先裁剪（页面视口等）。
 			// 祖先裁剪之外的像素既不在绘制回放里，也绝不能参与 blit/清屏。
 			view := sc.ClipRectInRoot()
@@ -2005,6 +2119,11 @@ func (c *Container) scrollBlit(dst *raster.Backing, sc *scene.Node, delta int) (
 	if dst == nil || sc == nil {
 		return nil, false
 	}
+	// 机制级守卫：DIP 位移 × 物理缓冲在 S≠1 下不成立（调用点还有一道
+	// effectiveScale 门，这里防御绕过）。
+	if c.effectiveScale() != 1 {
+		return nil, false
+	}
 	m := sc.FrameInRoot()
 	if !m.IsAxisAligned() || m.ScaleFactor() != 1 {
 		return nil, false
@@ -2121,7 +2240,7 @@ func (c *Container) moveBlitLocked(mv scene.RigidMove) bool {
 	if dst == nil || (mv.Dx == 0 && mv.Dy == 0) || mv.Region.IsEmpty() {
 		return false
 	}
-	if c.host != nil && c.host.Scale() != 1 {
+	if c.effectiveScale() != 1 {
 		return false
 	}
 	rc := mv.Region.RoundOut()

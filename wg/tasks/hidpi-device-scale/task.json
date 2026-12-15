@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "hidpi-device-scale",
+  "title": "HiDPI 物理 backing 与统一设备缩放（OPEN-01）",
+  "component": "Engine",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "统一 DeviceScale 缩放源（系统 DPI 或 --zoom/SetZoom）：DIP 布局 + 物理像素 backing（S×）+ 绘制期全局缩放矩阵 + presenter 1:1；1px 吸附/文字掩版按物理像素；审计像素坐标 DIP↔物理映射（--zoom=1.25/1.5 全窗可验）；S≠1 时 blit 禁用（既有）；headless 契约 + 真窗 zoom 验收，系统 DPI（LCL WM_DPICHANGED 缺位）由用户切屏复验；机制回归 + 全量门禁"
+  ],
+  "specs": [
+    "wg/examples/render-paint/spec.json"
+  ],
+  "probes": [
+    "scroll-blit",
+    "fill-solid-run",
+    "divider-perf-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/hidpi-device-scale/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-59b5ae1b7dd1917211a9b581b52a926b7a842d7c.json",
+    "verifiedTree": "c9c499f66feca813fd5c748aaba163e9c484e6c8"
+  },
+  "createdAt": "2026-12-15T06:49:19.5220678+08:00",
+  "updatedAt": "2026-12-15T11:28:00.3532329+08:00",
+  "closedAt": "2026-12-15T11:28:00.3532329+08:00"
+}

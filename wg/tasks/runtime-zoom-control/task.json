@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "runtime-zoom-control",
+  "title": "运行时 DPI 缩放控件（SetZoom + app 工具条：按钮+连续滑块，浏览器语义）",
+  "component": "Engine",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "引擎级运行时缩放 SetZoom/Zoom（覆盖优先级 运行时\u003eOptions.Scale\u003e系统DPI；帧内合并：每帧最多一次重建/重排/整屏重绘）；app 示例窗顶部工具条：100/125/150/175/200 按钮 + 连续滑块(100-200%,1%步进) + 当前百分比，浏览器 zoom 语义（物理窗口不动、布局/文字/命中/浮层自动跟随）；审计像素采样随 DeviceScale 动态；Button/Slider 增 HitLabel 覆盖；单测（语义/合并/命中/往返像素等价）+ §6A 探针 + 全量门禁"
+  ],
+  "specs": [
+    "wg/examples/app/spec.json"
+  ],
+  "probes": [
+    "zoom-switch-perf"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/runtime-zoom-control/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-8298870288d2d08d0553432a57598f41672b363a.json",
+    "verifiedTree": "a90151a65b5bcb25ae66aa0253315e6765671f56"
+  },
+  "createdAt": "2026-12-15T11:53:16.643369+08:00",
+  "updatedAt": "2026-12-15T14:57:10.8313504+08:00",
+  "closedAt": "2026-12-15T14:57:10.8313504+08:00"
+}

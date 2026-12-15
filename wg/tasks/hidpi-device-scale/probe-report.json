@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "taskId": "hidpi-device-scale",
+  "treeHash": "c9c499f66feca813fd5c748aaba163e9c484e6c8",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "scroll-blit",
+      "status": "PASS",
+      "durationMs": 13772,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\hidpi-device-scale\\logs\\c9c499f66feca813fd5c748aaba163e9c484e6c8\\probe_scroll-blit.log"
+    },
+    {
+      "probeId": "fill-solid-run",
+      "status": "PASS",
+      "durationMs": 6273,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\hidpi-device-scale\\logs\\c9c499f66feca813fd5c748aaba163e9c484e6c8\\probe_fill-solid-run.log"
+    },
+    {
+      "probeId": "divider-perf-100",
+      "status": "PASS",
+      "durationMs": 6187,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\hidpi-device-scale\\logs\\c9c499f66feca813fd5c748aaba163e9c484e6c8\\probe_divider-perf-100.log"
+    }
+  ]
+}

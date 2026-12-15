@@ -29,6 +29,9 @@ type Slider struct {
 	Marks     SliderMarks
 	Width     float32
 	Disabled  bool
+	// HitLabel 自定义命中标签（空 = "slider"）。工具条类复合入口用专属
+	// 标签（如 zoom-slider）避免被审计启发式当作普通滑块拖动。
+	HitLabel  string
 	OnChange  func(v float32) // 单滑块 / range 的左端
 	OnChange2 func(v float32) // range 的右端
 }
@@ -77,7 +80,11 @@ func (b *Slider) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	body := scene.Box(scene.BoxSpec{}).SetSize2(w, bodyH+markH)
 	// 命中区覆盖整个 body（含 marks 区）：拖动不必精确落在 4px 轨道上。
-	body.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "slider", Cursor: scene.CursorPointer, Disabled: b.Disabled})
+	sliderLabel := "slider"
+	if b.HitLabel != "" {
+		sliderLabel = b.HitLabel
+	}
+	body.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: sliderLabel, Cursor: scene.CursorPointer, Disabled: b.Disabled})
 	track := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.SurfaceSunken), Radius: trackH / 2}).
 		SetSize2(w, trackH)
 	track.SetPositionKeepSize(true).SetStackPosition(geom.Pt(0, bodyH/2-trackH/2))

@@ -1,6 +1,7 @@
 package composite
 
 import (
+	"math"
 	"time"
 
 	"github.com/energye/lcl/wg/geom"
@@ -8,7 +9,8 @@ import (
 	"github.com/energye/lcl/wg/render"
 )
 
-// drawLayer 把一个层画进 dst，ox/oy 是本层局部原点在 dst 中的像素位置。
+// drawLayer 把一个层画进 dst，ox/oy 是本层局部原点在 dst 中的**物理像素**位置
+// （层自身坐标系仍是 DIP：bounds/origin/指令均为 DIP，绘制出口统一乘 S）。
 //
 // alpha 是"尚未施加到内容上的整体不透明度"：
 //   - 走离屏的层自己处理透明度（混合时乘），所以给子层传 1；
@@ -27,9 +29,8 @@ func (c *Compositor) drawLayer(l *Layer, dst *raster.Backing, ox, oy int, clip g
 	case LayerPicture:
 		// 段整体不相交即整层跳过：动画帧的伤害是单个小矩形，其余子树
 		// （复用缓存段）只做一次包围盒判定，不再逐指令回放。
-		// 包围盒在段内坐标里，按当前累计层原点换算到 dst 空间（与 drawPicture
-		// 的 OffsetBy 同口径）。
-		if !l.bounds.Offset(float32(ox), float32(oy)).Intersects(clip) {
+		// 包围盒在段内坐标里（DIP），按当前累计设备原点换算到 dst 空间。
+		if !c.scaleRect(l.bounds).Offset(float32(ox), float32(oy)).Intersects(clip) {
 			c.st.layerSkip++
 			return
 		}
@@ -37,10 +38,11 @@ func (c *Compositor) drawLayer(l *Layer, dst *raster.Backing, ox, oy int, clip g
 		c.st.ops += st.Ops
 		c.st.degraded += st.Degraded
 	case LayerGroup:
-		// 继承裁剪（滚动视口等非开层裁剪的累计交集，层局部空间）在合成时
-		// 生效：它不烘进层内容，所以无论层是否命中缓存，视口都在这里收口。
+		// 继承裁剪（滚动视口等非开层裁剪的累计交集，层局部 DIP 空间）在
+		// 合成时生效：它不烘进层内容，所以无论层是否命中缓存，视口都在
+		// 这里收口。裁剪是物理像素，比较前把 DIP 裁剪 ×S 再平移到设备原点。
 		if l.inheritClipValid {
-			clip = clip.Intersect(l.inheritClip.Offset(float32(ox), float32(oy)))
+			clip = clip.Intersect(c.scaleRect(l.inheritClip).Offset(float32(ox), float32(oy)))
 			if clip.IsEmpty() {
 				c.st.layerSkip++
 				return
@@ -48,12 +50,53 @@ func (c *Compositor) drawLayer(l *Layer, dst *raster.Backing, ox, oy int, clip g
 		}
 		if !l.offscreen {
 			for _, ch := range l.children {
-				c.drawLayer(ch, dst, ox+roundf(ch.origin.X), oy+roundf(ch.origin.Y), clip, alpha*l.opacity, opaqueDest)
+				c.drawLayer(ch, dst, ox+c.roundDevice(ch.origin.X), oy+c.roundDevice(ch.origin.Y), clip, alpha*l.opacity, opaqueDest)
 			}
 			return
 		}
 		c.drawGroup(l, dst, ox, oy, clip)
 	}
+}
+
+// drawCommands 把 DIP 录制的指令表回放到 dst（落点 = 设备偏移 dx,dy）。
+//
+// S=1 且无偏移时与旧路径逐位一致；S≠1 交给后端的 DrawScaled（device =
+// Translate(dx,dy)∘Scale(S)）。后端不支持缩放时诚实计降级（C22）。
+func (c *Compositor) drawCommands(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, dx, dy int) raster.Stats {
+	if dl == nil || dl.Empty() || dst == nil {
+		return raster.Stats{}
+	}
+	if c.scale == 1 {
+		if dx != 0 || dy != 0 {
+			dl = dl.OffsetBy(float32(dx), float32(dy))
+		}
+		return c.backend.Draw(dst, dl, clip)
+	}
+	if sb, ok := c.backend.(raster.ScaledBackend); ok {
+		return sb.DrawScaled(dst, dl, clip, c.scale, dx, dy)
+	}
+	st := c.backend.Draw(dst, dl, clip)
+	st.Degraded += dl.Len()
+	return st
+}
+
+// paintText 回放文字通道（与 drawCommands 同一落点约定）。
+//
+// S=1 时沿用旧通道（dl 已按 DIP 偏移）；S≠1 走 PaintTextScaled，未实现
+// 该能力的通道跳过文字并置 TextSkipped（诚实上报，不画错位字）。
+func (c *Compositor) paintText(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, opaqueDest bool, dx, dy int) int {
+	if c.text == nil {
+		c.st.textSkipped = true
+		return 0
+	}
+	if c.scale == 1 {
+		return c.text.PaintText(dst, dl, clip, opaqueDest)
+	}
+	if sp, ok := c.text.(ScaledTextPainter); ok {
+		return sp.PaintTextScaled(dst, dl, clip, opaqueDest, c.scale, dx, dy)
+	}
+	c.st.textSkipped = true
+	return 0
 }
 
 // drawPicture 回放一段指令（形状走光栅后端，文字走 textdraw）。
@@ -71,36 +114,50 @@ func (c *Compositor) drawPicture(dst *raster.Backing, dl *render.DisplayList, dx
 	if alpha < 0.999 {
 		dl = dl.ScaleAlpha(alpha)
 	}
-	if dx != 0 || dy != 0 {
+	// S=1：落点偏移先并入 DIP 指令表——Draw 与文字通道必须共用同一个
+	// 偏移视图（旧路径语义；文字通道不认 dx/dy 参数）。S≠1 不预偏移：
+	// dx/dy 作为设备平移显式传给 DrawScaled/PaintTextScaled。
+	if c.scale == 1 && (dx != 0 || dy != 0) {
 		dl = dl.OffsetBy(float32(dx), float32(dy))
+		dx, dy = 0, 0
 	}
 	tRaster := time.Now()
-	st := c.backend.Draw(dst, dl, clip)
+	st := c.drawCommands(dst, dl, clip, dx, dy)
 	c.st.rasterTime += time.Since(tRaster)
-	if dl.HasText() {
-		if c.text != nil {
-			tText := time.Now()
-			c.st.textLines += c.text.PaintText(dst, dl, clip, opaqueText)
-			c.st.textTime += time.Since(tText)
-		} else {
-			c.st.textSkipped = true
-		}
+	if dl.HasText() && c.text != nil {
+		tText := time.Now()
+		c.st.textLines += c.paintText(dst, dl, clip, opaqueText, dx, dy)
+		c.st.textTime += time.Since(tText)
+	} else if dl.HasText() {
+		c.st.textSkipped = true
 	}
 	return st
 }
 
 // drawGroup 把需要离屏的组渲染到一块缓冲里再整体混合。
+//
+// 一切落点与尺寸都是物理像素：bounds（DIP）经 RoundOut 后 ×S 取 ceil 作为
+// 离屏尺寸，子层原点按设备空间取整后再相对缓冲原点。S=1 时数值与旧路径
+// 逐位一致（ceil(W-ε)=W、round(v*1)=roundf(v)）。
 func (c *Compositor) drawGroup(l *Layer, dst *raster.Backing, ox, oy int, clip geom.Rect) {
-	bw, bh := l.backingSize()
+	s := c.scale
+	rb := l.bounds.RoundOut()
+	bw, bh := int(math.Ceil(float64(rb.W())*float64(s)-1e-6)), int(math.Ceil(float64(rb.H())*float64(s)-1e-6))
 	if bw <= 0 || bh <= 0 {
 		return
 	}
 	// 滤镜（阴影/发光/模糊）需要向外扩，否则会被离屏缓冲切掉边缘。
-	pad := filterPad(l)
+	padDip := filterPad(l)
+	pad := 0
+	if padDip > 0 {
+		pad = int(math.Ceil(float64(padDip)*float64(s) - 1e-6))
+	}
 	w, h := bw+pad*2, bh+pad*2
-	base := l.bounds.RoundOut().Min.Add(geom.Pt(-float32(pad), -float32(pad)))
-	dx := ox + int(base.X)
-	dy := oy + int(base.Y)
+	// base 是离屏缓冲原点对应的层局部坐标（DIP）与设备偏移。
+	baseDip := rb.Min.Add(geom.Pt(-float32(padDip), -float32(padDip)))
+	baseDev := geom.Pt(float32(c.roundDevice(baseDip.X)), float32(c.roundDevice(baseDip.Y)))
+	dx := ox + int(baseDev.X)
+	dy := oy + int(baseDev.Y)
 
 	// 脏区外整层跳过：这是 damage 的第二个杠杆（第一个是清屏面积）。
 	if !geom.RectXYWH(float32(dx), float32(dy), float32(w), float32(h)).Intersects(clip) {
@@ -139,10 +196,10 @@ func (c *Compositor) drawGroup(l *Layer, dst *raster.Backing, ox, oy int, clip g
 	}
 
 	for _, ch := range l.children {
-		// 子层的 origin 在**本层局部空间**，离屏的 (0,0) 是 base，
-		// 所以减掉 base 才是离屏像素坐标。
-		cx := roundf(ch.origin.X - base.X)
-		cy := roundf(ch.origin.Y - base.Y)
+		// 子层的 origin 在**本层局部空间（DIP）**，离屏的 (0,0) 是 base，
+		// 所以"子层设备原点 - base 设备原点"才是离屏像素坐标。
+		cx := c.roundDevice(ch.origin.X) - int(baseDev.X)
+		cy := c.roundDevice(ch.origin.Y) - int(baseDev.Y)
 		// 离屏缓冲从透明 Clear 起步：文字默认不能用 LCD 子像素。
 		// 例外=层内容全不透明（l.opaqueContent：节点以不透明纯色铺满整层，
 		// 如白底浮层面板）——文字落点的 alpha=255，LCD 与灰度路径在预乘
@@ -151,13 +208,13 @@ func (c *Compositor) drawGroup(l *Layer, dst *raster.Backing, ox, oy int, clip g
 	}
 
 	if pad > 0 {
-		applyFilters(l, pad, content, off)
+		applyFiltersAt(l, pad, content, off, s)
 		c.cache.Release(content)
 	}
 
 	var mask []uint8
 	if l.clip != ClipNone && l.clip != ClipRect {
-		mask = buildMaskAt(l, w, h, base)
+		mask = buildMaskAtScale(l, w, h, baseDev, s)
 	}
 	c.st.layerRaster++
 	c.st.blended += blendBacking(dst, off, dx, dy, l.opacity, mask, clip)

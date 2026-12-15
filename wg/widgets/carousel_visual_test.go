@@ -162,7 +162,10 @@ func TestCarouselDotClickTransition(t *testing.T) {
 		t.Fatalf("点击第二圆点后 cur=%d，want 1", cr.Current())
 	}
 	sawMid := false
-	deadline := time.Now().Add(2 * time.Second)
+	// 预算按"帧推进"而非墙钟：0.3s 过渡在手动画时钟下约 19 帧收敛；并行
+	// 包负载下单帧合成可达百毫秒（全量 go test ./wg/... 实测 2s 墙钟临界
+	// 超时，w≈16.9/23.1 已收敛 95%）。卡死仍会在 30s 报失败。
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		if _, err := c.FrameOnce(); err != nil {
 			t.Fatal(err)

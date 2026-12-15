@@ -67,6 +67,17 @@ type Backend interface {
 	Draw(dst *Backing, dl *render.DisplayList, clip geom.Rect) Stats
 }
 
+// ScaledBackend 是可选能力接口：后端支持把 **DIP 录制**的指令表按设备
+// 缩放 S 直接回放成物理像素（复合器在 S≠1 时优先使用）。
+//
+// 坐标系契约：device = Translate(dx,dy) ∘ ScaleUniform(S) ∘ cmd 空间。
+// 指令表仍是 DIP 录制结果（命令矩阵/矩形均未乘 S），clip 为物理像素。
+// 不实现本接口的后端在 S≠1 时只能得到未缩放输出——复合器会把它计入
+// degraded（C22：做不到要显式报出来，而不是悄悄画错）。
+type ScaledBackend interface {
+	DrawScaled(dst *Backing, dl *render.DisplayList, clip geom.Rect, scale float32, dx, dy int) Stats
+}
+
 // Hit 判断矩形区域是否含有非透明像素（golden/矩阵断言用）。
 //
 // 只扫 alpha 通道，遇到第一个非零即返回。

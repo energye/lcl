@@ -424,5 +424,17 @@
     "component": "Engine",
     "state": "CLOSED",
     "updatedAt": "2026-12-15T00:14:37.3853314+08:00"
+  },
+  {
+    "taskId": "hidpi-device-scale",
+    "component": "Engine",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-15T11:28:00.3581096+08:00"
+  },
+  {
+    "taskId": "runtime-zoom-control",
+    "component": "Engine",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-15T14:57:10.8369325+08:00"
   }
 ]

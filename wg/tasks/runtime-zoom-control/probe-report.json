@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "runtime-zoom-control",
+  "treeHash": "a90151a65b5bcb25ae66aa0253315e6765671f56",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "zoom-switch-perf",
+      "status": "PASS",
+      "durationMs": 14437,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\runtime-zoom-control\\logs\\a90151a65b5bcb25ae66aa0253315e6765671f56\\probe_zoom-switch-perf.log"
+    }
+  ]
+}

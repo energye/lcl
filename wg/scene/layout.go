@@ -404,6 +404,11 @@ func (n *Node) placeFlex() {
 			cs = NewConstraints(shareMin[i], shareMax[i], 0, inner.H)
 		} else {
 			cs = NewConstraints(0, inner.W, shareMin[i], shareMax[i])
+			// fillWidth 在纵向容器交叉轴同样生效（与 ① 非权重子一致；
+			// 权重子漏钉宽会让 fillWidth+flex 的外壳收缩到内容自然宽）。
+			if ch.fillWidth {
+				cs = fillWidthCons(ch, cs, inner)
+			}
 		}
 		ch.Layout(cs)
 	}

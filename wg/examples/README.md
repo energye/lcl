@@ -7,7 +7,21 @@
 ```bash
 go run ./wg/examples/<id>          # 真窗运行
 go run ./wg/examples/<id> --audit  # 真窗审计（报告在 .shots/audit/<id>/）
+
+# DIP→物理设备缩放模拟（等价系统 DPI 的渲染路径；缺省 0 = 跟随系统 DPI）：
+go run ./wg/examples/<id> --zoom=1.25           # 125% 物理 backing
+go run ./wg/examples/<id> --audit --zoom=1.5    # 缩放下跑同一批 spec 用例
 ```
+
+`--zoom` 映射到 `wg.Options.Scale`（DIP 布局 + 物理像素 backing + 绘制期
+统一 ×S，见 docs/wg-engine 03-ENGINE §9）；审计的像素采样坐标自动 ×S，
+点击/滚动注入仍是 DIP。门禁默认不传该参数（110 窗口径不变）。
+
+app 型示例窗（[app](./app) / [app-container](./app-container)）顶部常驻
+**DPI 缩放工具条**：100/125/150/175/200 按钮 + 100–200% 连续滑块 + 当前
+百分比（运行时 `wg.Container.SetZoom`，浏览器 zoom 语义：物理窗口不动、
+布局/文字/命中/浮层自动跟随重排重绘）。任意窗口也可直接用
+`Container.SetZoom(scale)`（<=0 恢复跟随系统/Options）。
 
 `doc/`（文档页框架）、`internal/`（审计与启动器）、`gates/`（全窗枚举门禁）是基础设施，不是功能窗。
 

@@ -73,6 +73,9 @@ type Button struct {
 	LoadingIcon *Icon
 	Block       bool // 宽度占满父级交叉轴
 	Disabled    bool
+	// HitLabel 自定义命中标签（空 = "button"）。工具条类复合入口用专属
+	// 标签（如 zoom-btn）避免被审计启发式当作普通按钮逐个点击。
+	HitLabel string
 	// Ghost 透明背景（antd background-ghost）：文字/边框按类型取色，
 	// 背景恒透明；text/link 变体不允许（忽略，同 antd warn 后不生效）。
 	Ghost bool
@@ -360,8 +363,12 @@ func (b *Button) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	n.SetPadding(geom.InLTRB(bw+padX, 0, bw+padX, 0))
 	n.SetAlign(scene.Center)
+	hitLabel := "button"
+	if b.HitLabel != "" {
+		hitLabel = b.HitLabel
+	}
 	hit := scene.HitSpec{
-		Behavior: scene.HitOpaque, Label: "button", Cursor: scene.CursorPointer,
+		Behavior: scene.HitOpaque, Label: hitLabel, Cursor: scene.CursorPointer,
 		Disabled: b.Disabled,
 	}
 	if loading && !b.Disabled {

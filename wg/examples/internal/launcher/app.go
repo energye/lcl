@@ -84,7 +84,7 @@ func newMaximizedForm(meta AppMeta, o options) *featureForm {
 	form.SetWindowState(types.WsMaximized)
 	form.SetDoubleBuffered(false)
 	form.container = wg.NewContainer(&form, themedOptions(o))
-	form.container.MountWidget(meta.Build())
+	form.container.MountWidget(wrapAppWithZoom(form.container, meta.Build()))
 	return &form
 }
 
@@ -121,7 +121,7 @@ func selfcheckApp(meta AppMeta, o options) int {
 	}
 	c := wg.NewHeadless(wg.DefaultOptions())
 	c.Resize(w, h)
-	c.MountWidget(meta.Build())
+	c.MountWidget(wrapAppWithZoom(c, meta.Build()))
 	finishCount := layoutCountProbe(meta.ID, c)
 	st, err := c.FrameOnce()
 	if finishCount != nil {
@@ -172,8 +172,7 @@ func auditApp(meta AppMeta, o options) int {
 	lcl.Init()
 	lcl.Application.Initialize()
 	lcl.Application.SetMainFormOnTaskBar(true)
-	form := newMaximizedForm(meta, o)
-	// 审计只认合成事件：真实鼠标移动/离开会清掉合成 hover 状态。
+	form := newMaximizedForm(meta, o)	// 审计只认合成事件：真实鼠标移动/离开会清掉合成 hover 状态。
 	form.container.SetIgnorePlatformInput(true)
 	go func() {
 		deadline := time.Now().Add(3 * time.Second)

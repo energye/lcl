@@ -27,6 +27,12 @@ type TextCacheReporter interface {
 	TextCacheStats() (hits, misses int, bytes int64)
 }
 
+// ScaledTextPainter 是可选能力接口：文字通道支持设备缩放回放（S≠1 时
+// 合成器优先使用；未实现则跳过文字并计入 TextSkipped，诚实上报）。
+type ScaledTextPainter interface {
+	PaintTextScaled(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, opaqueDest bool, scale float32, dx, dy int) int
+}
+
 // Options 是合成器选项。
 type Options struct {
 	// Backend 是形状光栅后端（必填）。
@@ -129,6 +135,11 @@ type Compositor struct {
 	cache   *RasterCache
 	cacheOn bool
 
+	// scale 是 DIP→物理设备缩放：指令表按 DIP 录制，合成出口统一乘 S
+	// （drawLayer/drawGroup/后端 DrawScaled）。damage 对外入口是 DIP，
+	// 内部一律物理像素。S=1 全链路零变化。
+	scale float32
+
 	// st 是本帧的累加统计（drawLayer 逐层往里加）。
 	st frameAcc
 }
@@ -165,6 +176,7 @@ func New(opts Options) (*Compositor, error) {
 		bg:      bg,
 		cache:   NewRasterCache(opts.RasterCacheBytes),
 		cacheOn: !opts.DisableRasterCache,
+		scale:   1,
 	}
 	if err := c.Resize(opts.Width, opts.Height); err != nil {
 		return nil, err
@@ -174,6 +186,41 @@ func New(opts Options) (*Compositor, error) {
 
 // Cache 返回层缓存（诊断与调优用）。
 func (c *Compositor) Cache() *RasterCache { return c.cache }
+
+// SetDeviceScale 更新 DIP→物理设备缩放（容器每帧写入，同值零开销）。
+//
+// 缩放变化时离屏层内容与落点全部失效：清层缓存并整屏标脏。子树录制
+// 快照与缓存键无需携带 S——快照守卫矩阵来自每帧 Build，S 变化天然换号。
+func (c *Compositor) SetDeviceScale(s float32) {
+	if !(s > 0) {
+		s = 1
+	}
+	if s == c.scale {
+		return
+	}
+	c.scale = s
+	if c.cache != nil {
+		c.cache.Clear()
+	}
+	if c.dst != nil {
+		c.damage.Add(c.dst.Bounds())
+	}
+}
+
+// DeviceScale 返回当前 DIP→物理缩放。
+func (c *Compositor) DeviceScale() float32 { return c.scale }
+
+// scaleRect 把 DIP 矩形换算到物理像素；S=1 原样返回（零变化）。
+func (c *Compositor) scaleRect(r geom.Rect) geom.Rect {
+	if c.scale == 1 || r.IsEmpty() {
+		return r
+	}
+	s := c.scale
+	return geom.RectLTRB(r.Min.X*s, r.Min.Y*s, r.Max.X*s, r.Max.Y*s)
+}
+
+// roundDevice 把 DIP 坐标取整到物理像素（S=1 退化为整 DIP，与旧 roundf 一致）。
+func (c *Compositor) roundDevice(v float32) int { return roundf(v * c.scale) }
 
 // SetBackground 更新清屏色（主题切换时由容器同步）。
 func (c *Compositor) SetBackground(bg geom.Color) {
@@ -222,12 +269,12 @@ func (c *Compositor) Resize(w, h int) error {
 	return nil
 }
 
-// Invalidate 标记一块区域需要重绘（区域坐标 = 合成目标坐标）。
+// Invalidate 标记一块区域需要重绘（区域坐标 = DIP，入口统一换算物理）。
 func (c *Compositor) Invalidate(r geom.Rect) {
 	if r.IsEmpty() || c.dst == nil {
 		return
 	}
-	c.damage.Add(r.Intersect(c.dst.Bounds()))
+	c.damage.Add(c.scaleRect(r).Intersect(c.dst.Bounds()))
 }
 
 // ExtendPresent 把 r 并入本帧呈现区：只扩展 Presenter 的转换/上屏外包，
@@ -236,7 +283,7 @@ func (c *Compositor) ExtendPresent(r geom.Rect) {
 	if r.IsEmpty() || c.dst == nil {
 		return
 	}
-	c.presentRegion.Add(r.Intersect(c.dst.Bounds()))
+	c.presentRegion.Add(c.scaleRect(r).Intersect(c.dst.Bounds()))
 }
 
 // InvalidateAll 标记整屏。
@@ -292,10 +339,10 @@ func (c *Compositor) Draw(dl *render.DisplayList) (Stats, error) {
 	}
 	st.ClearDuration = time.Since(tClear)
 
-	// 2) 形状光栅
+	// 2) 形状光栅（S≠1：后端按 DIP→物理统一缩放回放）
 	if dl != nil && !dl.Empty() {
 		tRaster := time.Now()
-		st.Raster = c.backend.Draw(c.dst, dl, clip)
+		st.Raster = c.drawCommands(c.dst, dl, clip, 0, 0)
 		st.RasterDuration = time.Since(tRaster)
 	}
 
@@ -303,7 +350,7 @@ func (c *Compositor) Draw(dl *render.DisplayList) (Stats, error) {
 	if dl != nil && dl.HasText() {
 		if c.text != nil {
 			tText := time.Now()
-			c.st.textLines += c.text.PaintText(c.dst, dl, clip, true)
+			c.st.textLines += c.paintText(c.dst, dl, clip, true, 0, 0)
 			st.TextDuration = time.Since(tText)
 		} else {
 			c.st.textSkipped = true

@@ -201,6 +201,13 @@ func blendPremulPx(dst, sr, sg, sb, sa uint32) uint32 {
 //
 // content 与 dst 同尺寸（都已按 pad 扩过），content 的内容位于 (pad,pad)。
 func applyFilters(l *Layer, pad int, content, dst *raster.Backing) {
+	applyFiltersAt(l, pad, content, dst, 1)
+}
+
+// applyFiltersAt 是 applyFilters 的设备缩放版本：缓冲是物理像素，所有
+// 滤镜几何（节点尺寸/圆角/偏移/模糊半径/发光半径）按 S 换算。S=1 逐位
+// 等价旧路径。
+func applyFiltersAt(l *Layer, pad int, content, dst *raster.Backing, scale float32) {
 	if l == nil || content == nil || dst == nil {
 		return
 	}
@@ -209,9 +216,9 @@ func applyFilters(l *Layer, pad int, content, dst *raster.Backing) {
 	// 1) 盒阴影：形状来自节点矩形 + 圆角，不是内容 alpha。
 	if l.boxShadow != nil {
 		m := make([]uint8, w*h)
-		nr := geom.RectXYWH(0, 0, l.nodeSize.W, l.nodeSize.H).Offset(float32(pad), float32(pad))
-		radius := l.boxRadius
-		if sp := l.boxShadow.Spread; sp != 0 {
+		nr := geom.RectXYWH(0, 0, l.nodeSize.W*scale, l.nodeSize.H*scale).Offset(float32(pad), float32(pad))
+		radius := l.boxRadius * scale
+		if sp := l.boxShadow.Spread * scale; sp != 0 {
 			nr = nr.Expand(sp)
 			radius += sp
 			if radius < 0 {
@@ -219,9 +226,9 @@ func applyFilters(l *Layer, pad int, content, dst *raster.Backing) {
 			}
 		}
 		fillRRectShadowMask(m, w, h, nr, radius)
-		m = offsetMask(m, w, h, roundf(l.boxShadow.Dx), roundf(l.boxShadow.Dy))
+		m = offsetMask(m, w, h, roundf(l.boxShadow.Dx*scale), roundf(l.boxShadow.Dy*scale))
 		if l.boxShadow.Blur > 0 {
-			blurMask(m, w, h, l.boxShadow.Blur)
+			blurMask(m, w, h, l.boxShadow.Blur*scale)
 		}
 		blendMaskColor(dst, m, l.boxShadow.Color)
 	}
@@ -229,9 +236,9 @@ func applyFilters(l *Layer, pad int, content, dst *raster.Backing) {
 	// 2) 组阴影：形状来自内容 alpha。
 	if l.filter != nil && l.filter.Shadow != nil && l.filter.Shadow.Color.A > 0 {
 		m := alphaMask(content)
-		m = offsetMask(m, w, h, roundf(l.filter.Shadow.Dx), roundf(l.filter.Shadow.Dy))
+		m = offsetMask(m, w, h, roundf(l.filter.Shadow.Dx*scale), roundf(l.filter.Shadow.Dy*scale))
 		if l.filter.Shadow.Blur > 0 {
-			blurMask(m, w, h, l.filter.Shadow.Blur)
+			blurMask(m, w, h, l.filter.Shadow.Blur*scale)
 		}
 		blendMaskColor(dst, m, l.filter.Shadow.Color)
 	}
@@ -239,7 +246,7 @@ func applyFilters(l *Layer, pad int, content, dst *raster.Backing) {
 	// 3) 发光：内容 alpha 的扩散，压在内容下方。
 	if l.filter != nil && l.filter.GlowRadius > 0 {
 		m := alphaMask(content)
-		blurMask(m, w, h, l.filter.GlowRadius*0.5)
+		blurMask(m, w, h, l.filter.GlowRadius*0.5*scale)
 		c := l.filter.GlowColor
 		if c.A == 0 {
 			c = geom.RGBAa(255, 255, 255, 255)
@@ -249,7 +256,7 @@ func applyFilters(l *Layer, pad int, content, dst *raster.Backing) {
 
 	// 4) 组模糊：作用在内容本身（阴影已被单独处理，不会被二次模糊）。
 	if l.filter != nil && l.filter.BlurSigma > 0 {
-		blurBacking(content, l.filter.BlurSigma)
+		blurBacking(content, l.filter.BlurSigma*scale)
 	}
 
 	// 5) 内容叠上去。content 与 dst 同尺寸同原点（内容都已落在 pad 偏移处），

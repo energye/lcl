@@ -141,14 +141,42 @@ func (p *Painter) TextCacheStats() (hits, misses int, bytes int64) {
 // 合成）：按成熟框架语义改用灰度 AA，禁止子像素通道进入预乘合成。
 // 返回实际绘制（有墨迹）的行数。
 func (p *Painter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, opaqueDest bool) int {
+	return p.paint(dst, dl, clip, opaqueDest, 1, 0, 0)
+}
+
+// PaintTextScaled 在设备缩放 S 下回放 DIP 录制的文字指令（实现
+// composite.ScaledTextPainter）：clip 为物理像素，device =
+// Translate(dx,dy)∘Scale(S)∘DIP。
+//
+// 防双缩放（本通道最易错的一条）：字号只乘一次——sizePx = Font.Size×S
+// 成为**物理**字号；字形掩版按 sizePx×DIP 矩阵线性部分栅格（此时 DIP
+// 矩阵不含 S），位置映射才用 ×S 后的线性部分。S=1 时逐位等价旧路径。
+func (p *Painter) PaintTextScaled(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, opaqueDest bool, scale float32, dx, dy int) int {
+	if scale <= 0 {
+		scale = 1
+	}
+	return p.paint(dst, dl, clip, opaqueDest, scale, dx, dy)
+}
+
+func (p *Painter) paint(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, opaqueDest bool, scale float32, dx, dy int) int {
 	if dst == nil || dl == nil || !dl.HasText() {
 		return 0
 	}
-	drawn := 0
-	dpi := text.DPIScale()
-	if !(dpi > 0) {
-		dpi = 1
+	scaled := scale != 1 || dx != 0 || dy != 0
+	// 字号缩放源：录制已乘 S 的路径用 S 替换平台 dpi（zoom 模拟时平台
+	// dpi=1 而 S=zoom——不替换文字不放大；真实窗口 S==dpi，行为一致）。
+	pxScale := text.DPIScale()
+	if !(pxScale > 0) {
+		pxScale = 1
 	}
+	if scaled {
+		pxScale = scale
+	}
+	dev := geom.Matrix{}
+	if scaled {
+		dev = geom.Translate(float32(dx), float32(dy)).Concat(geom.ScaleUniform(scale))
+	}
+	drawn := 0
 	for _, cmd := range dl.Commands() {
 		if cmd.Op != render.OpDrawText {
 			continue
@@ -157,12 +185,16 @@ func (p *Painter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip ge
 		if item == nil || item.Layout.Empty() {
 			continue
 		}
-		area := cmd.Rect.Intersect(clip)
+		area := cmd.Rect
+		if scaled {
+			area = dev.MapRectSubpixel(area)
+		}
+		area = area.Intersect(clip)
 		if area.IsEmpty() {
 			continue
 		}
 		l := item.Layout
-		sizePx := l.Font.Size * dpi
+		sizePx := l.Font.Size * pxScale
 		base := item.Color.PremulBGRA()
 		sa := base >> 24
 		sr := (base >> 16) & 0xFF
@@ -170,23 +202,30 @@ func (p *Painter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip ge
 		sb := base & 0xFF
 		pre := p.preblendFor(sr, sg, sb, sa)
 
-		axis := cmd.Matrix.A == 1 && cmd.Matrix.D == 1 && cmd.Matrix.B == 0 && cmd.Matrix.C == 0
+		// 位置用设备线性部分（缩放模式下 ×S），字形栅格仍用 DIP 矩阵。
+		ax, bx, cx, dyy := cmd.Matrix.A, cmd.Matrix.B, cmd.Matrix.C, cmd.Matrix.D
+		ox, oy := item.Origin.X, item.Origin.Y
+		if scaled {
+			ax, bx, cx, dyy = ax*scale, bx*scale, cx*scale, dyy*scale
+			ox, oy = ox*scale+float32(dx), oy*scale+float32(dy)
+		}
+		axis := bx == 0 && cx == 0 && ax > 0 && ax == dyy
 		for i, line := range l.Lines {
 			if len(line.Glyphs) == 0 && line.Text == "" {
 				continue
 			}
-			x0 := item.Origin.X + cmd.Matrix.A*l.LineX(i) + cmd.Matrix.C*line.Baseline
-			y0 := item.Origin.Y + cmd.Matrix.B*l.LineX(i) + cmd.Matrix.D*line.Baseline
+			x0 := ox + ax*l.LineX(i) + cx*line.Baseline
+			y0 := oy + bx*l.LineX(i) + dyy*line.Baseline
 			drew := false
 			// 轴对齐时只回放与脏区相交的字形：长行（数千字符）逐字形查缓存
 			// ×多个脏矩形是 O(行宽×脏矩形数) 的隐形大项（拖滑块 107ms 实证）。
 			gs := line.Glyphs
 			lo, hi := 0, len(gs)
 			if axis && len(gs) > 0 {
-				margin := sizePx
-				xLine := item.Origin.X + l.LineX(i)
-				lo = sort.Search(len(gs), func(k int) bool { return gs[k].X >= area.Min.X-xLine-margin })
-				hi = sort.Search(len(gs), func(k int) bool { return gs[k].X > area.Max.X-xLine+margin })
+				margin := sizePx * ax
+				xLine := ox + l.LineX(i)*ax
+				lo = sort.Search(len(gs), func(k int) bool { return gs[k].X*ax >= area.Min.X-xLine-margin })
+				hi = sort.Search(len(gs), func(k int) bool { return gs[k].X*ax > area.Max.X-xLine+margin })
 			}
 			for _, g := range gs[lo:hi] {
 				if g.Face == nil {
@@ -196,11 +235,11 @@ func (p *Painter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip ge
 				// Origin 已完成原点映射（recorder 的 C24 口径）。
 				lx := g.X
 				ly := line.Baseline + g.Y
-				dx := item.Origin.X + cmd.Matrix.A*lx + cmd.Matrix.C*ly
-				dy := item.Origin.Y + cmd.Matrix.B*lx + cmd.Matrix.D*ly
+				gx := ox + ax*lx + cx*ly
+				gy := oy + bx*lx + dyy*ly
 				// 笔位按 1/4 像素分桶（LCD/轮廓光栅都支持亚像素笔位）。
-				baseX := math.Floor(float64(dx))
-				frac := int8(math.Round((float64(dx) - baseX) * 4))
+				baseX := math.Floor(float64(gx))
+				frac := int8(math.Round((float64(gx) - baseX) * 4))
 				if frac >= 4 {
 					baseX++
 					frac = 0
@@ -209,12 +248,12 @@ func (p *Painter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip ge
 				if e == nil || e.empty {
 					continue
 				}
-				gx := int(baseX) + e.xoff
-				gy := int(math.Floor(float64(dy)+0.5)) + e.yoff
+				px := int(baseX) + e.xoff
+				py := int(math.Floor(float64(gy)+0.5)) + e.yoff
 				if e.rgb {
-					p.blendLCD(dst, e, gx, gy, area, sr, sg, sb, sa, pre)
+					p.blendLCD(dst, e, px, py, area, sr, sg, sb, sa, pre)
 				} else {
-					p.blend(dst, e, gx, gy, area, sr, sg, sb, sa, pre.lum)
+					p.blend(dst, e, px, py, area, sr, sg, sb, sa, pre.lum)
 				}
 				drew = true
 			}
@@ -222,11 +261,15 @@ func (p *Painter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip ge
 				// 下划线只在轴对齐（平移/缩放）下绘制；旋转/斜切的
 				// 下划线属于后续能力（不影响文字本体变换）。
 				if cmd.Matrix.B == 0 && cmd.Matrix.C == 0 {
-					scale := cmd.Matrix.A
-					if scale <= 0 {
-						scale = 1
+					aPos := cmd.Matrix.A
+					if aPos <= 0 {
+						aPos = 1
 					}
-					ux, uw := x0, line.Width*scale
+					sMul := float32(1)
+					if scaled {
+						sMul = scale
+					}
+					ux, uw := x0, line.Width*aPos*sMul
 					if axis {
 						// 只画与脏区相交的那段（长行下划线整段遍历同为大项）。
 						if ux+uw < area.Min.X || ux > area.Max.X {
@@ -244,7 +287,7 @@ func (p *Painter) PaintText(dst *raster.Backing, dl *render.DisplayList, clip ge
 						}
 					}
 					if uw > 0 {
-						p.underline(dst, ux, y0, uw, sizePx*scale, area, sr, sg, sb, sa)
+						p.underline(dst, ux, y0, uw, sizePx*aPos, area, sr, sg, sb, sa)
 						drew = true
 					}
 				}

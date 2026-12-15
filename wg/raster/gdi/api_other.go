@@ -68,5 +68,10 @@ func (b *Backend) Draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Re
 	return raster.Stats{Degraded: dl.Len()}
 }
 
+// DrawScaled 与 Draw 同语义（占位后端全部降级）。
+func (b *Backend) DrawScaled(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, scale float32, dx, dy int) raster.Stats {
+	return b.Draw(dst, dl, clip)
+}
+
 // Close 无操作。
 func (b *Backend) Close() {}
