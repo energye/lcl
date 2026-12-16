@@ -454,5 +454,11 @@
     "component": "Engine",
     "state": "CLOSED",
     "updatedAt": "2026-12-16T14:23:41.8924623+08:00"
+  },
+  {
+    "taskId": "backend-win32-shell",
+    "component": "Engine",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-16T18:45:16.2120364+08:00"
   }
 ]

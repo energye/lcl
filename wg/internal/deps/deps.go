@@ -134,6 +134,10 @@ var rules = map[string]ruleSet{
 	"platform/lcl": platformRule("geom", "host", "input", "platform", "raster", "scene", "text", "textinput", "platform/windows"),
 	// LCL 绑定的对照光栅后端（诊断 oracle）。
 	"platform/lcl/gdi": platformRule("geom", "render", "raster"),
+	// Win32 原生壳（P1）：纯 Go syscall 窗口/消息循环/DIB 呈现/TSF 复用。
+	"platform/win32": platformRule("geom", "host", "input", "platform", "raster", "text", "textinput", "platform/windows"),
+	// 平台默认壳工厂（按 GOOS 选默认；拆包避免 壳→接口 的依赖环）。
+	"platform/default": {allow: set("platform", "platform/win32", "platform/windows")},
 	// Windows 服务：剪贴板/字体/动画/版本/IME 池/预激活/计时精度/DirectWrite。
 	// （tsf/imm/dwrite/prewarmwin 子包按最长前缀继承本规则。）
 	"platform/windows": platformRule("geom", "input", "platform", "textinput"),
@@ -170,7 +174,7 @@ var rules = map[string]ruleSet{
 	// lclhost.Wrap（--host=lcl 的宿主侧；壳实现本身只在 platform/**）。
 	"examples": {
 		allow: set("geom", "input", "render", "scene", "text", "theme", "ui", "widgets", "widgets/chart", "textinput",
-			"", "host", "platform", "platform/lcl", "platform/windows",
+			"", "host", "platform", "platform/default", "platform/lcl", "platform/windows",
 			"examples/doc", "examples/internal/launcher", "examples/internal/audit"),
 		allowLCL: true,
 	},

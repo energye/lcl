@@ -102,6 +102,15 @@ type Spec struct {
 	Title  string
 	Width  int32
 	Height int32
+	// Maximized 以最大化状态显示（客户区=工作区；LCL 壳等价 WsMaximized）。
+	Maximized bool
+}
+
+// PixelProbe 是可选接口：对窗口客户区做真实屏幕像素采样（--shot 证据）。
+//
+// 返回非白采样点数、总采样点数、客户区尺寸与是否可用。
+type PixelProbe interface {
+	WindowPixelStats(step int) (nonWhite, sampled, cw, ch int, ok bool)
 }
 
 // App 是进程/线程级应用：持有唯一的平台消息循环。
@@ -242,12 +251,11 @@ type GlyphMaskBackend interface {
 	GlyphMask(file string, faceIndex int, gid uint32, emSize float32, mat [4]float32, frac int8, gray bool) (mask []uint8, w, h, xoff, yoff int, lcd bool, ok bool)
 }
 
-// Open 返回当前平台的默认壳与服务（便捷工厂）。
+// Open 返回当前平台的默认壳与服务（便捷工厂的接口包占位）。
 //
-// P0 口径：Windows 默认仍是 LCL，但 LCL 永不隐式默认（必须显式
-// lclhost.Wrap）——默认工厂在原生壳（P1 Win32）落地前一律返回
-// ErrNoBackend。运行期选择（示例/宿主程序）用 --host/环境变量显式注入：
-// 显式注入 > --host/环境变量 > 平台默认。
+// 实现位于 wg/platform/default（壳实现 import 接口包，接口包无法反向
+// import 壳——工厂拆包避免依赖环）。优先级：显式注入 > --host/环境变量 >
+// 平台默认；LCL 永不隐式默认（必须显式 lclhost.Wrap(form)）。
 func Open(spec Spec) (App, Services, error) {
 	return nil, nil, ErrNoBackend
 }

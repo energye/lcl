@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "id": "backend-win32-shell",
+  "title": "Win32 原生壳（backend-split P1）：纯 Go 窗口/消息循环/DIB 呈现/TSF 复用 + 双壳数值 A/B 与默认切换",
+  "component": "Engine",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "按 plan §5 P1 实施 Win32 原生壳：RegisterClassEx/WndProc/消息循环/SetCapture/TrackMouseEvent/WM_DPICHANGED/光标；呈现复用 DIB+脏区 BitBlt（present_windows 逻辑平移、不 import lcl）；IME 接 platform/windows TSF/IMM 同一服务；launcher --host=win32；验收=同一 app 页、同客户端尺寸、同 S：两壳各自 app --audit failed=0 + Container.Snapshot() 全帧逐像素 diff 比例≤阈值 + 关键区域采样色差≤1 级；通过后翻默认壳为 win32（--host=lcl 逃生）并记录；全程禁 cgo（syscall only）；全量门禁（110 窗+auditsDark 15+§6A）不放宽"
+  ],
+  "specs": [
+    "wg/tasks/backend-win32-shell/plan.md",
+    "wg/tasks/backend-win32-shell/progress.md"
+  ],
+  "probes": [
+    "win32-shell-ab"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/backend-win32-shell/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-fdffa22234fb38fc6eac15d11442db1f8ed314d7.json",
+    "verifiedTree": "fc293ad6a05ee0a76e31d62fc7475f2c7887c848"
+  },
+  "createdAt": "2026-12-16T16:27:21.2843483+08:00",
+  "updatedAt": "2026-12-16T18:45:16.2043185+08:00",
+  "closedAt": "2026-12-16T18:45:16.2043185+08:00"
+}

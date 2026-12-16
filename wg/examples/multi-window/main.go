@@ -141,7 +141,7 @@ func openInteractive() {
 }
 
 func setupWindow(f *mwForm, title string, w, h int32) {
-	f.SetCaption(title)
+	f.SetCaption(title + " · lcl 壳")
 	f.SetPosition(types.PoScreenCenter)
 	f.SetWidth(w)
 	f.SetHeight(h)

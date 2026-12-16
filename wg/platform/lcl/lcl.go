@@ -377,9 +377,15 @@ func (w *Window) App() platform.App {
 // Services 实现 platform.Window。
 func (w *Window) Services() platform.Services { return w.services }
 
+// WindowPixelStats 实现 platform.PixelProbe：采样真实窗口客户区像素。
+func (w *Window) WindowPixelStats(step int) (nonWhite, sampled, cw, ch int, ok bool) {
+	return WindowPixelStats(w.hwnd, step)
+}
+
 // 编译期接口断言。
 var (
-	_ platform.Window    = (*Window)(nil)
-	_ platform.App       = (*App)(nil)
-	_ platform.Presenter = (*Presenter)(nil)
+	_ platform.Window     = (*Window)(nil)
+	_ platform.PixelProbe = (*Window)(nil)
+	_ platform.App        = (*App)(nil)
+	_ platform.Presenter  = (*Presenter)(nil)
 )

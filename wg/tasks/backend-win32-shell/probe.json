@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "taskId": "backend-win32-shell",
+  "probeId": "win32-shell-ab",
+  "covers": [
+    "wg/platform/",
+    "wg/examples/internal/launcher/",
+    "wg/examples/app/",
+    "wg/examples/doc/"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeShellAB$",
+    "-count=1"
+  ],
+  "timeout": 600000000000
+}

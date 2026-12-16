@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "backend-win32-shell",
+  "treeHash": "fc293ad6a05ee0a76e31d62fc7475f2c7887c848",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "win32-shell-ab",
+      "status": "PASS",
+      "durationMs": 147316,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\backend-win32-shell\\logs\\fc293ad6a05ee0a76e31d62fc7475f2c7887c848\\probe_win32-shell-ab.log"
+    }
+  ]
+}

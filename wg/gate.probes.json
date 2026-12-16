@@ -1691,6 +1691,26 @@
         "-count=1"
       ],
       "timeout": 300000000000
+    },
+    {
+      "id": "win32-shell-ab",
+      "covers": [
+        "wg/platform/",
+        "wg/examples/internal/launcher/",
+        "wg/examples/app/",
+        "wg/examples/doc/"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeShellAB$",
+        "-count=1"
+      ],
+      "timeout": 600000000000
     }
   ]
 }
