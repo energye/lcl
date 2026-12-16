@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "taskId": "circular-stroke-quality",
+  "probeId": "circle-stroke-quality",
+  "covers": [
+    "wg/raster/software/backend.go",
+    "wg/raster/software/stroke.go",
+    "wg/raster/software/analytic.go",
+    "wg/raster/software/analytic_rrect.go",
+    "wg/raster/software/circle_quality_test.go",
+    "wg/raster/software/analytic_quality_test.go",
+    "wg/render/path.go",
+    "wg/widgets/chart/chart.go",
+    "wg/widgets/progress.go",
+    "wg/internal/gate/probes/circle_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeCircleStroke100$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

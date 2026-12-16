@@ -20,6 +20,34 @@ const (
 // 扁平化发生在光栅或命中阶段，容差由调用方给。
 //
 // 坐标系：路径点处于**录制时的局部坐标**，光栅期由 Command.Matrix 变换到设备。
+// Path 的解析形状描述（2026-12-16 圆形质量根修）：记录"整个路径就是
+// 受支持的解析图元"时的精确几何（椭圆/圆角矩形/圆弧/扇环），供软件
+// 后端走 SDF 解析覆盖率快路径——任意 DPI/缩放都是数学圆，不再折线近似。
+// 任一不受支持的路径操作都会把它置空（回退既有展平管线）。
+type anaKind uint8
+
+const (
+	anaNone     anaKind = iota
+	anaEllipses         // 全部子路径都是完整椭圆（AddOval/AddCircle 序列）
+	anaRRect            // 单个圆角矩形（AddRRect/AddCornerRRect）
+	anaArc              // 单个开放椭圆弧（AddArc 且此前为空）
+	anaSector           // 扇形/环扇填充（AddSector/AddArcBand）
+)
+
+type anaEllipse struct{ CX, CY, RX, RY float32 }
+
+type anaShape struct {
+	Kind     anaKind
+	Ellipses []anaEllipse
+	Rect     geom.Rect
+	Radii    [4]float32 // TL, TR, BR, BL（已夹紧）
+	// 圆弧/扇环：中心、外/内半径、起始角、扫掠角（弧度，屏幕系）。
+	CX, CY   float32
+	RXo, RYo float32
+	RXi, RYi float32
+	A0, DA   float32
+}
+
 type Path struct {
 	verbs []verb
 	// pts 按 verb 存放：move/line 1 点，quad 2 点，cubic 3 点。
@@ -27,6 +55,59 @@ type Path struct {
 
 	bounds   geom.Rect
 	computed bool
+
+	// ana 是解析形状描述（nil = 不可解析，走展平）；anaHold 为 true 时
+	// 构造器内部的 MoveTo/LineTo/CubicTo 不触发失效。
+	ana     *anaShape
+	anaHold bool
+}
+
+// Analytic 返回解析形状描述（nil 表示按普通路径展平回放）。
+func (p *Path) Analytic() *analyticView {
+	if p == nil || p.ana == nil {
+		return nil
+	}
+	a := p.ana
+	v := &analyticView{kind: uint8(a.Kind), rect: a.Rect, radii: a.Radii,
+		cx: a.CX, cy: a.CY, rxo: a.RXo, ryo: a.RYo, rxi: a.RXi, ryi: a.RYi, a0: a.A0, da: a.DA}
+	if len(a.Ellipses) > 0 {
+		v.ellipses = make([]analyticEllipse, len(a.Ellipses))
+		for i, e := range a.Ellipses {
+			v.ellipses[i] = analyticEllipse(e)
+		}
+	}
+	return v
+}
+
+// invalidateAna 在非解析构造的操作上清除解析描述（受支持构造器内部
+// 通过 anaHold 抑制）。
+func (p *Path) invalidateAna() {
+	if !p.anaHold {
+		p.ana = nil
+	}
+}
+
+// analyticView 是解析形状的只读视图（不依赖内部类型）。
+type analyticView struct {
+	kind     uint8
+	ellipses []analyticEllipse
+	rect     geom.Rect
+	radii    [4]float32
+	cx, cy   float32
+	rxo, ryo float32
+	rxi, ryi float32
+	a0, da   float32
+}
+
+type analyticEllipse struct{ CX, CY, RX, RY float32 }
+
+// AnalyticKind 返回解析形状种类编号（0=none,1=ellipses,2=rrect,3=arc,4=sector）。
+func (v *analyticView) Kind() uint8                 { return v.kind }
+func (v *analyticView) Ellipses() []analyticEllipse { return v.ellipses }
+func (v *analyticView) Rect() geom.Rect             { return v.rect }
+func (v *analyticView) Radii() [4]float32           { return v.radii }
+func (v *analyticView) Arc() (cx, cy, rxo, ryo, rxi, ryi, a0, da float32) {
+	return v.cx, v.cy, v.rxo, v.ryo, v.rxi, v.ryi, v.a0, v.da
 }
 
 // NewPath 创建空路径。
@@ -38,11 +119,14 @@ func (p *Path) Reset() *Path {
 	p.pts = p.pts[:0]
 	p.bounds = geom.ZeroRect
 	p.computed = false
+	p.ana = nil
+	p.anaHold = false
 	return p
 }
 
 // MoveTo 开始新的子路径。
 func (p *Path) MoveTo(x, y float32) *Path {
+	p.invalidateAna()
 	p.verbs = append(p.verbs, verbMove)
 	p.pts = append(p.pts, geom.Pt(x, y))
 	p.computed = false
@@ -54,6 +138,7 @@ func (p *Path) LineTo(x, y float32) *Path {
 	if len(p.verbs) == 0 {
 		return p.MoveTo(x, y)
 	}
+	p.invalidateAna()
 	p.verbs = append(p.verbs, verbLine)
 	p.pts = append(p.pts, geom.Pt(x, y))
 	p.computed = false
@@ -62,6 +147,7 @@ func (p *Path) LineTo(x, y float32) *Path {
 
 // QuadTo 追加二次贝塞尔（cx,cy 为控制点）。
 func (p *Path) QuadTo(cx, cy, x, y float32) *Path {
+	p.invalidateAna()
 	if len(p.verbs) == 0 {
 		p.MoveTo(cx, cy)
 	}
@@ -73,6 +159,7 @@ func (p *Path) QuadTo(cx, cy, x, y float32) *Path {
 
 // CubicTo 追加三次贝塞尔。
 func (p *Path) CubicTo(c1x, c1y, c2x, c2y, x, y float32) *Path {
+	p.invalidateAna()
 	if len(p.verbs) == 0 {
 		p.MoveTo(c1x, c1y)
 	}
@@ -87,6 +174,7 @@ func (p *Path) Close() *Path {
 	if len(p.verbs) == 0 {
 		return p
 	}
+	p.invalidateAna()
 	p.verbs = append(p.verbs, verbClose)
 	return p
 }
@@ -122,6 +210,16 @@ func (p *Path) AddCornerRRect(r geom.Rect, tl, tr, br, bl float32) *Path {
 	if tl <= 0.01 && tr <= 0.01 && br <= 0.01 && bl <= 0.01 {
 		return p.AddRect(r)
 	}
+	solo := p.ana == nil && len(p.verbs) == 0
+	p.anaHold = true
+	defer func() {
+		p.anaHold = false
+		if solo {
+			p.ana = &anaShape{Kind: anaRRect, Rect: r, Radii: [4]float32{tl, tr, br, bl}}
+		} else {
+			p.ana = nil
+		}
+	}()
 	// 用三次贝塞尔近似四分之一圆，kappa 为经典 0.5522847。
 	const k = 0.5522847
 	x0, y0, x1, y1 := r.Min.X, r.Min.Y, r.Max.X, r.Max.Y
@@ -163,17 +261,30 @@ func (p *Path) AddOval(r geom.Rect) *Path {
 	if r.IsEmpty() {
 		return p
 	}
+	ok := (p.ana == nil && len(p.verbs) == 0) ||
+		(p.ana != nil && p.ana.Kind == anaEllipses)
 	cx, cy := (r.Min.X+r.Max.X)*0.5, (r.Min.Y+r.Max.Y)*0.5
 	rx, ry := r.W()*0.5, r.H()*0.5
 	const k = 0.5522847
 	kx, ky := rx*k, ry*k
 
+	p.anaHold = true
 	p.MoveTo(cx+rx, cy)
 	p.CubicTo(cx+rx, cy-ky, cx+kx, cy-ry, cx, cy-ry)
 	p.CubicTo(cx-kx, cy-ry, cx-rx, cy-ky, cx-rx, cy)
 	p.CubicTo(cx-rx, cy+ky, cx-kx, cy+ry, cx, cy+ry)
 	p.CubicTo(cx+kx, cy+ry, cx+rx, cy+ky, cx+rx, cy)
-	return p.Close()
+	p.Close()
+	p.anaHold = false
+	if ok {
+		if p.ana == nil {
+			p.ana = &anaShape{Kind: anaEllipses}
+		}
+		p.ana.Ellipses = append(p.ana.Ellipses, anaEllipse{CX: cx, CY: cy, RX: rx, RY: ry})
+	} else {
+		p.ana = nil
+	}
+	return p
 }
 
 // AddArc 追加圆弧（内接于 r），角度为弧度，从 start 扫过 sweep。
@@ -184,6 +295,23 @@ func (p *Path) AddArc(r geom.Rect, start, sweep float32) *Path {
 	if r.IsEmpty() || sweep == 0 {
 		return p
 	}
+	solo := p.ana == nil && len(p.verbs) == 0
+	p.anaHold = true
+	p.arcVerbs(r, start, sweep)
+	p.anaHold = false
+	if solo {
+		cx, cy := (r.Min.X+r.Max.X)*0.5, (r.Min.Y+r.Max.Y)*0.5
+		p.ana = &anaShape{Kind: anaArc, CX: cx, CY: cy,
+			RXo: r.W() * 0.5, RYo: r.H() * 0.5, A0: start, DA: sweep}
+	} else {
+		p.ana = nil
+	}
+	return p
+}
+
+// arcVerbs 发射一条椭圆弧的 verbs（供 AddArc/AddSector/AddArcBand 复用；
+// 调用方须已置 anaHold）。
+func (p *Path) arcVerbs(r geom.Rect, start, sweep float32) {
 	cx, cy := (r.Min.X+r.Max.X)*0.5, (r.Min.Y+r.Max.Y)*0.5
 	rx, ry := r.W()*0.5, r.H()*0.5
 
@@ -214,6 +342,57 @@ func (p *Path) AddArc(r geom.Rect, start, sweep float32) *Path {
 			x1, y1,
 		)
 		a0, x0, y0 = a1, x1, y1
+	}
+}
+
+// AddSector 追加扇形（圆心 → 弧起点 → 弧 → 闭合），供饼图/扇区填充。
+// 解析快路径按"圆盘 ∩ 角扇"精确求覆盖率。
+func (p *Path) AddSector(cx, cy, rx, ry, start, sweep float32) *Path {
+	if rx <= 0 || ry <= 0 || sweep == 0 {
+		return p
+	}
+	solo := p.ana == nil && len(p.verbs) == 0
+	p.anaHold = true
+	p.MoveTo(cx, cy)
+	p.arcVerbs(geom.RectXYWH(cx-rx, cy-ry, 2*rx, 2*ry), start, sweep)
+	p.LineTo(cx, cy)
+	p.Close()
+	p.anaHold = false
+	if solo {
+		p.ana = &anaShape{Kind: anaSector, CX: cx, CY: cy,
+			RXo: rx, RYo: ry, RXi: 0, RYi: 0, A0: start, DA: sweep}
+	} else {
+		p.ana = nil
+	}
+	return p
+}
+
+// AddArcBand 追加环扇（外弧 → 内弧反向 → 闭合），供进度环/仪表盘弧段。
+// 解析快路径为"环带 ∩ 角扇"。
+func (p *Path) AddArcBand(cx, cy, rxo, ryo, rxi, ryi, start, sweep float32) *Path {
+	if rxo <= 0 || ryo <= 0 || sweep == 0 {
+		return p
+	}
+	if rxi < 0 {
+		rxi = 0
+	}
+	if ryi < 0 {
+		ryi = 0
+	}
+	solo := p.ana == nil && len(p.verbs) == 0
+	p.anaHold = true
+	p.arcVerbs(geom.RectXYWH(cx-rxo, cy-ryo, 2*rxo, 2*ryo), start, sweep)
+	if rxi > 0 && ryi > 0 {
+		// 弧尾 → 内弧尾连线，内弧反向，闭合。
+		p.arcVerbs(geom.RectXYWH(cx-rxi, cy-ryi, 2*rxi, 2*ryi), start+sweep, -sweep)
+	}
+	p.Close()
+	p.anaHold = false
+	if solo {
+		p.ana = &anaShape{Kind: anaSector, CX: cx, CY: cy,
+			RXo: rxo, RYo: ryo, RXi: rxi, RYi: ryi, A0: start, DA: sweep}
+	} else {
+		p.ana = nil
 	}
 	return p
 }
@@ -419,6 +598,13 @@ func (p *Path) Clone() *Path {
 	copy(out.verbs, p.verbs)
 	copy(out.pts, p.pts)
 	out.bounds, out.computed = p.bounds, p.computed
+	if p.ana != nil {
+		a := *p.ana
+		if len(p.ana.Ellipses) > 0 {
+			a.Ellipses = append([]anaEllipse(nil), p.ana.Ellipses...)
+		}
+		out.ana = &a
+	}
 	return out
 }
 

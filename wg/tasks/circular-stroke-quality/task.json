@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "id": "circular-stroke-quality",
+  "title": "圆形质量根修（解析 SDF 圆/圆角覆盖率，通用）",
+  "component": "Engine",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "用户拍板解析 SDF 方案：任何圆/圆角相关图形（滑块圆球/饼图/环形图/进度环/仪表盘/圆角边框/icon/头像/角标）100% 与 200% 下都是数学圆——展平折线近似（弦高 0.4–0.7px、弧形顶部外沿漏带）通用根除",
+    "render.Path 记录解析形状（AddOval/AddCircle/AddRRect/AddCornerRRect/AddArc/AddSector/AddArcBand，变更即失效）；software 后端展平前尝试 SDF 覆盖率（圆/椭圆/双椭圆环/圆角矩形填描/圆弧描边 Cap/扇形环扇），不适用回退原管线行为不变；圆角矩形大面按行解析跨度（外/内边界=半径±hw 解析弧、内区整行、边带 SDF、蒙版不走跨度）",
+    "组件接入：progress 弧轨 AddArcBand、chart 饼图/环形图 AddSector/AddArcBand",
+    "oracle：面积积分反解 S=1/1.25/1.5/2 半径均匀+接缝闭合+扇形外弧一致（TestAnalyticCircleQuality）；两档展平容差保留为虚线/复合/半透明描边兜底；§6A 探针覆盖解析环/弧路径；全量门禁"
+  ],
+  "specs": [
+    "wg/examples/progress/spec.json",
+    "wg/examples/chart-pie/spec.json",
+    "wg/examples/chart-gauge/spec.json",
+    "wg/examples/slider/spec.json"
+  ],
+  "probes": [
+    "circle-stroke-quality"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/circular-stroke-quality/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-092683a5dc93f979794b574847304c2531987c54.json",
+    "verifiedTree": "625093d5d26d647aa74c7d0f4cf425f35f23120e"
+  },
+  "createdAt": "2026-12-15T22:40:16.7466773+08:00",
+  "updatedAt": "2026-12-16T09:36:25.4779996+08:00",
+  "closedAt": "2026-12-16T09:36:25.4779996+08:00"
+}

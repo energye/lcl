@@ -2971,7 +2971,12 @@ func (r *specRunner) tplButtonPress(caseName string, t SpecTarget) {
 	}
 	mid := grab(r.c)
 	pollDeadline := time.Now().Add(1500 * time.Millisecond)
-	for colorRatioOf(mid, r.pxr(rect), active, 40) < 0.02 && time.Now().Before(pollDeadline) {
+	// 判色容差 24：Primary(#1677ff) 与 PrimaryActive(#0958d9) 最大通道差
+	// 38——容差 40 会把 hover 主色整片算作 active（占比≈整圆，基线
+	// 0.736/按下 0.746 差 <0.02 实证），且该差值随抗锯齿边缘占比漂移。
+	// 24 < 38 后 hover 基线≈0、按下为实心区占比，判据恢复机制性。
+	const activeTol = 24
+	for colorRatioOf(mid, r.pxr(rect), active, activeTol) < 0.02 && time.Now().Before(pollDeadline) {
 		settleFrames(r.c, 200*time.Millisecond)
 		time.Sleep(100 * time.Millisecond)
 		mid = grab(r.c)
@@ -2980,8 +2985,8 @@ func (r *specRunner) tplButtonPress(caseName string, t SpecTarget) {
 	injectLeave(r.c)
 	time.Sleep(200 * time.Millisecond)
 
-	rBefore := colorRatioOf(before, r.pxr(rect), active, 40)
-	rMid := colorRatioOf(mid, r.pxr(rect), active, 40)
+	rBefore := colorRatioOf(before, r.pxr(rect), active, activeTol)
+	rMid := colorRatioOf(mid, r.pxr(rect), active, activeTol)
 	pass := rMid-rBefore >= 0.02
 	r.add(caseName, "template:button-press", pass,
 		fmt.Sprintf("按下 active 色占比 %.3f（hover 基线 %.3f，需 +0.02）", rMid, rBefore))

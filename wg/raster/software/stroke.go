@@ -93,7 +93,10 @@ func (b *strokeBuf) circle(c geom.Point, r float32, segs int) {
 }
 
 // strokePolygons 把折线集转成描边多边形集（局部坐标，未变换），写入扁平缓冲。
-func strokePolygons(polys []render.Polyline, paint *render.Paint, b *strokeBuf) {
+//
+// tolDev 是调用方（strokePath）使用的**设备展平容差**：simplify 的允许
+// 偏差不得超过它，否则曲率点被抽掉、环/弧显折线（旧实现的 hw/8 口径）。
+func strokePolygons(polys []render.Polyline, paint *render.Paint, tolDev float32, b *strokeBuf) {
 	width := paint.StrokeWidthOr()
 	if width <= 0 {
 		return
@@ -104,22 +107,32 @@ func strokePolygons(polys []render.Polyline, paint *render.Paint, b *strokeBuf) 
 		polys = applyDash(polys, dash, paint.DashPhase)
 	}
 	for _, pl := range polys {
-		strokeOne(simplify(pl, hw), hw, paint.Cap, paint.Join, paint.MiterLimit, b)
+		// simplify 允许偏差 = min(设备容差, hw/8)：只会比旧口径更严——
+		// 细线（旧 hw/8 < 0.25）保持逐点级精度（边框/勾角像素级断言依赖），
+		// 粗环收紧到 0.25px 不再折线化。
+		eps := tolDev
+		if e := hw / 8; e < eps {
+			eps = e
+		}
+		strokeOne(simplify(pl, eps), hw, paint.Cap, paint.Join, paint.MiterLimit, b)
 	}
 }
 
-// simplify 共线抽稀：把与前后点连线偏差小于 hw/8 的点丢弃（Collins-Ramer
+// simplify 共线抽稀：把与前后点连线偏差小于 eps 的点丢弃（Collins-Ramer
 // 风格的单遍近似）。贝塞尔展平（尤其弧）产出大量近共线微段——描边多边形
 // 每点展开成内外两条边，点数直接决定填充扫描的活跃边表规模（O(点数×行数)）。
-// hw/8 的偏差上限在 6px 线宽下 ≈0.75px，视觉不可辨；实测 360° 弧 4.4 万点
-// → 约 5 千点，填充从 2.3s 降到 <100ms。
-func simplify(pl render.Polyline, hw float32) render.Polyline {
+//
+// eps 必须 = **设备展平容差**（~0.25px）：只去真共线点，曲率点保留；
+// 视觉偏差恒在填充容差内，环/弧不因抽稀而折线化。旧实现按 hw/8（线宽
+// 越粗抽得越狠，8px 环允许 0.5px → 内外沿台阶，用户真窗报障）。
+func simplify(pl render.Polyline, eps float32) render.Polyline {
 	pts := pl.Pts
 	if len(pts) < 3 {
 		return pl
 	}
-	const keepRatio = 8 // 偏差上限 = hw/keepRatio
-	eps := hw / keepRatio
+	if eps <= 0.05 {
+		eps = 0.25
+	}
 	out := pts[:1]
 	for i := 1; i < len(pts)-1; i++ {
 		a, b, c := out[len(out)-1], pts[i], pts[i+1]

@@ -273,6 +273,11 @@ func (b *Backend) draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Re
 
 // fillPath 填充路径。
 func (b *Backend) fillPath(dst *raster.Backing, path *render.Path, m geom.Matrix, paint *render.Paint, clip geom.Rect) raster.Stats {
+	// 解析形状快路径（圆/椭圆/圆角矩形/圆环/扇环）：SDF 精确覆盖率，
+	// 任意半径与 DPI 都是数学圆；不适用（渐变/椭圆扇等）回退展平。
+	if st, ok := b.fillPathAnalytic(dst, path, m, paint, clip); ok {
+		return st
+	}
 	scale := m.ScaleFactor()
 	polys := path.Flatten(b.tol/maxf(scale, 0.01), b.polys)
 	b.polys = polys
@@ -296,21 +301,50 @@ func (b *Backend) fillPath(dst *raster.Backing, path *render.Path, m geom.Matrix
 	return b.fill.stats
 }
 
+// strokeFlattenTolerance 返回描边中心线的展平容差（设备像素口径，已除 S）。
+//
+// 分档（兼容性契约，2026-12-15 圆形质量根修）：
+//   - 细描边（设备宽 < 3px：1px 边框/细图标弧）：**保持历史口径**
+//     `0.25 + w/8` 逐位不变——细线弦高本就 ≤0.07px、视觉无差，而逐像素
+//     blit 等价门禁（TextArea 四组）锁定了这一几何相位，改动会破坏契约；
+//   - 粗描边（≥ 3px：进度环/仪表盘/环形图）：额外容差封顶 **0.05px**
+//     （= 0.25 + 0.05 设备，弦高 ≤0.31px）——旧 0.25 + w/8 在 8px 环达
+//     1.25px、r=36 整圆仅 ≈17 条弦（弦高 0.71px），环呈多边形、内外沿
+//     折角、内沿台阶（用户真窗报障"圆像短线拼接"）。
+//
+// 成熟框架（Skia）对粗细统一用设备弦高；本引擎的分档是像素级兼容约束下
+// 的收敛解，粗环质量与填充同档，细线维持可字节复核的历史基线。
+func (b *Backend) strokeFlattenTolerance(scale float32) float32 {
+	base := b.tol / maxf(scale, 0.01)
+	return base
+}
+
+// strokeFlattenToleranceW 按设备线宽分档返回局部展平容差。
+func (b *Backend) strokeFlattenToleranceW(scale, devW float32) float32 {
+	base := b.strokeFlattenTolerance(scale)
+	extra := devW / 8
+	if devW >= 3 {
+		if capDev := float32(0.05); extra > capDev {
+			extra = capDev
+		}
+	}
+	return base + extra/maxf(scale, 0.01)
+}
+
 // strokePath 描边路径（stroke-to-fill）。
 func (b *Backend) strokePath(dst *raster.Backing, path *render.Path, m geom.Matrix, paint *render.Paint, clip geom.Rect) raster.Stats {
+	// 解析形状快路径：单圆环/圆角矩形边框/圆弧描边（SDF 精确覆盖率）。
+	if st, ok := b.strokePathAnalytic(dst, path, m, paint, clip); ok {
+		return st
+	}
 	scale := m.ScaleFactor()
-	// 描边场景按线宽放宽展平容差：弦高偏差 ≤ 线宽/8 时被描边带完全覆盖，
-	// 视觉不可辨（6px 线宽放宽 0.75px）。弧线/贝塞尔的展平点数与
-	// (1/tol)^0.5 成正比——0.25→1.0 点数减半，描边多边形点数是填充
-	// 活跃边表的直接成本（progress 圆环首帧 4s→56ms 的关键一环；
-	// 单靠此优化 109ms→52ms，配合 trail 走 AddOval 整圆路径达标）。
-	w := paint.StrokeWidthOr() * scale
-	tol := b.tol/maxf(scale, 0.01) + w/8
+	devW := paint.StrokeWidthOr() * scale
+	tol := b.strokeFlattenToleranceW(scale, devW)
 	polys := path.Flatten(tol, b.polys)
 	b.polys = polys
 
 	b.outline.reset()
-	strokePolygons(polys, paint, &b.outline)
+	strokePolygons(polys, paint, tol, &b.outline)
 
 	b.fill.reset()
 	b.fill.aa = b.aa && paint.AntiAlias

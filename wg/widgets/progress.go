@@ -2,6 +2,7 @@ package widgets
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/render"
@@ -107,29 +108,20 @@ func (p Progress) buildRing(ctx *ui.BuildContext) *scene.Node {
 	case ProgressException:
 		fillColor = th.Color.Danger
 	}
-	// 环带用**填充扇区**而非描边弧：外弧正向+内弧反向闭合的环带多边形
-	// 点数 = 内外两层弧各 ~20 点（Flatten 宽容差）≈ 40 点；等价 6px 描边
-	// 弧的 stroke-to-fill 展开是 1.65 万点（每顶点段四边形+双 join 三角），
-	// 填充活跃边表成本差 ~400 倍——progress 圆环首帧 4s（规则 §6A 案例）
-	// 的根治手段。AddArc 第二参是扫掠角（Spin 轮已验证）。
-	inner := geom.RectXYWH(stroke, stroke, size-2*stroke, size-2*stroke)
-	outer := geom.RectXYWH(0, 0, size, size)
-	arcBand := func(sweep float32) *render.Path {
-		if sweep <= 0 {
+	// 环带用解析**环扇**（AddArcBand）：光栅端走 SDF 解析覆盖率——任意
+	// 半径/DPI 都是数学圆，弧段无缝闭合（CPU 成本与旧扇区填充同量级）。
+	arcBand := func(sweepDeg float32) *render.Path {
+		if sweepDeg <= 0 {
 			return nil
 		}
-		if sweep >= 360 {
-			// 整环 = 外圆 + 内圆（evenodd 挖洞）；AddOval 4 段贝塞尔，
-			// 描边/填充均几十点级。
-			return render.NewPath().AddOval(outer).AddOval(inner)
+		cx, cy := size/2, size/2
+		rOut := size / 2
+		rIn := size/2 - stroke
+		rad := float32(math.Pi * 2)
+		if sweepDeg < 360 {
+			rad = sweepDeg * float32(math.Pi) / 180
 		}
-		band := render.NewPath()
-		// 外弧正向（起 0°）。
-		band.AddArc(outer, 0, sweep)
-		// 内弧反向闭合：从外弧终点连到内弧同角点，内弧按 -sweep 回走。
-		band.AddArc(inner, sweep, -sweep)
-		band.Close()
-		return band
+		return render.NewPath().AddArcBand(cx, cy, rOut, rOut, rIn, rIn, 0, rad)
 	}
 	ring := scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
 		fillPaint := render.Fill(th.Color.SurfaceActive)

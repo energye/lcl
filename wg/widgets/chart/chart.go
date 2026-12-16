@@ -463,16 +463,11 @@ func (c PieChart) Build(ctx *ui.BuildContext) *scene.Node {
 			path := render.NewPath()
 			scx, scy := (sliceRR.Min.X+sliceRR.Max.X)/2, (sliceRR.Min.Y+sliceRR.Max.Y)/2
 			if donut {
-				path.AddArc(sliceRR, angle, sweep)
 				innerSide := side * 0.28
-				inner := geom.RectXYWH(scx-innerSide/2, scy-innerSide/2, innerSide, innerSide)
-				path.AddArc(inner, angle+sweep, -sweep)
-				path.Close()
+				path.AddArcBand(scx, scy, sliceRR.W()/2, sliceRR.H()/2,
+					innerSide/2, innerSide/2, angle, sweep)
 			} else {
-				path.MoveTo(scx, scy)
-				path.AddArc(sliceRR, angle, sweep)
-				path.LineTo(scx, scy)
-				path.Close()
+				path.AddSector(scx, scy, sliceRR.W()/2, sliceRR.H()/2, angle, sweep)
 			}
 			cv.FillPath(path, render.Fill(col))
 			// 悬停扇区：中心标注数值（取值提示）。
