@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "backend-linux-x11",
+  "title": "Linux X11 原生壳（backend-split P2 第一轮）：纯 Go X11 协议 + MIT-SHM 呈现 + FreeType 字形 + 输入链路",
+  "component": "Engine",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "按 plan §5 P2 实施 X11 壳：纯 Go X11 协议（连接/auth/setup/CreateWindow/事件可选通道/GetKeyboardMapping/MIT-SHM PutImage，无 cgo）+ platform/x11 壳（Window/App/binder/presenter 复用 Router/Normalizer/Presenter 模型，Expose→脏区呈现，ConfigureNotify/DPI（-dpi 96 确定 S=1））+ platform/linux 服务（SystemUIFont/Clipboard(X selections)/GlyphMasks 经 purego 调系统 FreeType 并实测选型）+ 光标（cursorfont）+ 基础键流输入；XTEST 注入工具验证输入链路；vmrun+Ubuntu22.04+Xvfb 自动验收（静态页/app 页出图、事件注入、截图拉回数值证据）；Windows 全量门禁口径不变（linux 交叉编译纳入）；任务文档+探针+台账同步"
+  ],
+  "specs": [
+    "wg/tasks/backend-linux-x11/plan.md"
+  ],
+  "probes": [
+    "linux-x11-shell"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/backend-linux-x11/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-07f089b265cfb0fd4d5b0a8f0437d29691a84c87.json",
+    "verifiedTree": "43ab64724270c51770441b30205d40375c410134"
+  },
+  "createdAt": "2026-12-16T19:08:08.0634034+08:00",
+  "updatedAt": "2026-12-17T00:09:03.2020778+08:00",
+  "closedAt": "2026-12-17T00:09:03.2020778+08:00"
+}

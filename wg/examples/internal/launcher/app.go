@@ -46,6 +46,10 @@ func MainApp(meta AppMeta) {
 	}
 	host := resolveHost(opts)
 	if host != "headless" {
+		if err := validHostForGOOS(host); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 		announceHost(host)
 	}
 	switch host {
@@ -55,16 +59,16 @@ func MainApp(meta AppMeta) {
 			return
 		}
 		os.Exit(realAppWindow(meta, opts))
-	case "win32":
+	case "win32", "x11":
 		if opts.audit {
-			os.Exit(win32AuditApp(meta, opts))
+			os.Exit(nativeAuditApp(meta, opts, host))
 			return
 		}
-		os.Exit(win32RealAppWindow(meta, opts))
+		os.Exit(nativeRealAppWindow(meta, opts, host))
 	case "headless":
 		os.Exit(selfcheckApp(meta, opts))
 	default:
-		fmt.Fprintf(os.Stderr, "--host=%s 不支持（可用: lcl|win32|headless）\n", host)
+		fmt.Fprintf(os.Stderr, "--host=%s 不支持（可用: lcl|win32|x11|headless）\n", host)
 		os.Exit(2)
 	}
 }
@@ -119,15 +123,15 @@ func realAppWindow(meta AppMeta, o options) int {
 	return exitCode
 }
 
-// win32RealAppWindow 用 Win32 原生壳打开最大化应用窗（缺省壳）。
-func win32RealAppWindow(meta AppMeta, o options) int {
+// nativeRealAppWindow 用平台默认原生壳（win32/x11）打开最大化应用窗。
+func nativeRealAppWindow(meta AppMeta, o options, host string) int {
 	prewarmInput()
 	app, _, err := openDefaultApp()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "应用窗启动失败:", err)
 		return 1
 	}
-	win, err := app.NewWindow(win32Spec(meta.Title+" · wg 应用窗 · "+hostLabel("win32"), o.w, o.h, true))
+	win, err := app.NewWindow(win32Spec(meta.Title+" · wg 应用窗 · "+hostLabel(host), o.w, o.h, true))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "应用窗启动失败:", err)
 		return 1
@@ -224,8 +228,8 @@ func auditApp(meta AppMeta, o options) int {
 	return exitCode
 }
 
-// win32AuditApp 用 Win32 原生壳打开最大化应用窗后运行审计。
-func win32AuditApp(meta AppMeta, o options) int {
+// nativeAuditApp 用平台默认原生壳（win32/x11）打开最大化应用窗后运行审计。
+func nativeAuditApp(meta AppMeta, o options, host string) int {
 	o.theme = ""
 	outDir := auditOutDir(meta.ID, false)
 	app, _, err := openDefaultApp()
@@ -233,7 +237,7 @@ func win32AuditApp(meta AppMeta, o options) int {
 		fmt.Fprintln(os.Stderr, "审计窗启动失败:", err)
 		return 1
 	}
-	win, err := app.NewWindow(win32Spec(meta.Title+" · 审计 · "+hostLabel("win32"), o.w, o.h, true))
+	win, err := app.NewWindow(win32Spec(meta.Title+" · 审计 · "+hostLabel(host), o.w, o.h, true))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "审计窗启动失败:", err)
 		return 1

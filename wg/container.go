@@ -250,12 +250,22 @@ func NewContainer(win platform.Window, opts Options) *Container {
 	if win == nil {
 		win = headless.New()
 	}
+	// 平台字体输入必须先于**任何排版**下发：MountWidget 会立即 Build，
+	// 布局对象引用解析器生成的物理字体——平台 Start 阶段再改 UIFamily
+	// 会重建解析器，场景里烘焙好的 Layout 全部指向旧 face（FaceLocation
+	// 失配 → 字形掩版整页取不到；Linux SystemUIFont≠默认族名实测踩中，
+	// Windows 因族名与默认值相同而从未暴露）。
+	svc := win.Services()
+	if svc != nil {
+		if fam := svc.SystemUIFont(); fam != "" {
+			text.SetPlatformInputs(text.PlatformInputs{UIFamily: fam, DPIScale: win.Scale()})
+		}
+	}
 	// 引擎一次性冷启动（字体索引缓存 + 默认 face 解析 + shaping 缓存）
 	// 在容器创建阶段完成，不进入组件 mount/首帧计时（07-TEXT-ENGINE.md D4）。
 	text.Prewarm()
 	// 字形掩版来自平台服务（Windows：DirectWrite）：像素基线与平台后端
 	// 一致，headless 与真窗走同一注入点。
-	svc := win.Services()
 	if svc != nil {
 		if gm := svc.GlyphMasks(); gm != nil {
 			textdraw.SetMaskProvider(gm)
@@ -2606,7 +2616,11 @@ func (c *Container) postRender() bool {
 // renderOnMain 把一帧投递到窗口主线程执行并等待完成（帧时钟 goroutine）。
 //
 // P0 方案①：布局/录制/合成/呈现与输入分发同线程，消除场景树的穿线竞态。
-// 消息循环尚未启动（窗口启动早期）时退化为本 goroutine 内联合成一次。
+// 无法投递（无窗/壳不支持）时退化为本 goroutine 内联合成一次（headless）。
+//
+// 投递成功后帧**只允许**在 UI 线程合成：消息循环尚未启动（窗口启动早期）
+// 或唤醒在管道里丢失时，每 250ms 重投一次唤醒继续等待，绝不降级为本线程
+// 内联——内联会与 UI 线程的输入分发并发碰场景树（x11 壳死锁轮实证）。
 func (c *Container) renderOnMain() bool {
 	req := &renderRequest{done: make(chan struct{}, 1)}
 	c.renderReq.Store(req)
@@ -2617,17 +2631,24 @@ func (c *Container) renderOnMain() bool {
 	if !c.postRender() {
 		return c.frameOnceAndContinue()
 	}
-	select {
-	case <-req.done:
-		return req.presented
-	case <-time.After(250 * time.Millisecond):
-		if req.dispatched.CompareAndSwap(false, true) {
-			// 主线程还没进消息循环：先内联合成（此处尚无输入，无竞态窗口）。
-			return c.frameOnceAndContinue()
+	for {
+		select {
+		case <-req.done:
+			return req.presented
+		case <-time.After(250 * time.Millisecond):
+			if req.dispatched.Load() {
+				// 主线程已开始渲染但较慢：等它完成（闭环，不叠加第二帧）。
+				<-req.done
+				return req.presented
+			}
+			if c.schedAtomic.Load() == nil {
+				return false // 调度器已停（窗口关闭/退出）：不再指望派发
+			}
+			if !c.postRender() {
+				// 壳在等待期间失活（窗口关闭）：本帧不再有 UI 线程可承接。
+				return false
+			}
 		}
-		// 主线程已开始渲染但较慢：等它完成（闭环，不叠加第二帧）。
-		<-req.done
-		return req.presented
 	}
 }
 

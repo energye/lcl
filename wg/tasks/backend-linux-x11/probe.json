@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "taskId": "backend-linux-x11",
+  "probeId": "linux-x11-shell",
+  "covers": [
+    "wg/container.go",
+    "wg/platform/",
+    "wg/third_party/go-text/typesetting/font/",
+    "wg/raster/textdraw/",
+    "wg/input/",
+    "wg/examples/internal/launcher/"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbe(LinuxX11Build|TextFaceInvariant)$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

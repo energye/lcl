@@ -276,15 +276,19 @@ func newFont(ld *ot.Loader, outlines bool) (*Font, error) {
 		}
 	}
 
+	// wg patch: CFF 字体的字形度量（advance/extents）来自 charstring，
+	// 不是 glyf 头——layout-only 也必须解析 CFF 结构，否则 shaping 拿不到
+	// bbox 会把整个字形（含 advance）清零（Linux Noto CJK 全页无文字
+	// 实测）。结构解析不含轮廓点，charstring 按字形懒解释并缓存。
+	out.cff, _ = loadCff(ld, out.nGlyphs)
+	out.cff2, _ = loadCff2(ld, out.nGlyphs, len(out.fvar))
+
 	if outlines {
 		out.bitmap = selectBitmapTable(ld)
 
 		raw, _ = ld.RawTable(ot.MustNewTag("sbix"))
 		sbix, _, _ := tables.ParseSbix(raw, out.nGlyphs)
 		out.sbix = newSbix(sbix)
-
-		out.cff, _ = loadCff(ld, out.nGlyphs)
-		out.cff2, _ = loadCff2(ld, out.nGlyphs, len(out.fvar))
 
 		raw, _ = ld.RawTable(ot.MustNewTag("post"))
 		post, _, _ := tables.ParsePost(raw)

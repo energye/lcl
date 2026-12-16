@@ -1,0 +1,619 @@
+//go:build linux
+
+package x11
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"runtime"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/energye/lcl/wg/geom"
+	"github.com/energye/lcl/wg/input"
+	"github.com/energye/lcl/wg/platform"
+	"github.com/energye/lcl/wg/platform/linux"
+)
+
+// ── X11 窗口壳（platform.Window/App 实现） ─────────────────────────
+//
+// 线程模型：Conn 由 UI 线程独占（Run 所在 goroutine）。帧线程只通过
+// pipe 唤醒（present 投递），事件循环 select{X fd, pipe}。
+// 与 Windows 壳同构：Binder 复用 host.Router/Normalizer 的数据面，
+// Presenter 保留 staged/damage/闭环 presenting/missed/inputBreath 语义。
+
+// App 实现 platform.App。
+type App struct {
+	mu        sync.Mutex
+	conn      *Conn
+	main      *Window
+	wakeR     uintptr // 自唤醒 pipe（present/invoke 投递）
+	wakeW     uintptr
+	quit      bool
+	keymap    map[uint8][]uint32
+	clipboard *Clipboard
+	uiTID     uintptr
+}
+
+// NewApp 创建 X11 应用（调用 DISPLAY 由 NewWindow 惰性建连）。
+func NewApp() *App {
+	runtime.LockOSThread() // UI 线程=调用线程（后续 IME 亲和）
+	return &App{uiTID: CurrentThreadID()}
+}
+
+func (a *App) ensure() error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.conn != nil {
+		return nil
+	}
+	c, err := Dial(displayFromEnv())
+	if err != nil {
+		return err
+	}
+	if err := c.InitSHM(); err != nil {
+		c.Close()
+		return err
+	}
+	km, err := c.GetKeyboardMapping()
+	if err != nil {
+		c.Close()
+		return err
+	}
+	var p [2]int
+	if err := syscall.Pipe2(p[:], syscall.O_NONBLOCK|syscall.O_CLOEXEC); err != nil {
+		c.Close()
+		return err
+	}
+	a.conn, a.keymap, a.wakeR, a.wakeW = c, km, uintptr(p[0]), uintptr(p[1])
+	return nil
+}
+
+func displayFromEnv() string {
+	if d, ok := syscall.Getenv("DISPLAY"); ok && d != "" {
+		return d
+	}
+	return ":0"
+}
+
+// NewWindow 实现 platform.App。
+func (a *App) NewWindow(spec platform.Spec) (platform.Window, error) {
+	if err := a.ensure(); err != nil {
+		return nil, err
+	}
+	if spec.Width <= 0 {
+		spec.Width = 1080
+	}
+	if spec.Height <= 0 {
+		spec.Height = 720
+	}
+	c := a.conn
+	wid := c.NewXID()
+	mask := uint32(MaskExposure | MaskStructureNoti | MaskKeyPress | MaskKeyRelease |
+		MaskButtonPress | MaskButtonRelease | MaskPointerMotion | MaskEnterWindow |
+		MaskLeaveWindow | MaskFocusChange)
+	if err := c.CreateWindow(wid, c.Setup().Root, 0, 0, uint16(spec.Width), uint16(spec.Height), mask, 0x101010); err != nil {
+		return nil, err
+	}
+	w := &Window{app: a, spec: spec, wid: wid, scale: 1,
+		client: geom.Sz(float32(spec.Width), float32(spec.Height))}
+	// 标题与关窗协议。
+	w.setTitleAtoms()
+	a.mu.Lock()
+	if a.main == nil {
+		a.main = w
+	}
+	a.mu.Unlock()
+	return w, nil
+}
+
+// Run 实现 platform.App：事件循环（X fd + 唤醒 pipe）。
+func (a *App) Run() error {
+	if err := a.ensure(); err != nil {
+		return err
+	}
+	c := a.conn
+	xfd, err := c.FD()
+	if err != nil {
+		return err
+	}
+	for {
+		a.mu.Lock()
+		quit := a.quit
+		a.mu.Unlock()
+		if quit {
+			return nil
+		}
+		// roundTrip 等回复期间读到的事件排在 evq 里，而 fd 上未必还有未读
+		// 字节（select 不会再报可读）——必须每拍先清 evq 积压再进 select，
+		// 否则 MapNotify/Expose/Enter 会滞留到下一次真实输入才被派发。
+		if err := a.drainEvents(c); err != nil {
+			return err
+		}
+		rfds, n, err := selectTwo(xfd, a.wakeR, -1)
+		if err != nil {
+			return err
+		}
+		if traceX11 {
+			trace("select n=%d x=%v wake=%v", n, rfds[0], rfds[1])
+		}
+		if n == 0 {
+			continue
+		}
+		if rfds[0] {
+			if err := a.drainEvents(c); err != nil {
+				return err
+			}
+		}
+		if rfds[1] {
+			var buf [64]byte
+			for {
+				if _, err := syscall.Read(int(a.wakeR), buf[:]); err != nil {
+					break
+				}
+			}
+			a.mu.Lock()
+			win := a.main
+			a.mu.Unlock()
+			if win != nil {
+				trace("wake")
+				win.presentIfNeeded()
+			}
+		}
+	}
+}
+
+// drainEvents 派发当前可读的 X 事件与 evq 积压（最多一批，避免饿死 pipe）。
+//
+// 每次循环"可读才整包读"：WaitReadable(0) 遇 evq 非空或 fd 可读立即返回，
+// 否则退出批次；无主回复只消费一包后继续，绝不阻塞等待下一包。
+// 异步 X 错误（no-reply 请求失败）只记录不致命——Xlib 同语义（错误上抛
+// 处理器，连接继续；把异步错误当致命会让一次滚轮坏帧杀掉整个窗口）。
+func (a *App) drainEvents(c *Conn) error {
+	for i := 0; i < 128; i++ {
+		if err := c.WaitReadable(0); err != nil {
+			return nil
+		}
+		ev, err := c.ReadEvent()
+		if err == ErrStrayReply {
+			trace("stray reply consumed")
+			continue
+		}
+		if err != nil {
+			if errors.Is(err, ErrXError) {
+				c.asyncErr = err
+				trace("async x error: %v", err)
+				continue
+			}
+			return err
+		}
+		trace("event type=%d begin", ev.Type)
+		a.dispatch(ev)
+		trace("event type=%d end", ev.Type)
+	}
+	return nil
+}
+
+// dispatch 把事件路由到目标窗口。
+func (a *App) dispatch(ev Event) {
+	a.mu.Lock()
+	win := a.main
+	a.mu.Unlock()
+	if win == nil || win.wid != eventWindow(ev) {
+		// 多窗时按 event window 查找（P2 首轮单窗，main 兜底）。
+		if win == nil {
+			return
+		}
+	}
+	win.handleEvent(ev)
+}
+
+func eventWindow(ev Event) uint32 {
+	if ev.EventWin != 0 {
+		return ev.EventWin
+	}
+	return ev.Root
+}
+
+// Quit 实现 platform.App（Post 投递到 UI 线程后调用）。
+func (a *App) Quit() {
+	a.mu.Lock()
+	a.quit = true
+	r := a.wakeW
+	a.mu.Unlock()
+	if r != 0 {
+		one := []byte{1}
+		syscall.Write(int(r), one)
+	}
+}
+
+// wake 唤醒事件循环（present 投递）。
+func (a *App) wake() {
+	a.mu.Lock()
+	w := a.wakeW
+	a.mu.Unlock()
+	if w != 0 {
+		one := []byte{1}
+		syscall.Write(int(w), one)
+	}
+}
+
+// selectTwo 等两个 fd（xfd 与 pipe），返回可读集合；timeout < 0 无限阻塞。
+//
+// 无限阻塞是安全的：所有跨线程动作（present 投递/Invoke/Quit）都先写唤醒
+// 管道再返回，不存在"需要超时轮询才能发现"的状态。
+func selectTwo(fd1, fd2 uintptr, timeout time.Duration) ([2]bool, int, error) {
+	var rfds syscall.FdSet
+	set := func(fd uintptr) error {
+		i := int(fd / 64)
+		if i >= len(rfds.Bits) {
+			return fmt.Errorf("x11: fd 超出 select 范围")
+		}
+		rfds.Bits[i] |= 1 << (fd % 64)
+		return nil
+	}
+	if err := set(fd1); err != nil {
+		return [2]bool{}, 0, err
+	}
+	if fd2 != 0 {
+		if err := set(fd2); err != nil {
+			return [2]bool{}, 0, err
+		}
+	}
+	var tv *syscall.Timeval
+	if timeout >= 0 {
+		t := syscall.NsecToTimeval(timeout.Nanoseconds())
+		tv = &t
+	}
+	n, err := syscall.Select(maxfd(fd1, fd2)+1, &rfds, nil, nil, tv)
+	if err == syscall.EINTR {
+		return [2]bool{}, 0, nil
+	}
+	if err != nil {
+		return [2]bool{}, 0, err
+	}
+	has := func(fd uintptr) bool { return rfds.Bits[fd/64]&(1<<(fd%64)) != 0 }
+	return [2]bool{has(fd1), fd2 != 0 && has(fd2)}, n, nil
+}
+
+func maxfd(a, b uintptr) int {
+	if b > a {
+		return int(b)
+	}
+	return int(a)
+}
+
+// ── Window ─────────────────────────────────────────────────────────
+
+// Window 实现 platform.Window。
+type Window struct {
+	app      *App
+	spec     platform.Spec
+	wid      uint32
+	scale    float32
+	mu       sync.Mutex
+	client   geom.Size
+	hooks    platform.StartHooks
+	started  bool
+	binder   atomic.Pointer[Binder]
+	presenter *Presenter
+}
+
+func (w *Window) conn() *Conn { return w.app.conn }
+
+// ClientSize 实现 platform.Window。
+func (w *Window) ClientSize() geom.Size {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.client
+}
+
+func (w *Window) clientSize() geom.Size { return w.ClientSize() }
+
+func (w *Window) setClientSize(cw, ch int) {
+	w.mu.Lock()
+	w.client = geom.Sz(float32(cw), float32(ch))
+	w.mu.Unlock()
+}
+
+// Scale 实现 platform.Window（Xvfb -dpi 96 / 桌面 96 → 1）。
+func (w *Window) Scale() float32 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.scale <= 0 {
+		return 1
+	}
+	return w.scale
+}
+
+// Interactive 实现 platform.Window。
+func (w *Window) Interactive() bool { return true }
+
+// Start 实现 platform.Window：装配 Binder 与 SHM Presenter，并映射窗口。
+func (w *Window) Start(sink platform.EventSink, hooks platform.StartHooks) error {
+	w.mu.Lock()
+	if w.started {
+		w.mu.Unlock()
+		return nil
+	}
+	w.started = true
+	w.hooks = hooks
+	w.mu.Unlock()
+	trace("start: binder")
+	b := newBinder(w, sink)
+	b.setResizeHook(hooks.ClientSizeChanged)
+	b.SetRender(hooks.Render)
+	trace("start: shm")
+	seg, err := w.conn().NewShmSegment(int(w.ClientSize().W)*int(w.ClientSize().H)*4 + 64)
+	if err != nil {
+		return err
+	}
+	p := newPresenter(w, seg)
+	p.SetResizePresent(hooks.Stretch, hooks.Background)
+	b.SetPresenter(p)
+	w.presenter = p
+	w.binder.Store(b)
+	// 关窗协议 + 映射（Expose 后壳才提交像素）。
+	trace("start: wm protocols")
+	w.installWMProtocols()
+	trace("start: map")
+	return w.conn().MapWindow(w.wid)
+}
+
+// trace 输出壳内调试信息（WG_X11_TRACE 开启）。
+func trace(format string, args ...any) {
+	if traceX11 {
+		fmt.Fprintf(os.Stderr, "x11 shell: "+format+"\n", args...)
+	}
+}
+
+// setTitleAtoms 设置 _NET_WM_NAME/ WM_NAME（UTF8）。
+func (w *Window) setTitleAtoms() {
+	c := w.conn()
+	if aNetWmName, err := c.InternAtom("_NET_WM_NAME", false); err == nil {
+		if utf8s, err := c.InternAtom("UTF8_STRING", false); err == nil {
+			c.ChangeProperty(w.wid, aNetWmName, utf8s, 8, []byte(w.spec.Title))
+		}
+	}
+	if aWmName, err := c.InternAtom("WM_NAME", false); err == nil {
+		c.ChangeProperty(w.wid, aWmName, 39 /*XA_STRING*/, 8, []byte(w.spec.Title))
+	}
+}
+
+// installWMProtocols 注册 WM_DELETE_WINDOW（客户端消息关窗）。
+func (w *Window) installWMProtocols() {
+	c := w.conn()
+	proto, err1 := c.InternAtom("WM_PROTOCOLS", false)
+	del, err2 := c.InternAtom("WM_DELETE_WINDOW", false)
+	if err1 != nil || err2 != nil {
+		return
+	}
+	buf := make([]byte, 4)
+	buf[0] = byte(del)
+	buf[1] = byte(del >> 8)
+	buf[2] = byte(del >> 16)
+	buf[3] = byte(del >> 24)
+	c.ChangeProperty(w.wid, proto, 4 /*XA_ATOM*/, 32, buf)
+}
+
+// Show 实现 platform.Window（Start 已 Map；此处把窗口抬到最前）。
+func (w *Window) Show() {
+	w.conn().MapWindow(w.wid)
+}
+
+// Close 实现 platform.Window。
+func (w *Window) Close() { w.conn().DestroyWindow(w.wid) }
+
+// Focus 实现 platform.Window。
+func (w *Window) Focus() { w.conn().SetInputFocus(w.wid) }
+
+// SetTitle 实现 platform.Window。
+func (w *Window) SetTitle(title string) {
+	w.spec.Title = title
+	w.setTitleAtoms()
+}
+
+// OnUIThread 实现 platform.Window。
+func (w *Window) OnUIThread() bool { return CurrentThreadID() == w.app.connThreadID() }
+
+// InvokeSync / Post / PostRender：经 binder 队列（UI 线程=事件循环线程）。
+func (w *Window) InvokeSync(fn func()) {
+	if b := w.binder.Load(); b != nil {
+		b.InvokeSync(fn)
+		return
+	}
+	if fn != nil {
+		fn()
+	}
+}
+
+func (w *Window) Post(fn func()) {
+	if b := w.binder.Load(); b != nil {
+		b.InvokeAsync(fn)
+		return
+	}
+	if fn != nil {
+		fn()
+	}
+}
+
+func (w *Window) PostRender() bool {
+	if b := w.binder.Load(); b != nil {
+		return b.postRender()
+	}
+	return false
+}
+
+func (w *Window) SetCursor(c platform.Cursor) {
+	if b := w.binder.Load(); b != nil {
+		b.SetCursor(c)
+	}
+}
+
+func (w *Window) PointerPos() (geom.Point, bool) {
+	if b := w.binder.Load(); b != nil {
+		return b.PointerPos()
+	}
+	return geom.Point{}, false
+}
+
+func (w *Window) SetInputScale(scale float32) {
+	if b := w.binder.Load(); b != nil {
+		b.setInputScale(scale)
+	}
+}
+
+func (w *Window) Capture(on bool) {
+	if b := w.binder.Load(); b != nil {
+		b.setCapture(on)
+	}
+}
+
+func (w *Window) Invalidate(r geom.Rect) {
+	if p := w.presenter; p != nil {
+		p.RepaintNow()
+	}
+}
+
+func (w *Window) Repaint() {
+	if p := w.presenter; p != nil {
+		p.RepaintNow()
+	}
+}
+
+func (w *Window) Presenter() platform.Presenter {
+	if w.presenter == nil {
+		return nil
+	}
+	return w.presenter
+}
+
+func (w *Window) App() platform.App { return w.app }
+
+// x11Services 在 linux 平台服务之上接入 X11 剪贴板（同一个 Conn）。
+type x11Services struct {
+	linux.Services
+	w *Window
+}
+
+// Clipboard 实现 Services 覆盖：返回绑定本壳 Conn 的 X selections 实现。
+func (s x11Services) Clipboard() input.Clipboard {
+	if s.w.app == nil || s.w.app.conn == nil {
+		return nil
+	}
+	return s.w.app.clipboardImpl()
+}
+
+func (w *Window) Services() platform.Services { return x11Services{linux.Services{}, w} }
+
+// WindowPixelStats 实现 platform.PixelProbe：GetImage 回读本窗客户区。
+//
+// Conn 属 UI 线程：跨线程调用经 InvokeSync 搬到事件循环执行
+// （事件循环的唤醒路径会 drainInvoke）。
+func (w *Window) WindowPixelStats(step int) (nonWhite, sampled, cw, ch int, ok bool) {
+	if step < 1 {
+		step = 8
+	}
+	cs := w.ClientSize()
+	cw, ch = int(cs.W), int(cs.H)
+	if cw <= 0 || ch <= 0 {
+		return 0, 0, cw, ch, false
+	}
+	collect := func() {
+		img, err := w.conn().GetImage(w.wid, 0, 0, uint16(cw), uint16(ch))
+		if err != nil {
+			return
+		}
+		ok = true
+		for y := 0; y < ch; y += step {
+			for x := 0; x < cw; x += step {
+				o := (y*cw + x) * 4
+				sampled++
+				if img[o] != 255 || img[o+1] != 255 || img[o+2] != 255 {
+					nonWhite++
+				}
+			}
+		}
+	}
+	if w.OnUIThread() {
+		collect()
+	} else {
+		w.InvokeSync(collect)
+	}
+	return
+}
+
+var _ platform.PixelProbe = (*Window)(nil)
+
+// handleEvent 是窗口事件入口（UI 线程）。
+func (w *Window) handleEvent(ev Event) {
+	switch ev.Type {
+	case EvExpose:
+		if w.presenter != nil {
+			w.presenter.onExpose()
+		}
+	case EvConfigureNotify:
+		cw, ch := int(ev.Width), int(ev.Height)
+		if cw > 0 && ch > 0 {
+			old := w.ClientSize()
+			w.setClientSize(cw, ch)
+			if int(old.W) != cw || int(old.H) != ch {
+				if w.hooks.ClientSizeChanged != nil {
+					w.hooks.ClientSizeChanged(cw, ch)
+				}
+				if b := w.binder.Load(); b != nil {
+					b.onResize(cw, ch)
+				}
+			}
+		}
+	case EvClientMessage:
+		c := w.conn()
+		del, _ := c.InternAtom("WM_DELETE_WINDOW", false)
+		if ev.MsgType == mustAtom(c, "WM_PROTOCOLS") && ev.Data[0] == del {
+			if w.hooks.OnClose != nil {
+				w.hooks.OnClose()
+			}
+			w.app.Quit()
+		}
+	case EvSelectionRequest:
+		if cb := w.app.clipboard; cb != nil {
+			cb.serveSelectionRequest(ev)
+		}
+	case EvSelectionClear:
+		if cb := w.app.clipboard; cb != nil {
+			cb.onSelectionClear(ev)
+		}
+	default:
+		if b := w.binder.Load(); b != nil {
+			b.handleEvent(ev)
+		}
+	}
+}
+
+func mustAtom(c *Conn, name string) uint32 {
+	a, err := c.InternAtom(name, false)
+	if err != nil {
+		return 0
+	}
+	return a
+}
+
+// presentIfNeeded 在事件循环里提交缓存帧（pipe 唤醒路径）。
+func (w *Window) presentIfNeeded() {
+	if b := w.binder.Load(); b != nil {
+		b.drainInvoke()
+		if b.renderPending.Swap(false) && b.render != nil {
+			b.render()
+		}
+	}
+	if p := w.presenter; p != nil {
+		p.presentIfNeeded()
+	}
+}
+
+// 编译期断言。
+var _ platform.Window = (*Window)(nil)
+var _ platform.App = (*App)(nil)

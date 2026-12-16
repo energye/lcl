@@ -66,6 +66,8 @@ func hostLabel(host string) string {
 	switch host {
 	case "win32":
 		return "win32 原生壳"
+	case "x11":
+		return "x11 壳"
 	case "lcl":
 		return "lcl 壳"
 	}
@@ -78,15 +80,35 @@ func announceHost(host string) {
 		host, hostLabel(host))
 }
 
-// resolveHost 解析窗口壳：--host 优先；缺省为平台默认（Windows=win32）。
+// resolveHost 解析窗口壳：--host 优先；缺省为平台默认
+// （Windows=win32、Linux=x11）。
 func resolveHost(o options) string {
 	if o.host != "" {
 		return o.host
 	}
-	if runtime.GOOS == "windows" {
+	switch runtime.GOOS {
+	case "windows":
 		return "win32"
+	case "linux":
+		return "x11"
 	}
 	return "lcl"
+}
+
+// validHostForGOOS 校验显式 --host 与 GOOS 匹配（避免把 win32 壳请求
+// 悄悄落到别的默认实现上）。
+func validHostForGOOS(host string) error {
+	switch host {
+	case "win32":
+		if runtime.GOOS != "windows" {
+			return fmt.Errorf("--host=win32 需要 GOOS=windows（当前 %s）", runtime.GOOS)
+		}
+	case "x11":
+		if runtime.GOOS != "linux" {
+			return fmt.Errorf("--host=x11 需要 GOOS=linux（当前 %s）", runtime.GOOS)
+		}
+	}
+	return nil
 }
 
 // Main 是每个功能 main 的唯一入口：解析参数 → 分派到对应运行模式。
@@ -110,6 +132,10 @@ func Main(meta doc.Meta) {
 	}
 	host := resolveHost(opts)
 	if host != "headless" {
+		if err := validHostForGOOS(host); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 		announceHost(host)
 	}
 	switch host {
@@ -119,16 +145,16 @@ func Main(meta doc.Meta) {
 			return
 		}
 		os.Exit(realWindow(meta, opts))
-	case "win32":
+	case "win32", "x11":
 		if opts.audit {
-			os.Exit(win32AuditWindow(meta, opts))
+			os.Exit(nativeAuditWindow(meta, opts, host))
 			return
 		}
-		os.Exit(win32RealWindow(meta, opts))
+		os.Exit(nativeRealWindow(meta, opts, host))
 	case "headless":
 		os.Exit(headlessWindow(meta, opts))
 	default:
-		fmt.Fprintf(os.Stderr, "--host=%s 不支持（可用: lcl|win32|headless）\n", host)
+		fmt.Fprintf(os.Stderr, "--host=%s 不支持（可用: lcl|win32|x11|headless）\n", host)
 		os.Exit(2)
 	}
 }
@@ -355,8 +381,8 @@ func auditWindow(meta doc.Meta, o options) int {
 	return exitCode
 }
 
-// win32RealWindow 用 Win32 原生壳打开真窗（缺省壳）。
-func win32RealWindow(meta doc.Meta, o options) int {
+// nativeRealWindow 用平台默认原生壳（win32/x11）打开真窗。
+func nativeRealWindow(meta doc.Meta, o options, host string) int {
 	prewarmInput()
 	app, _, err := openDefaultApp()
 	if err != nil {
@@ -364,7 +390,7 @@ func win32RealWindow(meta doc.Meta, o options) int {
 		return 1
 	}
 	win, err := app.NewWindow(platform.Spec{
-		Title: meta.Title + " · wg 功能窗 · " + hostLabel("win32"), Width: int32(o.w), Height: int32(o.h),
+		Title: meta.Title + " · wg 功能窗 · " + hostLabel(host), Width: int32(o.w), Height: int32(o.h),
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "功能窗启动失败:", err)
@@ -383,8 +409,8 @@ func win32RealWindow(meta doc.Meta, o options) int {
 	return exitCode
 }
 
-// win32AuditWindow 用 Win32 原生壳打开真窗后运行全自动审计。
-func win32AuditWindow(meta doc.Meta, o options) int {
+// nativeAuditWindow 用平台默认原生壳（win32/x11）打开真窗后运行全自动审计。
+func nativeAuditWindow(meta doc.Meta, o options, host string) int {
 	opts, _, specFile, outDir := auditOptions(o, meta.ID)
 	app, _, err := openDefaultApp()
 	if err != nil {
@@ -392,7 +418,7 @@ func win32AuditWindow(meta doc.Meta, o options) int {
 		return 1
 	}
 	win, err := app.NewWindow(platform.Spec{
-		Title: meta.Title + " · 审计 · " + hostLabel("win32"), Width: int32(o.w), Height: int32(o.h),
+		Title: meta.Title + " · 审计 · " + hostLabel(host), Width: int32(o.w), Height: int32(o.h),
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "审计窗启动失败:", err)

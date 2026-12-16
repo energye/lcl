@@ -141,3 +141,5 @@ testdata
 wg/third_party/*
 !wg/third_party/go-text/
 !wg/third_party/go-text/**
+
+.cache

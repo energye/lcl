@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "backend-linux-x11",
+  "treeHash": "43ab64724270c51770441b30205d40375c410134",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "linux-x11-shell",
+      "status": "PASS",
+      "durationMs": 14106,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\backend-linux-x11\\logs\\43ab64724270c51770441b30205d40375c410134\\probe_linux-x11-shell.log"
+    }
+  ]
+}
