@@ -59,6 +59,9 @@ func main() {
 		quiet     = flag.Bool("quiet", false, "只打印汇总，不逐项输出")
 	)
 	flag.Parse()
+	// 平台字形后端（Windows：DirectWrite）：直绘诊断路径不经容器，
+	// 但 golden/bench/textprobe 依赖真实掩版（引擎核心不 import 平台实现）。
+	diag.PreparePlatform()
 
 	if *version {
 		fmt.Printf("wg-diag %s (stage %s)\n", wg.Version, wg.Stage)

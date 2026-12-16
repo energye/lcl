@@ -1,16 +1,16 @@
-// Package wg 是 WG Engine 的门面与组合根：它把 host（宿主+画布树）、render
-// （录制）、raster（光栅）、composite（合成）、frame（调度）、input（交互）、
-// overlay（浮层）、ui/widgets（组件）装配成一个可用的渲染引擎。
+// Package wg 是 WG Engine 的门面与组合根：它把 platform（宿主平台层）、host
+// （画布树+事件归一）、render（录制）、raster（光栅）、composite（合成）、
+// frame（调度）、input（交互）、overlay（浮层）、ui/widgets（组件）装配成
+// 一个可用的渲染引擎。
 //
 // # 一句话结构
 //
-//	Form（1 个 HWND，lcl）
-//	└─ ICustomGraphicControl（0 句柄，唯一绘制入口）
-//	   └─ Container（唯一父容器，组合根）
-//	      └─ 根 Surface（共享帧缓冲 + damage）
-//	         ├─ Inline 子画布（面板/滚动视口/列表，共享根像素）
-//	         ├─ Layer 子画布（离屏：组透明度/模糊/蒙版/缓存）
-//	         └─ Popup 子画布（顶层 z：下拉/菜单/Tooltip/Modal，不新增 HWND）
+//	platform.Window（壳：LCL/headless/未来的 Win32…，每窗一个）
+//	└─ Container（唯一父容器，组合根）
+//	   └─ 根 Surface（共享帧缓冲 + damage）
+//	      ├─ Inline 子画布（面板/滚动视口/列表，共享根像素）
+//	      ├─ Layer 子画布（离屏：组透明度/模糊/蒙版/缓存）
+//	      └─ Popup 子画布（顶层 z：下拉/菜单/Tooltip/Modal，不新增 HWND）
 //
 // # 禁止事项（违反即架构违规，checkdeps 会拦）
 //
@@ -19,12 +19,12 @@
 //   - 不许在光栅期改结构：结构变更进 pending 队列，帧末应用（C18）；
 //   - 不许"优化"帧调度：单 outstanding 帧槽是硬约束（C11/C13）。
 //
-// # 本包是 C17 的唯一例外
+// # 平台边界（backend-split 两层模型）
 //
-// 组合根必须在公共签名里出现 lcl.IEngForm（NewContainer(form lcl.IEngForm)），
-// 否则调用方要自己写类型断言。因此 C17 的"只有 host/raster 可 import lcl"
-// 在根包上放行——但仅限**类型引用**：本包不得调用任何 LCL 绘制/消息 API，
-// 所有平台动作都在 host 里完成。
+// 根包不 import lcl：公共签名只出现 platform.Window（NewContainer(win
+// platform.Window, opts)）。LCL 用户经 platform/lcl 的 lclhost.Wrap(form)
+// 适配——lcl/syscall/purego 只允许出现在 platform/** 的实现里（C17，
+// checkdeps 强制）。Engine 与组件对窗口技术零感知。
 //
 // # 文档
 //

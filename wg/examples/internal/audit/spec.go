@@ -21,8 +21,8 @@ import (
 
 	"github.com/energye/lcl/wg"
 	"github.com/energye/lcl/wg/geom"
-	"github.com/energye/lcl/wg/host"
 	"github.com/energye/lcl/wg/input"
+	"github.com/energye/lcl/wg/platform/windows"
 	"github.com/energye/lcl/wg/scene"
 	"github.com/energye/lcl/wg/theme"
 )
@@ -1185,7 +1185,7 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 			return false
 		}
 		injectPaste := func() {
-			host.NewClipboard().WriteText(s)
+			windows.NewClipboard().WriteText(s)
 			time.Sleep(40 * time.Millisecond)
 			r.c.PushEvent(&input.KeyEvent{Kind: input.KeyDown, Code: input.CodeV,
 				Mods: input.ModControl, Time: time.Now()})

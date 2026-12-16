@@ -24,16 +24,25 @@ type MaskProvider interface {
 	GlyphMask(file string, faceIndex int, gid uint32, emSize float32, mat [4]float32, frac int8, gray bool) (mask []uint8, w, h, xoff, yoff int, lcd bool, ok bool)
 }
 
-var maskProvider MaskProvider
+var (
+	maskProvider    MaskProvider
+	defaultProvider MaskProvider
+)
 
-// SetMaskProvider 注入平台掩版来源（测试/其它平台可替换）。
+// SetMaskProvider 注入平台掩版来源（容器/真窗接线；测试可临时替换）。
 func SetMaskProvider(p MaskProvider) { maskProvider = p }
 
+// SetDefaultMaskProvider 注入平台默认掩版来源（组合根/测试按平台接线）。
+//
+// 与 SetMaskProvider 分离：显式槽被临时替换（SetMaskProvider(fp) +
+// defer SetMaskProvider(nil)）后回落到平台默认，而不是静默无后端。
+func SetDefaultMaskProvider(p MaskProvider) { defaultProvider = p }
+
 func activeMaskProvider() MaskProvider {
-	if maskProvider == nil {
-		maskProvider = defaultMaskProvider()
+	if maskProvider != nil {
+		return maskProvider
 	}
-	return maskProvider
+	return defaultMaskProvider()
 }
 
 // StageProbe 是后端可选诊断能力：报告三级掩版可达性。

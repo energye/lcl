@@ -140,8 +140,9 @@ func NewScheduler(opts Options) (*Scheduler, error) {
 	if rt == nil {
 		rt = NewTicker()
 	}
-	// 帧闹钟的精度前提：Windows 默认 15.6ms 粒度会把 16ms 帧钉成 ~31ms。
-	ensureTimerResolution()
+	// 帧闹钟的精度前提（Windows 默认 15.6ms 粒度会把 16ms 帧钉成 ~31ms）
+	// 由平台服务负责：Container.Start/RunManual 经 Services.RaiseTimerResolution
+	// 在调度器启用前完成（整进程一次）。
 	return &Scheduler{opts: opts, resizeTicker: rt}, nil
 }
 

@@ -24,6 +24,7 @@ import (
 	"github.com/energye/lcl/types"
 	"github.com/energye/lcl/wg"
 	"github.com/energye/lcl/wg/examples/internal/audit"
+	"github.com/energye/lcl/wg/platform/lcl"
 	"github.com/energye/lcl/wg/ui"
 )
 
@@ -83,7 +84,7 @@ func newMaximizedForm(meta AppMeta, o options) *featureForm {
 	form.SetHeight(int32(h))
 	form.SetWindowState(types.WsMaximized)
 	form.SetDoubleBuffered(false)
-	form.container = wg.NewContainer(&form, themedOptions(o))
+	form.container = wg.NewContainer(lclhost.Wrap(&form), themedOptions(o))
 	form.container.MountWidget(wrapAppWithZoom(form.container, meta.Build()))
 	return &form
 }
@@ -172,7 +173,7 @@ func auditApp(meta AppMeta, o options) int {
 	lcl.Init()
 	lcl.Application.Initialize()
 	lcl.Application.SetMainFormOnTaskBar(true)
-	form := newMaximizedForm(meta, o)	// 审计只认合成事件：真实鼠标移动/离开会清掉合成 hover 状态。
+	form := newMaximizedForm(meta, o) // 审计只认合成事件：真实鼠标移动/离开会清掉合成 hover 状态。
 	form.container.SetIgnorePlatformInput(true)
 	go func() {
 		deadline := time.Now().Add(3 * time.Second)

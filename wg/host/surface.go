@@ -1,8 +1,8 @@
-// Package host 是唯一接触 LCL 的宿主层：把 IEngForm + ICustomGraphicControl
-// 绑定成一个无句柄的画布宿主，并维护 Surface 树。
+// Package host 是引擎侧的宿主层：维护 Surface 树与尺寸/缩放账本，并把
+// 平台消息归一化为引擎事件（Router/Normalizer）。
 //
-// 本包是 wg 中仅有的三个允许 import lcl 的地方之一（另两个是 raster/gdi 与
-// raster/software）。上层任何包出现 lcl 依赖都视为 C17 违规。
+// 本包不含任何 lcl/平台 API（C17：平台调用只允许出现在 platform/** 的
+// 实现里；checkdeps 强制）。窗口与消息接管在 platform/lcl（LCL 壳）。
 //
 // 线程模型：Surface 树不是线程安全的。所有结构性变更（Append/Remove/Resize）
 // 必须发生在帧边界之前，由 wg.Container 串行化（契约 C18：帧内禁止资源拓扑变更）。

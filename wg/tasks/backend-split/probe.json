@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "taskId": "backend-split",
+  "probeId": "backend-shell-split",
+  "covers": [
+    "wg/platform/",
+    "wg/container.go",
+    "wg/host/",
+    "wg/frame/scheduler.go",
+    "wg/raster/textdraw/provider.go",
+    "wg/raster/textdraw/provider_default.go",
+    "wg/examples/internal/launcher/",
+    "wg/examples/multi-window/main.go",
+    "wg/examples/internal/audit/spec.go",
+    "wg/diag/",
+    "wg/contracts/",
+    "wg/internal/deps/"
+  ],
+  "command": [
+    "go",
+    "test",
+    "./wg/platform/...",
+    "./wg/host",
+    "./wg/frame",
+    "./wg/raster/textdraw",
+    "./wg/examples/internal/launcher",
+    "./wg/contracts",
+    "-count=1"
+  ],
+  "timeout": 300000000000
+}

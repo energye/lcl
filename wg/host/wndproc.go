@@ -14,46 +14,47 @@ import (
 // 所以能在无窗口自检里跑完整的"消息 → 事件 → 状态"链路：这条链路的 bug
 // （坐标没换、滚轮方向反、Up 丢失）恰恰是最难靠手点发现的。
 //
-// 平台胶水（SetOnWndProc / GetKeyState / TrackMouseEvent）在 bind_*.go。
+// 平台胶水（SetOnWndProc / GetKeyState / TrackMouseEvent）在
+// platform/lcl（LCL 壳）与未来的原生壳里。
 
 // 窗口消息编号（只列本层用到的）。
 const (
-	wmKeyDown        = 0x0100
-	wmKeyUp          = 0x0101
-	wmChar           = 0x0102
-	wmSysKeyDown     = 0x0104
-	wmSysKeyUp       = 0x0105
-	wmSysChar        = 0x0106
-	wmMouseMove      = 0x0200
-	wmLButtonDown    = 0x0201
-	wmLButtonUp      = 0x0202
-	wmLButtonDblClk  = 0x0203
-	wmRButtonDown    = 0x0204
-	wmRButtonUp      = 0x0205
-	wmRButtonDblClk  = 0x0206
-	wmMButtonDown    = 0x0207
-	wmMButtonUp      = 0x0208
-	wmMButtonDblClk  = 0x0209
-	wmMouseWheel     = 0x020A
-	wmCaptureChanged = 0x0215
-	wmMouseLeave     = 0x02A3
-	wmSize           = 0x0005
-	wmMove           = 0x0003
-	wmSetFocus       = 0x0007
-	wmKillFocus      = 0x0008
-	wmActivate       = 0x0006
-	wmDpiChanged     = 0x02E0
+	WMKeyDown        = 0x0100
+	WMKeyUp          = 0x0101
+	WMChar           = 0x0102
+	WMSysKeyDown     = 0x0104
+	WMSysKeyUp       = 0x0105
+	WMSysChar        = 0x0106
+	WMMouseMove      = 0x0200
+	WMLButtonDown    = 0x0201
+	WMLButtonUp      = 0x0202
+	WMLButtonDblClk  = 0x0203
+	WMRButtonDown    = 0x0204
+	WMRButtonUp      = 0x0205
+	WMRButtonDblClk  = 0x0206
+	WMMButtonDown    = 0x0207
+	WMMButtonUp      = 0x0208
+	WMMButtonDblClk  = 0x0209
+	WMMouseWheel     = 0x020A
+	WMCaptureChanged = 0x0215
+	WMMouseLeave     = 0x02A3
+	WMSize           = 0x0005
+	WMMove           = 0x0003
+	WMSetFocus       = 0x0007
+	WMKillFocus      = 0x0008
+	WMActivate       = 0x0006
+	WMDpiChanged     = 0x02E0
 	wmSettingChange  = 0x001A
 	wmTimer          = 0x0113
 	wmEraseBkgnd     = 0x0014
-	wmPaint          = 0x000F
+	WMPaint          = 0x000F
 
 	// 输入法消息（imm32.h）。组合消息必须继续走 DefWindowProc：
 	// 平台默认处理创建的组合窗/候选窗才是用户看到的那一层。
-	wmIMEStartComposition = 0x010D
-	wmIMEEndComposition   = 0x010E
-	wmIMEComposition      = 0x010F
-	wmIMESetContext       = 0x0281
+	WMIMEStartComposition = 0x010D
+	WMIMEEndComposition   = 0x010E
+	WMIMEComposition      = 0x010F
+	WMIMESetContext       = 0x0281
 )
 
 // 鼠标消息 wParam 的键位。
@@ -173,7 +174,7 @@ func (r *Router) Handle(m Message) bool {
 	r.stats.Messages++
 
 	switch m.Msg {
-	case wmActivate:
+	case WMActivate:
 		// 失活（WA_INACTIVE）：清焦点，避免回来时输入框仍持焦点/IME。
 		if uint32(m.WParam&0xFFFF) == 0 {
 			if fs, ok := r.sink.(FocusSink); ok {
@@ -182,16 +183,16 @@ func (r *Router) Handle(m Message) bool {
 		}
 		return false
 
-	case wmSize:
+	case WMSize:
 		w := int(uint16(m.LParam & 0xFFFF))
-		h := int(uint16((m.LParam >> 16) & 0xFFFF))
+		hgt := int(uint16((m.LParam >> 16) & 0xFFFF))
 		r.stats.Resizes++
 		if r.OnResize != nil {
-			r.OnResize(w, h)
+			r.OnResize(w, hgt)
 		}
 		// 节流后的真正重建：更新合成缓冲/场景/缓存。
 		if rs, ok := r.sink.(ResizeSink); ok {
-			rs.ResizeRequest(w, h)
+			rs.ResizeRequest(w, hgt)
 		}
 		// WM_SIZE 本身要透传（窗口类需要它做默认处理）。
 		return false
@@ -201,7 +202,7 @@ func (r *Router) Handle(m Message) bool {
 		// 再由我们整块覆盖 —— 一帧里两次全窗写，肉眼可见闪烁。
 		return true
 
-	case wmPaint:
+	case WMPaint:
 		if r.sink != nil {
 			r.sink.RequestFrame()
 		}
@@ -264,7 +265,7 @@ func (r *Router) decode(m Message) []RawEvent {
 	}
 
 	switch m.Msg {
-	case wmMouseMove:
+	case WMMouseMove:
 		return []RawEvent{{
 			Kind: RawMove, X: cx, Y: cy,
 			Buttons: buttonsFromWParam(m.WParam), Mods: r.mods, Time: t,
@@ -273,14 +274,14 @@ func (r *Router) decode(m Message) []RawEvent {
 	// 双击消息也必须当"按下"解码：LCL 窗口类带 CS_DBLCLKS，快速连点时
 	// Windows 只把后续按下投成 WM_*BUTTONDBLCLK。以前只认 *_DOWN，第二次
 	// 点击被丢弃（随后孤立的 Up 也凑不成手势）——连点 8 次只触发 3 次。
-	case wmLButtonDown, wmRButtonDown, wmMButtonDown,
-		wmLButtonDblClk, wmRButtonDblClk, wmMButtonDblClk:
+	case WMLButtonDown, WMRButtonDown, WMMButtonDown,
+		WMLButtonDblClk, WMRButtonDblClk, WMMButtonDblClk:
 		return []RawEvent{{Kind: RawDown, X: cx, Y: cy, Button: btn, Mods: r.mods, Time: t}}
 
-	case wmLButtonUp, wmRButtonUp, wmMButtonUp:
+	case WMLButtonUp, WMRButtonUp, WMMButtonUp:
 		return []RawEvent{{Kind: RawUp, X: cx, Y: cy, Button: btn, Mods: r.mods, Time: t}}
 
-	case wmMouseWheel:
+	case WMMouseWheel:
 		// 滚轮消息的 lParam 与其它鼠标消息一样是**客户区**坐标：
 		// LCL 层已把原始 WM_MOUSEWHEEL 的屏幕坐标换算过（实测：把按屏幕
 		// 处理再 ScreenToClient 会双重换算，坐标跑到客户区外，滚轮全死）。
@@ -288,13 +289,13 @@ func (r *Router) decode(m Message) []RawEvent {
 		delta := int32(int16((m.WParam >> 16) & 0xFFFF))
 		return []RawEvent{{Kind: RawWheel, X: cx, Y: cy, Wheel: delta, Mods: r.mods, Time: t}}
 
-	case wmMouseLeave:
+	case WMMouseLeave:
 		return []RawEvent{{Kind: RawLeave, Time: t}}
 
-	case wmCaptureChanged:
+	case WMCaptureChanged:
 		return []RawEvent{{Kind: RawCaptureLost, Time: t}}
 
-	case wmKeyDown, wmSysKeyDown:
+	case WMKeyDown, WMSysKeyDown:
 		vk := uint16(m.WParam)
 		var out []RawEvent
 		if r.flushPendingHigh() {
@@ -306,10 +307,10 @@ func (r *Router) decode(m Message) []RawEvent {
 		})
 		return out
 
-	case wmKeyUp, wmSysKeyUp:
+	case WMKeyUp, WMSysKeyUp:
 		return []RawEvent{{Kind: RawKeyUp, Key: VKToCode(uint16(m.WParam)), Mods: r.mods, Time: t}}
 
-	case wmChar, wmSysChar:
+	case WMChar, WMSysChar:
 		u := uint16(m.WParam)
 		switch {
 		case u >= 0xD800 && u <= 0xDBFF: // 高代理：先缓冲
@@ -334,7 +335,7 @@ func (r *Router) decode(m Message) []RawEvent {
 			return append(out, RawEvent{Kind: RawChar, Text: string(rune(u)), Mods: r.mods, Time: t})
 		}
 
-	case wmDpiChanged:
+	case WMDpiChanged:
 		r.stats.DPI++
 		if r.OnDPI != nil {
 			// 新 DPI 在 wParam 低 16 位。
@@ -355,11 +356,11 @@ func clientXY(l uintptr) (int32, int32) {
 // buttonFromMsg 返回消息对应的按钮序号。
 func buttonFromMsg(msg uint32) int {
 	switch msg {
-	case wmLButtonDown, wmLButtonUp, wmLButtonDblClk:
+	case WMLButtonDown, WMLButtonUp, WMLButtonDblClk:
 		return 0
-	case wmRButtonDown, wmRButtonUp, wmRButtonDblClk:
+	case WMRButtonDown, WMRButtonUp, WMRButtonDblClk:
 		return 1
-	case wmMButtonDown, wmMButtonUp, wmMButtonDblClk:
+	case WMMButtonDown, WMMButtonUp, WMMButtonDblClk:
 		return 2
 	}
 	return 0
@@ -388,7 +389,7 @@ func buttonsFromWParam(w uintptr) input.Buttons {
 
 // modsFromWParam 把鼠标消息 wParam 的修饰位换算成 Modifiers。
 func modsFromWParam(w uintptr) input.Modifiers {
-	return modsFrom(w&mkShift != 0, w&mkControl != 0, false)
+	return ModsFrom(w&mkShift != 0, w&mkControl != 0, false)
 }
 
 // ClientSize 从 lParam 解出 WM_SIZE 的宽高（低 16 位宽，高 16 位高）。

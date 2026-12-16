@@ -52,7 +52,7 @@ func main() {
 			}},
 			{Title: "独立 main 骨架", Note: "每个功能窗都是这个骨架（launcher.Main 内部完成）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				return &widgets.Label{
-					Text: "lcl.Init → NewForm → wg.NewContainer(form, opts) → MountWidget(doc.Page) → container.Run()\n退出：ReleasePresent() → Application.Terminate()",
+					Text: "lcl.Init → NewForm → wg.NewContainer(lclhost.Wrap(form), opts) → MountWidget(doc.Page) → container.Run()\n退出：ReleasePresent() → Application.Terminate()",
 					Size: 13,
 				}
 			}},

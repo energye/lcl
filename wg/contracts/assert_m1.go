@@ -7,8 +7,8 @@ import (
 	"github.com/energye/lcl/wg/composite"
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/host"
+	"github.com/energye/lcl/wg/platform/lcl/gdi"
 	"github.com/energye/lcl/wg/raster"
-	"github.com/energye/lcl/wg/raster/gdi"
 	"github.com/energye/lcl/wg/raster/software"
 	"github.com/energye/lcl/wg/raster/textdraw"
 	"github.com/energye/lcl/wg/render"
@@ -179,7 +179,7 @@ func assertReleaseOrder() error {
 // ── C9 同缩放：DIP↔像素只有一处换算 ───────────────────────────────
 
 func assertSingleScale() error {
-	h := host.New(nil)
+	h := host.New()
 	h.Resize(400, 300)
 	// 缩放为 1 时换算必须是恒等
 	if got := h.DIPToPixel(12); !approx(got, 12, 0.0001) {

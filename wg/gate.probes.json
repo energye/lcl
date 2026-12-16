@@ -8,18 +8,15 @@
     "wg/raster/",
     "wg/composite/",
     "wg/frame/",
-    "wg/host/"
+    "wg/host/",
+    "wg/platform/"
   ],
   "probes": [
     {
       "id": "ime-backend-select",
       "covers": [
-        "wg/host/winver_windows.go",
-        "wg/host/winver_other.go",
-        "wg/host/textinput_windows.go",
-        "wg/host/clipboard_windows.go",
-        "wg/host/clipboard_other.go",
-        "wg/container_textinput_windows.go",
+        "wg/platform/windows/",
+        "wg/platform/lcl/bind.go",
         "wg/ui/textinput.go",
         "wg/ui/widget.go",
         "wg/ui/shortcut.go"
@@ -27,7 +24,9 @@
       "command": [
         "go",
         "test",
-        "./wg/host",
+        "./wg/platform/windows",
+        "./wg/platform/windows/tsf",
+        "./wg/platform/windows/imm",
         "./wg/ui",
         "-run",
         "^(TestAtLeastWindows10|TestClipboardRoundTrip|TestShortcutsWrapperMerges)$",
@@ -653,22 +652,17 @@
         "wg/text/resolve.go",
         "wg/text/shape.go",
         "wg/raster/textdraw/painter.go",
-        "wg/raster/textdraw/internal/dwrite/provider_windows.go",
+        "wg/raster/textdraw/provider.go",
+        "wg/raster/textdraw/provider_default.go",
+        "wg/platform/windows/dwrite/",
         "wg/raster/software/backend.go",
-        "wg/raster/gdi/api_other.go",
-        "wg/raster/gdi/font_windows.go",
-        "wg/raster/gdi/painter_other.go",
-        "wg/raster/gdi/painter_windows.go",
-        "wg/raster/gdi/text.go",
-        "wg/raster/gdi/textcache_windows.go",
-        "wg/raster/gdi/api_windows.go",
-        "wg/raster/gdi/backend.go",
+        "wg/platform/lcl/gdi/",
         "wg/container.go",
-        "wg/host/bind.go",
-        "wg/host/bind_other.go",
-        "wg/host/present_other.go",
-        "wg/host/systemfont_windows.go",
-        "wg/host/systemfont_other.go",
+        "wg/platform/lcl/bind.go",
+        "wg/platform/lcl/bind_other.go",
+        "wg/platform/lcl/present_other.go",
+        "wg/platform/windows/systemfont_windows.go",
+        "wg/platform/windows/systemfont_other.go",
         "wg/render/recorder.go",
         "wg/contracts/assert_m1.go",
         "wg/contracts/table.go"
@@ -689,15 +683,14 @@
       "id": "ime-contracts",
       "covers": [
         "wg/textinput/",
-        "wg/container_textinput_windows.go",
-        "wg/host/textinput_windows.go",
-        "wg/host/winver_windows.go"
+        "wg/platform/windows/"
       ],
       "command": [
         "go",
         "test",
         "-count=1",
-        "./wg/textinput/..."
+        "./wg/textinput/...",
+        "./wg/platform/windows/..."
       ],
       "timeout": 180000000000
     },
@@ -1669,6 +1662,35 @@
         "-count=1"
       ],
       "timeout": 120000000000
+    },
+    {
+      "id": "backend-shell-split",
+      "covers": [
+        "wg/platform/",
+        "wg/container.go",
+        "wg/host/",
+        "wg/frame/scheduler.go",
+        "wg/raster/textdraw/provider.go",
+        "wg/raster/textdraw/provider_default.go",
+        "wg/examples/internal/launcher/",
+        "wg/examples/multi-window/main.go",
+        "wg/examples/internal/audit/spec.go",
+        "wg/diag/",
+        "wg/contracts/",
+        "wg/internal/deps/"
+      ],
+      "command": [
+        "go",
+        "test",
+        "./wg/platform/...",
+        "./wg/host",
+        "./wg/frame",
+        "./wg/raster/textdraw",
+        "./wg/examples/internal/launcher",
+        "./wg/contracts",
+        "-count=1"
+      ],
+      "timeout": 300000000000
     }
   ]
 }

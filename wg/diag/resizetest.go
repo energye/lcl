@@ -59,7 +59,7 @@ func newResizeRig() *resizeRig {
 	r := &resizeRig{
 		clock: frame.NewManualClock(0, frame.DefaultStep),
 		pool:  host.NewPool(4, 32<<20),
-		h:     host.New(nil),
+		h:     host.New(),
 	}
 	r.ftick = frame.NewManualTicker(r.clock)
 	r.rtick = frame.NewManualTicker(r.clock)

@@ -35,10 +35,11 @@ import (
 	"github.com/energye/lcl/wg"
 	"github.com/energye/lcl/wg/examples/doc"
 	"github.com/energye/lcl/wg/geom"
+	"github.com/energye/lcl/wg/platform/lcl"
+	"github.com/energye/lcl/wg/platform/windows"
 	"github.com/energye/lcl/wg/render"
 	"github.com/energye/lcl/wg/scene"
 	"github.com/energye/lcl/wg/text"
-	"github.com/energye/lcl/wg/textinput"
 	"github.com/energye/lcl/wg/ui"
 	"github.com/energye/lcl/wg/widgets"
 )
@@ -80,7 +81,7 @@ func main() {
 	// 输入法预激活（首窗创建前；审计/自检不预热，避免污染会话状态；
 	// WG_NO_PREWARM=1 供冷态首键 A/B 关闭预激活）。
 	if !auditMode && os.Getenv("WG_NO_PREWARM") == "" {
-		if err := textinput.Prewarm(); err != nil {
+		if err := windows.Prewarm(); err != nil {
 			fmt.Fprintln(os.Stderr, "输入法预激活跳过:", err)
 		}
 	}
@@ -92,7 +93,7 @@ func main() {
 	var main mwForm
 	lcl.Application.NewForm(&main)
 	setupWindow(&main, "wg 多窗口 · 主窗（关我 = 退出）", 1080, 760)
-	main.container = wg.NewContainer(&main, wg.DefaultOptions())
+	main.container = wg.NewContainer(lclhost.Wrap(&main), wg.DefaultOptions())
 	main.container.MountWidget(mainPage())
 
 	// ── 动画副窗（启动即开）：持续帧窗（audit 模式跳过——副窗
@@ -102,7 +103,7 @@ func main() {
 	if !skipAnim {
 		lcl.Application.NewForm(&anim)
 		setupWindow(&anim, "wg 多窗口 · 动画副窗（60Hz）", 700, 520)
-		anim.container = wg.NewContainer(&anim, wg.DefaultOptions())
+		anim.container = wg.NewContainer(lclhost.Wrap(&anim), wg.DefaultOptions())
 		anim.container.SetAnimating(true) // 动态组件驱动渲染：60Hz 标脏+续帧（按需渲染）
 		// 副窗顺序：**先 Start 后 MountWidget**——自驱动动画页在 Build 里
 		// 用 sched.RequestFrameIn 续帧，Build 必须发生在帧泵就位之后
@@ -130,7 +131,7 @@ func openInteractive() {
 	lcl.Application.NewForm(&f)
 	openCount++
 	setupWindow(&f, fmt.Sprintf("wg 多窗口 · 交互副窗 #%d", openCount), 720, 560)
-	f.container = wg.NewContainer(&f, wg.DefaultOptions())
+	f.container = wg.NewContainer(lclhost.Wrap(&f), wg.DefaultOptions())
 	// 同动画副窗：Start 先于 MountWidget（顺序约定见 main）。
 	if err := f.container.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, "交互副窗启动失败:", err)

@@ -29,7 +29,8 @@ import (
 	"github.com/energye/lcl/wg"
 	"github.com/energye/lcl/wg/examples/doc"
 	"github.com/energye/lcl/wg/geom"
-	"github.com/energye/lcl/wg/textinput"
+	"github.com/energye/lcl/wg/platform/lcl"
+	"github.com/energye/lcl/wg/platform/windows"
 )
 
 // 默认窗口尺寸（--width/--height 可覆盖）。
@@ -49,6 +50,7 @@ type options struct {
 	auditMode string
 	meta      bool
 	theme     string // "dark" / "light"（缺省 light；audit/selfcheck 恒 light）
+	host      string // 窗口壳："lcl"（缺省）/ "headless"
 	w, h      int
 	zoom      float32 // DIP→物理缩放模拟（0 = 跟随系统 DPI；audit/selfcheck 恒 0）
 }
@@ -56,6 +58,9 @@ type options struct {
 // Main 是每个功能 main 的唯一入口：解析参数 → 分派到对应运行模式。
 // 返回的退出码通过 os.Exit 结束进程（headless 模式）或在消息循环结束后
 // 返回（真窗模式）。
+//
+// 窗口壳选择（--host）：lcl（缺省，LCL 壳）| headless（无窗口出帧）；
+// P1 原生 Win32 壳落地后追加 win32。显式注入 > --host/环境变量 > 平台默认。
 func Main(meta doc.Meta) {
 	opts := parseArgs()
 	if opts.w <= 0 {
@@ -67,6 +72,15 @@ func Main(meta doc.Meta) {
 	if opts.meta {
 		dumpMeta(meta)
 		return
+	}
+	switch opts.host {
+	case "", "lcl":
+		// 缺省壳：LCL（显式 Wrap，平台默认工厂在原生壳落地前不启用）。
+	case "headless":
+		os.Exit(headlessWindow(meta, opts))
+	default:
+		fmt.Fprintf(os.Stderr, "--host=%s 不支持（可用: lcl|headless）\n", opts.host)
+		os.Exit(2)
 	}
 	if opts.selfcheck {
 		os.Exit(selfcheck(meta, opts))
@@ -97,6 +111,8 @@ func parseArgs() options {
 			o.meta = true
 		case strings.HasPrefix(a, "--theme="):
 			o.theme = strings.TrimPrefix(a, "--theme=")
+		case strings.HasPrefix(a, "--host="):
+			o.host = strings.TrimPrefix(a, "--host=")
 		case strings.HasPrefix(a, "--zoom="):
 			fmt.Sscanf(a, "--zoom=%f", &o.zoom)
 		case strings.HasPrefix(a, "--width="):
@@ -176,7 +192,7 @@ func realWindow(meta doc.Meta, o options) int {
 	// 冷态数据需在全新登录会话采集，见任务 r2-progress 的复测配方）。
 	if os.Getenv("WG_NO_PREWARM") != "" {
 		fmt.Fprintln(os.Stderr, "输入法预激活已禁用（WG_NO_PREWARM，A/B 用）")
-	} else if err := textinput.Prewarm(); err != nil {
+	} else if err := windows.Prewarm(); err != nil {
 		fmt.Fprintln(os.Stderr, "输入法预激活跳过:", err)
 	}
 	lcl.Init()
@@ -192,7 +208,7 @@ func realWindow(meta doc.Meta, o options) int {
 	// 场景自己持有离屏缓冲，关掉 LCL 层的二次缓冲，避免整窗多余拷贝。
 	form.SetDoubleBuffered(false)
 
-	form.container = wg.NewContainer(&form, themedOptions(o))
+	form.container = wg.NewContainer(lclhost.Wrap(&form), themedOptions(o))
 	form.container.MountWidget(doc.Page(meta))
 
 	if o.shot != "" {
@@ -207,6 +223,29 @@ func realWindow(meta doc.Meta, o options) int {
 }
 
 var exitCode = -1 // -1 = 正常窗口运行；>=0 = 自检结束后退出
+
+// headlessWindow 用 headless 壳跑一页（--host=headless）：无窗口出帧、
+// 打印呈现统计后退出。真窗壳落地前，用来验证壳选择机制本身。
+func headlessWindow(meta doc.Meta, o options) int {
+	opts := wg.DefaultOptions()
+	if o.zoom > 0 {
+		opts.Scale = o.zoom
+	}
+	c := wg.NewHeadless(opts)
+	c.Resize(o.w, o.h)
+	c.MountWidget(doc.Page(meta))
+	st, err := c.FrameOnce()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "headless 出帧失败:", err)
+		return 1
+	}
+	fmt.Printf("[host=headless] %s presented=%v nodes=%d degraded=%d damage=%v\n",
+		meta.ID, st.Presented, st.Nodes, st.Degraded, st.Damage)
+	if !st.Presented || st.Degraded > 0 {
+		return 1
+	}
+	return 0
+}
 
 // auditWindow 打开真窗后运行全自动审计（滚动截屏 + 逐元素点击/键入），
 // 报告与全页截图写入 --audit 指定目录（默认 .shots/audit/<id>）。
@@ -245,7 +284,7 @@ func auditWindow(meta doc.Meta, o options) int {
 	form.SetHeight(int32(o.h))
 	form.SetDoubleBuffered(false)
 
-	form.container = wg.NewContainer(&form, opts)
+	form.container = wg.NewContainer(lclhost.Wrap(&form), opts)
 	form.container.MountWidget(doc.Page(meta))
 	// 审计只认合成事件：平台指针/滚轮/键盘/IME 全部屏蔽，
 	// 避免真人操作鼠标/键盘干扰 hover、滚动与点击坐标。

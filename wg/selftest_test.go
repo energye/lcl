@@ -19,8 +19,8 @@ func TestSelfTestGreen(t *testing.T) {
 func TestNewHeadless(t *testing.T) {
 	c := NewHeadless(DefaultOptions())
 	defer c.Close()
-	if c.Form() != nil {
-		t.Fatal("headless 容器不应有窗体")
+	if w := c.Window(); w == nil || w.Interactive() {
+		t.Fatal("headless 容器不应有交互窗口壳")
 	}
 	if c.State() != "created" {
 		t.Fatalf("初始状态 = %s", c.State())

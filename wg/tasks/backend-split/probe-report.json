@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "backend-split",
+  "treeHash": "af56aca25151c8fb547cb5df513a5139556d74c2",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "backend-shell-split",
+      "status": "PASS",
+      "durationMs": 37026,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\backend-split\\logs\\af56aca25151c8fb547cb5df513a5139556d74c2\\probe_backend-shell-split.log"
+    }
+  ]
+}

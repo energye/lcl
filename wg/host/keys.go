@@ -15,9 +15,9 @@ const (
 	vkBack     = 0x08
 	vkTab      = 0x09
 	vkReturn   = 0x0D
-	vkShift    = 0x10
-	vkControl  = 0x11
-	vkMenu     = 0x12 // Alt
+	VKShift    = 0x10
+	VKControl  = 0x11
+	VKMenu     = 0x12 // Alt
 	vkPause    = 0x13
 	vkCaps     = 0x14
 	vkEscape   = 0x1B
@@ -103,11 +103,11 @@ func VKToCode(vk uint16) input.KeyCode {
 		return input.CodePageUp
 	case vkNext:
 		return input.CodePageDown
-	case vkShift:
+	case VKShift:
 		return input.CodeShift
-	case vkControl:
+	case VKControl:
 		return input.CodeControl
-	case vkMenu:
+	case VKMenu:
 		return input.CodeAlt
 	case vkLWIN, vkRWIN:
 		return input.CodeMeta
@@ -153,11 +153,12 @@ func VKToCode(vk uint16) input.KeyCode {
 
 // VK 修饰键位（与 GetKeyState 的高位约定一致，这里只需要"是否按下"）。
 const (
-	vkStateDown = 0x8000
+	// VKStateDown 是 GetKeyState 返回值里的"按下"位。
+	VKStateDown = 0x8000
 )
 
-// modsFrom 由三个"是否按下"合成修饰集。
-func modsFrom(shift, ctrl, alt bool) input.Modifiers {
+// ModsFrom 由三个"是否按下"合成修饰集。
+func ModsFrom(shift, ctrl, alt bool) input.Modifiers {
 	var m input.Modifiers
 	if shift {
 		m |= input.ModShift

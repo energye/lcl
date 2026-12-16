@@ -9,7 +9,7 @@ import (
 
 	"github.com/energye/lcl/lcl"
 	"github.com/energye/lcl/wg"
-	"github.com/energye/lcl/wg/host"
+	"github.com/energye/lcl/wg/platform/lcl"
 )
 
 // backingToImage 把合成器的 BGRA32 预乘缓冲读成 PNG。
@@ -71,7 +71,7 @@ func startShot(f *featureForm, path string) {
 		}
 		// 屏幕级证据：--shot 读的是内存合成缓冲，内存有内容 ≠ 窗口有像素。
 		// 这里采样真实窗口 DC，全白直接判失败（M6 空白 bug 的回归门禁）。
-		nonWhiteWin, sampledWin, cw, ch, okWin := host.WindowPixelStats(
+		nonWhiteWin, sampledWin, cw, ch, okWin := lclhost.WindowPixelStats(
 			uintptr(f.Handle()), 8)
 		if !okWin {
 			fmt.Println("[WG-SHOT] FAIL: 无法采样窗口客户区")

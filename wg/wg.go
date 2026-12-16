@@ -21,7 +21,7 @@ const Stage = "M7"
 //
 //	opts := wg.DefaultOptions()
 //	opts.AA = false
-//	c := wg.NewContainer(form, opts)
+//	c := wg.NewContainer(lclhost.Wrap(form), opts)   // headless：wg.NewHeadless(opts)
 //
 // 直接写 Options{AA: false} 与 Options{} 等价，仍然会得到默认开启的 AA——
 // 这是为了避免"忘了填选项就关掉了抗锯齿"这类静默降级。

@@ -9,14 +9,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/energye/lcl/lcl"
-	"github.com/energye/lcl/types"
 	"github.com/energye/lcl/wg/composite"
 	"github.com/energye/lcl/wg/frame"
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/host"
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/overlay"
+	"github.com/energye/lcl/wg/platform"
+	"github.com/energye/lcl/wg/platform/headless"
 	"github.com/energye/lcl/wg/raster"
 	"github.com/energye/lcl/wg/raster/software"
 	"github.com/energye/lcl/wg/raster/textdraw"
@@ -68,7 +68,7 @@ func (s state) String() string {
 // 投递到下一帧（契约 C18）。
 type Container struct {
 	mu    sync.Mutex
-	form  lcl.IEngForm
+	win   platform.Window
 	opts  Options
 	host  *host.Host
 	clock frame.FrameClock
@@ -122,14 +122,12 @@ type Container struct {
 	// picCache 是子树录制复用缓存（跨帧；动画帧只重录脏子树）。
 	// 结构换树（rebuildScene）时清空——节点 id 已全换，旧条目必失效。
 	picCache *composite.SubtreeCache
-	// presenter 是呈现链路的最后一公里：把合成出的 Backing 提交到窗口 DC。
+	// presenter 是呈现链路的最后一公里：把合成出的 Backing 提交给壳。
 	// headless 容器为 nil（合成结果只在内存里，供出图/自检读取）。
-	presenter *host.Presenter
-	// binder 是平台消息接管器；Run 里安装，WM_PAINT 时驱动 presenter.Paint。
-	binder *host.Binder
-	// binderAtomic 是给非 UI 线程（审计/自检注入）用的 Binder 快照：
-	// PushEvent 依据它判断是否需要把分发搬回 UI 线程。
-	binderAtomic atomic.Pointer[host.Binder]
+	presenter platform.Presenter
+	// front 是给非 UI 线程（审计/自检注入）与帧泵用的壳快照：
+	// PushEvent 依据它判断是否需要把分发搬回 UI 线程；渲染投递经它。
+	front atomic.Pointer[windowFront]
 
 	// postUIQ 是 headless 下的"UI 线程投递"队列：组件定时器 goroutine
 	// 只入队，FrameOnce 在帧首（容器锁外）执行——没有消息循环时的 UI
@@ -215,8 +213,8 @@ type Container struct {
 	// resize 只对依赖视口的页面重建；固定布局页面只重排布局，免全树
 	// Build（成熟框架语义：只为声明依赖的组件重建）。
 	viewportDep bool
-	// renderHWND 是主线程渲染消息的目标窗口（0 = 无窗口，帧线程内联合成）。
-	renderHWND uintptr
+	// renderUI 表示组合在窗口主线程执行（交互壳置位；headless 走帧线程内联）。
+	renderUI atomic.Bool
 	// renderReq 是当前在途的渲染请求（单 outstanding，与帧槽一致）。
 	renderReq atomic.Pointer[renderRequest]
 	// renderCostUs 是最近一次主线程整帧（布局+合成+呈现）的耗时。
@@ -242,28 +240,43 @@ type Container struct {
 	st         state
 }
 
-// NewContainer 创建容器并绑定窗体。
+// NewContainer 创建容器并绑定平台窗口。
 //
-// form 为 nil 时得到一个**无窗口容器**（等价于 NewHeadless）：根画布尺寸为 0，
-// 可手动 Resize，用于自检与出图。这条路径不访问任何 LCL 符号。
-func NewContainer(form lcl.IEngForm, opts Options) *Container {
+// win 为 nil 时得到**无窗口容器**（等价于 NewHeadless）：内部使用 headless
+// 壳（无消息循环/无呈现器），根画布尺寸为 0，可手动 Resize，用于自检与出图。
+// LCL 用户：wg.NewContainer(lclhost.Wrap(form), opts)；headless：
+// wg.NewHeadless(opts)。
+func NewContainer(win platform.Window, opts Options) *Container {
+	if win == nil {
+		win = headless.New()
+	}
 	// 引擎一次性冷启动（字体索引缓存 + 默认 face 解析 + shaping 缓存）
 	// 在容器创建阶段完成，不进入组件 mount/首帧计时（07-TEXT-ENGINE.md D4）。
 	text.Prewarm()
+	// 字形掩版来自平台服务（Windows：DirectWrite）：像素基线与平台后端
+	// 一致，headless 与真窗走同一注入点。
+	svc := win.Services()
+	if svc != nil {
+		if gm := svc.GlyphMasks(); gm != nil {
+			textdraw.SetMaskProvider(gm)
+		}
+	}
 	textdraw.Warmup()
 	c := &Container{
-		form:  form,
+		win:   win,
 		opts:  opts.normalized(),
 		clock: frame.NewWallClock(),
 		st:    stateCreated,
 	}
+	c.front.Store(&windowFront{w: win})
 	c.disableMoveBlit = c.opts.DisableMoveBlit
 	if os.Getenv("WG_SCROLL_BLIT") == "0" {
 		c.disableScrollBlit = true
 	}
-	c.reduceMotion.Store(reduceMotionPref(form != nil))
-	c.host = host.New(form)
-	if form == nil {
+	c.reduceMotion.Store(reduceMotionPref(win.Interactive(), svc))
+	sz := win.ClientSize()
+	c.host = host.NewSize(int(sz.W), int(sz.H), win.Scale())
+	if !win.Interactive() {
 		// headless：fake 服务让新契约下的输入链路（含自检/审计）不依赖平台 IME。
 		fake := textinput.NewFakeMethod()
 		svc := textinput.NewService(nil, fake)
@@ -277,10 +290,13 @@ func NewContainer(form lcl.IEngForm, opts Options) *Container {
 
 // NewHeadless 创建一个不绑定窗口的容器，用于无显示器环境（CI、golden 出图、
 // 契约自检）。尺寸由 Resize 指定。
-func NewHeadless(opts Options) *Container { return NewContainer(nil, opts) }
+func NewHeadless(opts Options) *Container { return NewContainer(headless.New(), opts) }
 
-// Form 返回绑定的窗体；无窗口模式下为 nil。
-func (c *Container) Form() lcl.IEngForm { return c.form }
+// windowFront 是壳的原子快照（避免热路径抢容器锁）。
+type windowFront struct{ w platform.Window }
+
+// Window 返回绑定的平台窗口；无窗口模式下返回 headless 壳。
+func (c *Container) Window() platform.Window { return c.win }
 
 // Options 返回生效的选项（已补齐默认值）。
 func (c *Container) Options() Options { return c.opts }
@@ -501,16 +517,16 @@ func (c *Container) buildContext() *ui.BuildContext {
 
 // postUI 把回调异步投递到窗口 UI 线程。
 //
-// 真实宿主经 Binder.InvokeAsync（WM_APP 消息）；headless 无消息循环时
-// 入队由 FrameOnce 帧首执行（没有 UI 线程概念时的等价物）。组件定时器
+// 真实壳经 Window.Post（WM_APP 消息）；headless 无消息循环时入队由
+// FrameOnce 帧首执行（没有 UI 线程概念时的等价物）。组件定时器
 // 的后台 goroutine 不得直接改模型/场景——与 UI 线程并发读写节点表会
 // fatal: concurrent map read and map write（TextArea 真窗实证）。
 func (c *Container) postUI(fn func()) {
 	if fn == nil {
 		return
 	}
-	if b := c.binderAtomic.Load(); b != nil {
-		b.InvokeAsync(fn)
+	if f := c.front.Load(); f != nil && f.w.Interactive() {
+		f.w.Post(fn)
 		return
 	}
 	c.postUIMu.Lock()
@@ -737,8 +753,8 @@ func (c *Container) ensureScene() bool {
 	// Key/IME 仍投给旧节点（表现为"输入框有焦点框但打不出字"）。
 	c.focus.Attach(c.disp)
 	c.disp.OnCursorChanged(func(cur scene.Cursor) {
-		// 光标落地：真窗由 Binder.SetCursor 换成 IDC_HAND/IDC_IBEAM 等。
-		// 用原子钩子而不是读 c.binder：分发在消息线程，不能在热路径抢
+		// 光标落地：真窗由壳 SetCursor 换成系统手形/竖线等。
+		// 用原子钩子而不是读 c.win：分发在消息线程，不能在热路径抢
 		// c.mu（整帧合成持锁 20–30ms）。
 		c.lastCursor = cur
 		if p := c.cursorApply.Load(); p != nil {
@@ -989,15 +1005,15 @@ func (c *Container) ShowToast(msg string, d time.Duration) overlay.Handle {
 //
 // 真实窗口的消息在 UI 线程；审计/自检从后台 goroutine 注入。输入分发会
 // 触达输入法后端（TSF 文本服务/ImmSet*，UI 线程亲和）——后台调用时经
-// Binder 把分发同步搬回 UI 线程，随后端线程亲和约定（跨线程裸调曾致
+// 壳把分发同步搬回 UI 线程，随后端线程亲和约定（跨线程裸调曾致
 // 真窗 audit 偶发 0xc000041d）。
 func (c *Container) PushEvent(ev input.Event) bool {
 	if ev == nil {
 		return false
 	}
-	if b := c.binderAtomic.Load(); b != nil && !b.OnUIThread() {
+	if f := c.front.Load(); f != nil && !f.w.OnUIThread() {
 		var ok bool
-		b.InvokeSync(func() { ok = c.pushEvent(ev) })
+		f.w.InvokeSync(func() { ok = c.pushEvent(ev) })
 		return ok
 	}
 	return c.pushEvent(ev)
@@ -1672,12 +1688,13 @@ func (c *Container) Snapshot() *raster.Backing {
 //
 // 光标是"指针位置 + 当前场景"的纯函数：浮层弹出/关闭、列表行删除、
 // resize 等变化不伴随鼠标移动，必须主动刷新（Win32 WM_SETCURSOR 语义）。
-// 真窗才有 Binder；headless 跳过。
+// 真窗才有指针输入；headless 跳过。
 func (c *Container) refreshCursorLocked() {
-	if c.binder == nil || c.disp == nil {
+	f := c.front.Load()
+	if f == nil || !f.w.Interactive() || c.disp == nil {
 		return
 	}
-	if p, ok := c.binder.PointerPos(); ok {
+	if p, ok := f.w.PointerPos(); ok {
 		c.disp.RefreshCursorAt(p)
 	}
 }
@@ -1749,11 +1766,11 @@ func (c *Container) PresentNow() bool {
 
 // PresentStats 返回呈现链路统计（帧提交到窗口 DC 的次数）。
 // headless 容器没有 Presenter，返回零值。
-func (c *Container) PresentStats() host.PresentStats {
+func (c *Container) PresentStats() platform.PresentStats {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.presenter == nil {
-		return host.PresentStats{}
+		return platform.PresentStats{}
 	}
 	return c.presenter.Stats()
 }
@@ -1868,10 +1885,10 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	// 输入归一化跟随同一个缩放源：Pointer 坐标为物理像素，命中在 DIP。
 	// 指针按下期间冻结在手势起点基准（inputScaleFor）——拖动缩放滑块时
 	// 映射不随 S 漂移，否则滑块值被反复重映射 → 放大/缩小振荡。
-	if c.binder != nil {
+	if f := c.front.Load(); f != nil && f.w.Interactive() {
 		ns := c.inputScaleFor(scale)
 		c.normScaleBits.Store(math.Float32bits(ns))
-		c.binder.Normalizer().SetDPI(host.NewDPI(ns))
+		f.w.SetInputScale(ns)
 	}
 	if c.ensureScene() {
 		// 布局帧序号：本帧的移动/尺寸变化在 TakeRigidMove 中按序号消费。
@@ -2108,10 +2125,10 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 				return true
 			})
 		}
-		// 最后一公里：把本帧合成结果交给 Presenter，驱动 WM_PAINT 提交到窗口。
+		// 最后一公里：把本帧合成结果交给壳的呈现出口，驱动上屏。
 		// 必须在清脏之前取 Damage（st.Damage 已保存），且只在真窗下存在。
 		if c.presenter != nil {
-			c.presenter.Frame(c.comp.Backing(), st.Damage)
+			c.presenter.Submit(c.comp.Backing(), st.Damage)
 		}
 	}
 
@@ -2364,19 +2381,20 @@ func (c *Container) Frames() int {
 
 // Start 启动本窗的帧泵/消息接管/呈现器，但**不进入平台消息循环**。
 //
-// 多窗口入口：平台消息循环全局只有一条（主窗 Run 里的 Application.Run），
+// 多窗口入口：平台消息循环全局只有一条（主窗 Run 里的 App.Run），
 // 每个窗的帧泵/事件分发/呈现全部按容器隔离——Start 之后各窗即可独立
 // 接收输入、独立出帧（静止零帧 C14，动画窗 60Hz 单 outstanding）。
-// 主窗调 Run()（= Start + Application.Run）；其余窗调 Start()。
+// 主窗调 Run()（= Start + App.Run）；其余窗调 Start()。
 //
-// 窗口关闭（OnClose）会停本窗帧泵并释放呈现层；主窗 Run 返回即程序退出。
+// 窗口关闭（壳的 OnClose 回调）会停本窗帧泵并释放呈现层；主窗 Run 返回
+// 即程序退出。
 func (c *Container) Start() error {
 	c.mu.Lock()
 	if c.st == stateClosed {
 		c.mu.Unlock()
 		return ErrClosed
 	}
-	if c.form == nil {
+	if c.win == nil || !c.win.Interactive() {
 		c.mu.Unlock()
 		return ErrNilForm
 	}
@@ -2384,13 +2402,14 @@ func (c *Container) Start() error {
 		c.mu.Unlock()
 		return nil // 已在跑
 	}
+	win := c.win
 	sched, err := frame.NewScheduler(frame.Options{
 		Clock:  c.clock,
 		Ticker: frame.NewTicker(),
 		OnFrame: func(now, delta time.Duration) bool {
 			// P0：组合在**窗口主线程**执行（与输入同线程），帧时钟只投递
-			// 并等待完成。headless/无 HWND 时退化为帧线程内联。
-			if c.renderHWND != 0 {
+			// 并等待完成。headless 时退化为帧线程内联。
+			if c.renderUI.Load() {
 				return c.renderOnMain()
 			}
 			return c.frameOnceAndContinue()
@@ -2404,91 +2423,63 @@ func (c *Container) Start() error {
 	c.sched = sched
 	c.schedAtomic.Store(sched)
 	c.st = stateRunning
-	renderHWND := uintptr(0)
-	if c.form != nil {
-		renderHWND = uintptr(c.form.Handle())
-	}
-	c.renderHWND = renderHWND
+	c.renderUI.Store(true)
 	c.mu.Unlock()
 
-	// 平台消息必须在消息循环启动前接管。此前 Run 只跑了帧泵，
-	// 窗口消息仍走 LCL 默认处理：鼠标键盘到不了分发器，输入法更是完全失联。
-	binder := host.NewBinder(c.host, c)
-	// L0 系统服务：真实窗注入系统剪贴板（headless 保持 nil，测试注入内存版）。
-	input.SetClipboard(host.NewClipboard())
-	// 平台化输入服务：默认 TSF（10+）/IMM（6.x），见 container_textinput_windows.go。
-	if m := newPlatformTextInput(); m != nil {
-		if err := binder.EnableTextInput(m); err != nil {
-			fmt.Fprintf(os.Stderr, "wg: 文本输入服务启动失败: %v"+string(rune(10)), err)
+	// 平台服务：帧节拍计时精度（整进程一次）与系统剪贴板（headless 保持
+	// nil，测试注入内存版）。
+	svc := win.Services()
+	if svc != nil {
+		svc.RaiseTimerResolution()
+		if cb := svc.Clipboard(); cb != nil {
+			input.SetClipboard(cb)
 		}
 	}
-	binder.SetRender(c.renderFrame)
-	// 光标落地：Dispatcher 命中的 HitSpec.Cursor → 窗口鼠标指针
-	// （IDC_HAND/IDC_IBEAM…）。Binder 只在变化时调 Form.SetCursor。
-	setCursor := binder.SetCursor
+	// 光标落地：Dispatcher 命中的 HitSpec.Cursor → 窗口鼠标指针。
+	// 壳只在变化时调 SetCursor（避免每帧 FFI）。
+	setCursor := func(cur scene.Cursor) { win.SetCursor(platformCursorOf(cur)) }
 	c.cursorApply.Store(&setCursor)
-	// 呈现链路：真窗需要一个 Presenter 把合成出的 Backing 画到窗口上。
-	// 像素提交走 LCL 无句柄控件的 OnPaint（见 host.BindCanvas），
-	// 不直接写窗口 DC —— 后者在 DWM 重定向表面上会间歇性失败。
-	if c.form != nil && c.host.Bound() {
-		p := host.NewPresenter(uintptr(c.form.Handle()), c.host)
-		p.SetCanvas(func() lcl.ICanvas {
-			if cc := c.host.CanvasControl(); cc != nil {
-				return cc.Canvas()
-			}
-			return nil
-		})
-		p.SetRepaint(c.host.Repaint)
-		// 过渡帧语义：默认精确（内容 1:1 + 背景填边），整窗缩放需显式开启。
-		p.SetResizePresent(c.opts.ResizePresent == ResizePresentStretch, c.resizeBackground())
-		// 帧泵在 goroutine 里合成完就 post 一条高优先级呈现消息（posted 优先
-		// 于硬件输入与 WM_PAINT，拖动 resize 时不会被饿死）。
-		p.SetPost(func() { host.PostPresent(uintptr(c.form.Handle())) })
-		c.host.OnPaint = func(cv lcl.ICanvas) {
-			_ = cv // Presenter 自己取 Canvas，这里只触发提交
-			p.Paint()
-		}
-		if err := c.host.BindCanvas(); err != nil {
-			fmt.Fprintf(os.Stderr, "wg: 画布控件绑定失败: %v\n", err)
+	// 平台消息必须在消息循环启动前接管（否则鼠标键盘到不了分发器，输入法
+	// 完全失联）。壳内部完成：Binder（Router/Normalizer）+ 输入法会话 +
+	// 呈现器 + 无句柄画布控件 + OnClose。
+	onClose := func() {
+		sched.Stop()
+		c.mu.Lock()
+		p := c.presenter
+		c.mu.Unlock()
+		if p != nil {
+			p.Close()
 		}
 		c.mu.Lock()
-		c.presenter = p
+		c.st = stateClosed
+		c.sched = nil
+		c.schedAtomic.Store(nil)
+		c.presenter = nil
+		c.cursorApply.Store(nil)
 		c.mu.Unlock()
-		binder.SetPresenter(p)
-		// 本窗关闭：停帧泵 + 释放呈现位图。OnClose 是主线程回调，
-		// 此时 LCL 仍完整可用，sched.Stop/P.Close 都安全。
-		// （主窗 Run 返回后的整体退出走进程回收，不经此路径。）
-		if f := c.form; f != nil {
-			f.SetOnClose(func(sender lcl.IObject, action *types.TCloseAction) {
-				sched.Stop()
-				p.Close()
-				c.mu.Lock()
-				c.st = stateClosed
-				c.sched = nil
-				c.schedAtomic.Store(nil)
-				c.presenter = nil
-				c.binder = nil
-				c.binderAtomic.Store(nil)
-				c.cursorApply.Store(nil)
-				c.mu.Unlock()
-				c.tiSessAtomic.Store(nil)
-			})
-		}
+		c.tiSessAtomic.Store(nil)
 	}
-	if err := binder.Install(); err != nil {
+	if err := win.Start(c, platform.StartHooks{
+		Render:            c.renderFrame,
+		OnClose:           onClose,
+		ClientSizeChanged: func(w, h int) { c.host.SetClientSize(w, h) },
+		Stretch:           c.opts.ResizePresent == ResizePresentStretch,
+		Background:        c.resizeBackground(),
+	}); err != nil {
 		c.mu.Lock()
 		c.sched = nil
 		c.schedAtomic.Store(nil)
+		c.renderUI.Store(false)
 		c.st = stateCreated
 		c.presenter = nil
+		c.cursorApply.Store(nil)
 		c.mu.Unlock()
 		sched.Stop()
 		return err
 	}
 	c.mu.Lock()
-	c.binder = binder
+	c.presenter = win.Presenter()
 	c.mu.Unlock()
-	c.binderAtomic.Store(binder)
 
 	sched.RequestFrame()
 	return nil
@@ -2500,7 +2491,7 @@ func (c *Container) Start() error {
 // 于是静止界面一帧都不出（C14）——这是"CPU 占用 0%"与"每帧 0.1ms 但每秒
 // 60 次"之间的区别，也是笔记本风扇转不转的区别。
 //
-// 多窗口：本方法 = Start + 平台消息循环，作为**主窗**入口；
+// 多窗口：本方法 = Start + 平台消息循环（App.Run），作为**主窗**入口；
 // 其余窗在 Run 之前调 Start()（见 Start 的注释）。
 //
 // 无窗口容器（NewHeadless）没有消息循环可进，返回 ErrNilForm；
@@ -2513,7 +2504,11 @@ func (c *Container) Run() error {
 	}
 	// 进入平台消息循环：帧闹钟在别的 goroutine 上触发，消息循环负责
 	// 输入与窗口生命周期，两者不互相阻塞（否则拖动窗口时动画会停）。
-	lcl.Application.Run()
+	if app := c.win.App(); app != nil {
+		if err := app.Run(); err != nil {
+			return err
+		}
+	}
 
 	c.mu.Lock()
 	s := c.sched
@@ -2525,6 +2520,29 @@ func (c *Container) Run() error {
 		s.Stop()
 	}
 	return nil
+}
+
+// platformCursorOf 把场景光标映射为平台语义光标（壳再落到系统枚举）。
+func platformCursorOf(c scene.Cursor) platform.Cursor {
+	switch c {
+	case scene.CursorPointer:
+		return platform.CursorPointer
+	case scene.CursorText:
+		return platform.CursorText
+	case scene.CursorCrosshair:
+		return platform.CursorCrosshair
+	case scene.CursorMove:
+		return platform.CursorMove
+	case scene.CursorResizeEW:
+		return platform.CursorResizeEW
+	case scene.CursorResizeNS:
+		return platform.CursorResizeNS
+	case scene.CursorNotAllowed:
+		return platform.CursorNotAllowed
+	case scene.CursorArrow:
+		return platform.CursorArrow
+	}
+	return platform.CursorDefault
 }
 
 // tickerEntry 是一条逐帧动画回调（BuildContext.Ticker）。
@@ -2577,6 +2595,14 @@ func (c *Container) scheduleOverlayTimeout() {
 	}
 }
 
+// postRender 请求壳在 UI 线程执行一帧；消息循环不可用时返回 false。
+func (c *Container) postRender() bool {
+	if f := c.front.Load(); f != nil && f.w.Interactive() {
+		return f.w.PostRender()
+	}
+	return false
+}
+
 // renderOnMain 把一帧投递到窗口主线程执行并等待完成（帧时钟 goroutine）。
 //
 // P0 方案①：布局/录制/合成/呈现与输入分发同线程，消除场景树的穿线竞态。
@@ -2588,7 +2614,7 @@ func (c *Container) renderOnMain() bool {
 	if c.renderCostUs.Load() > int64(frame.DefaultStep) {
 		time.Sleep(1500 * time.Microsecond)
 	}
-	if !host.PostRender(c.renderHWND) {
+	if !c.postRender() {
 		return c.frameOnceAndContinue()
 	}
 	select {
@@ -2684,6 +2710,10 @@ func (c *Container) RunManual(clock *frame.ManualClock) *frame.ManualTicker {
 	if c.st == stateClosed {
 		c.mu.Unlock()
 		return nil
+	}
+	// 帧节拍计时精度（整进程一次）：headless 在 Windows 上也与真窗同口径。
+	if svc := c.win.Services(); svc != nil {
+		svc.RaiseTimerResolution()
 	}
 	tk := frame.NewManualTicker(clock)
 	c.clock = clock
@@ -2923,17 +2953,17 @@ func (c *Container) frameNowValue() time.Duration {
 
 // reduceMotionPref 解析“减少动效”初始偏好。
 //
-// 优先级：WG_REDUCE_MOTION 显式覆盖（1/0）→ 真实窗口读系统“显示动画”
-// 设置（SPI_GETCLIENTAREAANIMATION）→ headless 默认不减少（确定性门禁）。
-func reduceMotionPref(windowed bool) bool {
+// 优先级：WG_REDUCE_MOTION 显式覆盖（1/0）→ 交互壳读系统“显示动画”设置
+// （平台服务 ClientAreaAnimation）→ headless 默认不减少（确定性门禁）。
+func reduceMotionPref(interactive bool, svc platform.Services) bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("WG_REDUCE_MOTION"))) {
 	case "1", "true", "on", "yes":
 		return true
 	case "0", "false", "off", "no":
 		return false
 	}
-	if windowed {
-		return !host.ClientAreaAnimationEnabled()
+	if interactive && svc != nil {
+		return !svc.ClientAreaAnimation()
 	}
 	return false
 }

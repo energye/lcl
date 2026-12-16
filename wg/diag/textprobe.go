@@ -33,6 +33,7 @@ func TextProbe(sample string) int {
 	if sample == "" {
 		sample = defaultTextProbeSample
 	}
+	PreparePlatform()
 	f := text.DefaultFont(14)
 	fmt.Printf("textprobe: font=%q size=%.0f dpi=%.2f\n", f.Family, f.Size, text.DPIScale())
 	seen := map[string]bool{}

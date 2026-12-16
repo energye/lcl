@@ -5,7 +5,13 @@
 //   - 不触发编译，毫秒级，可以挂在 --selftest 里；
 //   - 能精确到"文件 + import 行"，报错可定位。
 //
-// 规则来源：05-API-ROADMAP.md §1「依赖方向（C17）」与 02-CANVAS.md §1。
+// 规则来源：05-API-ROADMAP.md §1「依赖方向（C17）」与 backend-split plan。
+//
+// 平台调用的唯一落点（backend-split P0 拍板）：
+//   - lcl / syscall / purego / 平台 API 只允许出现在 wg/platform/** 的实现里；
+//   - 引擎核心与组件禁止，只能 import wg/platform 接口；
+//   - 例外：examples 是组合根，允许 import lcl 创建窗体并显式 Wrap
+//     （LCL 永不作隐式默认，壳实现仍只在 platform/**）。
 package deps
 
 import (
@@ -23,8 +29,11 @@ import (
 // ModulePrefix 是 wg 的导入前缀。
 const ModulePrefix = "github.com/energye/lcl/wg"
 
-// LCLPackage 是 LCL 绑定包（只允许 host 与 raster 的 GDI 后端引用）。
+// LCLPackage 是 LCL 绑定包（只允许 platform/** 与 examples 组合根引用）。
 const LCLPackage = "github.com/energye/lcl"
+
+// PuregoPrefix 是 purego 模块（dlopen/dlsym；只允许 platform/** 引用）。
+const PuregoPrefix = "github.com/ebitengine/purego"
 
 // Violation 描述一处依赖违规。
 type Violation struct {
@@ -45,13 +54,25 @@ type ruleSet struct {
 	allow map[string]bool
 	// allowAll 表示允许依赖任意 wg 子包（组合根/诊断/检查器）。
 	allowAll bool
-	// allowLCL 表示允许 import LCL 绑定。
+	// allowLCL 表示允许 import LCL 绑定（仅 platform/** 与 examples 组合根）。
 	allowLCL bool
+	// allowSyscall 表示允许 import syscall（仅 platform/**）。
+	allowSyscall bool
+	// allowPurego 表示允许 import purego（仅 platform/**）。
+	allowPurego bool
 	// allowUnsafe 表示允许 import unsafe。
 	allowUnsafe bool
 	// vendored 表示吸收进本库的第三方子树：允许子树内部互相引用与任意
 	// 外部依赖，但禁止反向依赖 wg 其余包与 lcl（07-TEXT-ENGINE.md D1）。
 	vendored bool
+}
+
+// platformRule 是 platform 实现目录的公共放行位（lcl/syscall/purego/unsafe）。
+func platformRule(allow ...string) ruleSet {
+	return ruleSet{
+		allow: set(allow...), allowLCL: true, allowSyscall: true,
+		allowPurego: true, allowUnsafe: true,
+	}
 }
 
 func set(names ...string) map[string]bool {
@@ -65,12 +86,14 @@ func set(names ...string) map[string]bool {
 // rules 是 C17 的唯一事实来源。
 //
 // 关键约束（改动前请先读 05-API-ROADMAP.md §1）：
-//   - 只有 host 与 raster/gdi、raster/software 可以 import lcl；
+//   - lcl/syscall/purego 只允许 platform/**（examples 组合根可 import lcl
+//     创建窗体并 Wrap；引擎核心与组件禁止）；
 //   - render 不依赖 lcl，也不依赖 scene（否则录制层被渲染树绑死）；
 //   - host 可以 import input，但 input 不 import host（方向单向：平台层产生引擎事件）；
 //   - 上层（ui/widgets）不得出现 unsafe / lcl。
 var rules = map[string]ruleSet{
-	"":      {allowAll: true, allowLCL: true}, // 组合根：门面需要 lcl.IEngForm 出现在签名里
+	// 组合根：门面与接线，不再 import lcl（LCL 用户经 platform/lcl 显式 Wrap）。
+	"":      {allowAll: true},
 	"geom":  {allow: set()},
 	"theme": {allow: set("geom")},
 	"text": {
@@ -88,29 +111,33 @@ var rules = map[string]ruleSet{
 	"render": {allow: set("geom", "text", "theme")},
 	"raster": {
 		// 帧缓冲（backing）需要 unsafe 做字节视图，这是 raster 的核心职责；
-		// 但 raster 本体不得 import lcl（LCL 位图对接放在 host 与 raster/gdi）。
+		// 但 raster 本体不得 import lcl 或平台 API。
 		allow: set("geom", "render"), allowUnsafe: true,
 	},
 	"raster/software": {
 		// 软件光栅需要 unsafe 做像素视图；不得碰 lcl。
 		allow: set("geom", "render", "raster"), allowUnsafe: true,
 	},
-	"raster/gdi": {
-		// 几何对照后端（--render-matrix 的 ≤1px 断言）；文字已迁到 textdraw。
-		allow: set("geom", "render", "raster"), allowLCL: true, allowUnsafe: true,
-	},
 	"raster/textdraw": {
-		// 引擎文字通道：字形掩版来自平台后端（MaskProvider），引擎负责
-		// 预混合/定位/图集/合成；不碰 lcl/unsafe。
+		// 引擎文字通道：字形掩版来自平台服务（MaskProvider 注入），引擎
+		// 负责预混合/定位/图集/合成；不碰 lcl/unsafe，也不 import 平台实现。
 		allow: set("geom", "render", "raster", "text",
-			"third_party/go-text/typesetting/font",
-			"raster/textdraw/internal/dwrite"),
+			"third_party/go-text/typesetting/font"),
 	},
-	"raster/textdraw/internal/dwrite": {
-		// 平台字形后端（Windows DirectWrite COM）：需要 unsafe 调 COM；
-		// 不依赖其它 wg 包（与 Skia 的 platform scaler context 同层）。
-		allow: set(), allowUnsafe: true,
-	},
+
+	// ── 平台层（两层模型） ──────────────────────────────────────────
+	// 接口包：中性类型，不 import lcl/平台 API。
+	"platform": {allow: set("geom", "input", "raster", "textinput")},
+	// headless 一等壳：Windows 上复用平台服务（字形掩版/计时精度）。
+	"platform/headless": {allow: set("geom", "input", "platform", "textinput", "platform/windows")},
+	// LCL 壳：窗口/消息循环/呈现出口 + Windows 服务。
+	"platform/lcl": platformRule("geom", "host", "input", "platform", "raster", "scene", "text", "textinput", "platform/windows"),
+	// LCL 绑定的对照光栅后端（诊断 oracle）。
+	"platform/lcl/gdi": platformRule("geom", "render", "raster"),
+	// Windows 服务：剪贴板/字体/动画/版本/IME 池/预激活/计时精度/DirectWrite。
+	// （tsf/imm/dwrite/prewarmwin 子包按最长前缀继承本规则。）
+	"platform/windows": platformRule("geom", "input", "platform", "textinput"),
+
 	"scene":     {allow: set("geom", "render", "text", "theme")},
 	"composite": {allow: set("geom", "render", "raster", "scene", "theme")},
 	"frame":     {allow: set("geom")},
@@ -118,22 +145,15 @@ var rules = map[string]ruleSet{
 		// host 需要 input 的事件类型：它把平台消息归一化成引擎事件，
 		// 不 import input 就只能再抄一份结构体，再写一层纯搬运的转换。
 		// 反向依赖（input → host）绝不成立，这才是真正要防的环。
-		allow:    set("geom", "frame", "render", "raster", "scene", "composite", "text", "theme", "input", "textinput"),
-		allowLCL: true, allowUnsafe: true,
+		// 平台接管（WndProc/捕获/光标/呈现）已迁 platform/lcl。
+		allow: set("geom", "frame", "render", "raster", "scene", "composite", "text", "theme", "input"),
 	},
 	"input": {allow: set("geom", "frame", "render", "scene", "text", "textinput")},
-	// textinput 是公共输入契约：宿主无关，只依赖纯几何；后端在子包里实现，
+	// textinput 是公共输入契约：宿主无关，只依赖纯几何；后端在平台层实现，
 	// 禁止 import lcl/scene/input（契约的宿主解耦由本包的单测锁定）。
-	"textinput": {allow: set("geom", "textinput/internal/prewarmwin")},
-	// 平台预激活的内部实现：需要 unsafe 调 COM，不依赖其它 wg 包。
-	"textinput/internal/prewarmwin": {allow: set(), allowUnsafe: true},
-	// textinput/imm 是 Windows IMM32 后端：需要 unsafe 调 Win32，但只依赖
-	// 契约与几何，不依赖 LCL/场景树/输入层（迁移期回退/兼容第三方 IMM-IME）。
-	"textinput/imm": {allow: set("geom", "textinput"), allowUnsafe: true},
-	// textinput/tsf 是 Windows TSF 后端（Go COM + ITextStoreACP）。
-	"textinput/tsf": {allow: set("geom", "textinput"), allowUnsafe: true},
-	"overlay":       {allow: set("geom", "host", "input", "scene", "theme")},
-	"ui":            {allow: set("geom", "frame", "input", "overlay", "render", "scene", "text", "theme", "textinput")},
+	"textinput": {allow: set("geom")},
+	"overlay":   {allow: set("geom", "host", "input", "scene", "theme")},
+	"ui":        {allow: set("geom", "frame", "input", "overlay", "render", "scene", "text", "theme", "textinput")},
 	// widgets 需要 text 排版文本标签（Label/Input 的占位符与选区几何），
 	// 以及 overlay 的浮层入口（Tooltip/Popover）；render 用于 CustomPaintNode
 	// 录制图形（Spin/图表），与 ui 层同级放行；不得碰 GDI 句柄。
@@ -145,28 +165,31 @@ var rules = map[string]ruleSet{
 	"compat": {allow: set("geom", "scene", "ui", "widgets")},
 	// migration 是示例组合层：把三个旧示例重建为组件场景，允许依赖组件与渲染基础。
 	"migration": {allow: set("geom", "input", "render", "scene", "theme", "ui", "widgets", "widgets/chart")},
-	// examples 是示例组合层（M7 起每功能一个独立 main 包，examples/<feature>/main.go
-	// 直接 go run）：每个示例要同时触达组件、场景、绘制、输入与主题，
-	// 与 migration 同性质；真窗自举需要组合根（""）、host（真窗像素采样）
-	// 与 lcl（窗口/消息循环），由 examples/internal/launcher 统一封装，
-	// 各功能 main 不得绕过 launcher 直接碰呈现层。audit 是 launcher 的
-	// 自测引擎子包，经 launcher 在 --audit 模式下驱动。
+	// examples 是示例组合层（M7 起每功能一个独立 main 包）：真窗自举由
+	// examples/internal/launcher 统一封装。组合根允许创建 LCL 窗体并显式
+	// lclhost.Wrap（--host=lcl 的宿主侧；壳实现本身只在 platform/**）。
 	"examples": {
 		allow: set("geom", "input", "render", "scene", "text", "theme", "ui", "widgets", "widgets/chart", "textinput",
-			"", "host", "examples/doc", "examples/internal/launcher", "examples/internal/audit"),
+			"", "host", "platform", "platform/lcl", "platform/windows",
+			"examples/doc", "examples/internal/launcher", "examples/internal/audit"),
 		allowLCL: true,
 	},
-	"diag": {allowAll: true, allowLCL: true},
+	// diag 是诊断组合根：驱动真实后端与平台 oracle（--render-matrix 用
+	// platform/lcl/gdi），不 import lcl 本体。
+	"diag": {allowAll: true},
 	"contracts": {
 		// 契约包只做断言，不参与渲染；C17 的断言实现需要调用检查器本身，
 		// 因此放行 internal/deps（同模块的静态分析工具，无运行时副作用）。
-		allow: set("geom", "frame", "raster", "raster/software", "raster/gdi", "raster/textdraw",
+		// 文字断言经平台字形后端注入（platform/windows/dwrite）与 LCL 对照
+		// 后端（platform/lcl/gdi），都是校验组合根用法。
+		allow: set("geom", "frame", "raster", "raster/software", "raster/textdraw",
+			"platform", "platform/lcl/gdi", "platform/windows/dwrite",
 			"host", "render", "scene", "composite",
 			"input", "overlay", "textinput", "ui", "theme", "text", "internal/deps"),
 	},
 	"internal":      {allowAll: true, allowUnsafe: true},
 	"internal/deps": {allowAll: true},
-	"cmd":           {allowAll: true, allowLCL: true},
+	"cmd":           {allowAll: true},
 	// 吸收进本库的第三方源码（07-TEXT-ENGINE.md D1）：子树内部互相引用
 	// 与标准库/外部依赖放行，禁止反向依赖 wg 其它包与 lcl。
 	"third_party": {vendored: true},
@@ -218,7 +241,7 @@ func Check(root string) ([]Violation, error) {
 		}
 		rs, ok := lookupRule(relDir)
 		if !ok {
-			// 未声明规则的目录：默认严格（不允许 lcl/unsafe，也不允许跨包）。
+			// 未声明规则的目录：默认严格（不允许 lcl/平台 API，也不允许跨包）。
 			rs = ruleSet{allow: set()}
 		}
 
@@ -281,6 +304,17 @@ func judge(dir, imp string, rs ruleSet) (string, bool) {
 			return "C17: 上层不得使用 unsafe", true
 		}
 		return "", false
+	case "syscall":
+		if !rs.allowSyscall {
+			return "C17: 平台调用（syscall）只允许出现在 platform/**", true
+		}
+		return "", false
+	}
+	if imp == PuregoPrefix || strings.HasPrefix(imp, PuregoPrefix+"/") {
+		if !rs.allowPurego {
+			return "C17: purego 只允许出现在 platform/**", true
+		}
+		return "", false
 	}
 	if imp == LCLPackage || strings.HasPrefix(imp, LCLPackage+"/") {
 		// wg 自身的包不算 lcl 绑定
@@ -288,7 +322,7 @@ func judge(dir, imp string, rs ruleSet) (string, bool) {
 			return judgeWG(dir, imp, rs)
 		}
 		if !rs.allowLCL {
-			return "C17: 只有 host / raster 后端可以 import lcl", true
+			return "C17: lcl 只允许出现在 platform/**（examples 组合根例外）", true
 		}
 		return "", false
 	}
@@ -305,7 +339,11 @@ func judgeWG(dir, imp string, rs ruleSet) (string, bool) {
 	if rs.allowAll || rs.allow[sub] {
 		return "", false
 	}
-	// 允许依赖自己的子包（例如 raster/software 依赖 raster 已在 allow 里显式声明）。
+	// platform 子树内部按前缀放行（platform/windows → platform/windows/imm、
+	// platform/windows/internal/prewarmwin 等）；其余包仍要求显式登记。
+	if strings.HasPrefix(dir, "platform/") && strings.HasPrefix(sub, dir+"/") {
+		return "", false
+	}
 	return fmt.Sprintf("C17: %q 不在 %q 的允许依赖内", sub, pkgName(dir)), true
 }
 
@@ -357,10 +395,16 @@ func Rules() []string {
 		if rs.allowLCL {
 			parts = append(parts, "允许 lcl")
 		}
+		if rs.allowSyscall {
+			parts = append(parts, "允许 syscall")
+		}
+		if rs.allowPurego {
+			parts = append(parts, "允许 purego")
+		}
 		if rs.allowUnsafe {
 			parts = append(parts, "允许 unsafe")
 		}
-		out = append(out, fmt.Sprintf("%-16s %s", name, strings.Join(parts, "；")))
+		out = append(out, fmt.Sprintf("%-24s %s", name, strings.Join(parts, "；")))
 	}
 	return out
 }

@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "id": "backend-split",
+  "title": "宿主后端拆分：两层抽象（窗口壳/平台服务），LCL 与原生后端平级并存",
+  "component": "Engine",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "两层模型：窗口壳（Shell：窗口生命周期/消息循环/画布提交点/尺寸与DPI通知）按窗口技术分（lcl/win32/cocoa/x11/wayland/android/ios），平台服务（Services：IME/字体掩版/剪贴板/光标/动画偏好/UI线程投递）按 OS 分（windows/darwin/linux/android/ios）；Windows 上 LCL 壳与 Win32 壳共用同一套 Windows 服务",
+    "引擎核心与公共 API 零 lcl/平台类型：Container 入口改为 platform.Window 接口，LCL 用户经 lclhost 适配器保持原用法；checkdeps C17 重写为仅 platform/* 实现目录可 import lcl 与平台 API",
+    "选择机制（分阶段默认）：显式注入 \u003e --host/环境变量 \u003e 平台默认（platform.Open，LCL 永不隐式默认）；P0 Windows 默认仍 LCL（保像素基线与 110 窗门禁），P1 Win32 壳通过数值 A/B+app audit+§6A 后翻默认 win32、--host=lcl 逃生；运行期热切换=销毁 Container 用目标壳新建窗口重挂同一内容树（不能原地换壳）；现有 LCL 壳行为逐像素不变（app+multi-window 整体测试）；全量回归（110 窗+auditsDark 15+§6A）",
+    "接口细化：App（进程级 Run/NewWindow/Quit，消息循环不挂单窗）与 Window 分离；Present 契约统一为引擎交付 BGRA32 预乘+脏区+S（24bpp 等属壳内部）；Services 不依赖引擎渲染类型（字体以中性数据提供）；platform/headless 为一等壳（单测/golden/§6A 载体，先行验收）",
+    "硬规则：全程禁用 cgo（CGO_ENABLED=0 必须可编译可运行）；平台调用仅限 syscall / 纯 Go 协议 / purego（仅 platform/** 可引入，引擎核心禁止）；Apple/Android 走 purego 可行性 spike，不可行则如实阻塞该平台；wg 迁出 lcl 独立成库为后置独立任务（本任务全绿并确认后单独立项）"
+  ],
+  "specs": [
+    "wg/tasks/backend-split/plan.md",
+    "wg/tasks/backend-split/progress.md"
+  ],
+  "probes": [
+    "backend-shell-split"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/backend-split/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-a52528756c30ed8424e28bdb509c245275935b11.json",
+    "verifiedTree": "af56aca25151c8fb547cb5df513a5139556d74c2"
+  },
+  "createdAt": "2026-12-16T10:01:27.7153644+08:00",
+  "updatedAt": "2026-12-16T14:23:41.8769869+08:00",
+  "closedAt": "2026-12-16T14:23:41.8769869+08:00"
+}

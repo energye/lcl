@@ -18,8 +18,8 @@ import (
 	"time"
 
 	"github.com/energye/lcl/wg/geom"
+	"github.com/energye/lcl/wg/platform/lcl/gdi"
 	"github.com/energye/lcl/wg/raster"
-	"github.com/energye/lcl/wg/raster/gdi"
 	"github.com/energye/lcl/wg/raster/software"
 	"github.com/energye/lcl/wg/render"
 )
@@ -97,8 +97,8 @@ func primitives() []struct {
 	black := geom.RGBA(0, 0, 0)
 	blue := geom.RGBA(30, 90, 200)
 	out := []struct {
-		Name string
-		Draw func(c render.Canvas)
+		Name    string
+		Draw    func(c render.Canvas)
 		Compare bool
 	}{
 		{"rect", func(c render.Canvas) { c.FillRect(geom.RectXYWH(20, 30, 60, 40), render.Fill(black)) }, true},

@@ -138,6 +138,7 @@ func Get(id string) (Contract, bool) {
 // 不会 panic：断言内部若 panic 会被捕获并记为 FAIL（附 panic 信息），
 // 因为自检工具本身崩溃比一条断言失败更难排查。
 func CheckAll() []Result {
+	ensurePlatformMaskProvider()
 	list := All()
 	out := make([]Result, 0, len(list))
 	for _, c := range list {
@@ -148,6 +149,7 @@ func CheckAll() []Result {
 
 // Run 执行到指定里程碑的结果集（不修改全局 Current）。
 func Run(stage Stage) []Result {
+	ensurePlatformMaskProvider()
 	list := All()
 	out := make([]Result, 0, len(list))
 	for _, c := range list {

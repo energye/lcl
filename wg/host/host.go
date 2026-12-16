@@ -3,35 +3,19 @@ package host
 import (
 	"sync"
 
-	"github.com/energye/lcl/lcl"
-	"github.com/energye/lcl/types"
 	"github.com/energye/lcl/wg/geom"
 )
 
-// Host 把 IEngForm 绑定成一个画布宿主：持有根 Surface，跟踪客户区尺寸与 DPI。
+// Host 是引擎侧的画布宿主：持有根 Surface，跟踪客户区尺寸与 DPI。
 //
-// M0 阶段只落地"绑定 + 客户区 + 根画布"三件事；OnPaint 接管、WndProc 策略、
-// 输入归一化（RawSink）、IME 与缓冲池在 M1/M2 接入（见 02-CANVAS.md）。
+// 平台壳（platform/lcl 等）负责窗口与消息；本类型只做尺寸/缩放账本与
+// 根画布几何，不接触任何平台 API——引擎核心因此与窗口技术解耦。
 //
-// 关键平台事实（继承自 examples/wg 的实证）：
-//   - ICustomGraphicControl 无 HWND，其 Canvas 只在 OnPaint 内有效，
-//     因此宿主必须在 OnPaint 里把像素一次性提交（单次不透明 CopyRect）。
-//   - 窗口句柄只有 IEngForm 一个；Popup 不新增 HWND，由 Popup 画布实现。
+// 关键平台事实（继承自 LCL 壳的实证，对原生壳同样成立）：
+//   - 无句柄画布的 OnPaint 内提交像素最稳定（DWM 重定向表面）；
+//   - 窗口句柄属于壳，根画布只记录客户区几何。
 type Host struct {
-	form lcl.IEngForm
-
 	root *Surface
-
-	// canvasHost 是真正承载像素的无 HWND 控件（TCustomGraphicControl）。
-	//
-	// 为什么需要它：直接对窗口 DC 调 GDI（GetDC + StretchDIBits）在 DWM
-	// 重定向表面上会间歇性失败；LCL 的 TGraphicControl 本身没有句柄，
-	// 它的 Canvas 只在 OnPaint 内有效，把像素提交放在这里既稳定又符合
-	// "无句柄画布"的设计前提（见 examples/wg/showcase 的实证）。
-	canvasHost lcl.ICustomGraphicControl
-
-	// OnPaint 由容器注入：在控件重绘时提交最近一帧。
-	OnPaint func(canvas lcl.ICanvas)
 
 	// mu 保护 client/scale：WM_SIZE 在消息线程更新客户区，而容器的
 	// resize 应用（c.Resize）在帧定时器 goroutine 上执行——两条路径都会
@@ -43,68 +27,31 @@ type Host struct {
 	scale float32
 }
 
-// New 创建宿主并建立根画布（Inline 种类，与窗口客户区同尺寸）。
+// New 创建未绑定窗口的宿主（根画布尺寸为 0）。
 //
-// form 为 nil 时返回一个未绑定的 Host，Root 仍可用（尺寸为 0），
-// 便于 headless 自检与单测：这类 Host 不会访问任何 LCL 符号。
-func New(form lcl.IEngForm) *Host {
-	h := &Host{form: form, scale: 1}
-	if form != nil {
-		h.client = geom.Sz(float32(form.ClientWidth()), float32(form.ClientHeight()))
-		if s := form.GetCanvasScaleFactor(); s > 0 {
-			h.scale = float32(s)
-		}
-	}
-	h.root = NewSurface(SurfaceInline, geom.RectXYWH(0, 0, h.client.W, h.client.H))
-	return h
+// 尺寸由壳在容器创建时经 NewSize 指定；headless 场景用 Resize 手动指定。
+func New() *Host {
+	return NewSize(0, 0, 1)
 }
 
-// CanvasControl 返回承载像素的无句柄控件；headless 时为 nil。
-func (h *Host) CanvasControl() lcl.ICustomGraphicControl { return h.canvasHost }
-
-// BindCanvas 在窗体上创建无 HWND 的画布控件，并把 OnPaint 接到 h.OnPaint。
-//
-// 必须在窗体句柄存在后调用（RunOnMainThreadAsync 里）。它替代"裸 GDI 写
-// 窗口 DC"：像素提交发生在控件自己的 OnPaint 内，Canvas 在那时保证有效。
-func (h *Host) BindCanvas() error {
-	if h.form == nil {
-		return ErrNoForm
+// NewSize 创建宿主并把根画布初始化到给定客户区尺寸（无脏区）。
+func NewSize(w, h int, scale float32) *Host {
+	if w < 0 {
+		w = 0
 	}
-	if h.canvasHost != nil {
-		return nil
+	if h < 0 {
+		h = 0
 	}
-	c := lcl.NewCustomGraphicControl(h.form)
-	if c == nil || !c.IsValid() {
-		return ErrNoForm
+	if !(scale > 0) {
+		scale = 1
 	}
-	c.SetAlign(types.AlClient)
-	c.SetParent(h.form)
-	c.SetParentBackground(false)
-	c.SetControlStyle(c.ControlStyle().Include(types.CsOpaque))
-	c.SetOnPaint(func(sender lcl.IObject) {
-		if h.OnPaint == nil {
-			return
-		}
-		if cv := c.Canvas(); cv != nil && cv.IsValid() {
-			h.OnPaint(cv)
-		}
-	})
-	h.canvasHost = c
-	return nil
+	hgt := &Host{
+		client: geom.Sz(float32(w), float32(h)),
+		scale:  scale,
+	}
+	hgt.root = NewSurface(SurfaceInline, geom.RectXYWH(0, 0, float32(w), float32(h)))
+	return hgt
 }
-
-// Repaint 请求画布控件重绘（下一轮 OnPaint 会提交最新帧）。
-func (h *Host) Repaint() {
-	if h.canvasHost != nil {
-		h.canvasHost.Repaint()
-	}
-}
-
-// Form 返回绑定的窗体；headless 模式下为 nil。
-func (h *Host) Form() lcl.IEngForm { return h.form }
-
-// Bound 表示是否绑定了真实窗体。
-func (h *Host) Bound() bool { return h.form != nil }
 
 // Root 返回根画布。根画布不可 Detach，z 序为最底。
 func (h *Host) Root() *Surface { return h.root }
@@ -191,17 +138,4 @@ func (h *Host) SetScale(scale float32) {
 	h.mu.Lock()
 	h.scale = d.Scale()
 	h.mu.Unlock()
-}
-
-// RefreshScale 重新读取窗体 DPI 缩放（兼容入口）。
-//
-// **不再触碰 Surface 树**：DPI 变更的布局/重绘由容器在 c.mu 下统一应用
-// （见 Container.DPIChanged）；在消息线程直接失效根画布会与帧线程竞争。
-func (h *Host) RefreshScale() {
-	if h.form == nil {
-		return
-	}
-	if s := h.form.GetCanvasScaleFactor(); s > 0 {
-		h.SetScale(float32(s))
-	}
 }
