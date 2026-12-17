@@ -374,6 +374,11 @@ func (c *Conn) dispatch(m *Msg) {
 	case *Registry:
 		handled = true
 		o.handle(m)
+	case *TextInputManager:
+		handled = m.Op == 0
+	case *TextInputV3:
+		handled = true
+		o.handle(m)
 	case *Shm:
 		handled = m.Op == 0
 	case *XdgWMBase:

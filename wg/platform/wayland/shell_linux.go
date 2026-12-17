@@ -14,6 +14,7 @@ import (
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/platform"
 	"github.com/energye/lcl/wg/platform/linux"
+	"github.com/energye/lcl/wg/textinput"
 )
 
 // ── Wayland 窗口壳（platform.Window/App 实现） ─────────────────────
@@ -32,6 +33,8 @@ type App struct {
 	shm   *Shm
 	xdg   *XdgWMBase
 	seat  *Seat
+	tiMgr *TextInputManager // zwp_text_input_manager_v3（缺失时 nil=旧 D-Bus 通道）
+	tiIM  *nativeIM
 	ptr   *Pointer
 	kbd   *Keyboard
 	main  *Window
@@ -77,6 +80,10 @@ func (a *App) ensure() error {
 	xdg := reg.NewXdgWMBase(reg.Globals["xdg_wm_base"])
 	seat := reg.NewSeat(reg.Globals["wl_seat"])
 	seat.OnCapabilities = func(caps uint32) { a.setupSeatLocked(caps) }
+	var tiMgr *TextInputManager
+	if g, ok := reg.Globals["zwp_text_input_manager_v3"]; ok {
+		tiMgr = reg.NewTextInputManager(g)
+	}
 	if g, ok := reg.Globals["wl_output"]; ok {
 		reg.NewOutput(g)
 	}
@@ -86,6 +93,7 @@ func (a *App) ensure() error {
 		return err
 	}
 	a.conn, a.reg, a.comp, a.shm, a.xdg, a.seat = c, reg, comp, shm, xdg, seat
+	a.tiMgr = tiMgr
 	a.wakeR, a.wakeW = uintptr(p[0]), uintptr(p[1])
 	return nil
 }
@@ -331,17 +339,17 @@ func fdReadable(fd uintptr) bool {
 
 // Window 实现 platform.Window。
 type Window struct {
-	app  *App
-	spec platform.Spec
-	mu   sync.Mutex
-	scale float32
-	client geom.Size
-	hooks  platform.StartHooks
+	app     *App
+	spec    platform.Spec
+	mu      sync.Mutex
+	scale   float32
+	client  geom.Size
+	hooks   platform.StartHooks
 	started bool
 
-	surface  *Surface
-	xs       *XdgSurface
-	toplevel *XdgToplevel
+	surface   *Surface
+	xs        *XdgSurface
+	toplevel  *XdgToplevel
 	presenter *Presenter
 	binder    atomic.Pointer[Binder]
 
@@ -377,10 +385,38 @@ func (w *Window) Scale() float32 {
 // Interactive 实现 platform.Window。
 func (w *Window) Interactive() bool { return true }
 
-// x11Services 同构：linux 平台服务（剪贴板本轮 nil，如实缺口）。
+// nativeTextInput 返回进程级 text-input-v3 Method（协议可用且未强制
+// legacy 时；否则 nil 表示沿用 D-Bus 后端）。
+func (a *App) nativeTextInput() *nativeIM {
+	if os.Getenv("WG_IME_LEGACY") != "" {
+		return nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.tiMgr == nil {
+		return nil
+	}
+	if a.tiIM == nil {
+		a.tiIM = newNativeIM(a)
+	}
+	return a.tiIM
+}
+
+// waylandServices 同构：linux 平台服务；输入通道按协议可用性选择。
 type waylandServices struct {
 	linux.Services
 	w *Window
+}
+
+// TextInput 实现 platform.Services：text-input-v3 优先（合成器通道），
+// 协议缺失或 WG_IME_LEGACY=1 时回落 linux D-Bus 后端（IBus/fcitx5）。
+func (s waylandServices) TextInput() textinput.Method {
+	if s.w != nil && s.w.app != nil {
+		if m := s.w.app.nativeTextInput(); m != nil {
+			return m
+		}
+	}
+	return s.Services.TextInput()
 }
 
 func (w *Window) Services() platform.Services { return waylandServices{linux.Services{}, w} }

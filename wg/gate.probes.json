@@ -1836,6 +1836,24 @@
         "-count=1"
       ],
       "timeout": 120000000000
+    },
+    {
+      "id": "wayland-textinput3",
+      "covers": [
+        "wg/platform/wayland/",
+        "wg/internal/gate/probes/"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeWaylandTextInputV3$",
+        "-count=1"
+      ],
+      "timeout": 300000000000
     }
   ]
 }

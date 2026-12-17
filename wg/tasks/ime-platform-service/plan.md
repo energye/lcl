@@ -27,6 +27,7 @@
 | 首键性能 | 预激活 in-process 7–8ms；TSF 4.3–6.2ms（温热会话，forced native） | r0/r2 + 性能探针 |
 | 真机验证规范 | 真实微软拼音 + 进程内驱动配方（TIP 模式定死 WG_TSF_FORCE_NATIVE、外部驱动校验前台） | docs/04 §B7.2、VM/真机配方 |
 | Linux 后端（首期） | IBus D-Bus 客户端（platform/linux/ibus，purego libdbus-1；IME 先行裁决/preedit/commit；X11+Wayland 双壳共用；WG_NO_IBUS A/B） | 任务 linux-ime-ibus；docs/08 §10 |
+| Linux 后端（R5 Wayland 原生） | `platform/wayland` 实现 zwp_text_input_v3 客户端（每窗一对象；enable/disable、preedit/commit、cursor_rectangle、surrounding/content_type；done 帧一次性应用+leave 回滚；`WG_IME_LEGACY=1` 回落 D-Bus）；候选定位改协议携带的 surface 局部光标矩形 | 任务 wayland-text-input-v3；docs/08 §12 |
 
 ## 3. 未完成 / 剩余里程碑（本轮补档时点，含待核标记）
 
@@ -40,10 +41,15 @@
   `platform/linux/ibus`，purego libdbus-1），X11 与 Wayland 壳共用；
   IME 先行裁决 + preedit/commit 同步排空。GTK GtkIMContext 仅当宿主是
   GTK 工具箱应用（如未来 GTK 嵌入）时才需要，暂无排期。
-- **R5 Wayland text-input-v3 后端**：与 `backend-wayland` 壳衔接——壳只提供
-  基础键流与 wl_seat；text-input-v3 的 Method 归本任务（协议面
-  text-input-manager/zwp_text_input_v3、同帧 commit、popup 定位）。**边界
-  拍板点：backend-wayland 第一轮不含 v3，交付后的轮次由本任务接管。**
+- **R5 Wayland text-input-v3 后端（已交付，2026-12-17 任务
+  wayland-text-input-v3）**：`platform/wayland` 绑定
+  zwp_text_input_manager_v3（协议面 get_text_input(每窗一对象)、同帧
+  commit、done 帧语义、cursor_rectangle）；合成器侧输入法（sway+fcitx5
+  waylandim / GNOME mutter+IBus）负责组合与候选面板；应用不再
+  ProcessKeyEvent。`WG_IME_LEGACY=1` 回退现有 D-Bus 后端（A/B）。
+  **环境边界**：sway 1.7–1.9 未实现 text_input_rectangle 转发（1.10 起），
+  候选面板落位需真 GNOME Wayland（用户停点复验）；协议/帧语义由 VM
+  单测与 sway 冒烟覆盖。
 - **R6 macOS / iOS / Android 后端**：NSTextInputClient / UITextInput /
   InputConnection（各平台壳体先行后接入；purego 可行性见 backend-split P3
   spike）；本机无真机能力范围内以 headless 契约测试兜底并标注。

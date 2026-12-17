@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "wayland-text-input-v3",
+  "treeHash": "0170fc487899d7414670f38363ebb7b99d0bf798",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "wayland-textinput3",
+      "status": "PASS",
+      "durationMs": 26973,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\wayland-text-input-v3\\logs\\0170fc487899d7414670f38363ebb7b99d0bf798\\probe_wayland-textinput3.log"
+    }
+  ]
+}

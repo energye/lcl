@@ -484,5 +484,11 @@
     "component": "Input/IME",
     "state": "CLOSED",
     "updatedAt": "2026-12-17T19:20:13.0236353+08:00"
+  },
+  {
+    "taskId": "wayland-text-input-v3",
+    "component": "Input/IME",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-18T00:14:02.5348932+08:00"
   }
 ]

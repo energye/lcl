@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "wayland-text-input-v3",
+  "title": "Linux Wayland 原生输入：text-input-v3 客户端（合成器通道，替代 D-Bus 直连）",
+  "component": "Input/IME",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "【定位】ime-platform-service R5：Wayland 壳实现 zwp_text_input_v3 客户端协议，输入通道从『应用直连 fcitx5/IBus D-Bus』切换为『应用 ↔ 合成器 ↔ 输入法』（mutter 驱动 IBus / sway 驱动 fcitx5 的 input-method-v2），一次解决 Wayland 候选窗绝对定位缺口，并与 X11 的 D-Bus 后端保持同一 textinput 契约。[协议] manager.get_text_input(seat) 每窗一对象；enable/disable、commit_string、set_preedit_string、set_cursor_rectangle、delete_surrounding_text、content_type(hint,purpose)、surrounding_text、text_change_cause；所有 set_* 在当前帧 commit 后生效（done 前 rollback 语义）；enter/leave 与焦点 + serial 严格幂等；密钥/组合串由合成器侧输入法裁决（应用不再自行 ProcessKeyEvent）。[壳集成] platform/wayland：registry 绑定 text_input_manager_v3（缺失时保持 D-Bus 回退=WG_IME/auto 语义调整：Wayland 且有协议→原生通道；协议缺失或 WG_IME_LEGACY=1→现有 D-Bus 后端）；TextInputMethod 实现 textinput.Method/Binding：Focus/Blur↔enable/disable、SetCaret↔set_cursor_rectangle(物理像素)、SetComposingRegion↔preedit(带光标与分段? v3 无属性段→文档化)、Commit↔commit_string；DeleteSurroundingText 应用、surrounding 上报节流接入现有 Provider；组合/提交来源=合成器事件而非 D-Bus 信号；与 IME 面板（fcitx5/gsk IBus）定位由协议保证（候选贴光标，含双屏/缩放）。[回退与并存] X11 壳不变（fcitx5/IBus D-Bus）；Wayland 下原生协议为首选，D-Bus 后端代码保留且可强制（A/B 环境变量）；两通道互斥不双接。[热启用] 输入法 daemon 重启由合成器负责重连；应用侧只需在 enter/确认后保持 enable；合成器重启→壳现有 configure/重连语义。[验收] T0 oracle：VM sway 版本确认 text_input_manager_v3 + input-method_v2 全局存在、fcitx5 以 IM 身份接入并能组合提交（wayland-info 级证据）；T1-T3 实现与单测（协议编解码/序列号/rollback）；T4 VM 双壳矩阵：X11(D-Bus) 不回归 + Wayland(text-input-v3) nihao+空格→你好、光标矩形上屏、候选定位（grim 截图）、daemon/合成器异常路径；GNOME-Wayland（GDM WaylandEnable=true 可回退切换）可选冒烟 IBus 路径；全量门禁+探针+台账，停真窗复验与提交授权。[非目标] 不改 X11 链路；客户端自绘候选面板仍不做（面板=输入法/合成器侧）；fcitx4/搜狗不做。"
+  ],
+  "specs": [
+    "wg/tasks/wayland-text-input-v3/plan.md"
+  ],
+  "probes": [
+    "wayland-textinput3"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/wayland-text-input-v3/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-53fac1eb6cf45ae9e06ecc56f24375abdc81edeb.json",
+    "verifiedTree": "0170fc487899d7414670f38363ebb7b99d0bf798"
+  },
+  "createdAt": "2026-12-17T20:05:05.9548477+08:00",
+  "updatedAt": "2026-12-18T00:14:02.5262397+08:00",
+  "closedAt": "2026-12-18T00:14:02.5262397+08:00"
+}
