@@ -37,6 +37,14 @@ type SurroundingTextProvider interface {
 	SurroundingText() (text string, selection TextRange, ok bool)
 }
 
+// SurroundingTextDeleter 是可选能力：引擎要求删除光标周边文本
+// （IBus DeleteSurroundingText 信号 / fcitx 同名信号）。
+//
+// offset 是相对光标的 rune 偏移（负=光标前），size 为删除长度。
+type SurroundingTextDeleter interface {
+	DeleteSurroundingText(offset int, size uint)
+}
+
 // SelectionSetter 是可选能力：平台设置选区/光标（TSF 组合与光标同步用）。
 type SelectionSetter interface {
 	SetSelection(r TextRange)

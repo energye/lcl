@@ -1086,6 +1086,79 @@ func compClausesEqual(a, b []CompClause) bool {
 	return true
 }
 
+// SetComposingCursor 在组合区间内定位光标（IME 组合串内部游标/目标段）。
+//
+// pos 为绝对 rune 位置，钳进组合区间；IBus/TSF 的 preedit 游标经此落位。
+func (e *TextEditor) SetComposingCursor(pos int32) {
+	if e.comp.IsEmpty() {
+		return
+	}
+	p := pos
+	if p < e.comp.Start {
+		p = e.comp.Start
+	}
+	if p > e.comp.End {
+		p = e.comp.End
+	}
+	if e.sel == RangeAt(p) && e.anchor == p && e.focus == p {
+		return
+	}
+	e.sel = RangeAt(p)
+	e.anchor, e.focus = p, p
+	e.invalidate()
+	e.changed()
+}
+
+// mapDeletePos 把删除前的 rune 位置映射到删除后位置（区间外平移、
+// 区间内收敛到删除起点）。
+func mapDeletePos(p, start, end int32) int32 {
+	if p <= start {
+		return p
+	}
+	if p >= end {
+		return p - (end - start)
+	}
+	return start
+}
+
+// DeleteRange 删除任意绝对区间（引擎侧周边文本删除：fcitx
+// DeleteSurroundingText / IBus 同名信号）。绕过 imeOwned——这是输入法
+// 自身的编辑请求；组合区间与删除相交时按收缩处理，整段被删则清组合。
+// 一次调用 = 一条撤销项（与普通删除一致）。
+func (e *TextEditor) DeleteRange(r TextRange) {
+	if e.ReadOnly {
+		return
+	}
+	total := e.buf.Len()
+	rr := r.Clamp(total)
+	if rr.IsEmpty() {
+		return
+	}
+	selB, compB := e.sel, e.comp
+	del := []rune(e.buf.Slice(rr.Start, rr.End))
+	e.noteEdit(rr.Start, del, nil)
+	e.buf.Delete(rr.Start, rr.End)
+	caret := mapDeletePos(e.sel.Start, rr.Start, rr.End)
+	e.sel = RangeAt(caret)
+	e.anchor, e.focus = caret, caret
+	if !e.comp.IsEmpty() {
+		cs := mapDeletePos(e.comp.Start, rr.Start, rr.End)
+		ce := mapDeletePos(e.comp.End, rr.Start, rr.End)
+		if ce <= cs {
+			cs, ce = 0, 0
+			e.clauses = nil
+		} else {
+			e.clauses = normalizeClauses(e.clauses, RangeOf(cs, ce))
+		}
+		e.comp = RangeOf(cs, ce)
+	}
+	e.stats.Deletes++
+	e.pushEntry(editEntry{start: rr.Start, delF: del, delB: del,
+		selF: e.sel, compF: e.comp, selB: selB, compB: compB})
+	e.invalidate()
+	e.changed()
+}
+
 // CommitComposing 落定组合串（清空组合区间，文本保留）。
 func (e *TextEditor) CommitComposing() {
 	if e.comp.IsEmpty() {

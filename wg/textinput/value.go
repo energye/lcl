@@ -215,8 +215,12 @@ type CompositionClause struct {
 // （未转换细线 / 已转换粗线 / 目标双线）。
 type CompositionStyle struct {
 	Underline bool
-	Clauses   []CompositionClause
+	// Cursor 是组合串内光标位置（相对串首的 rune 偏移；-1=不指定，
+	// 光标落在串尾）。IBus cursor_pos / fcitx UpdateFormattedPreedit
+	// 游标均映射到此。
+	Cursor  int
+	Clauses []CompositionClause
 }
 
-// UnderlineStyle 是默认组合样式（下划线）。
-var UnderlineStyle = CompositionStyle{Underline: true}
+// UnderlineStyle 是默认组合样式（下划线，光标默认在串尾）。
+var UnderlineStyle = CompositionStyle{Underline: true, Cursor: -1}

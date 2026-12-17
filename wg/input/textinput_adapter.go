@@ -53,22 +53,40 @@ func (a TextInputClient) DeleteForward() {
 }
 
 // SetComposingRegion 实现 textinput.Client：组合分段样式映射为编辑器
-// 绝对区间（TSF display attribute 的接线点）。
+// 绝对区间（TSF display attribute 的接线点），并按 style.Cursor 落位
+// 组合串内部光标。
 func (a TextInputClient) SetComposingRegion(r textinput.TextRange, text string, style textinput.CompositionStyle) {
 	a.E.BeginPlatformEdit()
 	defer a.E.EndPlatformEdit()
 	if len(style.Clauses) == 0 {
 		a.E.SetComposingRegion(r.Start, r.End, text)
+	} else {
+		clauses := make([]CompClause, 0, len(style.Clauses))
+		for _, c := range style.Clauses {
+			clauses = append(clauses, CompClause{
+				Range: RangeOf(r.Start+c.Range.Start, r.Start+c.Range.End),
+				Kind:  compClauseKind(c.Kind),
+			})
+		}
+		a.E.SetComposingRegionStyled(r.Start, r.End, text, clauses)
+	}
+	if style.Cursor >= 0 {
+		a.E.SetComposingCursor(r.Start + int32(style.Cursor))
+	}
+}
+
+// DeleteSurroundingText 实现 textinput.SurroundingTextDeleter。
+//
+// offset 是相对光标的 rune 偏移、size 为删除长度（IBus/fcitx 同义）。
+func (a TextInputClient) DeleteSurroundingText(offset int, size uint) {
+	if size == 0 {
 		return
 	}
-	clauses := make([]CompClause, 0, len(style.Clauses))
-	for _, c := range style.Clauses {
-		clauses = append(clauses, CompClause{
-			Range: RangeOf(r.Start+c.Range.Start, r.Start+c.Range.End),
-			Kind:  compClauseKind(c.Kind),
-		})
-	}
-	a.E.SetComposingRegionStyled(r.Start, r.End, text, clauses)
+	a.E.BeginPlatformEdit()
+	defer a.E.EndPlatformEdit()
+	caret := a.E.Value().Selection.End
+	start := caret + int32(offset)
+	a.E.DeleteRange(RangeOf(start, start+int32(size)))
 }
 
 func compClauseKind(k textinput.ClauseKind) CompClauseKind {
@@ -129,33 +147,70 @@ func (a TextInputClient) PointToACP(x, y float32) (int32, bool) {
 }
 
 // SurroundingText 实现 textinput.SurroundingTextProvider（可选能力）：
-// 上报光标前后各至多 100 rune 的上下文（联想/重转换用）。
-// 选区为相对窗口起点的区间。
+// 上报光标前后至多 ~100 rune 的已提交上下文（联想/重转换用）。
+// 组合串不进入周边文本（preedit 属输入法内部，成熟客户端同语义）；
+// 组合期光标收敛到组合起点。选区为相对窗口起点的区间。
 func (a TextInputClient) SurroundingText() (string, textinput.TextRange, bool) {
 	const around = 100
 	n := a.E.Len()
+	comp := a.E.Composing()
 	caret := a.E.FocusPosition()
-	lo := caret - around
-	if lo < 0 {
-		lo = 0
+	if !comp.IsEmpty() && caret > comp.Start {
+		caret = comp.Start
 	}
-	hi := caret + around
-	if hi > n {
-		hi = n
+	leftStart := caret - around
+	if leftStart < 0 {
+		leftStart = 0
+	}
+	left := a.E.Slice(leftStart, caret)
+	rightStart := caret
+	if !comp.IsEmpty() {
+		rightStart = comp.End
+	}
+	rightEnd := rightStart + around
+	if rightEnd > n {
+		rightEnd = n
+	}
+	right := ""
+	if rightEnd > rightStart {
+		right = a.E.Slice(rightStart, rightEnd)
+	}
+	text := left + right
+	leftLen := int32(len([]rune(left)))
+	// 选区（原坐标）→ 去组合窗口坐标。
+	mapPos := func(pos int32) int32 {
+		if pos <= caret {
+			p := pos - leftStart
+			if p < 0 {
+				p = 0
+			}
+			return p
+		}
+		if !comp.IsEmpty() && pos > comp.Start && pos < comp.End {
+			pos = comp.Start
+			if pos <= caret {
+				return leftLen
+			}
+		}
+		if !comp.IsEmpty() && pos >= comp.End {
+			return leftLen + (pos - comp.End)
+		}
+		return leftLen + (pos - caret)
 	}
 	sel := a.E.Selection().Clamp(n)
-	s := sel.Start
-	if s < lo {
-		s = lo
+	s := mapPos(sel.Start)
+	e := mapPos(sel.End)
+	total := leftLen + int32(len([]rune(right)))
+	if s > e {
+		s, e = e, s
 	}
-	e := sel.End
-	if e > hi {
-		e = hi
+	if s > total {
+		s = total
 	}
-	if e < s {
-		e = s
+	if e > total {
+		e = total
 	}
-	return a.E.Slice(lo, hi), textinput.RangeOf(s-lo, e-lo), true
+	return text, textinput.RangeOf(s, e), true
 }
 
 func textinputAction(a textinput.Action) Action {

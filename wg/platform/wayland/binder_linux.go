@@ -3,6 +3,8 @@
 package wayland
 
 import (
+	"fmt"
+	"os"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -12,7 +14,9 @@ import (
 	"github.com/energye/lcl/wg/host"
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/platform"
+	"github.com/energye/lcl/wg/platform/linux"
 	"github.com/energye/lcl/wg/text"
+	"github.com/energye/lcl/wg/textinput"
 )
 
 // CurrentThreadID 返回当前 OS 线程 ID（UI 线程判定）。
@@ -65,6 +69,9 @@ type Binder struct {
 	uiTID    uintptr
 	invokeMu sync.Mutex
 	invokeQ  []func()
+
+	// 平台化输入会话（IBus；Wayland 无屏幕原点能力，候选摆位标缺口）。
+	ti *linux.TextInputSession
 }
 
 func newBinder(w *Window, sink platform.EventSink) *Binder {
@@ -91,9 +98,43 @@ func newBinder(w *Window, sink platform.EventSink) *Binder {
 	return b
 }
 
+// attachTextInput 装配 IBus 输入会话并交给容器（Start 建出 wl_surface
+// 后调用：会话身份用 surface 对象号，与窗口一一对应）。
+func (b *Binder) attachTextInput() {
+	m := b.win.Services().TextInput()
+	if m == nil || b.win.surface == nil {
+		return
+	}
+	h := linux.TextInputHost{
+		ScaleFn: b.win.Scale,
+		FrameFn: func() { b.sink.RequestFrame() },
+	}
+	ts, err := linux.AttachTextInput(uintptr(b.win.surface.id), m, h)
+	if err != nil {
+		tracef("textinput attach: %v", err)
+		return
+	}
+	b.ti = ts
+	if s, ok := b.sink.(platform.TextInputSink); ok {
+		s.SetTextInputSession(ts.Session())
+	}
+}
+
+// disableTextInput 关窗清理。
+func (b *Binder) disableTextInput() {
+	if b.ti == nil {
+		return
+	}
+	b.ti.Close()
+	b.ti = nil
+	if s, ok := b.sink.(platform.TextInputSink); ok {
+		s.SetTextInputSession(nil)
+	}
+}
+
 func (b *Binder) setResizeHook(fn func(w, h int)) { b.resizeHook = fn }
-func (b *Binder) SetPresenter(p *Presenter)        { b.presenter = p }
-func (b *Binder) SetRender(fn func())              { b.render = fn }
+func (b *Binder) SetPresenter(p *Presenter)       { b.presenter = p }
+func (b *Binder) SetRender(fn func())             { b.render = fn }
 
 // onResize 把客户区变化转给引擎节流调度器。
 func (b *Binder) onResize(w, h int) {
@@ -102,9 +143,9 @@ func (b *Binder) onResize(w, h int) {
 	}
 }
 
-func (b *Binder) setInputScale(scale float32)     { b.norm.SetDPI(host.NewDPI(scale)) }
-func (b *Binder) PointerPos() (geom.Point, bool)  { return b.norm.LastPos() }
-func (b *Binder) OnUIThread() bool                { return CurrentThreadID() == b.uiTID }
+func (b *Binder) setInputScale(scale float32)    { b.norm.SetDPI(host.NewDPI(scale)) }
+func (b *Binder) PointerPos() (geom.Point, bool) { return b.norm.LastPos() }
+func (b *Binder) OnUIThread() bool               { return CurrentThreadID() == b.uiTID }
 
 // postRender 请求 UI 线程执行一帧（唤醒事件循环）。
 func (b *Binder) postRender() bool {
@@ -209,7 +250,6 @@ const (
 )
 
 func (b *Binder) pointerEnter(sx, sy float32) {
-	if traceWL { tracef("input: enter %.0f,%.0f", sx, sy) }
 	b.emit(host.RawEvent{Kind: host.RawMove, X: int32(sx), Y: int32(sy)})
 }
 
@@ -218,12 +258,10 @@ func (b *Binder) pointerLeave() {
 }
 
 func (b *Binder) pointerMotion(sx, sy float32) {
-	if traceWL { tracef("input: motion %.0f,%.0f", sx, sy) }
 	b.emit(host.RawEvent{Kind: host.RawMove, X: int32(sx), Y: int32(sy)})
 }
 
 func (b *Binder) pointerButton(pressed bool) {
-	if traceWL { tracef("input: pointerButton pressed=%v", pressed) }
 	p, ok := b.norm.LastPos()
 	if !ok {
 		return
@@ -253,7 +291,6 @@ func (b *Binder) pointerAxis(value float32) {
 // ── wl_keyboard 回调 ────────────────────────────────────────────────
 
 func (b *Binder) keymap(fd int, size uint32) {
-	if traceWL { tracef("input: keymap size=%d", size) }
 	str, err := ReadKeymapFD(fd, size)
 	if err != nil || str == "" {
 		return
@@ -264,14 +301,30 @@ func (b *Binder) keymap(fd int, size uint32) {
 }
 
 func (b *Binder) modifiers(depressed, latched, locked, group uint32) {
+	if os.Getenv("WG_WL_KEY_TRACE") != "" {
+		fmt.Fprintf(os.Stderr, "wlkey: modifiers depressed=%#x latched=%#x locked=%#x group=%d\n",
+			depressed, latched, locked, group)
+	}
 	if b.xkb != nil {
 		b.xkb.UpdateMask(depressed, latched, locked, group)
 	}
 }
 
 func (b *Binder) key(keycode, state uint32) {
-	if traceWL { tracef("input: key code=%d state=%d", keycode, state) }
 	pressed := state == 1
+	if b.ti != nil && b.xkb != nil {
+		ks := b.xkb.KeySym(keycode)
+		st := ibusState(b.xkb.Shift(), b.xkb.Ctrl(), b.xkb.Alt(), b.xkb.Super())
+		in := textinput.KeyInput{KeyVal: ks, KeyCode: keycode + xkbKeycodeOffset, State: st, Down: pressed}
+		consumed := b.ti.Service().FilterKey(uintptr(b.win.surface.id), in)
+		if os.Getenv("WG_WL_KEY_TRACE") != "" {
+			fmt.Fprintf(os.Stderr, "wlkey: key code=%d ks=%#x st=%#x down=%v consumed=%v\n",
+				keycode, ks, st, pressed, consumed)
+		}
+		if consumed {
+			return
+		}
+	}
 	kind := host.RawKeyUp
 	if pressed {
 		kind = host.RawKeyDown
@@ -291,6 +344,24 @@ func (b *Binder) key(keycode, state uint32) {
 		return
 	}
 	b.emit(host.RawEvent{Kind: kind, Key: code})
+}
+
+// ibusState 把 xkb 修饰态映射到 IBusModifierType。
+func ibusState(shift, ctrl, alt, meta bool) uint32 {
+	var st uint32
+	if shift {
+		st |= 1 << 0
+	}
+	if ctrl {
+		st |= 1 << 2
+	}
+	if alt {
+		st |= 1 << 3
+	}
+	if meta {
+		st |= 1 << 6
+	}
+	return st
 }
 
 // keysymCode 常见 keysym → 语义键码（与 x11 壳同表；纯 Go 内核键映射）。

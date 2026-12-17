@@ -405,7 +405,12 @@ func (w *Window) Show() {
 }
 
 // Close 实现 platform.Window。
-func (w *Window) Close() { w.conn().DestroyWindow(w.wid) }
+func (w *Window) Close() {
+	if b := w.binder.Load(); b != nil {
+		b.disableTextInput()
+	}
+	w.conn().DestroyWindow(w.wid)
+}
 
 // Focus 实现 platform.Window。
 func (w *Window) Focus() { w.conn().SetInputFocus(w.wid) }
@@ -573,6 +578,9 @@ func (w *Window) handleEvent(ev Event) {
 		c := w.conn()
 		del, _ := c.InternAtom("WM_DELETE_WINDOW", false)
 		if ev.MsgType == mustAtom(c, "WM_PROTOCOLS") && ev.Data[0] == del {
+			if b := w.binder.Load(); b != nil {
+				b.disableTextInput()
+			}
 			if w.hooks.OnClose != nil {
 				w.hooks.OnClose()
 			}

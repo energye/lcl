@@ -26,6 +26,7 @@
 | 契约收敛轮 | OnTextChange/OnSelectionChange、宿主按键所有权、换行字符管线、失焦提交、提交双通道抑制、代理对、ACP 点、组合布局通知（ime-contract-convergence，已 CLOSED） | 04-UI-INTERACTION §B7、任务台账 |
 | 首键性能 | 预激活 in-process 7–8ms；TSF 4.3–6.2ms（温热会话，forced native） | r0/r2 + 性能探针 |
 | 真机验证规范 | 真实微软拼音 + 进程内驱动配方（TIP 模式定死 WG_TSF_FORCE_NATIVE、外部驱动校验前台） | docs/04 §B7.2、VM/真机配方 |
+| Linux 后端（首期） | IBus D-Bus 客户端（platform/linux/ibus，purego libdbus-1；IME 先行裁决/preedit/commit；X11+Wayland 双壳共用；WG_NO_IBUS A/B） | 任务 linux-ime-ibus；docs/08 §10 |
 
 ## 3. 未完成 / 剩余里程碑（本轮补档时点，含待核标记）
 
@@ -33,10 +34,12 @@
   surrounding text 可选能力——当前 Client 面按需探测，未实现文档化输出；
   多 TIP 矩阵（微软拼音以外：搜狗/QQ 拼音 SM 场景）与 Win7 IMM 深水回归
   矩阵（Win7 机器可用时段执行）。
-- **R4 GTK 后端（Linux 首期）**：GtkIMContext（每引擎单 context、focus_out
-  预热、组合期 set_cursor_location、filter_keypress 先行），覆盖 GTK 下
-  X11 与 Wayland 桌面；经 purego dlopen libgtk-3 实现（无 cgo 硬规则），
-  可行性与事件泵挂接方式 Spike 先行。
+- **R4 Linux 后端（已交付首期；2026-12-17 拆分）**：~~GTK 首期~~ →
+  **IBus D-Bus 客户端**（独立任务 linux-ime-ibus 已交付）：wg 自有壳不是
+  GTK 工具箱应用，按 Chromium/Qt 语义直连 IBus 私有总线（
+  `platform/linux/ibus`，purego libdbus-1），X11 与 Wayland 壳共用；
+  IME 先行裁决 + preedit/commit 同步排空。GTK GtkIMContext 仅当宿主是
+  GTK 工具箱应用（如未来 GTK 嵌入）时才需要，暂无排期。
 - **R5 Wayland text-input-v3 后端**：与 `backend-wayland` 壳衔接——壳只提供
   基础键流与 wl_seat；text-input-v3 的 Method 归本任务（协议面
   text-input-manager/zwp_text_input_v3、同帧 commit、popup 定位）。**边界

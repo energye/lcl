@@ -140,8 +140,12 @@ var rules = map[string]ruleSet{
 	"platform/x11": platformRule("geom", "host", "input", "platform", "raster", "text", "textinput", "platform/linux"),
 	// Wayland 原生壳（P3）：纯 Go wl_shm/xdg-shell 协议 + 事件循环；服务走 linux。
 	"platform/wayland": platformRule("geom", "host", "input", "platform", "raster", "text", "textinput", "platform/linux"),
-	// Linux 平台服务（字形纯 Go 引擎 + purego FreeType 后端）。
-	"platform/linux": platformRule("geom", "input", "platform", "textinput", "platform/freetype"),
+	// Linux 平台服务（字形纯 Go 引擎 + purego FreeType 后端；输入法后端）。
+	"platform/linux": platformRule("geom", "input", "platform", "textinput", "platform/freetype", "platform/linux/ibus", "platform/linux/fcitx"),
+	// Linux 输入法后端共用的纯 Go libdbus 封装（purego dlopen libdbus-1）。
+	"platform/linux/dbus":  {allow: set(), allowPurego: true, allowUnsafe: true},
+	"platform/linux/ibus":  platformRule("geom", "textinput", "platform/linux/dbus"),
+	"platform/linux/fcitx": platformRule("geom", "textinput", "platform/linux/dbus"),
 	// FreeType 字形后端（purego dlopen；掩版中性数据）。
 	"platform/freetype": {allow: set("platform"), allowPurego: true, allowUnsafe: true},
 	// 平台默认壳工厂（按 GOOS 选默认；拆包避免 壳→接口 的依赖环）。

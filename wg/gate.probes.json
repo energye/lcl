@@ -1786,6 +1786,56 @@
         "-count=1"
       ],
       "timeout": 120000000000
+    },
+    {
+      "id": "linux-ime",
+      "covers": [
+        "wg/platform/linux/",
+        "wg/platform/x11/",
+        "wg/platform/wayland/",
+        "wg/platform/default/",
+        "wg/textinput/",
+        "wg/internal/gate/probes/",
+        "wg/cmd/wg-xtest/",
+        "wg/examples/internal/launcher/"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbe(LinuxIMEKeyRouting|LinuxIMEBuild)$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
+    },
+    {
+      "id": "linux-ime-dual",
+      "covers": [
+        "wg/textinput/",
+        "wg/platform/linux/",
+        "wg/platform/x11/",
+        "wg/platform/wayland/",
+        "wg/platform/default/",
+        "wg/input/",
+        "wg/container.go",
+        "wg/internal/gate/probes/",
+        "wg/cmd/wg-xtest/",
+        "wg/examples/internal/launcher/"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbe(LinuxIMEKeyRouting|LinuxIMEBuild|LinuxIMEControlPassthrough|LinuxIMECompositionContract)$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
     }
   ]
 }

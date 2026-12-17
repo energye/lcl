@@ -298,5 +298,94 @@ func (se *Session) SetCaret(r geom.Rect) {
 	se.bind.SetCaret(r)
 }
 
+// SurroundingTexter 由后端实现：向输入法上报光标周边文本
+// （IBus SetSurroundingText / fcitx SetSurroundingText）。
+type SurroundingTexter interface {
+	SetSurroundingText(text string, cursor, anchor int)
+}
+
+// SetSurroundingText 下发周边文本（cursor/anchor 为窗口内 rune 位置）。
+func (se *Session) SetSurroundingText(text string, cursor, anchor int) {
+	sv := se.svc
+	sv.mu.Lock()
+	dead := se.dead
+	sv.mu.Unlock()
+	if dead {
+		return
+	}
+	if t, ok := se.bind.(SurroundingTexter); ok {
+		t.SetSurroundingText(text, cursor, anchor)
+	}
+}
+
+// SyncSurrounding 从聚焦 Client 拉取周边文本并下发后端（Client 侧已按
+// ±100 rune 窗口上报，选区为窗口内相对区间；未实现 Provider 时不动）。
+func (se *Session) SyncSurrounding() {
+	c := se.Client()
+	if c == nil {
+		return
+	}
+	p, ok := c.(SurroundingTextProvider)
+	if !ok {
+		return
+	}
+	text, sel, ok2 := p.SurroundingText()
+	if !ok2 {
+		return
+	}
+	n := len([]rune(text))
+	cursor := int(sel.End)
+	if cursor < 0 {
+		cursor = 0
+	}
+	if cursor > n {
+		cursor = n
+	}
+	anchor := int(sel.Start)
+	if anchor < 0 {
+		anchor = 0
+	}
+	if anchor > n {
+		anchor = n
+	}
+	se.SetSurroundingText(text, cursor, anchor)
+}
+
+// Service 返回会话所属服务（上层取可选控制器用）。
+func (se *Session) Service() *Service { return se.svc }
+
+// EngineController 返回后端的引擎控制器（不支持时 nil）。
+func (s *Service) EngineController() EngineController {
+	s.mu.Lock()
+	m := s.method
+	s.mu.Unlock()
+	if ec, ok := m.(EngineController); ok {
+		return ec
+	}
+	return nil
+}
+
+// PropertyController 返回后端的输入属性控制器（不支持时 nil）。
+func (s *Service) PropertyController() PropertyController {
+	s.mu.Lock()
+	m := s.method
+	s.mu.Unlock()
+	if pc, ok := m.(PropertyController); ok {
+		return pc
+	}
+	return nil
+}
+
+// CandidateController 返回后端的候选控制器（不支持时 nil）。
+func (s *Service) CandidateController() CandidateController {
+	s.mu.Lock()
+	m := s.method
+	s.mu.Unlock()
+	if cc, ok := m.(CandidateController); ok {
+		return cc
+	}
+	return nil
+}
+
 // Detach 注销本会话（等价 Service.Detach）。
 func (se *Session) Detach() { se.svc.Detach(se.winID) }

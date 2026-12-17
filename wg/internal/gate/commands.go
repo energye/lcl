@@ -133,7 +133,10 @@ func baseSteps() []StepSpec {
 		cross("crossbuild-ios", "ios", "arm64", core...),
 		{ID: "vet", Args: []string{"go", "vet", "./wg/..."}, Timeout: 10 * time.Minute},
 		{ID: "checkdeps", Args: []string{"go", "run", "./wg/internal/checkdeps"}, Timeout: 5 * time.Minute},
-		{ID: "test", Args: []string{"go", "test", "-count=1", "./wg/..."}, Timeout: 15 * time.Minute},
+		// 包级 -timeout 20m：examples/gates（110 窗 selfcheck 子进程）在并行
+		// 全量测试下曾多次撞 go test 默认 10m 包超时（607-610s 签名，历史
+		// 108/112/450s 逐步抬升）；范围不变，仅给吞吐余量，步骤超时同步上调。
+		{ID: "test", Args: []string{"go", "test", "-count=1", "-timeout=20m", "./wg/..."}, Timeout: 25 * time.Minute},
 	}
 }
 

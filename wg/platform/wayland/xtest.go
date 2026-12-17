@@ -14,10 +14,12 @@ import (
 
 // VirtualInput 是虚拟键鼠（一个连接一份）。
 type VirtualInput struct {
-	c   *Conn
-	vp  *virtualPointer
-	vk  *virtualKeyboard
-	xkb *XKB
+	c       *Conn
+	vp      *virtualPointer
+	vk      *virtualKeyboard
+	xkb     *XKB
+	depress uint32
+	locked  uint32
 }
 
 const (
@@ -85,6 +87,14 @@ func (k *virtualKeyboard) keymap(str string) error {
 
 func (k *virtualKeyboard) key(t uint32, keycode, state uint32) {
 	k.conn.newMsg(k.id, 1).u32(t).u32(keycode).u32(state).Send()
+}
+
+// modifiers 发送修饰态（zwp_virtual_keyboard_v1.modifiers=2）。
+//
+// wlroots 不根据按键推导修饰——注入端必须自己维护并下发，否则
+// 应用收到 Ctrl+Space 时 state=0（合成器明文要求，见协议 v1）。
+func (k *virtualKeyboard) modifiers(depressed, latched, locked, group uint32) {
+	k.conn.newMsg(k.id, 2).u32(depressed).u32(latched).u32(locked).u32(group).Send()
 }
 
 type virtualPointer struct{ Object }
@@ -190,6 +200,31 @@ func (vi *VirtualInput) Wheel(notches int) error {
 
 // Key 键盘按键（evdev 码，无 xkb 偏移）。
 func (vi *VirtualInput) Key(keycode uint32, pressed bool) error {
+	bit := uint32(0)
+	switch keycode {
+	case 42, 54: // Shift_L/R
+		bit = 1
+	case 29, 97: // Control_L/R
+		bit = 4
+	case 56, 100: // Alt_L/R
+		bit = 8
+	case 125, 126: // Super_L/R
+		bit = 64 // Mod4
+	case 58: // CapsLock
+		if pressed {
+			vi.locked ^= 2
+		}
+	}
+	if bit != 0 {
+		if pressed {
+			vi.depress |= bit
+		} else {
+			vi.depress &^= bit
+		}
+	}
+	if bit != 0 || keycode == 58 {
+		vi.vk.modifiers(vi.depress, 0, vi.locked, 0)
+	}
 	st := uint32(0)
 	if pressed {
 		st = 1

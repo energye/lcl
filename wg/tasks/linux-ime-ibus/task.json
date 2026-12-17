@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "linux-ime-ibus",
+  "title": "Linux IME：IBus D-Bus 后端（X11/Wayland 双壳通用，无 cgo）",
+  "component": "Input/IME",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "【定位】为 backend-linux-x11/backend-wayland 两个原生壳接入真实中文输入（ime-platform-service 的 Linux 轮次）。Linux 桌面成熟 embedder（Chromium/Qt）在自有窗口下不经 GTK 工具箱，而是直连 IBus D-Bus 私有总线；本任务按该语义实现 wg 的 Linux 输入后端，X11 与 Wayland 壳共用同一后端（IBus 客户端不依赖壳协议）。【实现】platform/linux/ibus 纯 Go 客户端（purego dlopen libdbus-1）：注册文件找私有总线地址→持久连接→CreateInputContext→SetCapabilities(63)→FocusIn→SetEngine(libpinyin；WG_IBUS_ENGINE 可覆盖)→一次 PropertyActivate(InputMode) 进入中文；ProcessKeyEvent 同步裁决（IME 先行，消费键不进引擎键链）；UpdatePreeditText/CommitText/HidePreeditText 信号在每次按键后同步排空并驱动 Client 组合/提交；密码输入不接引擎；Start/Attach 与 Windows TSF 同构。【宿主】platform/linux/textinput_linux.go 按 Windows 的线程级服务池+窗口级会话模型（textinput.Pool）；每窗宿主回调（缩放/帧请求/X11 屏幕原点→候选定位；Wayland 无原点能力标注缺口）；wg/textinput/key.go 新增中性 KeyInput/KeyFilter/HostScreen 契约（仅依赖 geom，符合 C17）；X11 binder 用 keymap keysym+修饰位映射 IBusModifierType，Wayland binder 用 wl_keyboard keymap（xkb）同构接入；两端关窗清理会话。WG_NO_IBUS=1 为 A/B 关闭开关。【验收】VM 真机：X11（Xvfb :99 + XTEST 键入 nihao+空格）与 Wayland（sway headless + wlroots 虚拟键盘）双壳，preedit 逐键与 IBus oracle 一致（年→你→你和→你哈→你好），空格 CommitText 你好 上屏，截图/日志数值证据；A/B 自证（WG_NO_IBUS=1 原始键入落 nihao）；交叉编译四目标；全量门禁 110 窗+暗色 15+§6A 不缩减。【非目标/缺口】Wayland text-input-v3（ime-platform-service R5）与 GTK GtkIMContext 路径不在本轮（自有壳非 GTK 工具箱场景）；Wayland IBus 候选窗定位（无屏幕原点）。"
+  ],
+  "specs": [
+    "wg/tasks/linux-ime-ibus/plan.md"
+  ],
+  "probes": [
+    "linux-ime"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/linux-ime-ibus/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-59aa6eb99c1b89e903e7872c89eff6e6ddced913.json",
+    "verifiedTree": "a3bc648a74465a54e3dd9371a434bea79cdcca38"
+  },
+  "createdAt": "2026-12-17T11:45:38.3834237+08:00",
+  "updatedAt": "2026-12-17T19:19:43.3079049+08:00",
+  "closedAt": "2026-12-17T19:19:43.3079049+08:00"
+}

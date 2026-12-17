@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "taskId": "linux-ime-ibus",
+  "probeId": "linux-ime",
+  "covers": [
+    "wg/platform/linux/",
+    "wg/platform/x11/",
+    "wg/platform/wayland/",
+    "wg/platform/default/",
+    "wg/textinput/",
+    "wg/internal/gate/probes/",
+    "wg/cmd/wg-xtest/",
+    "wg/examples/internal/launcher/"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbe(LinuxIMEKeyRouting|LinuxIMEBuild)$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

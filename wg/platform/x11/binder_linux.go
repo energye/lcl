@@ -12,7 +12,9 @@ import (
 	"github.com/energye/lcl/wg/host"
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/platform"
+	"github.com/energye/lcl/wg/platform/linux"
 	"github.com/energye/lcl/wg/text"
+	"github.com/energye/lcl/wg/textinput"
 )
 
 // CurrentThreadID 返回当前 OS 线程 ID（UI 线程判定）。
@@ -71,6 +73,9 @@ type Binder struct {
 	uiTID    uintptr
 	invokeMu sync.Mutex
 	invokeQ  []func()
+
+	// 平台化输入会话（IBus；每窗一个）。
+	ti *linux.TextInputSession
 }
 
 func newBinder(w *Window, sink platform.EventSink) *Binder {
@@ -96,7 +101,44 @@ func newBinder(w *Window, sink platform.EventSink) *Binder {
 		}
 	}
 	b.initCursors()
+	b.attachTextInput()
 	return b
+}
+
+// attachTextInput 装配 IBus 输入会话并交给容器。
+func (b *Binder) attachTextInput() {
+	m := b.win.Services().TextInput()
+	if m == nil {
+		return
+	}
+	host := linux.TextInputHost{
+		ScaleFn: b.win.Scale,
+		FrameFn: func() { b.sink.RequestFrame() },
+		OriginFn: func() (int, int, bool) {
+			return b.win.conn().WindowOrigin(b.wid)
+		},
+	}
+	ts, err := linux.AttachTextInput(uintptr(b.wid), m, host)
+	if err != nil {
+		trace("textinput attach: %v", err)
+		return
+	}
+	b.ti = ts
+	if s, ok := b.sink.(platform.TextInputSink); ok {
+		s.SetTextInputSession(ts.Session())
+	}
+}
+
+// disableTextInput 关窗清理。
+func (b *Binder) disableTextInput() {
+	if b.ti == nil {
+		return
+	}
+	b.ti.Close()
+	b.ti = nil
+	if s, ok := b.sink.(platform.TextInputSink); ok {
+		s.SetTextInputSession(nil)
+	}
 }
 
 func (b *Binder) setResizeHook(fn func(w, h int)) { b.resizeHook = fn }
@@ -313,6 +355,13 @@ func (b *Binder) handleEvent(ev Event) {
 	case EvLeaveNotify:
 		emit(host.RawEvent{Kind: host.RawLeave})
 	case EvKeyPress, EvKeyRelease:
+		if b.ti != nil {
+			ks := b.keySym(ev.Keycode, ev.State)
+			in := textinput.KeyInput{KeyVal: ks, KeyCode: uint32(ev.Keycode), State: ibusState(ev.State), Down: ev.Type == EvKeyPress}
+			if b.ti.Service().FilterKey(uintptr(b.wid), in) {
+				return
+			}
+		}
 		raw := host.RawEvent{}
 		if ev.Type == EvKeyPress {
 			raw.Kind = host.RawKeyDown
@@ -343,6 +392,47 @@ func (b *Binder) emit(evs ...input.Event) {
 	if consumed {
 		b.sink.RequestFrame()
 	}
+}
+
+// keySym 返回 (keycode,state) 的 X keysym（Level 0/1）。
+func (b *Binder) keySym(keycode uint8, state uint16) uint32 {
+	a := b.win.app
+	a.mu.Lock()
+	syms := a.keymap[keycode]
+	a.mu.Unlock()
+	if len(syms) == 0 {
+		return 0
+	}
+	idx := 0
+	if state&0x1 != 0 && len(syms) > 1 {
+		idx = 1
+	}
+	ks := syms[idx]
+	if ks == 0 {
+		ks = syms[0]
+	}
+	return ks
+}
+
+// ibusState 把 X11 修饰位映射到 IBusModifierType。
+func ibusState(state uint16) uint32 {
+	var st uint32
+	if state&0x1 != 0 {
+		st |= 1 << 0 // Shift
+	}
+	if state&0x4 != 0 {
+		st |= 1 << 2 // Control
+	}
+	if state&0x8 != 0 {
+		st |= 1 << 3 // Mod1
+	}
+	if state&0x40 != 0 {
+		st |= 1 << 6 // Mod4
+	}
+	if state&0x2 != 0 {
+		st |= 1 << 1 // Lock
+	}
+	return st
 }
 
 // keyOf 把 (keycode,state) 映射为语义键码与可打印文本。

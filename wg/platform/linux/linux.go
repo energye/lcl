@@ -7,10 +7,13 @@ package linux
 
 import (
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/platform"
+	"github.com/energye/lcl/wg/platform/linux/fcitx"
+	"github.com/energye/lcl/wg/platform/linux/ibus"
 	"github.com/energye/lcl/wg/textinput"
 )
 
@@ -58,8 +61,13 @@ func (Services) ClientAreaAnimation() bool { return true }
 // AtLeastWindows10 实现 platform.Services（非 Windows 恒 true）。
 func (Services) AtLeastWindows10() bool { return true }
 
-// TextInput 实现 platform.Services：基础键流阶段尚无 IME 后端（IBus/fcitx 后补）。
-func (Services) TextInput() textinput.Method { return nil }
+// TextInput 实现 platform.Services：输入法后端选择（IBus/Fcitx5，双壳共用）。
+//
+// 优先级：WG_IME=ibus|fcitx|none 显式覆盖 > XMODIFIERS(@im=fcitx|ibus) >
+// 活探测（fcitx5 会话总线 owner / IBus 私有总线地址文件）> fcitx（惰性：
+// daemon 后启动时遇到首次交互自动建连）。WG_NO_IBUS=1 旧 A/B 开关等价
+// WG_IME=none。
+func (Services) TextInput() textinput.Method { return platformIM() }
 
 // GlyphMasks 返回 FreeType 字形后端（purego；初始化失败返回 nil）。
 func (Services) GlyphMasks() platform.GlyphMaskBackend { return glyphMasks() }
@@ -70,7 +78,48 @@ func (Services) RaiseTimerResolution() {}
 var (
 	glyphOnce sync.Once
 	glyphProv platform.GlyphMaskBackend
+
+	imOnce    sync.Once
+	imBackend textinput.Method
 )
+
+// platformIM 返回进程级输入法后端（惰性创建一次）。
+func platformIM() textinput.Method {
+	imOnce.Do(func() {
+		if os.Getenv("WG_NO_IBUS") != "" && os.Getenv("WG_IME") == "" {
+			return
+		}
+		switch os.Getenv("WG_IME") {
+		case "none":
+			return
+		case "ibus":
+			imBackend = ibus.New()
+			return
+		case "fcitx", "fcitx5":
+			imBackend = fcitx.New()
+			return
+		}
+		x := os.Getenv("XMODIFIERS")
+		if strings.Contains(x, "@im=fcitx") {
+			imBackend = fcitx.New()
+			return
+		}
+		if strings.Contains(x, "@im=ibus") {
+			imBackend = ibus.New()
+			return
+		}
+		if fcitx.Available() {
+			imBackend = fcitx.New()
+			return
+		}
+		if ibus.Available() {
+			imBackend = ibus.New()
+			return
+		}
+		imBackend = fcitx.New() // 惰性：daemon 后启动按热启用重建
+	})
+	return imBackend
+}
 
 // 编译期断言。
 var _ platform.Services = Services{}

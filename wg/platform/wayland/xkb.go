@@ -19,14 +19,14 @@ var (
 	xkbOnce sync.Once
 	xkbErr  error
 
-	xkbContextNew           func(flags uint32) uintptr
-	xkbKeymapNewFromString  func(ctx uintptr, s *byte, format uint32, flags uint32) uintptr
-	xkbStateNew             func(keymap uintptr) uintptr
-	xkbStateKeyGetOneSym    func(state uintptr, key uint32) uint32
-	xkbStateKeyGetUTF8      func(state uintptr, key uint32, buf *byte, size uint64) int32
-	xkbStateUpdateMask      func(state uintptr, depressed, latched, locked, depressedLayout, latchedLayout, lockedLayout uint32, group uint32) uint32
-	xkbKeymapModGetIndex    func(keymap uintptr, name *byte) uint32
-	xkbStateModIndexIsActive func(state uintptr, idx uint32) uint32
+	xkbContextNew            func(flags uint32) uintptr
+	xkbKeymapNewFromString   func(ctx uintptr, s *byte, format uint32, flags uint32) uintptr
+	xkbStateNew              func(keymap uintptr) uintptr
+	xkbStateKeyGetOneSym     func(state uintptr, key uint32) uint32
+	xkbStateKeyGetUTF8       func(state uintptr, key uint32, buf *byte, size uint64) int32
+	xkbStateUpdateMask       func(state uintptr, depressed, latched, locked, depressedLayout, latchedLayout, lockedLayout uint32, group uint32) uint32
+	xkbKeymapModGetIndex     func(keymap uintptr, name *byte) uint32
+	xkbStateModIndexIsActive func(state uintptr, idx, component uint32) uint32
 )
 
 const xkbKeymapFormatTextV1 = 1
@@ -114,7 +114,8 @@ func (x *XKB) ModActive(idx uint32) bool {
 	if x == nil || idx == 0xFFFFFFFF || x.state == 0 {
 		return false
 	}
-	return xkbStateModIndexIsActive(x.state, idx) != 0
+	// component=7=XKB_STATE_MODS_EFFECTIVE（depressed|latched|locked）
+	return xkbStateModIndexIsActive(x.state, idx, 7) != 0
 }
 
 // Shift/Ctrl/Alt/Super 当前态。

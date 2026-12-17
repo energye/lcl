@@ -56,6 +56,7 @@ const (
 	opGrabPointer      = 26
 	opUngrabPointer    = 27
 	opQueryPointer     = 38
+	opTranslateCoords  = 40
 	opSetInputFocus    = 42
 	opGetInputFocus    = 43
 	opOpenFont         = 45
@@ -1023,6 +1024,30 @@ func (c *Conn) QueryTree(win uint32) (root, parent uint32, children []uint32, er
 		children[i] = le.Uint32(rep[32+i*4:])
 	}
 	return root, parent, children, nil
+}
+
+// TranslateCoordinates 把 src 窗口坐标 (sx,sy) 换算到 dst 窗口坐标。
+func (c *Conn) TranslateCoordinates(src, dst uint32, sx, sy int16) (int16, int16, error) {
+	buf := c.newReq(opTranslateCoords, 0, 12)
+	le := binary.LittleEndian
+	le.PutUint32(buf[4:], src)
+	le.PutUint32(buf[8:], dst)
+	le.PutUint16(buf[12:], uint16(sx))
+	le.PutUint16(buf[14:], uint16(sy))
+	rep, err := c.roundTrip(buf)
+	if err != nil {
+		return 0, 0, err
+	}
+	return int16(le.Uint16(rep[12:])), int16(le.Uint16(rep[14:])), nil
+}
+
+// WindowOrigin 返回窗口客户区左上角的根坐标。
+func (c *Conn) WindowOrigin(win uint32) (int, int, bool) {
+	x, y, err := c.TranslateCoordinates(win, c.setup.Root, 0, 0)
+	if err != nil {
+		return 0, 0, false
+	}
+	return int(x), int(y), true
 }
 
 // QueryPointer 返回指针的根坐标（win 为查询窗口）。

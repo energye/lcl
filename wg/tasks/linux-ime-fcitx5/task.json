@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "linux-ime-fcitx5",
+  "title": "Linux IME：Fcitx5 后端（D-Bus InputMethod1/InputContext1，热启用）",
+  "component": "Input/IME",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "【定位】Linux IME 双后端功能对齐轮（ime-platform-service R4 续）：在已交付 linux-ime-ibus 基础上新增 Fcitx5 后端，并把 IBus 与 Fcitx5 两套客户端的功能面做齐做全——以成熟 embedder（Qt fcitx5 platforminputcontext、fcitx5 dbusfrontend 规范、Chromium/GTK 的 IBus 语义）为对标，覆盖会话生命周期、IME 先行按键与 ForwardKey 回传、内联组合（游标+分段属性）、候选导航/点选、周边文本（含删除周边）、引擎/分组切换与列表、全局引擎信号、输入属性（中英/半角等）、密码/类型语义、daemon 重启热重建与引擎切换热感知；X11 与 Wayland 双壳共用同一后端层。",
+    "【功能矩阵-会话与按键】两后端对齐：CreateInputContext/Focus/Blur/Caret/Capability/密码旁路；ProcessKeyEvent 同步裁决且 IME 先行；ForwardKey（IBus ForwardKeyEvent / fcitx ForwardKey(uub)）由客户端把按键原样回送引擎键链且不重复消费；Reset/destroy 生命周期；IC 断连/daemon 退出时取消组合不遗留脏串。",
+    "【功能矩阵-内联组合与候选】preedit 全量：文本+**游标位置**+**分段属性**（IBus UpdatePreeditText cursor_pos/IBusAttrList；fcitx UpdateFormattedPreedit a(si)i 的格式位）映射到契约与编辑器渲染（组合串分段下划线/强调，扩展 CompositionStyle 子句；同轮同步 contracts/assert_m*/diag/docs 与 widgets 渲染）；候选：服务端 UI 语义（GTK/IBus 面板同路径）——光标矩形实时上报（X11 TranslateCoordinates 已有；Wayland 无原点标注缺口）、AuxiliaryText、LookupTable/UpdateClientSideUI 解析与 Prev/Next/SelectCandidate/CandidateClicked 客户端 API 就绪（面板点击/翻页可编程），客户端自绘面板列为非目标。",
+    "【功能矩阵-周边文本与属性】周边文本：能力位声明 + SetSurroundingText/SetSurroundingTextPosition 在焦点/编辑时节流上报（契约既有 SurroundingTextProvider 首次接线），DeleteSurroundingText 信号应用到编辑器；输入属性：IBus RegisterProperties/UpdateProperty/PropertyActivate（ListProperties/SetProperty 客户端 API）与 fcitx 侧 CurrentIM/InvokeAction 等价面；输入类型：Password 禁 IME、数字/搜索类型透传不进协议（文档化映射）。",
+    "【功能矩阵-引擎与激活】引擎/分组：列表查询与切换——IBus GetEngines/SetGlobalEngine/GlobalEngineChanged 全局信号 + per-context SetEngine；fcitx AvailableInputMethods/CurrentInputMethod/SetCurrentIM/Toggle/Activate/Deactivate/State + InputMethodGroups(Switch/Info/Changed) + per-IC CurrentIM(sss)；以可选接口（textinput.EngineController 等）暴露给上层并经容器可访问；切换热感知：全局引擎变化即时反映到后续按键，不重建会话。",
+    "【热启用与自动选择】①fcitx5：监听会话总线 NameOwnerChanged(org.fcitx.Fcitx5)，daemon 退出→离线放行、重启→重建 IC 并回放 Focus/Caret/Capability/Surrounding，应用无感；②IBus：私有总线随 daemon 存活——连接断开检测（读写失败/EOF）→按地址文件重读重建（惰性于下一次按键/焦点，杜绝卡键）；③选择策略：XMODIFIERS(@im=fcitx|ibus) 优先→活探测（Fcitx5 owner / IBus 地址文件有效）→WG_IME=ibus|fcitx|auto|none 显式覆盖；两框架并存互不干扰。",
+    "【验收】VM 真机（fcitx5 5.0.14 + fcitx5-chinese-addons 与 IBus+libpinyin 并存）：X11(:99 XTEST) 与 Wayland(sway headless+虚拟键盘) 双壳 × 双后端——nihao+空格→逐键 preedit（含游标/分段）与 CommitText 你好 上屏（日志/截图数值）；引擎切换 pinyin↔keyboard-us 后键入行为正确；kill daemon→重启→不重启应用继续输入；周边文本上下文生效证据（整句候选）；IBus/Fcitx5 自动选择 A/B（XMODIFIERS 切换）；交叉编译四目标；全量门禁 110 窗+暗色 15+§6A 不缩减；探针覆盖两后端与共享 D-Bus 包。",
+    "【实施】platform/linux/ibus/dbus.go 抽为共享 platform/linux/dbus（会话/私有总线、addMatch 带 arg0、变体/结构解码）；新 platform/linux/fcitx（InputMethod1/InputContext1、NameOwnerChanged 看护、格式 preedit 解码）；textinput 扩展类型与可选接口（EngineController/PropertyController/ForwardKey 语义），contracts 断言与 diag 同步；双壳 binder 复用 textinput.KeyInput：X11 keymap keysym+修饰位（与 fcitx KeyStates/X11 掩码同值）、Wayland xkb；多窗按 wid/surface id。",
+    "【非目标/缺口】fcitx4(org.fcitx.Fcitx) 与搜狗老生态（如需另行立项）；客户端自绘候选面板（沿用服务端 UI；ClientSideInputPanel 声明为不支持并文档化）；Wayland text-input-v3（ime-platform-service R5）；Wayland 候选窗绝对定位（无屏幕原点能力，标注缺口）。"
+  ],
+  "specs": [
+    "wg/tasks/linux-ime-fcitx5/plan.md"
+  ],
+  "probes": [
+    "linux-ime-dual"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/linux-ime-fcitx5/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-5318b3635dff135158ea33e35f217448a26a0343.json",
+    "verifiedTree": "bff5d139df1db6826cee12adbf08d32f3c074de5"
+  },
+  "createdAt": "2026-12-17T14:03:05.6427827+08:00",
+  "updatedAt": "2026-12-17T19:20:13.0149568+08:00",
+  "closedAt": "2026-12-17T19:20:13.0149568+08:00"
+}

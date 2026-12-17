@@ -411,6 +411,9 @@ func (w *Window) Start(sink platform.EventSink, hooks platform.StartHooks) error
 	top.SetMinSize(w.spec.Width, w.spec.Height)
 	top.SetMaxSize(w.spec.Width, w.spec.Height)
 	top.OnClose = func() {
+		if b := w.binder.Load(); b != nil {
+			b.disableTextInput()
+		}
 		w.mu.Lock()
 		w.closed = true
 		w.mu.Unlock()
@@ -429,6 +432,7 @@ func (w *Window) Start(sink platform.EventSink, hooks platform.StartHooks) error
 		w.applyConfigureSize(&w.spec)
 	}
 	w.surface, w.xs, w.toplevel = surf, xs, top
+	b.attachTextInput()
 
 	p := newPresenter(w)
 	p.SetResizePresent(hooks.Stretch, hooks.Background)
@@ -511,6 +515,9 @@ func (w *Window) Show() {}
 
 // Close 实现 platform.Window。
 func (w *Window) Close() {
+	if b := w.binder.Load(); b != nil {
+		b.disableTextInput()
+	}
 	w.mu.Lock()
 	closed := w.closed
 	w.closed = true

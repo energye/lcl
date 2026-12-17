@@ -1187,6 +1187,7 @@ type containerTextInput struct{ c *Container }
 func (k containerTextInput) Focus(cl textinput.Client, t textinput.InputType) {
 	if sess := k.c.tiSessAtomic.Load(); sess != nil {
 		_ = sess.Focus(cl, t)
+		sess.SyncSurrounding()
 	}
 }
 
@@ -1250,6 +1251,7 @@ func (c *Container) syncIMECaretLocked() {
 		caret = geom.RectLTRB(caret.Min.X*s, caret.Min.Y*s, caret.Max.X*s, caret.Max.Y*s)
 	}
 	sess.SetCaret(caret)
+	sess.SyncSurrounding()
 }
 
 // syncIMECaret 帧尾同步（持锁入口）。
@@ -1261,6 +1263,36 @@ func (c *Container) syncIMECaret() {
 
 // FakeIME 返回 headless 容器的 fake 输入后端（formtest/自检用；真实窗为 nil）。
 func (c *Container) FakeIME() *textinput.FakeMethod { return c.tiFake }
+
+// TextInputEngine 返回当前输入法后端的引擎控制器（未接入/不支持时 nil）。
+//
+// 上层用它做输入法菜单：列表/当前引擎/切换/激活开关（详见
+// textinput.EngineController）。
+func (c *Container) TextInputEngine() textinput.EngineController {
+	sess := c.tiSessAtomic.Load()
+	if sess == nil {
+		return nil
+	}
+	return sess.Service().EngineController()
+}
+
+// TextInputProperties 返回输入属性控制器（IBus 中英/全半角等；不支持时 nil）。
+func (c *Container) TextInputProperties() textinput.PropertyController {
+	sess := c.tiSessAtomic.Load()
+	if sess == nil {
+		return nil
+	}
+	return sess.Service().PropertyController()
+}
+
+// TextInputCandidates 返回候选控制器（翻页/点选；不支持时 nil）。
+func (c *Container) TextInputCandidates() textinput.CandidateController {
+	sess := c.tiSessAtomic.Load()
+	if sess == nil {
+		return nil
+	}
+	return sess.Service().CandidateController()
+}
 
 // SetTextInputSession 接收 Binder 建立/销毁的平台化输入会话（迁移 A/B）。
 func (c *Container) SetTextInputSession(sess *textinput.Session) {

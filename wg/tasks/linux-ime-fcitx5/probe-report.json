@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "linux-ime-fcitx5",
+  "treeHash": "bff5d139df1db6826cee12adbf08d32f3c074de5",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "linux-ime-dual",
+      "status": "PASS",
+      "durationMs": 20168,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\linux-ime-fcitx5\\logs\\bff5d139df1db6826cee12adbf08d32f3c074de5\\probe_linux-ime-dual.log"
+    }
+  ]
+}
