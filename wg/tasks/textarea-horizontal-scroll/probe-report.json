@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "textarea-horizontal-scroll",
+  "treeHash": "47e2d9cf21a8a44b2b31e7cee7052403847970c8",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "textarea-hscroll",
+      "status": "PASS",
+      "durationMs": 7633,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\textarea-horizontal-scroll\\logs\\47e2d9cf21a8a44b2b31e7cee7052403847970c8\\probe_textarea-hscroll.log"
+    }
+  ]
+}

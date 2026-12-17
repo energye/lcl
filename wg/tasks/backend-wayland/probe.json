@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "taskId": "backend-wayland",
+  "probeId": "wayland-shell",
+  "covers": [
+    "wg/platform/wayland/",
+    "wg/platform/default/",
+    "wg/cmd/wg-xtest/",
+    "wg/examples/internal/launcher/",
+    "wg/internal/deps/",
+    "wg/container.go",
+    "wg/third_party/go-text/"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeWaylandBuild$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

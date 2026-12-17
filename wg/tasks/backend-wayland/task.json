@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "backend-wayland",
+  "title": "Linux Wayland 原生壳（backend-split P3 第一轮）：纯 Go wl_shm + xdg-shell 最小壳 + 基础键流 + 会话探测",
+  "component": "Engine",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "按 backend-split plan §P2 后半程实施 Wayland 壳：wg/platform/wayland 纯 Go 协议（wl_display 握手/registry/wl_compositor/wl_shm/xdg_wm_base/xdg_surface/xdg_toplevel/wl_seat 基础键鼠/wl_pointer/wl_keyboard；无 cgo），呈现=wl_shm 双缓冲 dirty 区 memfd+mmap 提交（帧回调驱动，复用 Presenter 闭环语义）；platform/linux 服务与 x11 共享（FreeType 掩版/字体探测；剪贴板走 wl_data_device 或经 X wayland 桥后续轮，本轮如实标注缺口）；platform/default Linux 会话探测（WAYLAND_DISPLAY/XDG_SESSION_TYPE：wayland 缺省、x11 回落，--host=x11|wayland 显式）；输入=基础键流（wl_keyboard keymap→语义键/RawChar，修饰键合成；wl_pointer enter/motion/button/axis），IME text-input-v3 与光标主题不在本轮；验收=VM 全自动（sway/wlroots headless 合成器 + grim 整屏像素证据 + ydotool(uinput) 真实注入 hover/click/wheel/拖拽/键入）+ button 静态页/app 页审计 failed=0 + 双壳（x11 缺省 vs wayland）与 headless golden 口径不变；Windows 全量门禁口径不变（linux 交叉编译纳入）；任务文档+探针+台账同步"
+  ],
+  "specs": [
+    "wg/tasks/backend-wayland/plan.md"
+  ],
+  "probes": [
+    "wayland-shell"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/backend-wayland/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-776373b401f69adc3087da90729700ffdf35dab3.json",
+    "verifiedTree": "892f4b7a978d78bc9ab6f68c90b6c5639958b08f"
+  },
+  "createdAt": "2026-12-17T05:20:46.6134197+08:00",
+  "updatedAt": "2026-12-17T09:56:16.1876302+08:00",
+  "closedAt": "2026-12-17T09:56:16.1876302+08:00"
+}

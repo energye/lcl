@@ -1,0 +1,447 @@
+//go:build linux
+
+package wayland
+
+import "sync/atomic"
+
+// 核心协议对象与请求/事件封装（只覆盖 wg 壳所需子集）。
+//
+// 对象 opcode 与事件序按 wayland.xml / xdg-shell.xml 定义；绑定版本取
+// min(服务器版本, 我们实现的版本)，见各 Get/Bind。
+
+// wl_shm pixel format。
+const (
+	FormatARGB8888 = 0
+	FormatXRGB8888 = 1
+)
+
+// Registry 是 wl_registry。
+type Registry struct {
+	Object
+	Globals  map[string]RegistryGlobal
+	onGlobal func(RegistryGlobal)
+}
+
+// GetRegistry 创建 registry 并开始接收 global 事件。
+func (c *Conn) GetRegistry(onGlobal func(RegistryGlobal)) (*Registry, error) {
+	r := &Registry{Globals: map[string]RegistryGlobal{}, onGlobal: onGlobal}
+	r.conn, r.id = c, c.NewID()
+	c.objs[r.id] = r
+	if err := c.newMsg(1, 1).u32(r.id).Send(); err != nil { // wl_display.get_registry
+		return nil, err
+	}
+	return r, nil
+}
+
+// bind 底层：把 global 绑定到新对象并把 handler 注册进分发表。
+func (r *Registry) bind(g RegistryGlobal, version uint32, handler any) uint32 {
+	if version > g.Version {
+		version = g.Version
+	}
+	id := r.conn.NewID()
+	r.conn.objs[id] = handler
+	r.conn.newMsg(r.id, 0).u32(g.Name).str(g.Interface).u32(version).u32(id).Send()
+	return id
+}
+
+// NewCompositor 绑定 wl_compositor（≤4）。
+func (r *Registry) NewCompositor(g RegistryGlobal) *Compositor {
+	co := &Compositor{}
+	co.id = r.bind(g, 4, co)
+	co.conn = r.conn
+	return co
+}
+
+// NewShm 绑定 wl_shm（v1）。
+func (r *Registry) NewShm(g RegistryGlobal) *Shm {
+	sh := &Shm{}
+	sh.id = r.bind(g, 1, sh)
+	sh.conn = r.conn
+	return sh
+}
+
+// NewXdgWMBase 绑定 xdg_wm_base（≤2）。
+func (r *Registry) NewXdgWMBase(g RegistryGlobal) *XdgWMBase {
+	x := &XdgWMBase{}
+	x.id = r.bind(g, 2, x)
+	x.conn = r.conn
+	return x
+}
+
+// NewSeat 绑定 wl_seat（≤7）。
+func (r *Registry) NewSeat(g RegistryGlobal) *Seat {
+	s := &Seat{}
+	s.id = r.bind(g, 7, s)
+	s.conn = r.conn
+	return s
+}
+
+// NewOutput 绑定 wl_output（≤4）。
+func (r *Registry) NewOutput(g RegistryGlobal) *Output {
+	o := &Output{Scale: 1}
+	o.id = r.bind(g, 4, o)
+	o.conn = r.conn
+	return o
+}
+
+func (r *Registry) handle(m *Msg) {
+	switch m.Op {
+	case 0: // global
+		g := RegistryGlobal{Name: m.U32(), Interface: m.Str(), Version: m.U32()}
+		r.Globals[g.Interface] = g
+		if r.onGlobal != nil {
+			r.onGlobal(g)
+		}
+	case 1: // global_remove
+	}
+}
+
+// register 把一个已绑定对象注册进分发表。
+func (c *Conn) register(id uint32, h any) { c.objs[id] = h }
+
+// ── wl_compositor / wl_surface ──────────────────────────────────────
+
+// Compositor 是 wl_compositor。
+type Compositor struct{ Object }
+
+// CreateSurface 创建 wl_surface。
+func (co *Compositor) CreateSurface() *Surface {
+	s := &Surface{}
+	s.conn, s.id = co.conn, co.conn.NewID()
+	co.conn.register(s.id, s)
+	s.conn.newMsg(co.id, 0).u32(s.id).Send()
+	return s
+}
+
+// Surface 是 wl_surface。
+type Surface struct{ Object }
+
+func (s *Surface) Destroy() { s.conn.newMsg(s.id, 0).Send() }
+func (s *Surface) Attach(b *Buffer, dx, dy int32) {
+	m := s.conn.newMsg(s.id, 1)
+	if b != nil {
+		m.u32(b.id)
+	} else {
+		m.u32(0)
+	}
+	m.i32(dx).i32(dy).Send()
+}
+func (s *Surface) Damage(x, y, w, h int32)      { s.conn.newMsg(s.id, 2).i32(x).i32(y).i32(w).i32(h).Send() }
+func (s *Surface) DamageBuffer(x, y, w, h int32) { s.conn.newMsg(s.id, 9).i32(x).i32(y).i32(w).i32(h).Send() }
+func (s *Surface) Commit()                      { s.conn.newMsg(s.id, 6).Send() }
+func (s *Surface) SetBufferScale(n int32)       { s.conn.newMsg(s.id, 8).i32(n).Send() }
+
+// FrameRequest 是一次 wl_surface.frame 回调。
+type FrameRequest struct {
+	obj    *frameObj
+}
+
+type frameObj struct {
+	done    atomic.Bool
+	onDone  func()
+}
+
+// Frame 请求下一次呈现帧回调（v1 节拍用）。
+func (s *Surface) Frame(onDone func()) *FrameRequest {
+	f := &frameObj{onDone: onDone}
+	id := s.conn.NewID()
+	s.conn.objs[id] = f
+	s.conn.newMsg(s.id, 3).u32(id).Send()
+	return &FrameRequest{obj: f}
+}
+
+// ── wl_shm ─────────────────────────────────────────────────────────
+
+// Shm 是 wl_shm。
+type Shm struct{ Object }
+
+// CreatePool 创建共享内存池（fd 走附属数据）。
+func (sh *Shm) CreatePool(fd int, size int32) *ShmPool {
+	p := &ShmPool{}
+	p.conn, p.id = sh.conn, sh.conn.NewID()
+	sh.conn.register(p.id, p)
+	sh.conn.newMsg(sh.id, 0).u32(p.id).fd(fd).i32(size).Send()
+	return p
+}
+
+// ShmPool 是 wl_shm_pool。
+type ShmPool struct{ Object }
+
+func (p *ShmPool) CreateBuffer(offset, w, h, stride int32, format uint32) *Buffer {
+	b := &Buffer{}
+	b.conn, b.id = p.conn, p.conn.NewID()
+	b.released.Store(true) // 从未 attach：立即可用
+	p.conn.register(b.id, b)
+	p.conn.newMsg(p.id, 0).u32(b.id).i32(offset).i32(w).i32(h).i32(stride).u32(format).Send()
+	return b
+}
+func (p *ShmPool) Resize(size int32) { p.conn.newMsg(p.id, 2).i32(size).Send() }
+func (p *ShmPool) Destroy()          { p.conn.newMsg(p.id, 1).Send() }
+
+// Buffer 是 wl_buffer。
+type Buffer struct {
+	Object
+	released  atomic.Bool
+	onRelease func()
+}
+
+func (b *Buffer) Destroy()       { b.conn.newMsg(b.id, 0).Send() }
+func (b *Buffer) Released() bool { return b.released.Load() }
+func (b *Buffer) ResetReleased() { b.released.Store(false) }
+
+// ── xdg_wm_base / xdg_surface / xdg_toplevel ────────────────────────
+
+// XdgWMBase 是 xdg_wm_base。
+type XdgWMBase struct{ Object }
+
+// GetXdgSurface 创建 xdg_surface。
+func (x *XdgWMBase) GetXdgSurface(s *Surface) *XdgSurface {
+	xs := &XdgSurface{}
+	xs.conn, xs.id = x.conn, x.conn.NewID()
+	x.conn.register(xs.id, xs)
+	x.conn.newMsg(x.id, 2).u32(xs.id).u32(s.id).Send()
+	return xs
+}
+
+// Pong 应答 ping。
+func (x *XdgWMBase) Pong(serial uint32) { x.conn.newMsg(x.id, 3).u32(serial).Send() }
+
+// XdgSurface 是 xdg_surface。
+type XdgSurface struct {
+	Object
+	OnConfigure func(serial uint32)
+}
+
+func (xs *XdgSurface) GetToplevel() *XdgToplevel {
+	t := &XdgToplevel{}
+	t.conn, t.id = xs.conn, xs.conn.NewID()
+	xs.conn.register(t.id, t)
+	// xdg_surface 请求序（wayland-protocols xdg-shell.xml，wlroots 回调
+	// 表同序）：destroy=0、get_toplevel=1、get_popup=2、
+	// set_window_geometry=3、ack_configure=4。
+	xs.conn.newMsg(xs.id, 1).u32(t.id).Send()
+	return t
+}
+func (xs *XdgSurface) SetWindowGeometry(x, y, w, h int32) {
+	xs.conn.newMsg(xs.id, 3).i32(x).i32(y).i32(w).i32(h).Send()
+}
+func (xs *XdgSurface) AckConfigure(serial uint32) { xs.conn.newMsg(xs.id, 4).u32(serial).Send() }
+
+func (xs *XdgSurface) handle(m *Msg) {
+	if m.Op == 0 { // configure
+		serial := m.U32()
+		if xs.OnConfigure != nil {
+			xs.OnConfigure(serial)
+		}
+	}
+}
+
+// XdgToplevel 是 xdg_toplevel。
+type XdgToplevel struct {
+	Object
+	Width, Height int
+	Closed        bool
+	OnConfigure   func(w, h int)
+	OnClose       func()
+}
+
+func (t *XdgToplevel) SetTitle(title string) { t.conn.newMsg(t.id, 2).str(title).Send() }
+func (t *XdgToplevel) SetAppID(id string)    { t.conn.newMsg(t.id, 3).str(id).Send() }
+func (t *XdgToplevel) SetMaxSize(w, h int32) { t.conn.newMsg(t.id, 7).i32(w).i32(h).Send() }
+func (t *XdgToplevel) SetMinSize(w, h int32) { t.conn.newMsg(t.id, 8).i32(w).i32(h).Send() }
+
+func (t *XdgToplevel) handle(m *Msg) {
+	switch m.Op {
+	case 0: // configure(w, h, states array)
+		w, h := int(m.I32()), int(m.I32())
+		// states array: 跳过（长度头 + 数据）。
+		t.Width, t.Height = w, h
+		if t.OnConfigure != nil {
+			t.OnConfigure(w, h)
+		}
+	case 1: // close
+		t.Closed = true
+		if t.OnClose != nil {
+			t.OnClose()
+		}
+	}
+}
+
+// ── wl_seat / wl_pointer / wl_keyboard ──────────────────────────────
+
+// Seat 是 wl_seat。
+type Seat struct {
+	Object
+	Caps             uint32
+	Pointer          *Pointer
+	Keyboard         *Keyboard
+	OnCapabilities   func(caps uint32)
+}
+
+const (
+	SeatCapPointer  = 1
+	SeatCapKeyboard = 2
+)
+
+func (s *Seat) GetPointer() *Pointer {
+	p := &Pointer{}
+	p.conn, p.id = s.conn, s.conn.NewID()
+	s.conn.register(p.id, p)
+	s.conn.newMsg(s.id, 0).u32(p.id).Send()
+	s.Pointer = p
+	return p
+}
+
+func (s *Seat) GetKeyboard() *Keyboard {
+	k := &Keyboard{}
+	k.conn, k.id = s.conn, s.conn.NewID()
+	s.conn.register(k.id, k)
+	s.conn.newMsg(s.id, 1).u32(k.id).Send()
+	s.Keyboard = k
+	return k
+}
+
+func (s *Seat) handle(m *Msg) {
+	switch m.Op {
+	case 0: // capabilities
+		s.Caps = m.U32()
+		if s.OnCapabilities != nil {
+			s.OnCapabilities(s.Caps)
+		}
+	case 1: // name
+	}
+}
+
+// Pointer 是 wl_pointer（事件回调在壳 UI 线程触发）。
+type Pointer struct {
+	Object
+	OnEnter  func(serial uint32, sx, sy float32)
+	OnLeave  func()
+	OnMotion func(sx, sy float32)
+	OnButton func(serial, time, button uint32, pressed bool)
+	OnAxis   func(time uint32, axis uint32, value float32)
+	OnFrame  func()
+}
+
+func (p *Pointer) SetCursor(serial uint32, surf *Surface, hx, hy int32) {
+	m := p.conn.newMsg(p.id, 0).u32(serial)
+	if surf != nil {
+		m.u32(surf.id)
+	} else {
+		m.u32(0)
+	}
+	m.i32(hx).i32(hy).Send()
+}
+
+func fixedToFloat(v uint32) float32 { return float32(int32(v)) / 256 }
+
+func (p *Pointer) handle(m *Msg) {
+	switch m.Op {
+	case 0: // enter(serial, surface, sx, sy)
+		serial := m.U32()
+		m.U32() // surface
+		sx, sy := fixedToFloat(m.U32()), fixedToFloat(m.U32())
+		if p.OnEnter != nil {
+			p.OnEnter(serial, sx, sy)
+		}
+	case 1: // leave(serial, surface)
+		if p.OnLeave != nil {
+			p.OnLeave()
+		}
+	case 2: // motion(time, sx, sy)
+		m.U32()
+		sx, sy := fixedToFloat(m.U32()), fixedToFloat(m.U32())
+		if p.OnMotion != nil {
+			p.OnMotion(sx, sy)
+		}
+	case 3: // button(serial, time, button, state)
+		serial, tm, btn, st := m.U32(), m.U32(), m.U32(), m.U32()
+		if p.OnButton != nil {
+			p.OnButton(serial, tm, btn, st != 0)
+		}
+	case 4: // axis(time, axis, value fixed)
+		tm, axis := m.U32(), m.U32()
+		if p.OnAxis != nil {
+			p.OnAxis(tm, axis, fixedToFloat(m.U32()))
+		}
+	case 5: // frame
+		if p.OnFrame != nil {
+			p.OnFrame()
+		}
+	}
+}
+
+// Keyboard 是 wl_keyboard。
+type Keyboard struct {
+	Object
+	OnKeymap   func(format uint32, fd int, size uint32)
+	OnEnter    func(serial uint32)
+	OnLeave    func()
+	OnKey      func(serial, time, key, state uint32)
+	OnModifiers func(serial, depressed, latched, locked, group uint32)
+}
+
+func (k *Keyboard) handle(m *Msg) {
+	switch m.Op {
+	case 0: // keymap(format, fd, size)
+		format := m.U32()
+		fd, _ := k.FDof(m)
+		size := m.U32()
+		if k.OnKeymap != nil {
+			k.OnKeymap(format, fd, size)
+		}
+	case 1: // enter(serial, surface, keys array)
+		serial := m.U32()
+		m.U32() // surface
+		m.U32() // array len
+		if k.OnEnter != nil {
+			k.OnEnter(serial)
+		}
+	case 2: // leave(serial, surface)
+		if k.OnLeave != nil {
+			k.OnLeave()
+		}
+	case 3: // key(serial, time, key, state)
+		serial, tm, key, st := m.U32(), m.U32(), m.U32(), m.U32()
+		if k.OnKey != nil {
+			k.OnKey(serial, tm, key, st)
+		}
+	case 4: // modifiers
+		s, dep, lat, lock, grp := m.U32(), m.U32(), m.U32(), m.U32(), m.U32()
+		if k.OnModifiers != nil {
+			k.OnModifiers(s, dep, lat, lock, grp)
+		}
+	}
+}
+
+// FDof 从消息取附属 fd（键盘 keymap 用；占位参数已消费）。
+func (k *Keyboard) FDof(m *Msg) (int, error) {
+	// keymap 参数序：format(u32) fd fd 占位在 format 之后。
+	return m.FD()
+}
+
+// ── wl_output ───────────────────────────────────────────────────────
+
+// Output 是 wl_output（取逻辑尺寸与 scale）。
+type Output struct {
+	Object
+	WidthPx, HeightPx int
+	Scale             int
+	Done              bool
+}
+
+func (o *Output) handle(m *Msg) {
+	switch m.Op {
+	case 0: // geometry
+	case 1: // mode(flags, w, h, refresh)
+		flags := m.U32()
+		w, h := int(m.I32()), int(m.I32())
+		if flags&1 != 0 { // current
+			o.WidthPx, o.HeightPx = w, h
+		}
+	case 2: // done
+		o.Done = true
+	case 3: // scale
+		o.Scale = int(m.I32())
+	}
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "backend-wayland",
+  "treeHash": "892f4b7a978d78bc9ab6f68c90b6c5639958b08f",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "wayland-shell",
+      "status": "PASS",
+      "durationMs": 15399,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\backend-wayland\\logs\\892f4b7a978d78bc9ab6f68c90b6c5639958b08f\\probe_wayland-shell.log"
+    }
+  ]
+}

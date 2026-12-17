@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "taskId": "scrollblit-layer-guard",
+  "probeId": "scrollblit-layer-gate",
+  "covers": [
+    "wg/container.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "./wg",
+    "-run",
+    "^TestScrollBlitDisabledUnderLayerAncestor$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

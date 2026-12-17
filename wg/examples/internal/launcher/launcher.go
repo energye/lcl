@@ -68,6 +68,8 @@ func hostLabel(host string) string {
 		return "win32 原生壳"
 	case "x11":
 		return "x11 壳"
+	case "wayland":
+		return "wayland 壳"
 	case "lcl":
 		return "lcl 壳"
 	}
@@ -76,7 +78,7 @@ func hostLabel(host string) string {
 
 // announceHost 在启动时打印当前窗口壳（终端可见；窗口标题栏同源标识）。
 func announceHost(host string) {
-	fmt.Printf("[host] 窗口壳=%s（标题栏后缀「%s」；--host=lcl|win32|headless 切换）\n",
+	fmt.Printf("[host] 窗口壳=%s（标题栏后缀「%s」；--host=lcl|win32|x11|wayland|headless 切换）\n",
 		host, hostLabel(host))
 }
 
@@ -106,6 +108,10 @@ func validHostForGOOS(host string) error {
 	case "x11":
 		if runtime.GOOS != "linux" {
 			return fmt.Errorf("--host=x11 需要 GOOS=linux（当前 %s）", runtime.GOOS)
+		}
+	case "wayland":
+		if runtime.GOOS != "linux" {
+			return fmt.Errorf("--host=wayland 需要 GOOS=linux（当前 %s）", runtime.GOOS)
 		}
 	}
 	return nil
@@ -145,7 +151,7 @@ func Main(meta doc.Meta) {
 			return
 		}
 		os.Exit(realWindow(meta, opts))
-	case "win32", "x11":
+	case "win32", "x11", "wayland":
 		if opts.audit {
 			os.Exit(nativeAuditWindow(meta, opts, host))
 			return
@@ -154,7 +160,7 @@ func Main(meta doc.Meta) {
 	case "headless":
 		os.Exit(headlessWindow(meta, opts))
 	default:
-		fmt.Fprintf(os.Stderr, "--host=%s 不支持（可用: lcl|win32|x11|headless）\n", host)
+		fmt.Fprintf(os.Stderr, "--host=%s 不支持（可用: lcl|win32|x11|wayland|headless）\n", host)
 		os.Exit(2)
 	}
 }
@@ -384,7 +390,7 @@ func auditWindow(meta doc.Meta, o options) int {
 // nativeRealWindow 用平台默认原生壳（win32/x11）打开真窗。
 func nativeRealWindow(meta doc.Meta, o options, host string) int {
 	prewarmInput()
-	app, _, err := openDefaultApp()
+	app, _, err := openHostApp(host)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "功能窗启动失败:", err)
 		return 1
@@ -412,7 +418,7 @@ func nativeRealWindow(meta doc.Meta, o options, host string) int {
 // nativeAuditWindow 用平台默认原生壳（win32/x11）打开真窗后运行全自动审计。
 func nativeAuditWindow(meta doc.Meta, o options, host string) int {
 	opts, _, specFile, outDir := auditOptions(o, meta.ID)
-	app, _, err := openDefaultApp()
+	app, _, err := openHostApp(host)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "审计窗启动失败:", err)
 		return 1

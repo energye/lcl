@@ -3,7 +3,7 @@
   "id": "textarea-horizontal-scroll",
   "title": "TextArea 长行横向滚动与光标水平跟随",
   "component": "wg/widgets",
-  "state": "NEW",
+  "state": "CLOSED",
   "source": {
     "type": "plan"
   },
@@ -13,9 +13,18 @@
     "输入/方向/Home/End/点击/上下移动时插入符水平滚入视口；命中测试/选区/IME 锚点按水平偏移换算",
     "回归：真窗 spec/几何断言 + 长行探针性能不退化"
   ],
-  "specs": null,
-  "probes": null,
-  "evidence": {},
+  "specs": [
+    "wg/tasks/textarea-horizontal-scroll/plan.md"
+  ],
+  "probes": [
+    "textarea-hscroll"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/textarea-horizontal-scroll/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-4198e9daf5eef38b458f5641ca18c7140f6d8c25.json",
+    "verifiedTree": "47e2d9cf21a8a44b2b31e7cee7052403847970c8"
+  },
   "createdAt": "2026-12-05T00:45:42.1517603+08:00",
-  "updatedAt": "2026-12-05T00:45:42.1528774+08:00"
+  "updatedAt": "2026-12-17T09:56:24.5416553+08:00",
+  "closedAt": "2026-12-17T09:56:24.5416553+08:00"
 }

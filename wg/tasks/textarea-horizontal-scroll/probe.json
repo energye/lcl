@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "taskId": "textarea-horizontal-scroll",
+  "probeId": "textarea-hscroll",
+  "covers": [
+    "wg/widgets/textarea.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "./wg/widgets",
+    "-run",
+    "^(TestTextAreaHorizontalScroll|TestTextAreaHorizontalWindowMatrix|TestHorizontalScrollbarPositions|TestLongLineEnterResetsHorizontal)$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

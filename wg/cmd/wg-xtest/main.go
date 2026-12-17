@@ -152,11 +152,25 @@ func (m multiFlag) Set(v string) error {
 
 func main() {
 	display := flag.String("display", os.Getenv("DISPLAY"), "X 显示（如 :99）")
+	wl := flag.Bool("wl", false, "Wayland 模式（虚拟输入 + grim 截图；WAYLAND_DISPLAY 环境）")
+	extent := flag.String("extent", "1280x1024", "Wayland 模式逻辑屏尺寸（绝对坐标归一）")
 	var steps []step
 	for _, name := range []string{"find", "capture", "close", "query", "move", "click", "press", "release", "wheel", "key", "keydown", "keyup", "type", "sleep"} {
 		flag.Var(multiFlag{name: name, steps: &steps}, name, name+" 步骤")
 	}
 	flag.Parse()
+	if *wl {
+		var ew, eh int
+		if _, err := fmt.Sscanf(*extent, "%dx%d", &ew, &eh); err != nil || ew <= 0 || eh <= 0 {
+			fmt.Fprintln(os.Stderr, "wg-xtest: -extent 需要 WxH")
+			os.Exit(2)
+		}
+		if err := runWayland(steps, ew, eh); err != nil {
+			fmt.Fprintln(os.Stderr, "wg-xtest:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *display == "" {
 		*display = ":0"
 	}

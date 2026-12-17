@@ -138,12 +138,14 @@ var rules = map[string]ruleSet{
 	"platform/win32": platformRule("geom", "host", "input", "platform", "raster", "text", "textinput", "platform/windows"),
 	// X11 原生壳（P2）：纯 Go 协议 + MIT-SHM 呈现 + 事件循环；服务走 linux。
 	"platform/x11": platformRule("geom", "host", "input", "platform", "raster", "text", "textinput", "platform/linux"),
+	// Wayland 原生壳（P3）：纯 Go wl_shm/xdg-shell 协议 + 事件循环；服务走 linux。
+	"platform/wayland": platformRule("geom", "host", "input", "platform", "raster", "text", "textinput", "platform/linux"),
 	// Linux 平台服务（字形纯 Go 引擎 + purego FreeType 后端）。
 	"platform/linux": platformRule("geom", "input", "platform", "textinput", "platform/freetype"),
 	// FreeType 字形后端（purego dlopen；掩版中性数据）。
 	"platform/freetype": {allow: set("platform"), allowPurego: true, allowUnsafe: true},
 	// 平台默认壳工厂（按 GOOS 选默认；拆包避免 壳→接口 的依赖环）。
-	"platform/default": {allow: set("platform", "platform/win32", "platform/windows", "platform/x11", "platform/linux")},
+	"platform/default": {allow: set("platform", "platform/win32", "platform/windows", "platform/x11", "platform/linux", "platform/wayland")},
 	// Windows 服务：剪贴板/字体/动画/版本/IME 池/预激活/计时精度/DirectWrite。
 	// （tsf/imm/dwrite/prewarmwin 子包按最长前缀继承本规则。）
 	"platform/windows": platformRule("geom", "input", "platform", "textinput"),
@@ -181,6 +183,7 @@ var rules = map[string]ruleSet{
 	"examples": {
 		allow: set("geom", "input", "render", "scene", "text", "theme", "ui", "widgets", "widgets/chart", "textinput",
 			"", "host", "platform", "platform/default", "platform/lcl", "platform/windows",
+			"platform/x11", "platform/wayland", "platform/linux",
 			"examples/doc", "examples/internal/launcher", "examples/internal/audit"),
 		allowLCL: true,
 	},

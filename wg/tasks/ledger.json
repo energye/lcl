@@ -206,14 +206,14 @@
   {
     "taskId": "scrollblit-layer-guard",
     "component": "wg/scrollblit",
-    "state": "NEW",
-    "updatedAt": "2026-12-05T00:45:39.7169448+08:00"
+    "state": "CLOSED",
+    "updatedAt": "2026-12-17T09:56:30.9076475+08:00"
   },
   {
     "taskId": "textarea-horizontal-scroll",
     "component": "wg/widgets",
-    "state": "NEW",
-    "updatedAt": "2026-12-05T00:45:42.2324798+08:00"
+    "state": "CLOSED",
+    "updatedAt": "2026-12-17T09:56:24.5479785+08:00"
   },
   {
     "taskId": "textarea-test-coverage",
@@ -466,5 +466,11 @@
     "component": "Engine",
     "state": "CLOSED",
     "updatedAt": "2026-12-17T00:09:03.2089101+08:00"
+  },
+  {
+    "taskId": "backend-wayland",
+    "component": "Engine",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-17T09:56:16.1954628+08:00"
   }
 ]

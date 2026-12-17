@@ -1,6 +1,8 @@
 package launcher
 
 import (
+	"fmt"
+
 	"github.com/energye/lcl/wg/platform"
 	"github.com/energye/lcl/wg/platform/default"
 )
@@ -16,6 +18,20 @@ func openDefaultApp() (platform.App, platform.Services, error) {
 		return nil, nil, platform.ErrNoBackend
 	}
 	return app, svc, nil
+}
+
+// openHostApp 按 --host 打开原生壳：x11/wayland 显式构造（允许在另一种
+// 会话下用显式壳跑验收），其余走平台默认（win32）。
+func openHostApp(host string) (platform.App, platform.Services, error) {
+	switch host {
+	case "x11", "wayland":
+		app, svc, err := openLinuxShell(host)
+		if err != nil {
+			return nil, nil, fmt.Errorf("--host=%s: %w", host, err)
+		}
+		return app, svc, nil
+	}
+	return openDefaultApp()
 }
 
 // win32Spec 构造 Win32 壳窗口规格（与 LCL 窗体参数同口径）。

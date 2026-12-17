@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "scrollblit-layer-guard",
+  "treeHash": "a5ae1280eeb970e45fac60a39e3bcf79afe044b3",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "scrollblit-layer-gate",
+      "status": "PASS",
+      "durationMs": 6946,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\scrollblit-layer-guard\\logs\\a5ae1280eeb970e45fac60a39e3bcf79afe044b3\\probe_scrollblit-layer-gate.log"
+    }
+  ]
+}

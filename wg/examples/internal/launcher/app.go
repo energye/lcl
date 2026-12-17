@@ -59,7 +59,7 @@ func MainApp(meta AppMeta) {
 			return
 		}
 		os.Exit(realAppWindow(meta, opts))
-	case "win32", "x11":
+	case "win32", "x11", "wayland":
 		if opts.audit {
 			os.Exit(nativeAuditApp(meta, opts, host))
 			return
@@ -68,7 +68,7 @@ func MainApp(meta AppMeta) {
 	case "headless":
 		os.Exit(selfcheckApp(meta, opts))
 	default:
-		fmt.Fprintf(os.Stderr, "--host=%s 不支持（可用: lcl|win32|x11|headless）\n", host)
+		fmt.Fprintf(os.Stderr, "--host=%s 不支持（可用: lcl|win32|x11|wayland|headless）\n", host)
 		os.Exit(2)
 	}
 }
@@ -126,7 +126,7 @@ func realAppWindow(meta AppMeta, o options) int {
 // nativeRealAppWindow 用平台默认原生壳（win32/x11）打开最大化应用窗。
 func nativeRealAppWindow(meta AppMeta, o options, host string) int {
 	prewarmInput()
-	app, _, err := openDefaultApp()
+	app, _, err := openHostApp(host)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "应用窗启动失败:", err)
 		return 1
@@ -232,7 +232,7 @@ func auditApp(meta AppMeta, o options) int {
 func nativeAuditApp(meta AppMeta, o options, host string) int {
 	o.theme = ""
 	outDir := auditOutDir(meta.ID, false)
-	app, _, err := openDefaultApp()
+	app, _, err := openHostApp(host)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "审计窗启动失败:", err)
 		return 1
