@@ -16,6 +16,7 @@ import (
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/platform"
 	"github.com/energye/lcl/wg/platform/linux"
+	"github.com/energye/lcl/wg/platform/x11/proto"
 )
 
 // ── X11 窗口壳（platform.Window/App 实现） ─────────────────────────
@@ -784,20 +785,19 @@ func (w *Window) handleEvent(ev Event) {
 		syncAtom, protoAtom := w.syncAtom, w.wmProtocolsAtom
 		w.mu.Unlock()
 		trace("client message type=%d data=%v", ev.MsgType, ev.Data[:5])
-		// EWMH _NET_WM_SYNC_REQUEST：message_type=WM_PROTOCOLS，
-		// data[0]=_NET_WM_SYNC_REQUEST，data[1]=timestamp，
-		// data[2]=counter 目标值低 32 位，data[3]=高 32 位（Mutter
-		// send_sync_request 同布局）；data[4]=extended 标志。
-		if syncAtom != 0 && ev.MsgType == protoAtom && ev.Data[0] == syncAtom {
-			target := uint64(ev.Data[2]) | uint64(ev.Data[3])<<32
-			w.mu.Lock()
-			w.syncPending, w.syncHave = target, true
-			w.mu.Unlock()
-			trace("sync request %d", target)
-			if syncTrace {
-				fmt.Fprintf(os.Stderr, "x11 sync: request %d\n", target)
+		// EWMH _NET_WM_SYNC_REQUEST 的字段布局与 counter 语义在
+		// platform/x11/proto（纯解码，表驱动单测覆盖）。
+		if syncAtom != 0 && protoAtom != 0 {
+			if target, ok := proto.SyncRequestCounter(ev, protoAtom, syncAtom); ok {
+				w.mu.Lock()
+				w.syncPending, w.syncHave = target, true
+				w.mu.Unlock()
+				trace("sync request %d", target)
+				if syncTrace {
+					fmt.Fprintf(os.Stderr, "x11 sync: request %d\n", target)
+				}
+				return
 			}
-			return
 		}
 		del, _ := c.InternAtom("WM_DELETE_WINDOW", false)
 		if ev.MsgType == mustAtom(c, "WM_PROTOCOLS") && ev.Data[0] == del {

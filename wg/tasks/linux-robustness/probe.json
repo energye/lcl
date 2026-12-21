@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "taskId": "linux-robustness",
+  "probeId": "linux-robustness-proto",
+  "covers": [
+    "wg/platform/x11/proto/",
+    "wg/platform/x11/wire.go",
+    "wg/platform/x11/shell_linux.go",
+    "wg/platform/x11/binder_linux.go",
+    "wg/platform/wayland/proto/",
+    "wg/platform/wayland/wl.go",
+    "wg/platform/wayland/wire.go",
+    "wg/platform/wayland/binder_linux.go",
+    "wg/platform/linux/keymap/"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeLinuxRobustnessProto$",
+    "-count=1"
+  ],
+  "timeout": 300000000000
+}

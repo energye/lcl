@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "id": "linux-robustness",
+  "title": "Linux 模块健壮性与模块化收口",
+  "component": "platform",
+  "state": "NEW",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "Linux 全功能代码健壮性检查：模块化/解耦/可读可用；禁止冗余与耦合；先只读审计与方案评审，再分批重构（每批门禁+VM）。"
+  ],
+  "specs": null,
+  "probes": [
+    "linux-robustness-proto"
+  ],
+  "evidence": {},
+  "createdAt": "2026-12-21T09:26:18.5112379+08:00",
+  "updatedAt": "2026-12-21T10:11:45.9962261+08:00"
+}

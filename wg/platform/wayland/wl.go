@@ -2,7 +2,11 @@
 
 package wayland
 
-import "sync/atomic"
+import (
+	"sync/atomic"
+
+	"github.com/energye/lcl/wg/platform/wayland/proto"
+)
 
 // 核心协议对象与请求/事件封装（只覆盖 wg 壳所需子集）。
 //
@@ -28,7 +32,7 @@ func (c *Conn) GetRegistry(onGlobal func(RegistryGlobal)) (*Registry, error) {
 	r := &Registry{Globals: map[string]RegistryGlobal{}, onGlobal: onGlobal}
 	r.conn, r.id = c, c.NewID()
 	c.objs[r.id] = r
-	if err := c.newMsg(1, 1).u32(r.id).Send(); err != nil { // wl_display.get_registry
+	if err := c.newMsg(1, proto.DisplayGetRegistry).u32(r.id).Send(); err != nil { // wl_display.get_registry
 		return nil, err
 	}
 	return r, nil
@@ -41,7 +45,7 @@ func (r *Registry) bind(g RegistryGlobal, version uint32, handler any) uint32 {
 	}
 	id := r.conn.NewID()
 	r.conn.objs[id] = handler
-	r.conn.newMsg(r.id, 0).u32(g.Name).str(g.Interface).u32(version).u32(id).Send()
+	r.conn.newMsg(r.id, proto.RegistryBind).u32(g.Name).str(g.Interface).u32(version).u32(id).Send()
 	return id
 }
 
@@ -114,7 +118,7 @@ func (co *Compositor) CreateSurface() *Surface {
 	s := &Surface{}
 	s.conn, s.id = co.conn, co.conn.NewID()
 	co.conn.register(s.id, s)
-	s.conn.newMsg(co.id, 0).u32(s.id).Send()
+	s.conn.newMsg(co.id, proto.CompositorCreateSurface).u32(s.id).Send()
 	return s
 }
 
@@ -138,9 +142,9 @@ func (s *Surface) handle(m *Msg) {
 	}
 }
 
-func (s *Surface) Destroy() { s.conn.newMsg(s.id, 0).Send() }
+func (s *Surface) Destroy() { s.conn.newMsg(s.id, proto.SurfaceDestroy).Send() }
 func (s *Surface) Attach(b *Buffer, dx, dy int32) {
-	m := s.conn.newMsg(s.id, 1)
+	m := s.conn.newMsg(s.id, proto.SurfaceAttach)
 	if b != nil {
 		m.u32(b.id)
 	} else {
@@ -148,12 +152,16 @@ func (s *Surface) Attach(b *Buffer, dx, dy int32) {
 	}
 	m.i32(dx).i32(dy).Send()
 }
-func (s *Surface) Damage(x, y, w, h int32) { s.conn.newMsg(s.id, 2).i32(x).i32(y).i32(w).i32(h).Send() }
-func (s *Surface) DamageBuffer(x, y, w, h int32) {
-	s.conn.newMsg(s.id, 9).i32(x).i32(y).i32(w).i32(h).Send()
+func (s *Surface) Damage(x, y, w, h int32) {
+	s.conn.newMsg(s.id, proto.SurfaceDamage).i32(x).i32(y).i32(w).i32(h).Send()
 }
-func (s *Surface) Commit()                { s.conn.newMsg(s.id, 6).Send() }
-func (s *Surface) SetBufferScale(n int32) { s.conn.newMsg(s.id, 8).i32(n).Send() }
+func (s *Surface) DamageBuffer(x, y, w, h int32) {
+	s.conn.newMsg(s.id, proto.SurfaceDamageBuffer).i32(x).i32(y).i32(w).i32(h).Send()
+}
+func (s *Surface) Commit() { s.conn.newMsg(s.id, proto.SurfaceCommit).Send() }
+func (s *Surface) SetBufferScale(n int32) {
+	s.conn.newMsg(s.id, proto.SurfaceSetBufferScale).i32(n).Send()
+}
 
 // FrameRequest 是一次 wl_surface.frame 回调。
 type FrameRequest struct {
@@ -170,7 +178,7 @@ func (s *Surface) Frame(onDone func()) *FrameRequest {
 	f := &frameObj{onDone: onDone}
 	id := s.conn.NewID()
 	s.conn.objs[id] = f
-	s.conn.newMsg(s.id, 3).u32(id).Send()
+	s.conn.newMsg(s.id, proto.SurfaceFrame).u32(id).Send()
 	return &FrameRequest{obj: f}
 }
 
@@ -184,7 +192,7 @@ func (sh *Shm) CreatePool(fd int, size int32) *ShmPool {
 	p := &ShmPool{}
 	p.conn, p.id = sh.conn, sh.conn.NewID()
 	sh.conn.register(p.id, p)
-	sh.conn.newMsg(sh.id, 0).u32(p.id).fd(fd).i32(size).Send()
+	sh.conn.newMsg(sh.id, proto.ShmCreatePool).u32(p.id).fd(fd).i32(size).Send()
 	return p
 }
 
@@ -196,11 +204,11 @@ func (p *ShmPool) CreateBuffer(offset, w, h, stride int32, format uint32) *Buffe
 	b.conn, b.id = p.conn, p.conn.NewID()
 	b.released.Store(true) // 从未 attach：立即可用
 	p.conn.register(b.id, b)
-	p.conn.newMsg(p.id, 0).u32(b.id).i32(offset).i32(w).i32(h).i32(stride).u32(format).Send()
+	p.conn.newMsg(p.id, proto.ShmPoolCreateBuffer).u32(b.id).i32(offset).i32(w).i32(h).i32(stride).u32(format).Send()
 	return b
 }
-func (p *ShmPool) Resize(size int32) { p.conn.newMsg(p.id, 2).i32(size).Send() }
-func (p *ShmPool) Destroy()          { p.conn.newMsg(p.id, 1).Send() }
+func (p *ShmPool) Resize(size int32) { p.conn.newMsg(p.id, proto.ShmPoolResize).i32(size).Send() }
+func (p *ShmPool) Destroy()          { p.conn.newMsg(p.id, proto.ShmPoolDestroy).Send() }
 
 // Buffer 是 wl_buffer。
 type Buffer struct {
@@ -209,7 +217,7 @@ type Buffer struct {
 	onRelease func()
 }
 
-func (b *Buffer) Destroy()       { b.conn.newMsg(b.id, 0).Send() }
+func (b *Buffer) Destroy()       { b.conn.newMsg(b.id, proto.BufferDestroy).Send() }
 func (b *Buffer) Released() bool { return b.released.Load() }
 func (b *Buffer) ResetReleased() { b.released.Store(false) }
 
@@ -223,12 +231,12 @@ func (x *XdgWMBase) GetXdgSurface(s *Surface) *XdgSurface {
 	xs := &XdgSurface{}
 	xs.conn, xs.id = x.conn, x.conn.NewID()
 	x.conn.register(xs.id, xs)
-	x.conn.newMsg(x.id, 2).u32(xs.id).u32(s.id).Send()
+	x.conn.newMsg(x.id, proto.WMBaseGetXdgSurface).u32(xs.id).u32(s.id).Send()
 	return xs
 }
 
 // Pong 应答 ping。
-func (x *XdgWMBase) Pong(serial uint32) { x.conn.newMsg(x.id, 3).u32(serial).Send() }
+func (x *XdgWMBase) Pong(serial uint32) { x.conn.newMsg(x.id, proto.WMBasePong).u32(serial).Send() }
 
 // XdgSurface 是 xdg_surface。
 type XdgSurface struct {
@@ -243,13 +251,15 @@ func (xs *XdgSurface) GetToplevel() *XdgToplevel {
 	// xdg_surface 请求序（wayland-protocols xdg-shell.xml，wlroots 回调
 	// 表同序）：destroy=0、get_toplevel=1、get_popup=2、
 	// set_window_geometry=3、ack_configure=4。
-	xs.conn.newMsg(xs.id, 1).u32(t.id).Send()
+	xs.conn.newMsg(xs.id, proto.XdgSurfaceGetToplevel).u32(t.id).Send()
 	return t
 }
 func (xs *XdgSurface) SetWindowGeometry(x, y, w, h int32) {
-	xs.conn.newMsg(xs.id, 3).i32(x).i32(y).i32(w).i32(h).Send()
+	xs.conn.newMsg(xs.id, proto.XdgSurfaceSetWindowGeometry).i32(x).i32(y).i32(w).i32(h).Send()
 }
-func (xs *XdgSurface) AckConfigure(serial uint32) { xs.conn.newMsg(xs.id, 4).u32(serial).Send() }
+func (xs *XdgSurface) AckConfigure(serial uint32) {
+	xs.conn.newMsg(xs.id, proto.XdgSurfaceAckConfigure).u32(serial).Send()
+}
 
 func (xs *XdgSurface) handle(m *Msg) {
 	if m.Op == 0 { // configure
@@ -273,39 +283,47 @@ type XdgToplevel struct {
 	OnClose       func()
 }
 
-func (t *XdgToplevel) SetTitle(title string) { t.conn.newMsg(t.id, 2).str(title).Send() }
-func (t *XdgToplevel) SetAppID(id string)    { t.conn.newMsg(t.id, 3).str(id).Send() }
-func (t *XdgToplevel) SetMaxSize(w, h int32) { t.conn.newMsg(t.id, 7).i32(w).i32(h).Send() }
-func (t *XdgToplevel) SetMinSize(w, h int32) { t.conn.newMsg(t.id, 8).i32(w).i32(h).Send() }
+func (t *XdgToplevel) SetTitle(title string) {
+	t.conn.newMsg(t.id, proto.ToplevelSetTitle).str(title).Send()
+}
+func (t *XdgToplevel) SetAppID(id string) { t.conn.newMsg(t.id, proto.ToplevelSetAppID).str(id).Send() }
+func (t *XdgToplevel) SetMaxSize(w, h int32) {
+	t.conn.newMsg(t.id, proto.ToplevelSetMaxSize).i32(w).i32(h).Send()
+}
+func (t *XdgToplevel) SetMinSize(w, h int32) {
+	t.conn.newMsg(t.id, proto.ToplevelSetMinSize).i32(w).i32(h).Send()
+}
 
 // SetMaximized 请求最大化（configure 状态生效）。
-func (t *XdgToplevel) SetMaximized() { t.conn.newMsg(t.id, 9).Send() }
+func (t *XdgToplevel) SetMaximized() { t.conn.newMsg(t.id, proto.ToplevelSetMaximized).Send() }
 
 // UnsetMaximized 取消最大化。
-func (t *XdgToplevel) UnsetMaximized() { t.conn.newMsg(t.id, 10).Send() }
+func (t *XdgToplevel) UnsetMaximized() { t.conn.newMsg(t.id, proto.ToplevelUnsetMaximized).Send() }
 
 // SetMinimized 最小化。
-func (t *XdgToplevel) SetMinimized() { t.conn.newMsg(t.id, 13).Send() }
+func (t *XdgToplevel) SetMinimized() { t.conn.newMsg(t.id, proto.ToplevelSetMinimized).Send() }
 
 // SetFullscreen 请求全屏（output=0 表示合成器选择输出）。
-func (t *XdgToplevel) SetFullscreen(output uint32) { t.conn.newMsg(t.id, 11).u32(output).Send() }
+func (t *XdgToplevel) SetFullscreen(output uint32) {
+	t.conn.newMsg(t.id, proto.ToplevelSetFullscreen).u32(output).Send()
+}
 
 // UnsetFullscreen 退出全屏。
-func (t *XdgToplevel) UnsetFullscreen() { t.conn.newMsg(t.id, 12).Send() }
+func (t *XdgToplevel) UnsetFullscreen() { t.conn.newMsg(t.id, proto.ToplevelUnsetFullscreen).Send() }
 
 // ShowWindowMenu 请求合成器窗口菜单（右键标题栏/键盘菜单键同一语义）。
 func (t *XdgToplevel) ShowWindowMenu(seatID, serial uint32, x, y int32) {
-	t.conn.newMsg(t.id, 4).u32(seatID).u32(serial).i32(x).i32(y).Send()
+	t.conn.newMsg(t.id, proto.ToplevelShowWindowMenu).u32(seatID).u32(serial).i32(x).i32(y).Send()
 }
 
 // Move 进入合成器窗口移动模式（serial=触发的指针按键事件）。
 func (t *XdgToplevel) Move(seatID uint32, serial uint32) {
-	t.conn.newMsg(t.id, 5).u32(seatID).u32(serial).Send()
+	t.conn.newMsg(t.id, proto.ToplevelMove).u32(seatID).u32(serial).Send()
 }
 
 // Resize 进入合成器窗口缩放模式（edges=xdg_toplevel resize_edge 位）。
 func (t *XdgToplevel) Resize(seatID uint32, serial uint32, edges uint32) {
-	t.conn.newMsg(t.id, 6).u32(seatID).u32(serial).u32(edges).Send()
+	t.conn.newMsg(t.id, proto.ToplevelResize).u32(seatID).u32(serial).u32(edges).Send()
 }
 
 func (t *XdgToplevel) handle(m *Msg) {
@@ -359,7 +377,7 @@ func (s *Seat) GetPointer() *Pointer {
 	p := &Pointer{}
 	p.conn, p.id = s.conn, s.conn.NewID()
 	s.conn.register(p.id, p)
-	s.conn.newMsg(s.id, 0).u32(p.id).Send()
+	s.conn.newMsg(s.id, proto.SeatGetPointer).u32(p.id).Send()
 	s.Pointer = p
 	return p
 }
@@ -368,7 +386,7 @@ func (s *Seat) GetKeyboard() *Keyboard {
 	k := &Keyboard{}
 	k.conn, k.id = s.conn, s.conn.NewID()
 	s.conn.register(k.id, k)
-	s.conn.newMsg(s.id, 1).u32(k.id).Send()
+	s.conn.newMsg(s.id, proto.SeatGetKeyboard).u32(k.id).Send()
 	s.Keyboard = k
 	return k
 }
@@ -398,7 +416,7 @@ type Pointer struct {
 }
 
 func (p *Pointer) SetCursor(serial uint32, surf *Surface, hx, hy int32) {
-	m := p.conn.newMsg(p.id, 0).u32(serial)
+	m := p.conn.newMsg(p.id, proto.PointerSetCursor).u32(serial)
 	if surf != nil {
 		m.u32(surf.id)
 	} else {

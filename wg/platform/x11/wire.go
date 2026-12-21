@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"github.com/energye/lcl/wg/platform/x11/proto"
 )
 
 // traceX11 打开协议级调试输出（WG_X11_TRACE=1）。
@@ -77,32 +79,30 @@ const (
 	opNoOperation      = 127
 )
 
-// 事件码。
+// 事件码（别名指向纯解码层，保持壳内既有名字）。
 const (
-	EvKeyPress         = 2
-	EvKeyRelease       = 3
-	EvButtonPress      = 4
-	EvButtonRelease    = 5
-	EvMotionNotify     = 6
-	EvEnterNotify      = 7
-	EvLeaveNotify      = 8
-	EvFocusIn          = 9
-	EvFocusOut         = 10
-	EvExpose           = 12
-	EvDestroyNotify    = 17
-	EvUnmapNotify      = 18
-	EvMapNotify        = 19
-	EvConfigureNotify  = 22
-	EvPropertyNotify   = 28
-	EvSelectionClear   = 29
-	EvSelectionRequest = 30
-	EvSelectionNotify  = 31
-	EvClientMessage    = 33
-	EvMappingNotify    = 34
-	EvGenericEvent     = 35
-	// EvExtension 表示扩展事件（原始 code>=128；Code/Detail 携带扩展码与
-	// 扩展内事件类型）。XKB MapNotify 等按扩展区分派。
-	EvExtension = 255
+	EvKeyPress         = proto.EvKeyPress
+	EvKeyRelease       = proto.EvKeyRelease
+	EvButtonPress      = proto.EvButtonPress
+	EvButtonRelease    = proto.EvButtonRelease
+	EvMotionNotify     = proto.EvMotionNotify
+	EvEnterNotify      = proto.EvEnterNotify
+	EvLeaveNotify      = proto.EvLeaveNotify
+	EvFocusIn          = proto.EvFocusIn
+	EvFocusOut         = proto.EvFocusOut
+	EvExpose           = proto.EvExpose
+	EvDestroyNotify    = proto.EvDestroyNotify
+	EvUnmapNotify      = proto.EvUnmapNotify
+	EvMapNotify        = proto.EvMapNotify
+	EvConfigureNotify  = proto.EvConfigureNotify
+	EvPropertyNotify   = proto.EvPropertyNotify
+	EvSelectionClear   = proto.EvSelectionClear
+	EvSelectionRequest = proto.EvSelectionRequest
+	EvSelectionNotify  = proto.EvSelectionNotify
+	EvClientMessage    = proto.EvClientMessage
+	EvMappingNotify    = proto.EvMappingNotify
+	EvGenericEvent     = proto.EvGenericEvent
+	EvExtension        = proto.EvExtension
 )
 
 // 事件掩码。
@@ -120,46 +120,8 @@ const (
 	MaskPropertyChg   = 1 << 22
 )
 
-// Event 是一条 X 事件（已解析公共字段；按 Type 取用对应字段）。
-type Event struct {
-	Type   uint8
-	Code   uint8 // 原始事件码（扩展事件码；核心事件=掩掉 send_event 位）
-	Detail uint8
-	Seq    uint16
-	Time   uint32
-	// SendEvent 表示该核心事件由 XSendEvent 投递（原始码 bit7=1）。
-	SendEvent bool
-
-	Root, EventWin, Child uint32
-
-	RootX, RootY   int16
-	EventX, EventY int16
-
-	State   uint16
-	Button  uint8
-	Keycode uint8
-
-	// ConfigureNotify。
-	Above         uint32
-	Width, Height uint16
-
-	// Expose。
-	// （EventX/EventY/Width/Height 同字段复用）
-
-	// ClientMessage。
-	Format  uint8
-	MsgType uint32
-	Data    [5]uint32
-
-	// Selection 事件。
-	Requestor     uint32
-	Selection     uint32
-	Target        uint32
-	Property      uint32
-	SelectionTime uint32
-	// PropertyNotify 的 state（0=NewValue，1=Delete；INCR 分块用）。
-	PropertyState uint8
-}
+// Event 是纯解码层的事件结构（字段布局见 platform/x11/proto）。
+type Event = proto.Event
 
 // Setup 是连接握手结果。
 type Setup struct {
@@ -580,10 +542,8 @@ func (c *Conn) roundTrip(buf []byte) ([]byte, error) {
 			}
 			return data, nil
 		default: // Event
-			ev, ok := parseEvent(head[:])
-			if ok {
-				c.evq = append(c.evq, ev)
-			}
+			ev := parseEvent(head[:])
+			c.evq = append(c.evq, ev)
 		}
 	}
 }
@@ -631,7 +591,7 @@ func (c *Conn) ReadEvent() (Event, error) {
 		// 本身可 >=64（XKB 等），但没有 send 位时不落入本分支。
 		base := code & 0x7f
 		if base <= 35 {
-			ev, _ := parseEvent(head[:])
+			ev := parseEvent(head[:])
 			ev.Code = base
 			ev.SendEvent = true
 			return ev, nil
@@ -642,7 +602,7 @@ func (c *Conn) ReadEvent() (Event, error) {
 		// 扩展事件（无 send 位）：XKB 等；扩展内事件类型在 byte1。
 		return Event{Type: EvExtension, Code: code, Detail: head[1], Seq: binary.LittleEndian.Uint16(head[2:])}, nil
 	}
-	ev, _ := parseEvent(head[:])
+	ev := parseEvent(head[:])
 	return ev, nil
 }
 
@@ -655,86 +615,8 @@ func (c *Conn) Sync() error {
 	return err
 }
 
-// parseEvent 解析 32 字节事件公共字段（按类型补充）。
-func parseEvent(b []byte) (Event, bool) {
-	le := binary.LittleEndian
-	ev := Event{Type: b[0] & 0x7f, Detail: b[1], Seq: le.Uint16(b[2:])}
-	switch ev.Type {
-	case EvKeyPress, EvKeyRelease, EvButtonPress, EvButtonRelease, EvMotionNotify,
-		EvEnterNotify, EvLeaveNotify:
-		ev.Time = le.Uint32(b[4:])
-		ev.Root = le.Uint32(b[8:])
-		ev.EventWin = le.Uint32(b[12:])
-		ev.Child = le.Uint32(b[16:])
-		ev.RootX = int16(le.Uint16(b[20:]))
-		ev.RootY = int16(le.Uint16(b[22:]))
-		ev.EventX = int16(le.Uint16(b[24:]))
-		ev.EventY = int16(le.Uint16(b[26:]))
-		ev.State = le.Uint16(b[28:])
-		// 按钮号/键码都在 detail（b[1]）；b[30] 是 same-screen 布尔，
-		// 固定为 1（曾误读成按钮号：滚轮 4/5 全变"左键"）。
-		ev.Button = b[1]
-		ev.Keycode = b[1]
-		return ev, true
-	case EvFocusIn, EvFocusOut:
-		ev.EventWin = le.Uint32(b[4:])
-		return ev, true
-	case EvExpose:
-		ev.EventWin = le.Uint32(b[4:])
-		ev.EventX = int16(le.Uint16(b[8:]))
-		ev.EventY = int16(le.Uint16(b[10:]))
-		ev.Width = le.Uint16(b[12:])
-		ev.Height = le.Uint16(b[14:])
-		return ev, true
-	case EvConfigureNotify:
-		ev.EventWin = le.Uint32(b[4:])
-		ev.Width = le.Uint16(b[20:])
-		ev.Height = le.Uint16(b[22:])
-		return ev, true
-	case EvMapNotify, EvUnmapNotify, EvDestroyNotify:
-		ev.EventWin = le.Uint32(b[4:])
-		return ev, true
-	case EvPropertyNotify:
-		ev.EventWin = le.Uint32(b[4:])
-		ev.Selection = le.Uint32(b[8:]) // atom
-		ev.Time = le.Uint32(b[12:])
-		ev.PropertyState = b[16]
-		return ev, true
-	case EvClientMessage:
-		ev.EventWin = le.Uint32(b[4:])
-		ev.MsgType = le.Uint32(b[8:])
-		ev.Format = b[1]
-		for i := 0; i < 5; i++ {
-			ev.Data[i] = le.Uint32(b[12+i*4:])
-		}
-		return ev, true
-	case EvSelectionClear:
-		ev.Time = le.Uint32(b[4:])
-		ev.Requestor = le.Uint32(b[8:]) // owner
-		ev.Selection = le.Uint32(b[12:])
-		return ev, true
-	case EvSelectionRequest:
-		ev.Time = le.Uint32(b[4:])
-		ev.Root = le.Uint32(b[8:]) // owner
-		ev.Requestor = le.Uint32(b[12:])
-		ev.Selection = le.Uint32(b[16:])
-		ev.Target = le.Uint32(b[20:])
-		ev.Property = le.Uint32(b[24:])
-		return ev, true
-	case EvSelectionNotify:
-		ev.Time = le.Uint32(b[4:])
-		ev.Requestor = le.Uint32(b[8:])
-		ev.Selection = le.Uint32(b[12:])
-		ev.Target = le.Uint32(b[16:])
-		ev.Property = le.Uint32(b[20:])
-		return ev, true
-	case EvMappingNotify:
-		return ev, true
-	case EvGenericEvent:
-		return ev, true
-	}
-	return ev, true
-}
+// parseEvent 已迁至 platform/x11/proto（纯解码）；保留薄封装避免调用面变动。
+func parseEvent(b []byte) Event { return proto.Parse(b) }
 
 // ── 常用请求 ────────────────────────────────────────────────────────
 

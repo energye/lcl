@@ -15,6 +15,7 @@ import (
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/platform"
 	"github.com/energye/lcl/wg/platform/linux"
+	"github.com/energye/lcl/wg/platform/linux/keymap"
 	"github.com/energye/lcl/wg/text"
 	"github.com/energye/lcl/wg/textinput"
 )
@@ -515,50 +516,10 @@ func ibusState(shift, ctrl, alt, meta bool) uint32 {
 	return st
 }
 
-// keysymCode 常见 keysym → 语义键码（与 x11 壳同表；纯 Go 内核键映射）。
+// keysymCode = 共享功能键表 + Wayland 字母扩表（保持既有行为）。
 func keysymCode(ks uint32) (input.KeyCode, bool) {
-	switch ks {
-	case 0xff0d, 0xff8d:
-		return input.CodeEnter, true
-	case 0xff08:
-		return input.CodeBackspace, true
-	case 0xff09, 0xfe20:
-		return input.CodeTab, true
-	case 0xff1b:
-		return input.CodeEscape, true
-	case 0xff51:
-		return input.CodeLeft, true
-	case 0xff52:
-		return input.CodeUp, true
-	case 0xff53:
-		return input.CodeRight, true
-	case 0xff54:
-		return input.CodeDown, true
-	case 0xff50:
-		return input.CodeHome, true
-	case 0xff57:
-		return input.CodeEnd, true
-	case 0xff55:
-		return input.CodePageUp, true
-	case 0xff56:
-		return input.CodePageDown, true
-	case 0xff63:
-		return input.CodeInsert, true
-	case 0xffff:
-		return input.CodeDelete, true
-	case 0xffe1, 0xffe2:
-		return input.CodeShift, true
-	case 0xffe3, 0xffe4:
-		return input.CodeControl, true
-	case 0xffe9, 0xffea, 0xff7e:
-		return input.CodeAlt, true
-	case 0xffeb, 0xffec, 0xffe7, 0xffe8:
-		return input.CodeMeta, true
-	case 0xffe5:
-		return input.CodeCapsLock, true
-	}
-	if ks >= 0xffbe && ks <= 0xffc9 { // F1..F12
-		return input.CodeF1 + input.KeyCode(ks-0xffbe), true
+	if code, ok := keymap.Code(ks); ok {
+		return code, true
 	}
 	if ks >= 'a' && ks <= 'z' {
 		return input.CodeA + input.KeyCode(ks-'a'), true

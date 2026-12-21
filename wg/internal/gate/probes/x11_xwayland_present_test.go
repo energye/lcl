@@ -82,11 +82,20 @@ func TestProbeX11XWaylandPresent(t *testing.T) {
 	// 首拖冻结、后续无同步 resize 引发撕裂）。
 	for _, marker := range []string{
 		"installSyncCounter", "_NET_WM_SYNC_REQUEST_COUNTER", "ackSyncPresented",
-		"wmProtocolsAtom", "ev.Data[0] == syncAtom", "ev.Data[2]", "sync request",
-		"hasSyncRequest",
+		"wmProtocolsAtom", "proto.SyncRequestCounter(", "hasSyncRequest",
 	} {
 		if !strings.Contains(shell, marker) {
 			t.Fatalf("X11 sync counter 协议护栏缺失: %s", marker)
+		}
+	}
+	// 协议布局（WM_PROTOCOLS + data[2..3]）与 client message 表驱动单测
+	// 在纯解码层，壳只调用；防回退到壳内手写字段偏移。
+	event := readProbeFile(t, dir, "wg/platform/x11/proto/event.go")
+	for _, marker := range []string{
+		"func SyncRequestCounter", "ev.Data[2]", "ev.Data[3]",
+	} {
+		if !strings.Contains(event, marker) {
+			t.Fatalf("X11 sync ClientMessage 解码护栏缺失: %s", marker)
 		}
 	}
 	if !strings.Contains(presenter, "hasSyncRequest") || !strings.Contains(presenter, "syncMode") {

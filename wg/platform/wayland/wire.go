@@ -22,6 +22,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/energye/lcl/wg/platform/wayland/proto"
 )
 
 // ErrNoDisplay 无法连接合成器。
@@ -305,7 +307,7 @@ func (c *Conn) Roundtrip() error {
 	id := c.NewID()
 	done := false
 	c.objs[id] = &callbackObj{done: &done}
-	if err := c.newMsg(1, 0).u32(id).Send(); err != nil { // wl_display.sync
+	if err := c.newMsg(1, proto.DisplaySync).u32(id).Send(); err != nil { // wl_display.sync
 		return err
 	}
 	for !done {
