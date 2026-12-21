@@ -134,8 +134,15 @@ func (a *App) NewWindow(spec platform.Spec) (platform.Window, error) {
 }
 
 // Run 实现 platform.App：事件循环（X fd + 唤醒 pipe）。
-func (a *App) Run() error {
-	if err := a.ensure(); err != nil {
+func (a *App) Run() (err error) {
+	defer func() {
+		if err != nil {
+			// 连接丢失/协议错误必须有持久原因（用户现场只看 stderr 日志）；
+			// Xwayland GL OOM/崩溃在环境侧，应用侧至少记录清晰的退出原因。
+			fmt.Fprintf(os.Stderr, "x11: 事件循环退出（连接丢失/协议错误）: %v\n", err)
+		}
+	}()
+	if err = a.ensure(); err != nil {
 		return err
 	}
 	c := a.conn

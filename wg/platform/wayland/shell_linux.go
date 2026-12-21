@@ -382,8 +382,14 @@ func (a *App) NewWindow(spec platform.Spec) (platform.Window, error) {
 }
 
 // Run 实现 platform.App：事件循环（wl fd + 唤醒 pipe）。
-func (a *App) Run() error {
-	if err := a.ensure(); err != nil {
+func (a *App) Run() (err error) {
+	defer func() {
+		a.releaseCursor()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "wayland: 事件循环退出（合成器连接丢失/协议错误）: %v\n", err)
+		}
+	}()
+	if err = a.ensure(); err != nil {
 		return err
 	}
 	fd, err := a.conn.FD()
@@ -585,6 +591,9 @@ type Window struct {
 
 	configured bool
 	closed     bool
+	// objDestroyed 保证协议子对象（toplevel/xdg_surface/frac/viewport/
+	// decoration/surface）只销毁一次（应用关闭/合成器 closed 两路径）。
+	objDestroyed bool
 
 	// configure 合并（GTK next_layout 语义）：事件只更新几何账本，引擎
 	// Relayout 在本帧首统一应用；拖动中多条 configure 只落最新尺寸。
@@ -843,6 +852,7 @@ func (w *Window) Start(sink platform.EventSink, hooks platform.StartHooks) error
 		if b := w.binder.Load(); b != nil {
 			b.disableTextInput()
 		}
+		w.destroyProtocolObjects()
 		w.mu.Lock()
 		w.closed = true
 		w.mu.Unlock()
@@ -1030,6 +1040,38 @@ func (w *Window) applyConfigure(cw, ch int) {
 // Show 实现 platform.Window（Wayland 首提交即映射，无需额外动作）。
 func (w *Window) Show() {}
 
+// destroyProtocolObjects 按 wayland 协议顺序销毁本窗子对象：
+// decoration → toplevel → xdg_surface → fractional/viewport → surface。
+// 幂等（应用 Close 与合成器 closed 两路径）。
+func (w *Window) destroyProtocolObjects() {
+	w.mu.Lock()
+	if w.objDestroyed {
+		w.mu.Unlock()
+		return
+	}
+	w.objDestroyed = true
+	deco, top, xs, frac, vp, surf := w.deco, w.toplevel, w.xs, w.frac, w.viewport, w.surface
+	w.mu.Unlock()
+	if deco != nil {
+		deco.Destroy()
+	}
+	if top != nil {
+		top.Destroy()
+	}
+	if xs != nil {
+		xs.Destroy()
+	}
+	if frac != nil {
+		frac.Destroy()
+	}
+	if vp != nil {
+		vp.Destroy()
+	}
+	if surf != nil {
+		surf.Destroy()
+	}
+}
+
 // Close 实现 platform.Window。
 func (w *Window) Close() {
 	if b := w.binder.Load(); b != nil {
@@ -1040,8 +1082,8 @@ func (w *Window) Close() {
 	w.closed = true
 	surf := w.surface
 	w.mu.Unlock()
-	if !closed && surf != nil {
-		surf.Destroy()
+	if !closed {
+		w.destroyProtocolObjects()
 	}
 	isMain := false
 	w.app.mu.Lock()

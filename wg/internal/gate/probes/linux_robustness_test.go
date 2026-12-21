@@ -91,4 +91,57 @@ func TestProbeLinuxRobustnessProto(t *testing.T) {
 			t.Fatalf("%s 仍保留重复功能键 switch", f)
 		}
 	}
+
+	// B2 生命周期：Wayland 子对象销毁 + conn.objs 摘除 + 帧回调取消。
+	for _, marker := range []string{
+		"func (xs *XdgSurface) Destroy", "func (t *XdgToplevel) Destroy",
+		"delete(t.conn.objs, t.id)", "func (f *FrameRequest) Cancel",
+	} {
+		if !strings.Contains(wl, marker) {
+			t.Fatalf("Wayland 子对象销毁护栏缺失: %s", marker)
+		}
+	}
+	scale := readProbeFile(t, dir, "wg/platform/wayland/scale_linux.go")
+	for _, marker := range []string{
+		"func (f *FractionalScale) Destroy", "func (v *Viewport) Destroy",
+	} {
+		if !strings.Contains(scale, marker) {
+			t.Fatalf("Wayland scale/viewport 销毁护栏缺失: %s", marker)
+		}
+	}
+	wshell := readProbeFile(t, dir, "wg/platform/wayland/shell_linux.go")
+	for _, marker := range []string{
+		"func (w *Window) destroyProtocolObjects",
+		"top.Destroy()", "xs.Destroy()", "frac.Destroy()", "vp.Destroy()",
+		"deco.Destroy()",
+		"releaseCursor()", "事件循环退出",
+	} {
+		if !strings.Contains(wshell, marker) {
+			t.Fatalf("Wayland 窗口生命周期护栏缺失: %s", marker)
+		}
+	}
+	wp := readProbeFile(t, dir, "wg/platform/wayland/presenter_linux.go")
+	for _, marker := range []string{"frameReq", "req.Cancel()", "closed"} {
+		if !strings.Contains(wp, marker) {
+			t.Fatalf("Wayland 帧回调取消护栏缺失: %s", marker)
+		}
+	}
+
+	// B2 生命周期：X11 GC 释放 + Presenter 定时器可取消 + 退出原因。
+	xw := readProbeFile(t, dir, "wg/platform/x11/wire.go")
+	for _, marker := range []string{"opFreeGC", "func (c *Conn) FreeGC"} {
+		if !strings.Contains(xw, marker) {
+			t.Fatalf("X11 FreeGC 护栏缺失: %s", marker)
+		}
+	}
+	xp := readProbeFile(t, dir, "wg/platform/x11/presenter_linux.go")
+	for _, marker := range []string{"func (p *Presenter) stopTimers", "p.afterFunc(", "FreeGC(gc)", "closed"} {
+		if !strings.Contains(xp, marker) {
+			t.Fatalf("X11 Presenter 生命周期护栏缺失: %s", marker)
+		}
+	}
+	xs := readProbeFile(t, dir, "wg/platform/x11/shell_linux.go")
+	if !strings.Contains(xs, "事件循环退出") {
+		t.Fatalf("X11 连接丢失原因日志缺失")
+	}
 }

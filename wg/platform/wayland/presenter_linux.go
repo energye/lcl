@@ -89,6 +89,9 @@ type Presenter struct {
 	// 防隐藏表面（最小化/遮挡）永远收不到回调导致帧泵停摆。
 	frameWait  bool
 	frameSince time.Time
+	frameReq   *FrameRequest
+
+	closed bool // Close 后禁止提交/唤醒/帧回调重排
 }
 
 func newPresenter(w *Window) *Presenter {
@@ -138,23 +141,40 @@ const frameSyncTimeout = 100 * time.Millisecond
 func (p *Presenter) FrameReady() bool {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return !p.frameWait || time.Since(p.frameSince) >= frameSyncTimeout
+	return p.closed || !p.frameWait || time.Since(p.frameSince) >= frameSyncTimeout
 }
 
 // requestCompositorFrame 在提交后挂下一次 wl_surface.frame 回调。
 func (p *Presenter) requestCompositorFrame() {
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
 	p.frameWait = true
 	p.frameSince = time.Now()
 	p.mu.Unlock()
-	p.win.surface.Frame(func() { p.onCompositorFrame() })
+	req := p.win.surface.Frame(func() { p.onCompositorFrame() })
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		req.Cancel()
+		return
+	}
+	p.frameReq = req
+	p.mu.Unlock()
 }
 
 // onCompositorFrame 合成器帧回调：解除节拍闸门并唤醒 UI 线程继续
 // 渲染/呈现（等回调期间 renderPending/dirty 一直保留）。
 func (p *Presenter) onCompositorFrame() {
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
 	p.frameWait = false
+	p.frameReq = nil
 	dirty := p.dirty
 	p.mu.Unlock()
 	if dirty {
@@ -388,6 +408,10 @@ func (p *Presenter) Submit(b *raster.Backing, damage geom.Rect) {
 		return
 	}
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
 	titleDip := p.titleH
 	scale := p.scale
 	if scale <= 0 {
@@ -602,7 +626,10 @@ func (p *Presenter) presentIfNeeded() {
 }
 
 func (p *Presenter) postMissed() {
-	if !p.presenting.CompareAndSwap(false, true) {
+	p.mu.RLock()
+	closed := p.closed
+	p.mu.RUnlock()
+	if closed || !p.presenting.CompareAndSwap(false, true) {
 		return
 	}
 	p.win.app.wake()
@@ -611,8 +638,11 @@ func (p *Presenter) postMissed() {
 // onBufferRelease 合成器归还缓冲：有积压脏帧则唤醒 UI 线程继续提交。
 func (p *Presenter) onBufferRelease() {
 	p.mu.RLock()
-	dirty := p.dirty
+	dirty, closed := p.dirty, p.closed
 	p.mu.RUnlock()
+	if closed {
+		return
+	}
 	if dirty {
 		if p.presenting.CompareAndSwap(false, true) {
 			p.win.app.wake()
@@ -693,16 +723,28 @@ func (p *Presenter) Stats() platform.PresentStats {
 	}
 }
 
-// Close 释放共享段。
+// Close 释放共享段与未完成帧回调。
 func (p *Presenter) Close() {
-	if p.seg != nil {
-		p.seg.Close()
-		p.seg = nil
-	}
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	p.closed = true
+	req := p.frameReq
+	p.frameReq = nil
+	p.frameWait = false
+	seg := p.seg
+	p.seg = nil
 	p.staged = nil
 	p.dirty = false
 	p.mu.Unlock()
+	if req != nil {
+		req.Cancel()
+	}
+	if seg != nil {
+		seg.Close()
+	}
 }
 
 var _ platform.Presenter = (*Presenter)(nil)

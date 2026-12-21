@@ -142,7 +142,13 @@ func (s *Surface) handle(m *Msg) {
 	}
 }
 
-func (s *Surface) Destroy() { s.conn.newMsg(s.id, proto.SurfaceDestroy).Send() }
+func (s *Surface) Destroy() {
+	if s.conn == nil {
+		return
+	}
+	s.conn.newMsg(s.id, proto.SurfaceDestroy).Send()
+	delete(s.conn.objs, s.id)
+}
 func (s *Surface) Attach(b *Buffer, dx, dy int32) {
 	m := s.conn.newMsg(s.id, proto.SurfaceAttach)
 	if b != nil {
@@ -165,7 +171,9 @@ func (s *Surface) SetBufferScale(n int32) {
 
 // FrameRequest 是一次 wl_surface.frame 回调。
 type FrameRequest struct {
-	obj *frameObj
+	obj  *frameObj
+	id   uint32
+	conn *Conn
 }
 
 type frameObj struct {
@@ -179,7 +187,16 @@ func (s *Surface) Frame(onDone func()) *FrameRequest {
 	id := s.conn.NewID()
 	s.conn.objs[id] = f
 	s.conn.newMsg(s.id, proto.SurfaceFrame).u32(id).Send()
-	return &FrameRequest{obj: f}
+	return &FrameRequest{obj: f, id: id, conn: s.conn}
+}
+
+// Cancel 丢弃未完成的帧回调对象（窗口关闭时调用；wl_callback 无 destroy
+// 请求，done 前由客户端从对象表摘除即可终止本地引用）。
+func (f *FrameRequest) Cancel() {
+	if f == nil || f.conn == nil {
+		return
+	}
+	delete(f.conn.objs, f.id)
 }
 
 // ── wl_shm ─────────────────────────────────────────────────────────
@@ -261,6 +278,15 @@ func (xs *XdgSurface) AckConfigure(serial uint32) {
 	xs.conn.newMsg(xs.id, proto.XdgSurfaceAckConfigure).u32(serial).Send()
 }
 
+// Destroy 销毁 xdg_surface（须先销毁 role 对象，如 xdg_toplevel）。
+func (xs *XdgSurface) Destroy() {
+	if xs.conn == nil {
+		return
+	}
+	xs.conn.newMsg(xs.id, proto.XdgSurfaceDestroy).Send()
+	delete(xs.conn.objs, xs.id)
+}
+
 func (xs *XdgSurface) handle(m *Msg) {
 	if m.Op == 0 { // configure
 		serial := m.U32()
@@ -324,6 +350,15 @@ func (t *XdgToplevel) Move(seatID uint32, serial uint32) {
 // Resize 进入合成器窗口缩放模式（edges=xdg_toplevel resize_edge 位）。
 func (t *XdgToplevel) Resize(seatID uint32, serial uint32, edges uint32) {
 	t.conn.newMsg(t.id, proto.ToplevelResize).u32(seatID).u32(serial).u32(edges).Send()
+}
+
+// Destroy 销毁 xdg_toplevel（窗口关闭时先于 xdg_surface）。
+func (t *XdgToplevel) Destroy() {
+	if t.conn == nil {
+		return
+	}
+	t.conn.newMsg(t.id, proto.ToplevelDestroy).Send()
+	delete(t.conn.objs, t.id)
 }
 
 func (t *XdgToplevel) handle(m *Msg) {

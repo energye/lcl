@@ -44,6 +44,8 @@ func TestCoreOpcodes(t *testing.T) {
 		{"xdg_toplevel.set_fullscreen", ToplevelSetFullscreen, 11},
 		{"xdg_toplevel.unset_fullscreen", ToplevelUnsetFullscreen, 12},
 		{"xdg_toplevel.set_minimized", ToplevelSetMinimized, 13},
+		{"fractional_scale.destroy", FractionalScaleDestroy, 0},
+		{"viewport.destroy", ViewportDestroy, 0},
 	}
 	for _, c := range cases {
 		if c.got != c.want {

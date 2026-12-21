@@ -309,6 +309,25 @@ func (a *App) applyXCursor(k cursorKind, serial uint32) bool {
 	return true
 }
 
+// releaseCursor 释放应用级光标资源（cursor surface 与各主题图像段）。
+// 在事件循环退出时调用；窗口关闭不重复释放。
+func (a *App) releaseCursor() {
+	a.mu.Lock()
+	surf := a.cursorSurf
+	segs := a.cursorSegs
+	a.cursorSurf = nil
+	a.cursorSegs = nil
+	a.mu.Unlock()
+	if surf != nil {
+		surf.Destroy()
+	}
+	for _, s := range segs {
+		if s != nil {
+			s.Close()
+		}
+	}
+}
+
 // cursorKindName 仅诊断用。
 func cursorKindName(k cursorKind) string {
 	switch k {

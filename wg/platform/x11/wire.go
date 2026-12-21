@@ -74,6 +74,7 @@ const (
 	opCreatePixmap     = 53
 	opFreePixmap       = 54
 	opCopyArea         = 62
+	opFreeGC           = 60
 	opQueryExtension   = 98
 	opGetKbdMapping    = 101
 	opNoOperation      = 127
@@ -782,6 +783,13 @@ func (c *Conn) CreateGC(gc, drawable uint32) error {
 	le.PutUint32(buf[8:], drawable)
 	le.PutUint32(buf[12:], 0x10000) // GCGraphicsExposures
 	le.PutUint32(buf[16:], 0)
+	return c.sendNoReply(buf)
+}
+
+// FreeGC 释放 GC（窗口关闭时必须调用；否则服务器资源随窗口开关累积）。
+func (c *Conn) FreeGC(gc uint32) error {
+	buf := c.newReq(opFreeGC, 0, 4)
+	binary.LittleEndian.PutUint32(buf[4:], gc)
 	return c.sendNoReply(buf)
 }
 

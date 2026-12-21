@@ -2,6 +2,8 @@
 
 package wayland
 
+import "github.com/energye/lcl/wg/platform/wayland/proto"
+
 // wp_fractional_scale_v1 / wp_viewporter：Wayland 分数缩放标准通道。
 //
 // 语义（GTK4/Qt6 同）：
@@ -44,6 +46,15 @@ func (f *FractionalScale) handle(m *Msg) {
 	}
 }
 
+// Destroy 销毁分数缩放对象。
+func (f *FractionalScale) Destroy() {
+	if f.conn == nil {
+		return
+	}
+	f.conn.newMsg(f.id, proto.FractionalScaleDestroy).Send()
+	delete(f.conn.objs, f.id)
+}
+
 // Viewporter 是 wp_viewporter。
 type Viewporter struct{ Object }
 
@@ -75,4 +86,13 @@ func (v *Viewport) SetSource(x, y, w, h float32) {
 // SetDestination 设置目标逻辑尺寸（-1 表示不缩放）。
 func (v *Viewport) SetDestination(w, h int32) {
 	v.conn.newMsg(v.id, 2).i32(w).i32(h).Send()
+}
+
+// Destroy 销毁 viewport 对象。
+func (v *Viewport) Destroy() {
+	if v.conn == nil {
+		return
+	}
+	v.conn.newMsg(v.id, proto.ViewportDestroy).Send()
+	delete(v.conn.objs, v.id)
 }

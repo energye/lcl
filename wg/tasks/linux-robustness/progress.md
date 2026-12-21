@@ -55,3 +55,40 @@
   `170544e5debf02c7d3d5f03b7d36d073`）。
 - 延期：xtest/虚拟输入移出产品包需先引入 Conn 原始请求 API，并入 B2
   生命周期批次处理（避免为搬文件扩大产品接口）。
+
+## B1 收口（2026-12-21）
+
+- 集成修正：C17 依赖白名单纳入 `platform/linux/keymap`（x11/wayland 放行 +
+  keymap 独立规则）；`x11_xwayland_present` 探针改断言
+  `proto.SyncRequestCounter` 与纯解码层字段；均单跑 PASS。
+- 门禁：第 1 轮 C17/探针集成失败（已修）；第 2 轮 `audit:input` filled
+  聚焦点空（历史单窗偶发）单跑 2/2 PASS、留证
+  `gate-b1b.input-flake.log`；第 3 轮 PASS tree=`b2b1a58f`（158 步、
+  audits 110/110 含暗色 15/15、无 FAIL/TIMEOUT）。
+- 提交：lcl `46fdd7e`；docs B1 台账 05/10/coverage 222 随 docs 提交。
+- 下一步：B2 生命周期（Wayland 子对象 Destroy/conn.objs、X11 FreeGC、
+  Presenter 定时器、连接丢失原因、泄漏测试；xtest 移出产品包）。
+
+## 2026-12-21 B2 生命周期（实现）
+
+- Wayland 协议对象：
+  - `wl_surface`/`xdg_surface`/`xdg_toplevel`/`wp_fractional_scale_v1`/
+    `wp_viewport` 新增 Destroy（发送 destroy 请求 + 从 `conn.objs` 摘除）；
+  - `Window.destroyProtocolObjects` 按协议顺序释放 decoration → toplevel →
+    xdg_surface → fractional/viewport → surface（应用 Close 与合成器
+    closed 两路径幂等）；
+  - `FrameRequest.Cancel` 取消未完成帧回调对象；Wayland Presenter Close
+    取消 frameReq、置 closed、阻断提交/唤醒/回调重排；
+  - `App.releaseCursor` 在事件循环退出时释放 cursor surface 与主题段。
+- X11：
+  - `Conn.FreeGC`（opcode 60）；Presenter Close 释放 GC/pixmap/SHM（幂等）；
+  - Presenter 定时器统一 `afterFunc` 持有，Close 统一 Stop；`postMissed`
+    检查 closed；Submit 关闭后拒绝；
+  - App.Run 连接丢失/协议错误退出写持久原因（stderr 日志）。
+- Wayland App.Run 同样写合成器连接退出原因。
+- 探针 `linux-robustness-proto` 增 B2 生命周期护栏（子对象 Destroy/
+  conn.objs/帧取消/GC/定时器/退出原因），单跑 PASS。
+- VM smoke：B2 产物 X11/Wayland selftest EXIT=0、clipOK/multiOK=true
+  （/tmp/wg/wg-input-b2 md5 `8bd5e43b…`）。
+- 延期：xtest/虚拟输入移出产品包挪到 B5（先给 Conn 原始请求 API，
+  避免在生命周期批次扩大产品接口）。

@@ -106,3 +106,9 @@ const (
 	ToplevelConfigure = 0
 	ToplevelClosed    = 1
 )
+
+// wp_fractional_scale_v1 / wp_viewport（wp_viewporter 扩展）。
+const (
+	FractionalScaleDestroy = 0
+	ViewportDestroy        = 0
+)

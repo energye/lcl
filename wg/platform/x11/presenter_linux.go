@@ -64,6 +64,11 @@ type Presenter struct {
 	replay     bool
 	resizeGen  uint64
 	closed     bool
+
+	// 定时器由 Presenter 持有并可取消（Close 后不再回调/唤醒）。
+	timerMu      sync.Mutex
+	timers       map[*time.Timer]struct{}
+	timerStopped atomic.Bool
 }
 
 func newPresenter(w *Window) *Presenter {
@@ -153,7 +158,7 @@ func (p *Presenter) onConfigure() {
 	p.mu.Unlock()
 	// 拖动空闲约 180ms 后补一帧整屏重画（不读回），把拖动期间的局部
 	// 丢图/边条一次性覆盖；拖动过程中绝不阻塞消息线程。
-	time.AfterFunc(180*time.Millisecond, func() {
+	p.afterFunc(180*time.Millisecond, func() {
 		if p.win == nil {
 			return
 		}
@@ -213,6 +218,10 @@ func (p *Presenter) Submit(b *raster.Backing, damage geom.Rect) {
 		return
 	}
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
 	resized := p.staged == nil || p.sw != w || p.sh != h
 	if resized {
 		need := w * 4 * h
@@ -323,21 +332,62 @@ func (p *Presenter) presentIfNeeded() {
 		} else {
 			// 失败保留脏区并短延迟重试（服务器未就绪/段失败）。
 			p.needsFull.Store(true)
-			time.AfterFunc(10*time.Millisecond, p.postMissed)
+			p.afterFunc(10*time.Millisecond, p.postMissed)
 		}
 	}
 	p.presenting.Store(false)
 	if p.missed.Swap(false) {
 		if p.paintCostUs.Load() > int64(frameBudget) {
-			time.AfterFunc(inputBreath, p.postMissed)
+			p.afterFunc(inputBreath, p.postMissed)
 		} else {
 			p.postMissed()
 		}
 	}
 }
 
+// afterFunc 是由 Presenter 持有的可取消定时器（Close 时统一 Stop）。
+func (p *Presenter) afterFunc(d time.Duration, fn func()) {
+	if p.timerStopped.Load() {
+		return
+	}
+	var t *time.Timer
+	t = time.AfterFunc(d, func() {
+		p.timerMu.Lock()
+		delete(p.timers, t)
+		p.timerMu.Unlock()
+		if p.timerStopped.Load() {
+			return
+		}
+		fn()
+	})
+	p.timerMu.Lock()
+	if p.timerStopped.Load() {
+		p.timerMu.Unlock()
+		t.Stop()
+		return
+	}
+	if p.timers == nil {
+		p.timers = map[*time.Timer]struct{}{}
+	}
+	p.timers[t] = struct{}{}
+	p.timerMu.Unlock()
+}
+
+func (p *Presenter) stopTimers() {
+	p.timerStopped.Store(true)
+	p.timerMu.Lock()
+	for t := range p.timers {
+		t.Stop()
+	}
+	p.timers = nil
+	p.timerMu.Unlock()
+}
+
 func (p *Presenter) postMissed() {
-	if !p.presenting.CompareAndSwap(false, true) {
+	p.mu.RLock()
+	closed := p.closed
+	p.mu.RUnlock()
+	if closed || !p.presenting.CompareAndSwap(false, true) {
 		return
 	}
 	p.win.app.wake()
@@ -387,7 +437,7 @@ func (p *Presenter) RepaintNow() {
 	p.paintCostUs.Store(int64(time.Since(began)))
 	if !ok {
 		p.needsFull.Store(true)
-		time.AfterFunc(10*time.Millisecond, p.postMissed)
+		p.afterFunc(10*time.Millisecond, p.postMissed)
 		return
 	}
 	p.mu.Lock()
@@ -732,15 +782,25 @@ func (p *Presenter) Stats() platform.PresentStats {
 }
 
 // Close 释放 SHM 段。
+// Close 释放 GC/pixmap/SHM 段（幂等；同时取消所有定时器）。
 func (p *Presenter) Close() {
+	p.stopTimers()
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
 	p.closed = true
+	gc := p.gc
 	seg := p.seg
 	pm := p.pm
-	p.seg, p.pm = nil, 0
+	p.gc, p.seg, p.pm = 0, nil, 0
 	p.staged = nil
 	p.dirty = false
 	p.mu.Unlock()
+	if gc != 0 && p.win != nil {
+		_ = p.win.conn().FreeGC(gc)
+	}
 	if pm != 0 {
 		_ = p.win.conn().FreePixmap(pm)
 	}
