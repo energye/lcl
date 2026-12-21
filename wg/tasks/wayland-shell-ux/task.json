@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "wayland-shell-ux",
+  "title": "wayland-shell-ux",
+  "component": "Host/Shell",
+  "state": "VERIFIED",
+  "source": {
+    "type": "human-feedback",
+    "id": "wayland-shell-ux"
+  },
+  "requirements": [
+    "WG_IME=fcitx|ibus 显式选择必须生效（不被告原生通道覆盖）；窗口有可用装饰与鼠标缩放（或明确的最小装饰方案）；任何交互的呈现帧不整页闪；滚动/主题切换稳定"
+  ],
+  "specs": [
+    "wg/tasks/wayland-shell-ux/plan.md"
+  ],
+  "probes": [
+    "wayland-shell-ux"
+  ],
+  "evidence": {
+    "regression": "wg/tasks/wayland-shell-ux/regression.json",
+    "probeReport": "wg/tasks/wayland-shell-ux/probe-report.json",
+    "verifiedTree": "0d115aaa578d88b33464ce76249d2e2eac8016f2"
+  },
+  "createdAt": "2026-12-18T15:02:46.1433674+08:00",
+  "updatedAt": "2026-12-19T17:29:13.0523821+08:00"
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "wayland-ime-candidate",
+  "treeHash": "b4a6b0f7b7bc8fd3931584724a5f1f1252aa26e1",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "wayland-ime-candidate",
+      "status": "PASS",
+      "durationMs": 22716,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\wayland-ime-candidate\\logs\\b4a6b0f7b7bc8fd3931584724a5f1f1252aa26e1\\probe_wayland-ime-candidate.log"
+    }
+  ]
+}

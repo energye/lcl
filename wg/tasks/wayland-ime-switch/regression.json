@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "taskId": "wayland-ime-switch",
+  "caseName": "反馈回归：wayland-ime-switch",
+  "component": "Input/IME",
+  "expected": "输入法切换 20/20 次成功且与同会话 gedit 一致：Super+Space 切系统输入源、Ctrl+Space（系统绑定后）切源、Shift 切中英；失焦/Alt+Tab/输入源切换后无需重点击即可输入；顶栏与引擎状态同步，无重复 toggle/回声",
+  "actual": "应用层 consumeTrigger→SetGlobalEngine+上下文 SetEngine 与 GNOME 全局输入源切换重复/打架；wl_keyboard enter/leave 未接导致焦点状态缺失；lastIME 空时硬编码 libpinyin；fcitx 仅 WG_IME 显式才 Activate → 时好时坏、切换失败",
+  "status": "RED_REQUIRED"
+}

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "wayland-csd-rewrite",
+  "component": "Host/Shell",
+  "severity": "P1",
+  "steps": [
+    "GNOME Wayland 运行 input，操作标题栏：拖动、双击、最小化/最大化/关闭、四边四角缩放、焦点切换、窄窗、深浅主题切换、右键标题栏",
+    "与同会话 gedit（GTK3 CSD）并排对比"
+  ],
+  "expected": "CSD 达到 GTK3/GNOME 完整能力：控件树构建；三按钮矢量图标+hover/pressed/disabled；活动/非活动态；拖动/双击/四边四角缩放+方向光标；maximized/tiled/fullscreen 状态；右键窗口菜单；键盘可达；HiDPI；多窗/性能达标",
+  "actual": "手绘像素标题条绕过 wg 控件体系；无状态机；按钮无 hover/pressed、点阵图标；无活动/非活动态、无阴影/圆角约定、无右键菜单、无 HiDPI/主题 token/键盘可达性 → 残次品",
+  "reviewer": "user",
+  "evidence": [
+    "源码审计：wg/platform/wayland/csd_linux.go、shell_linux.go:528-539、presenter_linux.go:194-199；对照 GTK3 CSD 能力清单",
+    "用户 2026-12-18 GNOME Wayland 手测：边框标题栏实现不完整、残次品"
+  ]
+}

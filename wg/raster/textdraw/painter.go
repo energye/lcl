@@ -38,8 +38,9 @@ type glyphKey struct {
 
 type glyphEntry struct {
 	key        glyphKey
-	mask       []uint8 // 覆盖率（灰度 1ch / LCD 3ch 交错）
+	mask       []uint8 // 覆盖率（灰度 1ch / LCD 3ch 交错 / 彩色 BGRA 4ch）
 	rgb        bool    // true 表示 mask 为 R,G,B 三通道（ClearType 式）
+	color      bool    // true 表示 mask 为 BGRA 预乘彩色位图
 	w, h       int
 	xoff, yoff int // 墨迹左上相对笔位置（设备像素）
 	empty      bool
@@ -252,6 +253,8 @@ func (p *Painter) paint(dst *raster.Backing, dl *render.DisplayList, clip geom.R
 				py := int(math.Floor(float64(gy)+0.5)) + e.yoff
 				if e.rgb {
 					p.blendLCD(dst, e, px, py, area, sr, sg, sb, sa, pre)
+				} else if e.color {
+					p.blendColor(dst, e, px, py, area, sa)
 				} else {
 					p.blend(dst, e, px, py, area, sr, sg, sb, sa, pre.lum)
 				}
@@ -353,6 +356,17 @@ func (p *Painter) glyph(face *tsfont.Face, gid uint32, sizePx float32, m geom.Ma
 	}
 	mask, w, h, xo, yo, lcd, ok := prov.GlyphMask(file, index, gid, em, mat, frac, gray)
 	if !ok || w <= 0 || h <= 0 {
+		// 彩色位图（CBDT/Noto Color Emoji）：灰度后端不支持，转彩色通道。
+		if cp, isColor := prov.(ColorGlyphMaskProvider); isColor {
+			if pix, cw, ch, cxo, cyo, cok := cp.ColorGlyphMask(file, index, gid, em, mat, frac); cok && cw > 0 && ch > 0 {
+				e := &glyphEntry{
+					key: key, mask: pix, color: true, w: cw, h: ch,
+					xoff: cxo, yoff: cyo, bytes: int64(len(pix)) + 64,
+				}
+				p.atlas.put(e)
+				return e
+			}
+		}
 		return empty()
 	}
 	if lcd {
@@ -378,6 +392,55 @@ func (p *Painter) glyph(face *tsfont.Face, gid uint32, sizePx float32, m geom.Ma
 	}
 	p.atlas.put(e)
 	return e
+}
+
+// blendColor 把 BGRA 预乘彩色位图（emoji）混合进 dst。
+func (p *Painter) blendColor(dst *raster.Backing, e *glyphEntry, left, top int, clip geom.Rect, sa uint32) {
+	for row := 0; row < e.h; row++ {
+		dy := top + row
+		if dy < 0 || dy >= dst.H() || float32(dy) < clip.Min.Y || float32(dy) >= clip.Max.Y {
+			continue
+		}
+		drow := dst.Row(dy)
+		mo := row * e.w * 4
+		c0, c1 := 0, e.w
+		if min := int(clip.Min.X) - left; min > c0 {
+			c0 = min
+		}
+		if max := int(math.Ceil(float64(clip.Max.X))) - left; max < c1 {
+			c1 = max
+		}
+		if c0 < 0 {
+			c0 = 0
+		}
+		if c1 > e.w {
+			c1 = e.w
+		}
+		for col := c0; col < c1; col++ {
+			o := mo + col*4
+			a := uint32(e.mask[o+3]) * sa / 255
+			if a == 0 {
+				continue
+			}
+			dx := left + col
+			if dx < 0 || dx >= dst.W() {
+				continue
+			}
+			sb := uint32(e.mask[o+0]) * sa / 255
+			sg := uint32(e.mask[o+1]) * sa / 255
+			sr := uint32(e.mask[o+2]) * sa / 255
+			dp := drow[dx]
+			da := dp >> 24
+			dr := (dp >> 16) & 0xFF
+			dg := (dp >> 8) & 0xFF
+			db := dp & 0xFF
+			or := sr + dr*(255-a)/255
+			og := sg + dg*(255-a)/255
+			ob := sb + db*(255-a)/255
+			oa := a + da*(255-a)/255
+			drow[dx] = oa<<24 | or<<16 | og<<8 | ob
+		}
+	}
 }
 
 // blend 把一个蒙版按颜色混合进 dst。

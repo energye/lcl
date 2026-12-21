@@ -256,7 +256,9 @@ func (se *Session) Focus(c Client, t InputType) error {
 		prev.Blur()
 	}
 	if old == c && oldTyp == t {
-		return nil
+		// 重复聚焦（重点击/键盘 enter）也重发 FocusIn：daemon 重启或
+		// 输入源切换后仅靠缓存会永久失联，重发是 GTK/Qt 的自愈语义。
+		return se.bind.Focus(c, t)
 	}
 	if old != nil && old != c {
 		if !old.Value().Composing.IsEmpty() {
@@ -298,10 +300,73 @@ func (se *Session) SetCaret(r geom.Rect) {
 	se.bind.SetCaret(r)
 }
 
+// RefreshCaret 重发最近一次光标位置（X11 窗口移动/缩放后候选跟随）。
+func (se *Session) RefreshCaret() {
+	sv := se.svc
+	sv.mu.Lock()
+	dead := se.dead
+	sv.mu.Unlock()
+	if dead {
+		return
+	}
+	if r, ok := se.bind.(CaretRefresher); ok {
+		r.RefreshCaret()
+	}
+}
+
 // SurroundingTexter 由后端实现：向输入法上报光标周边文本
 // （IBus SetSurroundingText / fcitx SetSurroundingText）。
 type SurroundingTexter interface {
 	SetSurroundingText(text string, cursor, anchor int)
+}
+
+// CompositionResetter 由能主动复位引擎组合（不发 FocusOut、不清焦点）的
+// 后端实现：窗口失活/输入法源切换时调用，引擎内部 preedit 与客户端组合
+// 一同清掉，回焦后可直接继续输入。
+type CompositionResetter interface {
+	ResetComposition()
+}
+
+// ResetComposition 复位组合（后端支持时）；窗口失活路径使用。
+func (s *Service) ResetComposition() {
+	s.mu.Lock()
+	m := s.method
+	s.mu.Unlock()
+	if r, ok := m.(CompositionResetter); ok {
+		r.ResetComposition()
+	}
+}
+
+// WindowKeyboard 处理窗口级键盘焦点（Wayland wl_keyboard enter/leave）。
+//
+// enter 时按当前编辑语义重发 Focus（引擎/输入源切换后自愈）；
+// leave 时只复位组合、保留引擎焦点（与 X11 FocusOut 同语义）。
+func (s *Service) WindowKeyboard(winID uintptr, active bool) {
+	s.mu.Lock()
+	se := s.sessions[winID]
+	if se == nil {
+		s.mu.Unlock()
+		return
+	}
+	c, typ := se.client, se.typ
+	focused := s.focused == se
+	m := s.method
+	s.mu.Unlock()
+	if !focused || c == nil {
+		return
+	}
+	if active {
+		_ = se.bind.Focus(c, typ)
+		// wl_keyboard enter / 输入源切换后 text-input 状态全部失效，
+		// 周边文本必须随 enable 重发（GTK/Qt 同语义）。
+		se.SyncSurrounding()
+		return
+	}
+	if r, ok := m.(CompositionResetter); ok {
+		r.ResetComposition()
+		return
+	}
+	se.bind.Blur()
 }
 
 // SetSurroundingText 下发周边文本（cursor/anchor 为窗口内 rune 位置）。
@@ -323,6 +388,14 @@ func (se *Session) SetSurroundingText(text string, cursor, anchor int) {
 func (se *Session) SyncSurrounding() {
 	c := se.Client()
 	if c == nil {
+		return
+	}
+	if p, ok := c.(SurroundingSelectionProvider); ok {
+		text, cursor, anchor, ok2 := p.SurroundingSelection()
+		if !ok2 {
+			return
+		}
+		se.SetSurroundingText(text, clampRuneIndex(cursor, text), clampRuneIndex(anchor, text))
 		return
 	}
 	p, ok := c.(SurroundingTextProvider)
@@ -349,6 +422,17 @@ func (se *Session) SyncSurrounding() {
 		anchor = n
 	}
 	se.SetSurroundingText(text, cursor, anchor)
+}
+
+// clampRuneIndex 把 rune 偏移钳制到 [0,len]。
+func clampRuneIndex(i int, text string) int {
+	if i < 0 {
+		return 0
+	}
+	if n := len([]rune(text)); i > n {
+		return n
+	}
+	return i
 }
 
 // Service 返回会话所属服务（上层取可选控制器用）。

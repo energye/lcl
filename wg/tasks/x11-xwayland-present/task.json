@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "x11-xwayland-present",
+  "title": "X11 壳在 XWayland 下首帧与缩放呈现修复",
+  "component": "Host/Shell",
+  "state": "VERIFIED",
+  "source": {
+    "type": "human-feedback",
+    "id": "x11-xwayland-present"
+  },
+  "requirements": [
+    "XWayland 下窗口首显 1s 内有完整界面（不依赖点击/--shot）；拖动/最大化/缩小后内容按新视口 1:1 同步无黑块；Xorg :99 回归不退化"
+  ],
+  "specs": [
+    "wg/tasks/x11-xwayland-present/plan.md"
+  ],
+  "probes": [
+    "x11-xwayland-present"
+  ],
+  "evidence": {
+    "regression": "wg/tasks/x11-xwayland-present/regression.json",
+    "probeReport": "wg/tasks/x11-xwayland-present/probe-report.json",
+    "verifiedTree": "186440f35a7f6cae8e160f420e942741d1c9ca50"
+  },
+  "createdAt": "2026-12-18T21:19:04.8995045+08:00",
+  "updatedAt": "2026-12-19T17:32:53.8608258+08:00"
+}

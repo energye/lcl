@@ -227,6 +227,22 @@ func TestSetCaret(t *testing.T) {
 	}
 }
 
+func TestRefreshCaret(t *testing.T) {
+	m := textinput.NewFakeMethod()
+	s := textinput.NewService(nil, m)
+	sess, _ := s.Attach(8)
+	sess.SetCaret(geom.RectXYWH(1, 2, 2, 16))
+	sess.RefreshCaret()
+	if got := m.Binding(8).RefreshCount(); got != 1 {
+		t.Fatalf("RefreshCaret 次数 = %d，期望 1", got)
+	}
+	s.Detach(8)
+	sess.RefreshCaret() // dead session 不得再发
+	if got := m.Binding(8).RefreshCount(); got != 1 {
+		t.Fatalf("已注销仍重发 caret: %d", got)
+	}
+}
+
 func TestHandleMessageRouting(t *testing.T) {
 	m := textinput.NewFakeMethod()
 	s := textinput.NewService(nil, m)

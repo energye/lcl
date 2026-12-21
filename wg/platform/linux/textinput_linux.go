@@ -17,11 +17,17 @@ var (
 	tiHosts = map[uintptr]*windowHost{}
 )
 
-// windowHost 是每窗宿主侧信息（候选定位/缩放/帧请求）。
+// windowHost 是每窗宿主侧信息（候选定位/缩放/帧请求/UI 投递/按键回送）。
 type windowHost struct {
-	scale  func() float32
-	frame  func()
-	origin func() (int, int, bool)
+	scale      func() float32
+	frame      func()
+	origin     func() (int, int, bool)
+	chrome     func() (int, int)
+	ui         func(func())
+	key        func(textinput.KeyInput)
+	cand       func(winID uintptr, popup textinput.CandidatePopup)
+	clientSide bool
+	display    string
 }
 
 // hubHost 把池内共享服务接到各窗口宿主（按 winID 分发）。
@@ -65,11 +71,99 @@ func (hubHost) ScreenOrigin(winID uintptr) (int, int, bool) {
 	return h.origin()
 }
 
+// RunOnUI 实现 textinput.HostUIA：把 IME 工作线程的回调切到 UI 线程。
+func (hubHost) RunOnUI(winID uintptr, fn func()) {
+	if fn == nil {
+		return
+	}
+	tiMu.Lock()
+	h := tiHosts[winID]
+	tiMu.Unlock()
+	if h != nil && h.ui != nil {
+		h.ui(fn)
+		return
+	}
+	fn()
+}
+
+// ForwardKey 实现 textinput.HostKeyForwarder：输入法未消费的键回到键链。
+func (hubHost) ForwardKey(winID uintptr, in textinput.KeyInput) {
+	tiMu.Lock()
+	h := tiHosts[winID]
+	tiMu.Unlock()
+	if h == nil || h.key == nil {
+		return
+	}
+	if h.ui != nil {
+		h.ui(func() { h.key(in) })
+		return
+	}
+	h.key(in)
+}
+
+// ChromeOffset 实现 textinput.HostChrome：CSD 标题条偏移（surface 局部）。
+func (hubHost) ChromeOffset(winID uintptr) (int, int) {
+	tiMu.Lock()
+	h := tiHosts[winID]
+	tiMu.Unlock()
+	if h == nil || h.chrome == nil {
+		return 0, 0
+	}
+	return h.chrome()
+}
+
+// HostDisplay 实现 textinput.HostDisplay。
+func (hubHost) HostDisplay(winID uintptr) string {
+	tiMu.Lock()
+	h := tiHosts[winID]
+	tiMu.Unlock()
+	if h == nil {
+		return ""
+	}
+	return h.display
+}
+
+// ClientSideCandidates 实现 textinput.HostClientSideCandidates。
+func (hubHost) ClientSideCandidates(winID uintptr) bool {
+	tiMu.Lock()
+	h := tiHosts[winID]
+	tiMu.Unlock()
+	return h != nil && h.clientSide
+}
+
+// ShowCandidates 实现 textinput.CandidatePopupHost：客户端候选面板。
+func (hubHost) ShowCandidates(winID uintptr, popup textinput.CandidatePopup) {
+	tiMu.Lock()
+	h := tiHosts[winID]
+	tiMu.Unlock()
+	if h == nil || h.cand == nil {
+		return
+	}
+	run := func() { h.cand(winID, popup) }
+	if h.ui != nil {
+		h.ui(run)
+		return
+	}
+	run()
+}
+
 // TextInputHost 是壳侧每窗宿主回调（全部可选）。
 type TextInputHost struct {
 	ScaleFn  func() float32
 	FrameFn  func()
 	OriginFn func() (int, int, bool)
+	// ChromeFn 返回客户区相对 surface 的偏移（CSD 标题条）。
+	ChromeFn func() (int, int)
+	// UIFn 把跨线程回调投递到 UI 线程（异步 IME 用；nil=直接执行）。
+	UIFn func(func())
+	// KeyFn 把输入法未消费的按键送回键链（ForwardKeyEvent）。
+	KeyFn func(textinput.KeyInput)
+	// CandFn 渲染客户端候选面板（fcitx ClientSideInputPanel）。
+	CandFn func(winID uintptr, popup textinput.CandidatePopup)
+	// ClientSide 声明是否客户端候选（Wayland=true；X11 用 fcitx 自身 UI）。
+	ClientSide bool
+	// Display 是后端显示标识（Wayland="wayland:<name>"，X11="x11:<DISPLAY>"）。
+	Display string
 }
 
 // TextInputSession 是窗口级输入会话（服务线程级共享，会话窗口级）。
@@ -125,7 +219,7 @@ func AttachTextInput(winID uintptr, m textinput.Method, host TextInputHost) (*Te
 	}
 	tid := currentThreadID()
 	tiMu.Lock()
-	tiHosts[winID] = &windowHost{scale: host.ScaleFn, frame: host.FrameFn, origin: host.OriginFn}
+	tiHosts[winID] = &windowHost{scale: host.ScaleFn, frame: host.FrameFn, origin: host.OriginFn, chrome: host.ChromeFn, ui: host.UIFn, key: host.KeyFn, cand: host.CandFn, clientSide: host.ClientSide, display: host.Display}
 	tiMu.Unlock()
 	svc, err := tiPool.Acquire(tid, hubHost{}, m)
 	if err != nil {

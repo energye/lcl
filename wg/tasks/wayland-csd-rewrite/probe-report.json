@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "wayland-csd-rewrite",
+  "treeHash": "0b68f99a497a4b930c83c0d920dcbad2c85864b5",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "wayland-csd-rewrite",
+      "status": "PASS",
+      "durationMs": 20079,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\wayland-csd-rewrite\\logs\\0b68f99a497a4b930c83c0d920dcbad2c85864b5\\probe_wayland-csd-rewrite.log"
+    }
+  ]
+}

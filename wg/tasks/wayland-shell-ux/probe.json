@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "taskId": "wayland-shell-ux",
+  "probeId": "wayland-shell-ux",
+  "covers": [
+    "wg/platform/wayland/shell_linux.go",
+    "wg/platform/wayland/csd_linux.go",
+    "wg/platform/wayland/presenter_linux.go",
+    "wg/platform/wayland/wl.go",
+    "wg/platform/wayland/shm.go",
+    "wg/platform/wayland/binder_linux.go",
+    "wg/platform/wayland/ti_method_linux.go",
+    "wg/platform/linux/fcitx/method.go",
+    "wg/platform/wayland/csd_linux_test.go",
+    "wg/platform/wayland/presenter_damage_linux_test.go",
+    "wg/internal/gate/probes/wayland_shell_ux_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeWaylandShellUX$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

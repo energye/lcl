@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "id": "linux-backend-complete",
+  "title": "Linux X11/Wayland 后端功能完整化",
+  "component": "platform",
+  "state": "NEW",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "对齐成熟框架（GTK3/Qt/Chromium）Linux 后端能力：补全多窗口路由/生命周期、Wayland wl_data_device 剪贴板、Wayland 分数缩放/多输出、X11 EWMH 窗口管理/XKB/剪贴板健壮性/DPI、双壳 Spec 状态扩展与键盘语义，并输出功能矩阵与完整功能测试。"
+  ],
+  "specs": null,
+  "probes": [
+    "linux-backend-complete"
+  ],
+  "evidence": {},
+  "createdAt": "2026-12-19T23:45:01.6001809+08:00",
+  "updatedAt": "2026-12-20T01:49:57.8649042+08:00"
+}

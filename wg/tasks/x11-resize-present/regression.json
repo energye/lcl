@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "taskId": "x11-resize-present",
+  "caseName": "反馈回归：x11-resize-present",
+  "component": "Host/Shell",
+  "expected": "最大化/拖拽缩放后内容按新视口重排并 1:1 铺满（无黑块）；拖动过程不闪黑/白（暴露区即时主题底色、旧内容 1:1 过渡）；停止后 client==backing；缩放后交互正常",
+  "actual": "修复后 VM 真窗通过：最大化 1866x894、wmctrl 放大 1200x800、缩小 640x480 内容均重排 1:1 铺满无黑块；真实鼠标拖拽 800x600→1075x600 连续 25 张 root xwd 旧窗口区域黑像素 0.00%、暴露区为主题底色 245（无黑/白闪）；缩放后交互正常；trace presenter: SHM 段重建 need=6672816 old=1920064；X 异步错误 0；集成用例 resize 段重建→整帧 GetImage 逐像素一致 PASS，单测 Size/ColorPixel PASS，探针静态护栏（segmentFor/onConfigure/CWBackPixel/shell 接线）",
+  "status": "PASS"
+}

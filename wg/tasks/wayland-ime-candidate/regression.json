@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "taskId": "wayland-ime-candidate",
+  "caseName": "反馈回归：wayland-ime-candidate",
+  "component": "Input/IME",
+  "expected": "候选框始终贴在当前输入光标下方（与 gedit 并排误差≤1 字符高）；窗口移动、CSD 标题条、最大化、多窗口切换均不偏移；输入法 daemon 重连后仍正确",
+  "actual": "D-Bus 路径把客户区像素当屏幕坐标上报（Wayland 无窗口原点），未加 CSD 30px；Method 单 caret 被多窗覆盖；重连不回放 → 候选框位置错误/跳位",
+  "status": "RED_REQUIRED"
+}

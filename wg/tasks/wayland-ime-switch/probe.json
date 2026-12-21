@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "taskId": "wayland-ime-switch",
+  "probeId": "wayland-ime-switch",
+  "covers": [
+    "wg/platform/linux/ibus/method.go",
+    "wg/platform/linux/fcitx/method.go",
+    "wg/platform/linux/linux.go",
+    "wg/platform/linux/textinput_linux.go",
+    "wg/textinput/service.go",
+    "wg/platform/wayland/shell_linux.go",
+    "wg/platform/wayland/binder_linux.go",
+    "wg/internal/gate/probes/wayland_ime_switch_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeWaylandIMESwitch$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

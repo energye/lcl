@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "x11-resize-present",
+  "title": "X11 壳窗口缩放/最大化呈现修复（SHM 段随视口增长）",
+  "component": "Host/Shell",
+  "state": "VERIFIED",
+  "source": {
+    "type": "human-feedback",
+    "id": "x11-resize-present"
+  },
+  "requirements": [
+    "最大化/拖拽缩放后内容按新视口重排并 1:1 铺满（无黑块）；拖动过程不闪黑/白（暴露区即时主题底色、旧内容 1:1 过渡）；停止后 client==backing；缩放后交互正常",
+    "Presenter 按需重建 SHM 段并安全释放旧段；窗口底色=主题背景（CWBackPixel）；ConfigureNotify 先过渡重放旧缓存；集成用例覆盖窗口增长整帧上屏",
+    "全量门禁与 linux-ime-ibus-fix 合并回归"
+  ],
+  "specs": [
+    "wg/tasks/x11-resize-present/plan.md"
+  ],
+  "probes": [
+    "x11-resize-present"
+  ],
+  "evidence": {
+    "regression": "wg/tasks/x11-resize-present/regression.json",
+    "probeReport": "wg/tasks/x11-resize-present/probe-report.json",
+    "verifiedTree": "d8abf8db4a78669fedd003b3e07e2bac138dc76e"
+  },
+  "createdAt": "2026-12-18T11:28:42.2863938+08:00",
+  "updatedAt": "2026-12-19T17:30:32.0495869+08:00"
+}

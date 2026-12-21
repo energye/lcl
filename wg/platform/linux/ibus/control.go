@@ -72,6 +72,8 @@ func parseProp(v any) (textinput.Property, bool) {
 }
 
 // activateInputModeOnce 引擎属性注册就绪后激活一次中文模式。
+// libpinyin 等引擎初态为英文（InputMode 未激活），切到 IME 后必须显式
+// PropertyActivate("InputMode",0) 才进入中文输入（GTK/Qt 同语义）。
 func (m *Method) activateInputModeOnce() {
 	m.mu.Lock()
 	need := m.wantInputMode && !m.modeApplied
@@ -87,6 +89,8 @@ func (m *Method) activateInputModeOnce() {
 }
 
 // Properties 实现 textinput.PropertyController。
+// 默认能力位不请求属性（属性 UI 归 IBus 面板/桌面顶栏），返回空列表；
+// 外部若强制能力位，仍可在缓存中出现。
 func (m *Method) Properties() []textinput.Property {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -95,22 +99,31 @@ func (m *Method) Properties() []textinput.Property {
 	return out
 }
 
-// ActivateProperty 实现 textinput.PropertyController。
+// ActivateProperty 实现 textinput.PropertyController（异步投递）。
 func (m *Method) ActivateProperty(id string) error {
 	if id == "" {
 		return fmt.Errorf("ibus: 属性名为空")
 	}
 	m.mu.Lock()
-	conn, ctx := m.conn, m.ctx
+	ready := m.conn != nil && m.ctx != ""
 	m.mu.Unlock()
-	if conn == nil || ctx == "" {
+	if !ready {
 		return fmt.Errorf("ibus: 未连接")
 	}
-	rep, err := conn.Call(ibusService, ctx, icIface, "PropertyActivate", id, uint32(0))
-	if err != nil {
-		return err
-	}
-	rep.Release()
+	m.post(func() {
+		m.mu.Lock()
+		conn, ctx := m.conn, m.ctx
+		m.mu.Unlock()
+		if conn == nil || ctx == "" {
+			return
+		}
+		rep, err := conn.Call(ibusService, ctx, icIface, "PropertyActivate", id, uint32(0))
+		if err != nil {
+			tracef("PropertyActivate(%s) 失败: %v", id, err)
+			return
+		}
+		rep.Release()
+	})
 	return nil
 }
 
@@ -126,20 +139,29 @@ func (m *Method) SelectCandidate(index int) error {
 	return m.ClickCandidate(index, 1, 0)
 }
 
-// ClickCandidate 实现 textinput.CandidateController（IBus CandidateClicked）。
+// ClickCandidate 实现 textinput.CandidateController（异步投递）。
 func (m *Method) ClickCandidate(index, button, state int) error {
 	m.mu.Lock()
-	conn, ctx := m.conn, m.ctx
+	ready := m.conn != nil && m.ctx != ""
 	m.mu.Unlock()
-	if conn == nil || ctx == "" {
+	if !ready {
 		return fmt.Errorf("ibus: 未连接")
 	}
-	rep, err := conn.Call(ibusService, ctx, icIface, "CandidateClicked",
-		uint32(index), uint32(button), uint32(state))
-	if err != nil {
-		return err
-	}
-	rep.Release()
+	m.post(func() {
+		m.mu.Lock()
+		conn, ctx := m.conn, m.ctx
+		m.mu.Unlock()
+		if conn == nil || ctx == "" {
+			return
+		}
+		rep, err := conn.Call(ibusService, ctx, icIface, "CandidateClicked",
+			uint32(index), uint32(button), uint32(state))
+		if err != nil {
+			tracef("CandidateClicked 失败: %v", err)
+			return
+		}
+		rep.Release()
+	})
 	return nil
 }
 

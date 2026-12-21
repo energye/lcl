@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "id": "linux-ime-ibus-fix",
+  "component": "Input/IME",
+  "severity": "P1",
+  "steps": [
+    "X11 会话（input 示例 + IBus 1.5.26 + libpinyin）：输入框聚焦后按 Ctrl+Space，再键入 b，仍组合为中文（默认触发器无效果）",
+    "Shift 切英文模式正常（UpdateProperty InputMode 英文，raw abc 落盘）",
+    "GNOME 源切换 Super+Space 后 ibus engine=xkb:us::eng；窗口收到 FocusOut，X11 BlurFocus 清空引擎焦点；FocusIn 后按键无 IME/文本效果，点击无响应（疑似卡死）",
+    "键入 nihao 有内联 preedit，↓+空格可提交第二候选；应用内无候选弹窗，同会话 gedit 候选弹窗正常（GNOME 面板工作）",
+    "GlobalEngineChanged 回调内回写 SetEngine（回声）"
+  ],
+  "expected": "Ctrl+Space/Shift/Super+Space 可切中英；切换/失焦返回后输入与鼠标立即可用；候选窗可见且键盘（↑↓/数字/空格）与鼠标可选",
+  "actual": "Ctrl+Space 无效果；Super+Space 后失焦断流；应用内无候选窗；窗口看似卡死",
+  "reviewer": "user",
+  "evidence": [
+    "/tmp/wg/ibus-repro2.log（Ctrl+Space consumed=false；FocusOut 后 key 无 IME 日志）",
+    "H:/Temp/wg-vm/r3-screen.png（Super+Space 后 zh 指示）",
+    "H:/Temp/wg-vm/g1-gedit.png（gedit 候选弹窗正常）"
+  ]
+}

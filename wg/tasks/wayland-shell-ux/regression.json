@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "taskId": "wayland-shell-ux",
+  "caseName": "反馈回归：wayland-shell-ux",
+  "component": "Host/Shell",
+  "expected": "WG_IME=fcitx|ibus 显式选择必须生效（不被告原生通道覆盖）；窗口有可用装饰与鼠标缩放（或明确的最小装饰方案）；任何交互的呈现帧不整页闪；滚动/主题切换稳定",
+  "actual": "WG_IME 被 Wayland 原生 text-input-v3 通道无视（fcitx 选择时好时坏）；Mutter 42 无服务端装饰、壳无客户端装饰→无标题栏/无缩放把手；双缓冲仅上传本帧脏区，落后一帧的缓冲缺中间变更→整页闪帧",
+  "status": "RED_REQUIRED"
+}

@@ -93,6 +93,30 @@ func TestAdapterSurroundingText(t *testing.T) {
 	}
 }
 
+// TestAdapterSurroundingDirection 方向化 cursor/anchor（Shift 反向选区）。
+func TestAdapterSurroundingDirection(t *testing.T) {
+	e := NewTextEditor(false)
+	var sb = make([]rune, 300)
+	for i := range sb {
+		sb[i] = 'a'
+	}
+	e.SetValue(EditingValue{Text: string(sb), Selection: RangeOf(150, 160)})
+	e.SetSelection(RangeOf(160, 160))
+	e.ExtendTo(140) // anchor=160、focus=140（反向选择）
+	c := TextInputClientOf(e)
+	txt, cursor, anchor, ok := c.(textinput.SurroundingSelectionProvider).SurroundingSelection()
+	if !ok {
+		t.Fatal("应提供方向化 surrounding")
+	}
+	if len([]rune(txt)) != 200 {
+		t.Fatalf("窗口 rune 数 %d", len([]rune(txt)))
+	}
+	// caret=focus=140 → 窗口 [40,240)，cursor=100、anchor=120。
+	if cursor != 100 || anchor != 120 {
+		t.Fatalf("cursor/anchor=%d/%d，期望 100/120", cursor, anchor)
+	}
+}
+
 // TestAdapterPointToACP 点映射能力：控件安装回调时换算，未安装返回 false。
 func TestAdapterPointToACP(t *testing.T) {
 	e := NewTextEditor(true)

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "taskId": "wayland-shell-freeze",
+  "caseName": "反馈回归：wayland-shell-freeze",
+  "component": "Host/Shell",
+  "expected": "UI 线程任何时刻不被 IME D-Bus/合成器等待阻塞；连续输入、切换、拖动、daemon 重启、最小化/恢复各 20 轮无可感知卡死（单次停顿 \u003c200ms），watchdog/pprof 无死锁",
+  "actual": "FrameOnce 持容器锁同步调用 syncIMECaretLocked→IBus/fcitx D-Bus Call（单次 3s 超时）；ProcessKeyEvent 亦同步；dbus_bus_register 无超时（~25s）；daemon 慢/重启时整窗冻结",
+  "status": "RED_REQUIRED"
+}

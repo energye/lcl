@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "x11-xwayland-present",
+  "component": "Host/Shell",
+  "severity": "P1",
+  "steps": [
+    "GNOME Wayland 会话（XWayland）运行 input --host=x11，首次显示观察是否渲染",
+    "拖动调整窗口大小、最大化、缩小，观察窗口内容是否随尺寸同步更新"
+  ],
+  "expected": "XWayland 下窗口首显 1s 内有完整界面（不依赖点击/--shot）；拖动/最大化/缩小后内容按新视口 1:1 同步无黑块；Xorg :99 回归不退化",
+  "actual": "X11 壳 Start 只 Map 不等 MapNotify/Expose，首帧 ShmPutImage 可能被丢弃且无重试→默认空白；upload 失败仍清 dirty、onConfigure 无 staged 直接返回→resize 帧丢失/内容停旧尺寸",
+  "reviewer": "user",
+  "evidence": [
+    "源码审计：wg/platform/x11/shell_linux.go:336-364/557-607、presenter_linux.go:220-343、wire_test.go:66-90",
+    "用户 2026-12-18 GNOME Wayland 手测：--host=x11 界面默认没渲染、调整大小内容不同步"
+  ]
+}

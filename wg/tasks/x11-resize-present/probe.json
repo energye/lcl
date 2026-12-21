@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "taskId": "x11-resize-present",
+  "probeId": "x11-resize-present",
+  "covers": [
+    "wg/platform/x11/",
+    "wg/internal/gate/probes/"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeX11ResizePresent$",
+    "-count=1"
+  ],
+  "timeout": 300000000000
+}

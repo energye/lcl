@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "x11-xwayland-present",
+  "treeHash": "186440f35a7f6cae8e160f420e942741d1c9ca50",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "x11-xwayland-present",
+      "status": "PASS",
+      "durationMs": 22209,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\x11-xwayland-present\\logs\\186440f35a7f6cae8e160f420e942741d1c9ca50\\probe_x11-xwayland-present.log"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "wayland-shell-ux",
+  "treeHash": "0d115aaa578d88b33464ce76249d2e2eac8016f2",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "wayland-shell-ux",
+      "status": "PASS",
+      "durationMs": 30757,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\wayland-shell-ux\\logs\\0d115aaa578d88b33464ce76249d2e2eac8016f2\\probe_wayland-shell-ux.log"
+    }
+  ]
+}

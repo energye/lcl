@@ -155,7 +155,7 @@ func main() {
 	wl := flag.Bool("wl", false, "Wayland 模式（虚拟输入 + grim 截图；WAYLAND_DISPLAY 环境）")
 	extent := flag.String("extent", "1280x1024", "Wayland 模式逻辑屏尺寸（绝对坐标归一）")
 	var steps []step
-	for _, name := range []string{"find", "capture", "close", "query", "move", "click", "press", "release", "wheel", "key", "keydown", "keyup", "type", "sleep"} {
+	for _, name := range []string{"find", "capture", "close", "query", "move", "click", "press", "release", "wheel", "key", "keydown", "keyup", "type", "sleep", "resize", "resizeloop"} {
 		flag.Var(multiFlag{name: name, steps: &steps}, name, name+" 步骤")
 	}
 	flag.Parse()
@@ -289,6 +289,39 @@ func runStep(c *x11.Conn, st step) error {
 			}
 		}
 		return nil
+	case "resize":
+		var w, h int
+		if _, err := fmt.Sscanf(st.arg, "%dx%d", &w, &h); err != nil {
+			return fmt.Errorf("resize 参数应为 WxH: %q", st.arg)
+		}
+		if target == 0 {
+			return fmt.Errorf("未找到目标窗口（先 -find）")
+		}
+		if err := c.ConfigureWindow(target, uint16(w), uint16(h)); err != nil {
+			return err
+		}
+		return c.Sync()
+	case "resizeloop":
+		var w0, h0, step, n, delay int
+		if _, err := fmt.Sscanf(st.arg, "%d,%d,%d,%d,%d", &w0, &h0, &step, &n, &delay); err != nil {
+			return fmt.Errorf("resizeloop 参数应为 w0,h0,step,n,delayMs: %q", st.arg)
+		}
+		if target == 0 {
+			return fmt.Errorf("未找到目标窗口（先 -find）")
+		}
+		for i := 0; i < n; i++ {
+			w, h := w0+i*step, h0+i*step/2
+			if err := c.ConfigureWindow(target, uint16(w), uint16(h)); err != nil {
+				return err
+			}
+			if err := c.Sync(); err != nil {
+				return err
+			}
+			if delay > 0 {
+				time.Sleep(time.Duration(delay) * time.Millisecond)
+			}
+		}
+		return nil
 	case "close":
 		if err := closeWindow(c); err != nil {
 			return err
@@ -367,6 +400,16 @@ func parseKeySym(s string) (uint32, error) {
 		return 0xffe9, nil
 	case "Super_L":
 		return 0xffeb, nil
+	case "Caps_Lock":
+		return 0xffe5, nil
+	case "dead_acute":
+		return 0xfe51, nil
+	case "dead_grave":
+		return 0xfe50, nil
+	case "Multi_key":
+		return 0xff20, nil
+	case "ISO_Level3_Shift":
+		return 0xfe03, nil
 	}
 	return 0, fmt.Errorf("未知 keysym %q", s)
 }

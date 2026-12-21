@@ -157,9 +157,10 @@ type Container struct {
 	// Binder.SetCursor；headless 为 nil）。原子值避免输入热路径抢锁。
 	cursorApply atomic.Pointer[func(scene.Cursor)]
 
-	index     int
-	last      time.Duration
-	requested atomic.Bool
+	index       int
+	last        time.Duration
+	requested   atomic.Bool
+	fullRepaint atomic.Bool
 	// hoverStale 标脏悬停链：只有重建/布局/DPI 变化后指针位置命中的节点
 	// 才可能变，帧前重放按需执行（静止帧/纯重绘帧不再每帧 HitTest）。
 	hoverStale atomic.Bool
@@ -221,6 +222,11 @@ type Container struct {
 	// 超过一帧预算时，投递下一帧前留 inputBreath 空档给输入
 	// （showcase §9：posted 渲染消息若永不停歇会饿死硬件输入）。
 	renderCostUs atomic.Int64
+	// 帧内分段耗时（诊断/探针）：布局与构建、清屏、形状光栅、文字回放。
+	framePreUs    atomic.Int64
+	frameClearUs  atomic.Int64
+	frameRasterUs atomic.Int64
+	frameTextUs   atomic.Int64
 	// imeAnchor 是输入控件上报的光标锚点（节点 + 局部矩形），
 	// 布局后换算成客户区坐标交给平台输入法（组合窗/候选窗定位）。
 	// imeAnchorOwner/caretOwner 是登记者身份（见 BuildContext 的同名钩子）。
@@ -1602,6 +1608,13 @@ func (c *Container) Resize(w, h int) {
 //
 // 无锁：输入/平台回调在消息线程调用它，不能为了读 sched 指针去抢 c.mu
 // （整帧合成持有 c.mu 20–30ms）。
+// RequestFullRepaint 请求下一帧整屏重绘（客户端候选面板变化/平台清屏后）。
+func (c *Container) RequestFullRepaint() {
+	c.fullRepaint.Store(true)
+	c.RequestFrame()
+}
+
+// RequestFrame 请求下一帧（异步线程安全；帧泵按需装填）。
 func (c *Container) RequestFrame() {
 	c.requested.Store(true)
 	if s := c.schedAtomic.Load(); s != nil {
@@ -1817,6 +1830,18 @@ func (c *Container) PresentStats() platform.PresentStats {
 	return c.presenter.Stats()
 }
 
+// LastRenderCost 返回最近一次主线程整帧（布局+合成+呈现）耗时。
+func (c *Container) LastRenderCost() time.Duration {
+	return time.Duration(c.renderCostUs.Load())
+}
+
+// LastFrameBreakdown 返回最近一帧的分段耗时：布局与构建、清屏、
+// 形状光栅、文字回放（诊断/性能探针用）。
+func (c *Container) LastFrameBreakdown() (pre, clear, raster, text time.Duration) {
+	return time.Duration(c.framePreUs.Load()), time.Duration(c.frameClearUs.Load()),
+		time.Duration(c.frameRasterUs.Load()), time.Duration(c.frameTextUs.Load())
+}
+
 // LastDamage 返回最近一帧提交的脏区（未提交过时为零矩形）。
 func (c *Container) LastDamage() geom.Rect {
 	c.mu.Lock()
@@ -1971,9 +1996,12 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	c.syncIMECaretLocked()
 
 	// 结构变化（增删画布/改尺寸）必须整屏重画：布局可能整体位移。
-	dirty := root.HasDamage() || root.StructureDirty() || c.requested.Load() || sceneDirty.Any()
+	fullRepaint := c.fullRepaint.Swap(false)
+	dirty := root.HasDamage() || root.StructureDirty() || c.requested.Load() || sceneDirty.Any() || fullRepaint
 	switch {
 	case root.StructureDirty() || needLayout:
+		c.comp.InvalidateAll()
+	case fullRepaint:
 		c.comp.InvalidateAll()
 	case !root.Damage().IsEmpty():
 		c.comp.Invalidate(root.Damage())
@@ -2105,6 +2133,7 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 		cs  composite.Stats
 		err error
 	)
+	drawStart := time.Now()
 	if dirty {
 		if c.paint == nil && c.scene != nil {
 			bopts := composite.BuildOptions{Cache: true}
@@ -2180,6 +2209,10 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	c.refreshCursorLocked()
 
 	st.FrameDuration = time.Since(began)
+	c.framePreUs.Store(int64(drawStart.Sub(began)))
+	c.frameClearUs.Store(int64(cs.ClearDuration))
+	c.frameRasterUs.Store(int64(cs.RasterDuration))
+	c.frameTextUs.Store(int64(cs.TextDuration))
 	c.index++
 	c.last = now
 	c.requested.Store(false)

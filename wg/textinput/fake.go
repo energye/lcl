@@ -113,12 +113,13 @@ func (m *FakeMethod) Binding(winID uintptr) *FakeBinding {
 type FakeBinding struct {
 	winID uintptr
 
-	mu       sync.Mutex
-	client   Client
-	typ      InputType
-	caret    geom.Rect
-	focused  bool
-	detached bool
+	mu        sync.Mutex
+	client    Client
+	typ       InputType
+	caret     geom.Rect
+	focused   bool
+	detached  bool
+	refreshes int
 }
 
 // Focus 实现 Binding。
@@ -141,6 +142,20 @@ func (b *FakeBinding) SetCaret(r geom.Rect) {
 	b.mu.Lock()
 	b.caret = r
 	b.mu.Unlock()
+}
+
+// RefreshCaret 实现 CaretRefresher（窗口移动重发光标）。
+func (b *FakeBinding) RefreshCaret() {
+	b.mu.Lock()
+	b.refreshes++
+	b.mu.Unlock()
+}
+
+// RefreshCount 返回 RefreshCaret 调用次数。
+func (b *FakeBinding) RefreshCount() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.refreshes
 }
 
 // Detach 实现 Binding。
@@ -221,4 +236,5 @@ var (
 	_ Method         = (*FakeMethod)(nil)
 	_ MessageHandler = (*FakeMethod)(nil)
 	_ Binding        = (*FakeBinding)(nil)
+	_ CaretRefresher = (*FakeBinding)(nil)
 )

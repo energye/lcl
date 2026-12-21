@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "linux-ime-ibus-fix",
+  "title": "IBus 完整功能修复：默认快捷键/英文输入/失焦恢复/候选窗",
+  "component": "Input/IME",
+  "state": "VERIFIED",
+  "source": {
+    "type": "human-feedback",
+    "id": "linux-ime-ibus-fix"
+  },
+  "requirements": [
+    "Ctrl+Space/Super+Space 切输入法且 GNOME 顶栏同步；Shift 切中/英且顶栏同步；失焦/切换后输入与鼠标立即可用；候选窗可见且键盘/鼠标可选",
+    "IBus 完整功能对齐成熟框架（GTK3/Qt）：能力位 PREEDIT|FOCUS|SURROUNDING、引擎跟随/全局切换、preedit 游标+下划线分段、ContentType、周边文本/删除、ForwardKey、Reset、候选/辅助/属性面板化、daemon 重启重建",
+    "X11/Wayland 双壳失焦不丢引擎焦点；GlobalEngineChanged 不回写 SetEngine；测试脚本不得替换桌面会话 daemon",
+    "fcitx 路径不回归；单测/探针/全量门禁"
+  ],
+  "specs": [
+    "wg/tasks/linux-ime-ibus-fix/plan.md"
+  ],
+  "probes": [
+    "linux-ime-ibus-fix"
+  ],
+  "evidence": {
+    "regression": "wg/tasks/linux-ime-ibus-fix/regression.json",
+    "probeReport": "wg/tasks/linux-ime-ibus-fix/probe-report.json",
+    "verifiedTree": "54eaccaad76ea90da445cab0a091338eebb7060f"
+  },
+  "createdAt": "2026-12-18T09:05:40.1718668+08:00",
+  "updatedAt": "2026-12-19T17:28:34.5477188+08:00"
+}

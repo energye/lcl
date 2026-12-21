@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "wayland-ime-switch",
+  "treeHash": "26a8389293aa2dbb68335ec34e8ca95178e20638",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "wayland-ime-switch",
+      "status": "PASS",
+      "durationMs": 21908,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\wayland-ime-switch\\logs\\26a8389293aa2dbb68335ec34e8ca95178e20638\\probe_wayland-ime-switch.log"
+    }
+  ]
+}

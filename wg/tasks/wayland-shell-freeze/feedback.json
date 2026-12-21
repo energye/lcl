@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "wayland-shell-freeze",
+  "component": "Host/Shell",
+  "severity": "P1",
+  "steps": [
+    "GNOME Wayland 会话运行 input --host=wayland，连续输入、点击控件、切换输入法、拖动/调整窗口",
+    "部分操作后整窗失去响应（点击、键入、重绘都停），过一段时间或重启输入法 daemon 后恢复"
+  ],
+  "expected": "UI 线程任何时刻不被 IME D-Bus/合成器等待阻塞；连续输入、切换、拖动、daemon 重启、最小化/恢复各 20 轮无可感知卡死（单次停顿 \u003c200ms），watchdog/pprof 无死锁",
+  "actual": "FrameOnce 持容器锁同步调用 syncIMECaretLocked→IBus/fcitx D-Bus Call（单次 3s 超时）；ProcessKeyEvent 亦同步；dbus_bus_register 无超时（~25s）；daemon 慢/重启时整窗冻结",
+  "reviewer": "user",
+  "evidence": [
+    "源码审计：wg/container.go:1971/1239-1255；wg/platform/linux/ibus/method.go:432/454/487；wg/platform/linux/dbus/dbus.go:402/186",
+    "用户 2026-12-18 GNOME Wayland 手测：窗口有时卡死"
+  ]
+}

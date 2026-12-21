@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "taskId": "linux-ime-hot-switch",
+  "caseName": "反馈回归：linux-ime-hot-switch",
+  "component": "Input/IME",
+  "expected": "切换框架后应用无需重启：组合、候选、上屏与候选定位继续使用当前框架；与 gedit 的无重启切换行为一致",
+  "actual": "platform/linux.Services.TextInput 用 sync.Once 在进程启动时固定后端；Session/Binding 绑定该 Method；运行中系统切换 IBus↔fcitx 后应用不再跟随，必须重启并显式 WG_IME；IBus 还过滤 fcitx 的 IBus 兼容地址",
+  "status": "RED_REQUIRED"
+}

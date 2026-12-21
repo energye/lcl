@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "taskId": "linux-ime-hot-switch",
+  "probeId": "linux-ime-hot-switch",
+  "covers": [
+    "wg/platform/linux/ime_proxy_linux.go",
+    "wg/platform/linux/linux.go",
+    "wg/platform/linux/ibus/method.go",
+    "wg/platform/linux/fcitx/method.go",
+    "wg/textinput/client.go",
+    "wg/textinput/service.go",
+    "wg/platform/linux/ime_proxy_linux_test.go",
+    "wg/internal/gate/probes/linux_ime_hot_switch_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeLinuxIMEHotSwitch$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

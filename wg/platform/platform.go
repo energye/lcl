@@ -97,13 +97,49 @@ type Presenter interface {
 	Close()
 }
 
+// WindowState 是窗口的运行时状态（与 GTK gtk_window_maximize/
+// gtk_window_fullscreen、Qt showMaximized/showFullScreen 同语义）。
+type WindowState uint8
+
+const (
+	// WindowStateNormal 是普通（还原）状态。
+	WindowStateNormal WindowState = iota
+	// WindowStateMaximized 最大化。
+	WindowStateMaximized
+	// WindowStateMinimized 最小化（图标化）。
+	WindowStateMinimized
+	// WindowStateFullscreen 全屏（覆盖装饰与工作区）。
+	WindowStateFullscreen
+)
+
+// WindowStateController 是可选接口：壳支持运行时窗口状态切换。
+// 不支持时调用方可退化为关闭重建；实现方必须幂等。
+type WindowStateController interface {
+	SetWindowState(WindowState)
+}
+
+// TopmostController 是可选接口：置顶（always-on-top）开关。
+type TopmostController interface {
+	SetAlwaysOnTop(bool)
+}
+
 // Spec 描述一个新窗口（App.NewWindow 用）。
 type Spec struct {
 	Title  string
 	Width  int32
 	Height int32
+	// Minimized 以最小化状态显示。
+	Minimized bool
 	// Maximized 以最大化状态显示（客户区=工作区；LCL 壳等价 WsMaximized）。
 	Maximized bool
+	// Fullscreen 以全屏状态显示。
+	Fullscreen bool
+	// AlwaysOnTop 置顶显示。
+	AlwaysOnTop bool
+	// MinWidth/MinHeight/MaxWidth/MaxHeight 是客户区尺寸约束（DIP 同窗口
+	// 尺寸口径）。0 表示不约束；Min==Max 表示固定尺寸。
+	MinWidth, MinHeight int32
+	MaxWidth, MaxHeight int32
 }
 
 // PixelProbe 是可选接口：对窗口客户区做真实屏幕像素采样（--shot 证据）。
@@ -144,6 +180,12 @@ type PlatformEventSink interface {
 // ResizeSink 是可选接口：客户区尺寸变化（壳→引擎，走节流调度器）。
 type ResizeSink interface {
 	ResizeRequest(w, h int)
+}
+
+// FullRepaintSink 是可选接口：请求下一帧整屏重绘（客户端候选面板/
+// 平台清屏等场景，需重画底层内容而不只是补一块叠加层）。
+type FullRepaintSink interface {
+	RequestFullRepaint()
 }
 
 // DPISink 是可选接口：DPI 变化必须走容器路径（c.mu 下重排/重建/重绘）。

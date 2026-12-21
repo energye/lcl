@@ -24,7 +24,7 @@ func (r scrollProbeContent) Build(ctx *ui.BuildContext) *scene.Node {
 	for i := 0; i < r.rows; i++ {
 		box := scene.Box(scene.BoxSpec{Fill: scene.Solid(geom.RGBA(uint8(40*i), 120, 200))})
 		box.SetPadding(geom.InLTRB(8, 6, 8, 6))
-		box.Add((&widgets.Label{Text: fmt.Sprintf("第 %02d 行 内容文字 ABC", i + 1)}).Build(ctx))
+		box.Add((&widgets.Label{Text: fmt.Sprintf("第 %02d 行 内容文字 ABC", i+1)}).Build(ctx))
 		col.Add(box)
 	}
 	return col

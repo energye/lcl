@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "linux-live-resize-native",
+  "title": "Linux 窗口交互跟手与稳定性（大窗口 resize/输入/退出）",
+  "component": "platform",
+  "state": "NEW",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "用户复测反馈：两壳窗口接近屏幕大小时拖拽卡顿；X11 偶发退出；拖动中标题栏按钮/其它功能无响应；首次拖拽边框常不生效需重放。目标对齐系统原生应用手感，按成熟框架语义根修。"
+  ],
+  "specs": null,
+  "probes": null,
+  "evidence": {},
+  "createdAt": "2026-12-20T09:50:17.9186536+08:00",
+  "updatedAt": "2026-12-20T09:50:17.9196911+08:00"
+}

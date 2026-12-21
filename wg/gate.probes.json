@@ -1854,6 +1854,301 @@
         "-count=1"
       ],
       "timeout": 300000000000
+    },
+    {
+      "id": "linux-ime-ibus-fix",
+      "covers": [
+        "wg/platform/linux/ibus/",
+        "wg/platform/linux/fcitx/",
+        "wg/platform/x11/",
+        "wg/textinput/",
+        "wg/internal/gate/probes/"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeLinuxIMEBusFix$",
+        "-count=1"
+      ],
+      "timeout": 300000000000
+    },
+    {
+      "id": "x11-resize-present",
+      "covers": [
+        "wg/platform/x11/",
+        "wg/internal/gate/probes/"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeX11ResizePresent$",
+        "-count=1"
+      ],
+      "timeout": 300000000000
+    },
+    {
+      "id": "wayland-shell-ux",
+      "covers": [
+        "wg/platform/wayland/shell_linux.go",
+        "wg/platform/wayland/csd_linux.go",
+        "wg/platform/wayland/presenter_linux.go",
+        "wg/platform/wayland/wl.go",
+        "wg/platform/wayland/shm.go",
+        "wg/platform/wayland/binder_linux.go",
+        "wg/platform/wayland/ti_method_linux.go",
+        "wg/platform/linux/fcitx/method.go",
+        "wg/platform/wayland/csd_linux_test.go",
+        "wg/platform/wayland/presenter_damage_linux_test.go",
+        "wg/internal/gate/probes/wayland_shell_ux_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeWaylandShellUX$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
+    },
+    {
+      "id": "wayland-shell-ux2",
+      "covers": [
+        "wg/platform/wayland/cursor_linux.go",
+        "wg/platform/wayland/cursor_linux_test.go",
+        "wg/platform/wayland/csd_linux.go",
+        "wg/platform/wayland/presenter_linux.go",
+        "wg/platform/wayland/shell_linux.go",
+        "wg/platform/wayland/shm.go",
+        "wg/platform/wayland/wl.go",
+        "wg/platform/wayland/binder_linux.go",
+        "wg/platform/wayland/ti_method_linux.go",
+        "wg/internal/gate/probes/wayland_shell_ux_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeWaylandShellUX$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
+    },
+    {
+      "id": "wayland-shell-freeze",
+      "covers": [
+        "wg/container.go",
+        "wg/textinput/key.go",
+        "wg/platform/linux/textinput_linux.go",
+        "wg/platform/linux/ibus/method.go",
+        "wg/platform/linux/ibus/async.go",
+        "wg/platform/linux/ibus/engine.go",
+        "wg/platform/linux/ibus/control.go",
+        "wg/platform/linux/fcitx/method.go",
+        "wg/platform/linux/fcitx/async.go",
+        "wg/platform/linux/fcitx/engine.go",
+        "wg/platform/wayland/binder_linux.go",
+        "wg/platform/x11/binder_linux.go",
+        "wg/internal/gate/probes/wayland_shell_freeze_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeWaylandShellFreeze$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
+    },
+    {
+      "id": "wayland-ime-switch",
+      "covers": [
+        "wg/platform/linux/ibus/method.go",
+        "wg/platform/linux/fcitx/method.go",
+        "wg/platform/linux/linux.go",
+        "wg/platform/linux/textinput_linux.go",
+        "wg/textinput/service.go",
+        "wg/platform/wayland/shell_linux.go",
+        "wg/platform/wayland/binder_linux.go",
+        "wg/internal/gate/probes/wayland_ime_switch_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeWaylandIMESwitch$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
+    },
+    {
+      "id": "wayland-ime-candidate",
+      "covers": [
+        "wg/textinput/key.go",
+        "wg/textinput/method.go",
+        "wg/platform/linux/textinput_linux.go",
+        "wg/platform/linux/ibus/method.go",
+        "wg/platform/linux/fcitx/method.go",
+        "wg/platform/wayland/binder_linux.go",
+        "wg/platform/wayland/candidates_linux.go",
+        "wg/platform/wayland/csd_linux.go",
+        "wg/platform/wayland/presenter_linux.go",
+        "wg/platform/freetype/freetype_linux.go",
+        "wg/raster/textdraw/painter.go",
+        "wg/raster/textdraw/provider.go",
+        "wg/text/advance.go",
+        "wg/text/shape.go",
+        "wg/text/resolve.go",
+        "wg/internal/gate/probes/wayland_ime_candidate_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeWaylandIMECandidate$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
+    },
+    {
+      "id": "wayland-csd-rewrite",
+      "covers": [
+        "wg/platform/wayland/csd_linux.go",
+        "wg/platform/wayland/csd_linux_test.go",
+        "wg/platform/wayland/presenter_linux.go",
+        "wg/platform/wayland/shell_linux.go",
+        "wg/platform/wayland/wl.go",
+        "wg/platform/wayland/binder_linux.go",
+        "wg/internal/gate/probes/wayland_csd_rewrite_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeWaylandCSDRewrite$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
+    },
+    {
+      "id": "x11-xwayland-present",
+      "covers": [
+        "wg/platform/x11/presenter_linux.go",
+        "wg/platform/x11/shell_linux.go",
+        "wg/platform/x11/binder_linux.go",
+        "wg/platform/x11/wire.go",
+        "wg/platform/x11/wire_test.go",
+        "wg/internal/gate/probes/x11_xwayland_present_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeX11XWaylandPresent$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
+    },
+    {
+      "id": "linux-ime-hot-switch",
+      "covers": [
+        "wg/platform/linux/ime_proxy_linux.go",
+        "wg/platform/linux/linux.go",
+        "wg/platform/linux/ibus/method.go",
+        "wg/platform/linux/fcitx/method.go",
+        "wg/textinput/client.go",
+        "wg/textinput/service.go",
+        "wg/platform/linux/ime_proxy_linux_test.go",
+        "wg/internal/gate/probes/linux_ime_hot_switch_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeLinuxIMEHotSwitch$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
+    },
+    {
+      "id": "linux-backend-complete",
+      "covers": [
+        "wg/platform/platform.go",
+        "wg/platform/x11/",
+        "wg/platform/wayland/",
+        "wg/platform/linux/xkbcompose_linux.go",
+        "wg/platform/linux/stub_other.go",
+        "wg/host/raw.go",
+        "wg/cmd/wg-platformtest/"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeLinuxBackendComplete$",
+        "-count=1"
+      ],
+      "timeout": 300000000000
+    },
+    {
+      "id": "linux-live-resize-native",
+      "covers": [
+        "wg/container.go",
+        "wg/raster/backing.go",
+        "wg/composite/compositor.go",
+        "wg/platform/x11/presenter_linux.go",
+        "wg/platform/x11/shell_linux.go",
+        "wg/platform/wayland/presenter_linux.go",
+        "wg/platform/wayland/shell_linux.go",
+        "wg/platform/wayland/wire.go",
+        "wg/examples/internal/launcher/launcher.go",
+        "wg/cmd/wg-platformtest/main.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbe(LinuxLiveResize|BackingResetReuse)$",
+        "-count=1"
+      ],
+      "timeout": 300000000000
     }
   ]
 }

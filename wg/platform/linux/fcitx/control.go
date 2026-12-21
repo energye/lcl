@@ -29,15 +29,20 @@ func (m *Method) focusedIC() (*dbus.Conn, string, bool) {
 }
 
 func (m *Method) candidateCall(method string, args ...any) error {
-	conn, path, ok := m.focusedIC()
-	if !ok {
-		return fmt.Errorf("fcitx: 无聚焦输入上下文")
-	}
-	rep, err := conn.Call(service, path, icIface, method, args...)
-	if err != nil {
-		return err
-	}
-	rep.Release()
+	m.post(func() {
+		conn, path, ok := m.focusedIC()
+		tracef("candidate %s ok=%v path=%s", method, ok, path)
+		if !ok {
+			return
+		}
+		rep, err := conn.Call(service, path, icIface, method, args...)
+		if err != nil {
+			tracef("candidate %s 失败: %v", method, err)
+			return
+		}
+		rep.Release()
+		m.pumpSignals()
+	})
 	return nil
 }
 

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "taskId": "linux-ime-ibus-fix",
+  "probeId": "linux-ime-ibus-fix",
+  "covers": [
+    "wg/platform/linux/ibus/",
+    "wg/platform/linux/fcitx/",
+    "wg/platform/x11/",
+    "wg/textinput/",
+    "wg/internal/gate/probes/"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeLinuxIMEBusFix$",
+    "-count=1"
+  ],
+  "timeout": 300000000000
+}

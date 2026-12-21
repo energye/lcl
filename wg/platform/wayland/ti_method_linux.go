@@ -10,6 +10,7 @@ package wayland
 import (
 	"fmt"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/textinput"
@@ -63,8 +64,17 @@ type nativeBinding struct {
 	typ     textinput.InputType
 	caret   geom.Rect
 	caretOK bool
+	// CSD 标题栏存在时，引擎客户区坐标 → surface 坐标需 +caretOffsetY。
+	caretOffsetY int32
 
 	composing bool
+
+	// 周边文本缓存（enable/enter 后需重发；delete_surrounding 字节→rune
+	// 换算也用它）。
+	surroundText   string
+	surroundCursor int
+	surroundAnchor int
+	surroundOK     bool
 
 	// v3 帧内待定态（done 时一次性应用）
 	hasPreedit bool
@@ -122,6 +132,14 @@ func (m *nativeIM) Attach(winID uintptr) (textinput.Binding, error) {
 	ti.OnEnter = func(surfaceID uint32) {
 		if surfaceID == b.surface {
 			tracef("ti3: enter win=%d", winID)
+			// 输入源切换（Super+Space）/合成器焦点回归会重新 enter；
+			// text-input 的 enable 不会自动保持，必须按当前编辑语义重发。
+			b.m.mu.Lock()
+			focused := b.client != nil
+			b.m.mu.Unlock()
+			if focused {
+				b.enableTI()
+			}
 		}
 	}
 	ti.OnLeave = func(surfaceID uint32) {
@@ -137,6 +155,20 @@ func (m *nativeIM) Attach(winID uintptr) (textinput.Binding, error) {
 	m.bindings[winID] = b
 	m.mu.Unlock()
 	return b, nil
+}
+
+// SetCaretOffset 设置客户区→surface 的 y 偏移（CSD 标题栏高度）。
+func (m *nativeIM) SetCaretOffset(winID uintptr, dy int32) {
+	m.mu.Lock()
+	b := m.bindings[winID]
+	m.mu.Unlock()
+	if b == nil {
+		return
+	}
+	b.m.mu.Lock()
+	b.caretOffsetY = dy
+	b.m.mu.Unlock()
+	b.pushCaret()
 }
 
 // onLeave 合成器收回焦点：清待定并取消组合（输入法已不在本窗）。
@@ -167,10 +199,31 @@ func (b *nativeBinding) onCommit(text string) {
 	b.m.mu.Unlock()
 }
 
-// onDelete 暂存 delete_surrounding_text。
+// onDelete 暂存 delete_surrounding_text。协议长度是 UTF-8 字节，客户端
+// 删除 API 是 rune 语义，必须按缓存周边文本换算（CJK 3 字节≠3 字）。
 func (b *nativeBinding) onDelete(before, after uint32) {
 	b.m.mu.Lock()
-	b.dels = append(b.dels, [2]uint32{before, after})
+	text, cur, ok := b.surroundText, b.surroundCursor, b.surroundOK
+	b.m.mu.Unlock()
+	beforeRunes, afterRunes := int(before), int(after)
+	if ok {
+		curByte := int(runeToByte(text, cur))
+		if curByte > len(text) {
+			curByte = len(text)
+		}
+		bStart := curByte - int(before)
+		if bStart < 0 {
+			bStart = 0
+		}
+		beforeRunes = utf8.RuneCountInString(text[bStart:curByte])
+		aEnd := curByte + int(after)
+		if aEnd > len(text) {
+			aEnd = len(text)
+		}
+		afterRunes = utf8.RuneCountInString(text[curByte:aEnd])
+	}
+	b.m.mu.Lock()
+	b.dels = append(b.dels, [2]uint32{uint32(beforeRunes), uint32(afterRunes)})
 	b.m.mu.Unlock()
 }
 
@@ -260,11 +313,12 @@ func byteToRune(s string, off int) int {
 // pushLocked 向输入法下发光标矩形（surface 局部坐标）。
 func (b *nativeBinding) pushCaret() {
 	b.m.mu.Lock()
-	ti, ok, caret := b.ti, b.caretOK, b.caret
+	ti, ok, caret, dy := b.ti, b.caretOK, b.caret, b.caretOffsetY
 	b.m.mu.Unlock()
 	if ti == nil || !ok {
 		return
 	}
+	caret = caret.Offset(0, float32(dy))
 	tracef("ti3: caret win=%d rect=%v", b.surface, caret)
 	ti.SetCursorRectangle(int32(caret.Min.X), int32(caret.Min.Y), int32(caret.W()), int32(caret.H()))
 	ti.Commit()
@@ -274,6 +328,11 @@ func (b *nativeBinding) pushCaret() {
 func (b *nativeBinding) Focus(c textinput.Client, t textinput.InputType) error {
 	b.m.mu.Lock()
 	b.client, b.typ = c, t
+	// 换编辑焦点：清掉旧窗口/旧控件的待定帧，防止迟到的 done 作用到
+	// 新 Client；周边文本由紧随其后的 SyncSurrounding 重发。
+	b.hasPreedit, b.hasCommit, b.dels = false, false, nil
+	b.composing = false
+	b.surroundOK = false
 	ti := b.ti
 	b.m.mu.Unlock()
 	if ti == nil {
@@ -284,21 +343,37 @@ func (b *nativeBinding) Focus(c textinput.Client, t textinput.InputType) error {
 		ti.Commit()
 		return nil
 	}
-	// 协议：enable 会复位同帧之前的 set_* 状态，必须 enable 先行，
-	// set_content_type/set_cursor_rectangle 随后，同一 commit 原子生效。
+	b.enableTI()
+	return nil
+}
+
+// enableTI 按当前编辑语义重发 enable/content_type/caret（enter 与 Focus
+// 共用；协议 enable 会复位同帧之前的 set_*，必须 enable 先行）。
+func (b *nativeBinding) enableTI() {
+	b.m.mu.Lock()
+	ti, t, caret, caretOK, dy := b.ti, b.typ, b.caret, b.caretOK, b.caretOffsetY
+	surroundOK := b.surroundOK
+	surroundText, surroundCursor, surroundAnchor := b.surroundText, b.surroundCursor, b.surroundAnchor
+	b.m.mu.Unlock()
+	if ti == nil || t == textinput.InputPassword {
+		return
+	}
 	ti.Enable()
 	hint, purpose := contentTypeFor(t)
 	ti.SetContentType(hint, purpose)
-	if b.caretOK {
-		b.m.mu.Lock()
-		caret := b.caret
-		b.m.mu.Unlock()
+	if caretOK {
+		caret = caret.Offset(0, float32(dy))
 		tracef("ti3: caret win=%d rect=%v", b.surface, caret)
 		ti.SetCursorRectangle(int32(caret.Min.X), int32(caret.Min.Y), int32(caret.W()), int32(caret.H()))
 	}
+	// enable 使此前全部状态失效：周边文本必须重发（输入源切换/回焦后
+	// 引擎才拿得到上下文）。
+	if surroundOK {
+		ti.SetSurroundingText(surroundText, runeToByte(surroundText, surroundCursor), runeToByte(surroundText, surroundAnchor))
+		ti.SetTextChangeCause(1)
+	}
 	ti.Commit()
 	tracef("ti3: enable win=%d typ=%d", b.surface, t)
-	return nil
 }
 
 // Blur 实现 textinput.Binding。
@@ -306,6 +381,7 @@ func (b *nativeBinding) Blur() {
 	b.m.mu.Lock()
 	b.client = nil
 	b.composing = false
+	b.hasPreedit, b.hasCommit, b.dels = false, false, nil
 	ti := b.ti
 	b.m.mu.Unlock()
 	if ti != nil {
@@ -333,12 +409,19 @@ func (b *nativeBinding) SetCaret(rect geom.Rect) {
 func (b *nativeBinding) SetSurroundingText(text string, cursor, anchor int) {
 	b.m.mu.Lock()
 	ti, typ, focused := b.ti, b.typ, b.client != nil
+	b.surroundText, b.surroundCursor, b.surroundAnchor = text, cursor, anchor
+	b.surroundOK = true
 	b.m.mu.Unlock()
 	if ti == nil || !focused || typ == textinput.InputPassword {
 		return
 	}
+	b.sendSurrounding(ti, text, cursor, anchor)
+}
+
+// sendSurrounding 下发缓存周边文本；cause=1（other：应用侧文本变化）。
+func (b *nativeBinding) sendSurrounding(ti *TextInputV3, text string, cursor, anchor int) {
 	ti.SetSurroundingText(text, runeToByte(text, cursor), runeToByte(text, anchor))
-	ti.SetTextChangeCause(0)
+	ti.SetTextChangeCause(1)
 	ti.Commit()
 }
 

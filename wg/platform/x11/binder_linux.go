@@ -3,6 +3,8 @@
 package x11
 
 import (
+	"fmt"
+	"os"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -60,8 +62,8 @@ type Binder struct {
 	sink   platform.EventSink
 	wid    uint32
 
-	presenter *Presenter
-	render    func()
+	presenter  *Presenter
+	render     func()
 	resizeHook func(w, h int)
 
 	renderPending atomic.Bool
@@ -74,8 +76,22 @@ type Binder struct {
 	invokeMu sync.Mutex
 	invokeQ  []func()
 
+	// 窗口屏幕原点缓存（X11 Conn 属 UI 线程：IME worker 的候选定位
+	// 只能读缓存，绝不能在后台发 TranslateCoordinates——会与呈现请求
+	// 交叉回复序号导致窗口空白/卡死）。
+	originMu sync.Mutex
+	originX  int
+	originY  int
+	originOK bool
+
 	// 平台化输入会话（IBus；每窗一个）。
 	ti *linux.TextInputSession
+
+	// 键盘重复/组合：pressedKeys 记录物理按下（XKB detectable auto-repeat
+	// 开启后服务器只发重复 KeyPress，不再发 release+press 对）；compose 是
+	// 死键/组合序列表（libxkbcommon，与 GTK3/Qt5 同源）。
+	pressedKeys map[uint8]bool
+	compose     *linux.Compose
 }
 
 func newBinder(w *Window, sink platform.EventSink) *Binder {
@@ -87,7 +103,8 @@ func newBinder(w *Window, sink platform.EventSink) *Binder {
 	norm := host.NewNormalizer(host.NewDPI(w.Scale()))
 	r := host.NewRouter(norm, routerSink{sink})
 	b := &Binder{win: w, norm: norm, router: r, sink: sink, wid: w.wid,
-		uiTID: CurrentThreadID(), cursors: map[platform.Cursor]uint32{}}
+		uiTID: CurrentThreadID(), cursors: map[platform.Cursor]uint32{},
+		pressedKeys: map[uint8]bool{}, compose: linux.NewCompose()}
 	r.OnResize = func(cw, ch int) {
 		if b.resizeHook != nil {
 			b.resizeHook(cw, ch)
@@ -111,11 +128,15 @@ func (b *Binder) attachTextInput() {
 	if m == nil {
 		return
 	}
+	b.refreshOrigin()
 	host := linux.TextInputHost{
 		ScaleFn: b.win.Scale,
 		FrameFn: func() { b.sink.RequestFrame() },
+		UIFn:    b.InvokeAsync,
+		KeyFn:   b.forwardKey,
+		Display: "x11:" + os.Getenv("DISPLAY"),
 		OriginFn: func() (int, int, bool) {
-			return b.win.conn().WindowOrigin(b.wid)
+			return b.cachedOrigin()
 		},
 	}
 	ts, err := linux.AttachTextInput(uintptr(b.wid), m, host)
@@ -127,6 +148,35 @@ func (b *Binder) attachTextInput() {
 	if s, ok := b.sink.(platform.TextInputSink); ok {
 		s.SetTextInputSession(ts.Session())
 	}
+}
+
+// refreshOrigin 在 UI 线程刷新窗口屏幕原点缓存（Configure/Map/Focus）。
+func (b *Binder) refreshOrigin() {
+	if !b.OnUIThread() {
+		b.win.InvokeSync(b.refreshOrigin)
+		return
+	}
+	x, y, ok := b.win.conn().WindowOrigin(b.wid)
+	changed := false
+	b.originMu.Lock()
+	if ok {
+		changed = !b.originOK || b.originX != x || b.originY != y
+		b.originX, b.originY, b.originOK = x, y, true
+	}
+	b.originMu.Unlock()
+	// 窗口移动/缩放后屏幕原点变化：重发 IME caret，候选窗跟随窗口。
+	if changed && b.ti != nil {
+		if sess := b.ti.Session(); sess != nil {
+			sess.RefreshCaret()
+		}
+	}
+}
+
+// cachedOrigin 返回缓存的窗口屏幕原点（IME worker 安全读取）。
+func (b *Binder) cachedOrigin() (int, int, bool) {
+	b.originMu.Lock()
+	defer b.originMu.Unlock()
+	return b.originX, b.originY, b.originOK
 }
 
 // disableTextInput 关窗清理。
@@ -142,8 +192,8 @@ func (b *Binder) disableTextInput() {
 }
 
 func (b *Binder) setResizeHook(fn func(w, h int)) { b.resizeHook = fn }
-func (b *Binder) SetPresenter(p *Presenter)        { b.presenter = p }
-func (b *Binder) SetRender(fn func())              { b.render = fn }
+func (b *Binder) SetPresenter(p *Presenter)       { b.presenter = p }
+func (b *Binder) SetRender(fn func())             { b.render = fn }
 
 // onResize 把客户区变化转给引擎节流调度器。
 func (b *Binder) onResize(w, h int) {
@@ -152,9 +202,21 @@ func (b *Binder) onResize(w, h int) {
 	}
 }
 
-func (b *Binder) setInputScale(scale float32) { b.norm.SetDPI(host.NewDPI(scale)) }
+func (b *Binder) setInputScale(scale float32)    { b.norm.SetDPI(host.NewDPI(scale)) }
 func (b *Binder) PointerPos() (geom.Point, bool) { return b.norm.LastPos() }
 func (b *Binder) OnUIThread() bool               { return CurrentThreadID() == b.uiTID }
+
+// updateScale 应用整进程 DPI 变化（Xft.dpi → 引擎 DPISink）。
+func (b *Binder) updateScale(scale float32) {
+	if scale <= 0 {
+		scale = 1
+	}
+	text.SetDPIScale(scale)
+	b.norm.SetDPI(host.NewDPI(scale))
+	if ds, ok := b.sink.(platform.DPISink); ok {
+		ds.DPIChanged(scale)
+	}
+}
 
 // postRender 请求 UI 线程执行一帧（唤醒事件循环）。
 func (b *Binder) postRender() bool {
@@ -220,14 +282,14 @@ func (b *Binder) initCursors() {
 	// XC 字形编号（cursorfont.h）：left_ptr=68 hand2=60 xterm=152 crosshair=34
 	// fleur=52 sb_h_double_arrow=108 sb_v_double_arrow=116 X_cursor=153
 	shapes := map[platform.Cursor]uint16{
-		platform.CursorDefault:   68,
-		platform.CursorArrow:     68,
-		platform.CursorPointer:   60,
-		platform.CursorText:      152,
-		platform.CursorCrosshair: 34,
-		platform.CursorMove:      52,
-		platform.CursorResizeEW:  108,
-		platform.CursorResizeNS:  116,
+		platform.CursorDefault:    68,
+		platform.CursorArrow:      68,
+		platform.CursorPointer:    60,
+		platform.CursorText:       152,
+		platform.CursorCrosshair:  34,
+		platform.CursorMove:       52,
+		platform.CursorResizeEW:   108,
+		platform.CursorResizeNS:   116,
 		platform.CursorNotAllowed: 153,
 	}
 	for cur, glyph := range shapes {
@@ -339,15 +401,21 @@ func (b *Binder) handleEvent(ev Event) {
 			}
 		case 4, 5, 6, 7:
 			if ev.Type == EvButtonPress {
-				wheel := int32(120)
-				if ev.Button == 5 || ev.Button == 7 {
-					wheel = -120
+				switch ev.Button {
+				case 4, 5:
+					wheel := int32(120)
+					if ev.Button == 5 {
+						wheel = -120
+					}
+					emit(host.RawEvent{Kind: host.RawWheel, X: int32(ev.EventX), Y: int32(ev.EventY), Wheel: wheel})
+				case 6, 7:
+					// X 核心协议水平滚轮：6=左、7=右（GDK 同映射）。
+					wx := int32(-120)
+					if ev.Button == 7 {
+						wx = 120
+					}
+					emit(host.RawEvent{Kind: host.RawWheel, X: int32(ev.EventX), Y: int32(ev.EventY), WheelX: wx})
 				}
-				raw := host.RawEvent{Kind: host.RawWheel, X: int32(ev.EventX), Y: int32(ev.EventY), Wheel: wheel}
-				if ev.Button >= 6 { // 水平滚轮：X 下无独立字段，归为 Wheel（方向按 Y 表达）
-					raw.Wheel = wheel
-				}
-				emit(raw)
 			}
 		}
 	case EvEnterNotify:
@@ -355,6 +423,9 @@ func (b *Binder) handleEvent(ev Event) {
 	case EvLeaveNotify:
 		emit(host.RawEvent{Kind: host.RawLeave})
 	case EvKeyPress, EvKeyRelease:
+		if os.Getenv("WG_X11_KEY_TRACE") != "" {
+			fmt.Fprintf(os.Stderr, "x11key: code=%d state=%#x type=%d\n", ev.Keycode, ev.State, ev.Type)
+		}
 		if b.ti != nil {
 			ks := b.keySym(ev.Keycode, ev.State)
 			in := textinput.KeyInput{KeyVal: ks, KeyCode: uint32(ev.Keycode), State: ibusState(ev.State), Down: ev.Type == EvKeyPress}
@@ -365,10 +436,18 @@ func (b *Binder) handleEvent(ev Event) {
 		raw := host.RawEvent{}
 		if ev.Type == EvKeyPress {
 			raw.Kind = host.RawKeyDown
+			// 可检测重复（XkbPerClientFlags）：同一物理键的连续 KeyPress
+			// 即系统重复，归一化为 KeyRepeat 而不是新的 KeyDown。
+			raw.Repeat = b.pressedKeys[ev.Keycode]
+			b.pressedKeys[ev.Keycode] = true
 		} else {
 			raw.Kind = host.RawKeyUp
+			delete(b.pressedKeys, ev.Keycode)
 		}
-		key, txt := b.keyOf(ev.Keycode, ev.State)
+		key, txt := b.keyOf(ev.Keycode, ev.State, ev.Type == EvKeyPress)
+		if os.Getenv("WG_X11_KEY_TRACE") != "" {
+			fmt.Fprintf(os.Stderr, "x11key: keycode=%d ks=%#x key=%d text=%q\n", ev.Keycode, b.rawKeysym(ev.Keycode, ev.State), key, txt)
+		}
 		raw.Key = key
 		emit(raw)
 		// 可打印字符走 RawChar 管线（Normalizer.char 产带 Text 的按键事件）。
@@ -376,8 +455,18 @@ func (b *Binder) handleEvent(ev Event) {
 			emit(host.RawEvent{Kind: host.RawChar, Key: key, Text: txt})
 		}
 	case EvFocusOut:
-		if fs, ok := b.sink.(platform.FocusSink); ok {
-			fs.BlurFocus()
+		// 窗口失活只取消组合并释放捕获，保留引擎焦点：
+		// 成熟框架语义=窗口回焦后原地继续输入（清焦点会让整个窗口
+		// 像“卡死”，输入法源切换 Super+Space 的 FocusOut 即触发）。
+		b.setCapture(false)
+		if b.compose != nil {
+			b.compose.Reset()
+		}
+		b.pressedKeys = map[uint8]bool{}
+		if b.ti != nil {
+			if svc := b.ti.Service(); svc != nil {
+				svc.ResetComposition()
+			}
 		}
 	}
 }
@@ -394,12 +483,61 @@ func (b *Binder) emit(evs ...input.Event) {
 	}
 }
 
-// keySym 返回 (keycode,state) 的 X keysym（Level 0/1）。
+// forwardKey 把输入法未消费的按键送回引擎键链（异步 IME 的
+// ForwardKeyEvent 等价路径；不得再次进入 IME 过滤）。
+func (b *Binder) forwardKey(in textinput.KeyInput) {
+	keycode := uint8(in.KeyCode)
+	var state uint16
+	if in.State&(1<<0) != 0 {
+		state |= 0x1 // Shift
+	}
+	if in.State&(1<<1) != 0 {
+		state |= 0x2 // Lock
+	}
+	if in.State&(1<<2) != 0 {
+		state |= 0x4 // Control
+	}
+	if in.State&(1<<3) != 0 {
+		state |= 0x8 // Mod1
+	}
+	if in.State&(1<<6) != 0 {
+		state |= 0x40 // Mod4
+	}
+	kind := host.RawKeyUp
+	if in.Down {
+		kind = host.RawKeyDown
+	}
+	key, txt := b.keyOf(keycode, state, in.Down)
+	mods := b.mods(state)
+	t := time.Now()
+	raws := []host.RawEvent{{Kind: kind, Key: key, Time: t, Mods: mods}}
+	if in.Down && txt != "" {
+		raws = append(raws, host.RawEvent{Kind: host.RawChar, Key: key, Text: txt, Time: t, Mods: mods})
+	}
+	for _, raw := range raws {
+		b.emit(b.norm.Normalize(raw)...)
+	}
+}
+
+// keySym 返回 (keycode,state,组) 的 X keysym（XKB 类型/级别；无 XKB 时
+// 回退核心映射 level 0/1）。
 func (b *Binder) keySym(keycode uint8, state uint16) uint32 {
+	return b.rawKeysym(keycode, state)
+}
+
+// rawKeysym 按 XKB 键映射取 keysym（组 = 核心 state 位 13-14）。
+func (b *Binder) rawKeysym(keycode uint8, state uint16) uint32 {
 	a := b.win.app
+	group := int((state >> 13) & 0x3)
 	a.mu.Lock()
+	xm := a.xkb
 	syms := a.keymap[keycode]
 	a.mu.Unlock()
+	if xm != nil {
+		if ks := xm.keySym(keycode, state, group); ks != 0 {
+			return ks
+		}
+	}
 	if len(syms) == 0 {
 		return 0
 	}
@@ -410,6 +548,11 @@ func (b *Binder) keySym(keycode uint8, state uint16) uint32 {
 	ks := syms[idx]
 	if ks == 0 {
 		ks = syms[0]
+	}
+	// 核心映射回退的 CapsLock 语义（XKB ALPHABETIC 同效果）：Lock 把
+	// 小写字母提升为大写；Shift+Lock 仍为大写。
+	if state&0x2 != 0 && ks >= 'a' && ks <= 'z' {
+		ks -= 'a' - 'A'
 	}
 	return ks
 }
@@ -436,46 +579,83 @@ func ibusState(state uint16) uint32 {
 }
 
 // keyOf 把 (keycode,state) 映射为语义键码与可打印文本。
-func (b *Binder) keyOf(keycode uint8, state uint16) (input.KeyCode, string) {
-	a := b.win.app
-	a.mu.Lock()
-	syms := a.keymap[keycode]
-	a.mu.Unlock()
-	if len(syms) == 0 {
-		return input.CodeUnknown, ""
-	}
-	idx := 0
-	if state&0x1 != 0 && len(syms) > 1 {
-		idx = 1
-	}
-	ks := syms[idx]
+//
+// 文本来源：XKB 类型/级别 keysym → libxkbcommon Compose（死键）→ UTF-8；
+// Ctrl/Alt 组合只产语义键码不产文本（快捷键语义，Normalizer 同口径）。
+func (b *Binder) keyOf(keycode uint8, state uint16, press bool) (input.KeyCode, string) {
+	ks := b.rawKeysym(keycode, state)
 	if ks == 0 {
-		ks = syms[0]
+		return input.CodeUnknown, ""
 	}
 	if code, ok := keysymCode(ks); ok {
 		return code, ""
 	}
-	// 可打印字符：ASCII 直接映射；Latin-1 区同 Unicode。
-	if ks >= 0x20 && ks <= 0x7e {
-		if state&0x4 != 0 || state&0x8 != 0 { // Ctrl/Alt 组合不产文本
-			return asciiKeyCode(ks), ""
+	if !press {
+		return input.CodeUnknown, ""
+	}
+	if b.compose != nil && (b.compose.Active() || isComposeKey(ks)) {
+		switch st, txt := b.compose.Feed(ks); st {
+		case linux.ComposeComposing:
+			return input.CodeUnknown, ""
+		case linux.ComposeComposed:
+			if state&0x4 != 0 || state&0x8 != 0 {
+				return input.CodeUnknown, ""
+			}
+			return input.CodeUnknown, txt
 		}
-		return input.CodeUnknown, string(rune(ks))
 	}
-	if ks >= 0xa0 && ks <= 0xff {
-		return input.CodeUnknown, string(rune(ks))
+	txt := linux.KeysymText(ks)
+	if txt == "" {
+		return input.CodeUnknown, ""
 	}
-	return input.CodeUnknown, ""
+	if state&0x4 != 0 || state&0x8 != 0 { // Ctrl/Alt 组合不产文本
+		return asciiKeyCode(ks), ""
+	}
+	return input.CodeUnknown, txt
 }
 
-// asciiKeyCode 把 ASCII 字母映射为语义键码（Ctrl 快捷键用；数字无独立键码，
-// 文本经 RawChar 管线）。
+// isComposeKey 判断死键/Multi_key（只有这些键进入 compose 状态机；
+// 普通字符先喂 compose 会被“某序列前缀”误吞，GTK 同样只对死键处理）。
+func isComposeKey(ks uint32) bool {
+	return (ks >= 0xfe50 && ks <= 0xfe93) || ks == 0xff20
+}
+
+// asciiKeyCode 把 US 布局键位映射为语义键码（Ctrl 快捷键用；普通文本
+// 走 RawChar 管线）。
 func asciiKeyCode(ks uint32) input.KeyCode {
 	switch {
 	case ks >= 'a' && ks <= 'z':
 		return input.CodeA + input.KeyCode(ks-'a')
 	case ks >= 'A' && ks <= 'Z':
 		return input.CodeA + input.KeyCode(ks-'A')
+	case ks >= '0' && ks <= '9':
+		return input.Code0 + input.KeyCode(ks-'0')
+	}
+	switch ks {
+	case ' ':
+		return input.CodeSpace
+	case '-':
+		return input.CodeMinus
+	case '=':
+		return input.CodeEqual
+	case '[':
+		return input.CodeBracketLeft
+	case ']':
+		return input.CodeBracketRight
+	case '\\':
+		return input.CodeBackslash
+	case ';':
+		return input.CodeSemicolon
+	case '\'':
+		return input.CodeQuote
+	case ',':
+		return input.CodeComma
+	case '.':
+		return input.CodePeriod
+	case '/':
+		return input.CodeSlash
+	case '`':
+		return input.CodeBackquote
 	}
 	return input.CodeUnknown
 }
@@ -524,6 +704,21 @@ func keysymCode(ks uint32) (input.KeyCode, bool) {
 	}
 	if ks >= 0xffbe && ks <= 0xffc9 { // F1..F12
 		return input.CodeF1 + input.KeyCode(ks-0xffbe), true
+	}
+	if ks >= 0xffb0 && ks <= 0xffb9 { // KP_0..KP_9
+		return input.Code0 + input.KeyCode(ks-0xffb0), true
+	}
+	switch ks {
+	case 0xffab:
+		return input.CodeNumpadAdd, true
+	case 0xffad:
+		return input.CodeNumpadSub, true
+	case 0xffaa:
+		return input.CodeNumpadMul, true
+	case 0xffaf:
+		return input.CodeNumpadDiv, true
+	case 0xffae:
+		return input.CodeNumpadDecimal, true
 	}
 	return input.CodeUnknown, false
 }

@@ -10,6 +10,7 @@ package freetype
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"sync"
 
@@ -32,6 +33,7 @@ var (
 	ftInitLibrary   func(out *uintptr) int32
 	ftNewFace       func(lib uintptr, path *byte, index int32, aface *uintptr) int32
 	ftSetPixelSizes func(face uintptr, w, h uint32) int32
+	ftSelectSize    func(face uintptr, index int32) int32
 	ftSetTransform  func(face uintptr, matrix *ftMatrix, delta *ftVector) int32
 	ftLoadGlyph     func(face uintptr, gid uint32, flags int32) int32
 )
@@ -44,9 +46,11 @@ type ftVector struct{ x, y int64 }           // 26.6 定点
 
 // 常量（freetype.h）。
 const (
-	loadRender     = 0x4 // FT_LOAD_RENDER
-	loadNoHinting  = 0x2 // FT_LOAD_NO_HINTING
-	pixelModeGray  = 2
+	loadRender    = 0x4      // FT_LOAD_RENDER
+	loadNoHinting = 0x2      // FT_LOAD_NO_HINTING
+	loadColor     = 0x100000 // FT_LOAD_COLOR
+	pixelModeGray = 2
+	pixelModeBGRA = 7
 )
 
 // Provider 实现 platform.GlyphMaskBackend（并发安全：内部串行化调用 FreeType）。
@@ -81,6 +85,7 @@ func New() (platform.GlyphMaskBackend, error) {
 		purego.RegisterLibFunc(&ftInitLibrary, lib, "FT_Init_FreeType")
 		purego.RegisterLibFunc(&ftNewFace, lib, "FT_New_Face")
 		purego.RegisterLibFunc(&ftSetPixelSizes, lib, "FT_Set_Pixel_Sizes")
+		purego.RegisterLibFunc(&ftSelectSize, lib, "FT_Select_Size")
 		purego.RegisterLibFunc(&ftSetTransform, lib, "FT_Set_Transform")
 		purego.RegisterLibFunc(&ftLoadGlyph, lib, "FT_Load_Glyph")
 		var libObj uintptr
@@ -120,6 +125,10 @@ func (p *Provider) GlyphMask(file string, faceIndex int, gid uint32, emSize floa
 	defer p.mu.Unlock()
 	face, err := p.face(file, faceIndex)
 	if err != nil {
+		return nil, 0, 0, 0, 0, false, false
+	}
+	// 彩色字体（FT_FACE_FLAG_COLOR）没有灰度轮廓：直接交给 ColorGlyphMask。
+	if gly := (*faceRec)(ptr(face)); gly.faceFlags&0x10000 != 0 {
 		return nil, 0, 0, 0, 0, false, false
 	}
 	px := uint32(emSize + 0.5)
@@ -178,6 +187,125 @@ func (p *Provider) GlyphMask(file string, faceIndex int, gid uint32, emSize floa
 	return mask, w, h, int(slot.bitmapLeft), -int(slot.bitmapTop), false, true
 }
 
+// ColorGlyphMask 返回彩色字形位图（BGRA 预乘，Noto Color Emoji 等）。
+//
+// 供 textdraw 的可选彩色通道使用；非彩色字形返回 ok=false 由灰度路径接手。
+func (p *Provider) ColorGlyphMask(file string, faceIndex int, gid uint32, emSize float32, mat [4]float32, frac int8) ([]uint8, int, int, int, int, bool) {
+	if !(emSize > 0) || emSize > 512 {
+		return nil, 0, 0, 0, 0, false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	face, err := p.face(file, faceIndex)
+	if err != nil {
+		return nil, 0, 0, 0, 0, false
+	}
+	px := uint32(emSize + 0.5)
+	// bitmap-only face（CBDT/CBLC 彩色字体，Noto Color Emoji 常见
+	// 109/128/136 固定 strike）不响应 FT_Set_Pixel_Sizes；必须每次都用
+	// FT_Select_Size 按索引选 strike。注意 FT_Select_Size 之后
+	// FT_Set_Pixel_Sizes(任意值) 会“成功”，不能靠它判断 face 是否已就绪，
+	// 否则第二帧起 bitmap 为空（w=h=0）。
+	gly := (*faceRec)(ptr(face))
+	fixed := gly.numFixedSizes > 0 && gly.availableSizes != 0
+	strike := px
+	if fixed {
+		if ec := ftSelectSize(face, 0); ec != 0 {
+			traceLine("color: selectSize(0) fail ec=%d", ec)
+			return nil, 0, 0, 0, 0, false
+		}
+		if h := *(*int16)(ptr(gly.availableSizes)); h > 0 {
+			strike = uint32(h)
+		}
+	} else if ec := ftSetPixelSizes(face, 0, px); ec != 0 {
+		traceLine("color: setPx(%d) ec=%d", px, ec)
+		return nil, 0, 0, 0, 0, false
+	}
+	traceLine("color: px=%d strike=%d", px, strike)
+	delta := ftVector{x: int64(frac) * 16}
+	m := ftMatrix{xx: 0x10000, yy: 0x10000}
+	var mp *ftMatrix
+	if mat != [4]float32{1, 0, 0, 1} {
+		m = ftMatrix{
+			xx: int64(mat[0] * 65536), xy: int64(mat[2] * 65536),
+			yx: int64(mat[1] * 65536), yy: int64(mat[3] * 65536),
+		}
+		mp = &m
+	}
+	ftSetTransform(face, mp, &delta)
+	if ec := ftLoadGlyph(face, gid, loadRender|loadNoHinting|loadColor); ec != 0 {
+		traceLine("color: loadGlyph gid=%d ec=%d", gid, ec)
+		return nil, 0, 0, 0, 0, false
+	}
+	gly = (*faceRec)(ptr(face))
+	slot := (*glyphSlotRec)(ptr(gly.glyph))
+	traceLine("color: slot format=%#x w=%d h=%d mode=%d", slot.format, slot.bitmap.width, slot.bitmap.rows, slot.bitmap.pixelMode)
+	const glyphFormatBitmap = 0x62697473
+	if slot.format != glyphFormatBitmap || slot.bitmap.width == 0 || slot.bitmap.rows == 0 ||
+		slot.bitmap.pixelMode != pixelModeBGRA {
+		return nil, 0, 0, 0, 0, false
+	}
+	w, h := int(slot.bitmap.width), int(slot.bitmap.rows)
+	pitch := int(slot.bitmap.pitch)
+	if pitch < 0 || slot.bitmap.buffer == 0 {
+		return nil, 0, 0, 0, 0, false
+	}
+	src := unsafeSlice(slot.bitmap.buffer, pitch*h)
+	if strike == px {
+		pix := make([]uint8, w*h*4)
+		for y := 0; y < h; y++ {
+			copy(pix[y*w*4:(y+1)*w*4], src[y*pitch:y*pitch+w*4])
+		}
+		return pix, w, h, int(slot.bitmapLeft), -int(slot.bitmapTop), true
+	}
+	// 固定 strike → 目标字号：BGRA 预乘双线性缩放。
+	sc := float32(px) / float32(strike)
+	tw := int(math.Round(float64(float32(w) * sc)))
+	th := int(math.Round(float64(float32(h) * sc)))
+	if tw < 1 {
+		tw = 1
+	}
+	if th < 1 {
+		th = 1
+	}
+	pix := make([]uint8, tw*th*4)
+	for y := 0; y < th; y++ {
+		sy := (float32(y)+0.5)/sc - 0.5
+		y0 := int(math.Floor(float64(sy)))
+		fy := sy - float32(y0)
+		if y0 < 0 {
+			y0, fy = 0, 0
+		}
+		y1 := y0 + 1
+		if y1 >= h {
+			y1 = h - 1
+		}
+		for x := 0; x < tw; x++ {
+			sx := (float32(x)+0.5)/sc - 0.5
+			x0 := int(math.Floor(float64(sx)))
+			fx := sx - float32(x0)
+			if x0 < 0 {
+				x0, fx = 0, 0
+			}
+			x1 := x0 + 1
+			if x1 >= w {
+				x1 = w - 1
+			}
+			for c := 0; c < 4; c++ {
+				p00 := float32(src[(y0*pitch+x0*4)+c])
+				p10 := float32(src[(y0*pitch+x1*4)+c])
+				p01 := float32(src[(y1*pitch+x0*4)+c])
+				p11 := float32(src[(y1*pitch+x1*4)+c])
+				v := (p00*(1-fx)+p10*fx)*(1-fy) + (p01*(1-fx)+p11*fx)*fy
+				pix[(y*tw+x)*4+c] = uint8(math.Round(float64(v)))
+			}
+		}
+	}
+	xoff := int(math.Round(float64(slot.bitmapLeft) * float64(sc)))
+	yoff := int(math.Round(float64(slot.bitmapTop) * float64(sc)))
+	return pix, tw, th, xoff, -yoff, true
+}
+
 // ── FreeType 结构子集（amd64 布局；只读取到所需字段） ───────────────
 
 type genericRec struct {
@@ -190,67 +318,67 @@ type bboxRec struct{ xMin, yMin, xMax, yMax int64 }
 
 // faceRec 是 FT_FaceRec 的前缀（到 glyph 指针为止）。
 type faceRec struct {
-	numFaces       int64
-	faceIndex      int64
-	faceFlags      int64
-	styleFlags     int64
-	numGlyphs      int64
-	familyName     uintptr
-	styleName      uintptr
-	numFixedSizes  int32
-	_              int32
-	availableSizes uintptr
-	numCharmaps    int32
-	_              int32
-	charmaps       uintptr
-	generic        genericRec
-	bbox           bboxRec
-	unitsPerEM     uint16
-	ascender       int16
-	descender      int16
-	height         int16
+	numFaces           int64
+	faceIndex          int64
+	faceFlags          int64
+	styleFlags         int64
+	numGlyphs          int64
+	familyName         uintptr
+	styleName          uintptr
+	numFixedSizes      int32
+	_                  int32
+	availableSizes     uintptr
+	numCharmaps        int32
+	_                  int32
+	charmaps           uintptr
+	generic            genericRec
+	bbox               bboxRec
+	unitsPerEM         uint16
+	ascender           int16
+	descender          int16
+	height             int16
 	maxAdvanceWidth    int16
 	maxAdvanceHeight   int16
 	underlinePosition  int16
 	underlineThickness int16
-	glyph          uintptr
+	glyph              uintptr
 }
 
 type bitmapRec struct {
-	rows       uint32
-	width      uint32
-	pitch      int32
-	buffer     uintptr
-	numGrays   uint16
-	pixelMode  byte
+	rows        uint32
+	width       uint32
+	pitch       int32
+	buffer      uintptr
+	numGrays    uint16
+	pixelMode   byte
 	paletteMode byte
-	palette    uintptr
+	palette     uintptr
 }
 
 type glyphMetrics struct {
-	width, height          int64
-	horiBearingX, horiBearingY int64
+	width, height                                        int64
+	horiBearingX, horiBearingY                           int64
 	horiAdvance, vertBearingX, vertBearingY, vertAdvance int64
 }
 
 // glyphSlotRec 是 FT_GlyphSlotRec 的前缀（到 bitmap_top 为止）。
 type glyphSlotRec struct {
-	library uintptr
-	face    uintptr
-	next    uintptr
-	glyphIndex uint32
-	_       int32
-	generic genericRec
-	metrics glyphMetrics
+	library           uintptr
+	face              uintptr
+	next              uintptr
+	glyphIndex        uint32
+	_                 int32
+	generic           genericRec
+	metrics           glyphMetrics
 	linearHoriAdvance int64
 	linearVertAdvance int64
-	advanceX int64
-	advanceY int64
-	format  uint32
-	_       int32
-	bitmap  bitmapRec
-	bitmapLeft int32
-	bitmapTop  int32
+	advanceX          int64
+	advanceY          int64
+	format            uint32
+	_                 int32
+	bitmap            bitmapRec
+	bitmapLeft        int32
+	bitmapTop         int32
 }
 
 func ptr(p uintptr) unsafePointer { return unsafePointerFrom(p) }

@@ -24,6 +24,12 @@ type MaskProvider interface {
 	GlyphMask(file string, faceIndex int, gid uint32, emSize float32, mat [4]float32, frac int8, gray bool) (mask []uint8, w, h, xoff, yoff int, lcd bool, ok bool)
 }
 
+// ColorGlyphMaskProvider 由支持彩色位图字形（CBDT 等）的后端实现。
+// 返回 BGRA 预乘像素（w*h*4）；非彩色字形返回 ok=false。
+type ColorGlyphMaskProvider interface {
+	ColorGlyphMask(file string, faceIndex int, gid uint32, emSize float32, mat [4]float32, frac int8) (pixels []uint8, w, h, xoff, yoff int, ok bool)
+}
+
 var (
 	maskProvider    MaskProvider
 	defaultProvider MaskProvider

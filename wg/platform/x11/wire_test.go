@@ -161,6 +161,59 @@ func TestX11WireAndShmPutImage(t *testing.T) {
 		t.Logf("PNG 已写入 %s", path)
 	}
 
+	// ── 窗口增长：旧段存量不足→按新尺寸重建段并整帧上屏 ──
+	// X11 壳 Presenter 曾把 SHM 段固化为启动尺寸：最大化后整帧被容量检查
+	// 拦下、屏幕黑块。这里用最小协议矩阵锁定“变大必须重建段”前提。
+	const w2, h2 = 480, 320
+	if err := c.ConfigureWindow(wid, w2, h2); err != nil {
+		t.Fatalf("ConfigureWindow: %v", err)
+	}
+	if err := c.Sync(); err != nil {
+		t.Fatalf("Sync(resize): %v", err)
+	}
+	if _, _, gw, gh, err := c.GetGeometry(wid); err != nil || gw != w2 || gh != h2 {
+		t.Fatalf("resize 后几何=%dx%d err=%v（期望 %dx%d）", gw, gh, err, w2, h2)
+	}
+	seg2, err := c.NewShmSegment(w2 * h2 * 4)
+	if err != nil {
+		t.Fatalf("NewShmSegment(grow): %v", err)
+	}
+	defer seg2.Release()
+	buf2 := seg2.Bytes()
+	for y := 0; y < h2; y++ {
+		for x := 0; x < w2; x++ {
+			o := (y*w2 + x) * 4
+			buf2[o+0] = byte(x)
+			buf2[o+1] = byte(y)
+			buf2[o+2] = byte((2*x + y) % 251)
+			buf2[o+3] = 0xFF
+		}
+	}
+	if err := c.ShmPutImage(seg2, wid, gc, w2, h2, 0, 0, w2, h2, 0, 0, 24, 0); err != nil {
+		t.Fatalf("ShmPutImage(grow): %v", err)
+	}
+	if err := c.Sync(); err != nil {
+		t.Fatalf("Sync(grow): %v", err)
+	}
+	img2, err := c.GetImage(wid, 0, 0, w2, h2)
+	if err != nil {
+		t.Fatalf("GetImage(grow): %v", err)
+	}
+	mismatch2 := 0
+	for y := 0; y < h2; y++ {
+		for x := 0; x < w2; x++ {
+			o := (y*w2 + x) * 4
+			want := [3]byte{byte(x), byte(y), byte((2*x + y) % 251)}
+			if img2[o] != want[0] || img2[o+1] != want[1] || img2[o+2] != want[2] {
+				mismatch2++
+			}
+		}
+	}
+	if mismatch2 != 0 {
+		t.Fatalf("resize 后整帧回读不一致: %d/%d", mismatch2, w2*h2)
+	}
+	t.Logf("resize 段重建→整帧上屏逐像素一致: %dx%d", w2, h2)
+
 	c.DestroyWindow(wid)
 	_ = c.Sync()
 }

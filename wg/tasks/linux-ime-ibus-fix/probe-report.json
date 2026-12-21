@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "linux-ime-ibus-fix",
+  "treeHash": "54eaccaad76ea90da445cab0a091338eebb7060f",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "linux-ime-ibus-fix",
+      "status": "PASS",
+      "durationMs": 23143,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\linux-ime-ibus-fix\\logs\\54eaccaad76ea90da445cab0a091338eebb7060f\\probe_linux-ime-ibus-fix.log"
+    }
+  ]
+}

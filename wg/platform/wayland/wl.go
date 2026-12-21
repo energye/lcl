@@ -19,6 +19,7 @@ const (
 type Registry struct {
 	Object
 	Globals  map[string]RegistryGlobal
+	List     []RegistryGlobal // 全量（同名 global 可多个，如多 wl_output）
 	onGlobal func(RegistryGlobal)
 }
 
@@ -68,10 +69,10 @@ func (r *Registry) NewXdgWMBase(g RegistryGlobal) *XdgWMBase {
 	return x
 }
 
-// NewSeat 绑定 wl_seat（≤7）。
+// NewSeat 绑定 wl_seat（≤8；axis_value120 需 v8）。
 func (r *Registry) NewSeat(g RegistryGlobal) *Seat {
 	s := &Seat{}
-	s.id = r.bind(g, 7, s)
+	s.id = r.bind(g, 8, s)
 	s.conn = r.conn
 	return s
 }
@@ -89,6 +90,10 @@ func (r *Registry) handle(m *Msg) {
 	case 0: // global
 		g := RegistryGlobal{Name: m.U32(), Interface: m.Str(), Version: m.U32()}
 		r.Globals[g.Interface] = g
+		r.List = append(r.List, g)
+		if traceWL {
+			tracef("registry: global %s v%d", g.Interface, g.Version)
+		}
 		if r.onGlobal != nil {
 			r.onGlobal(g)
 		}
@@ -113,8 +118,25 @@ func (co *Compositor) CreateSurface() *Surface {
 	return s
 }
 
-// Surface 是 wl_surface。
-type Surface struct{ Object }
+// Surface 是 wl_surface（enter/leave 跟踪其所在输出，供多屏缩放）。
+type Surface struct {
+	Object
+	OnOutputEnter func(output uint32)
+	OnOutputLeave func(output uint32)
+}
+
+func (s *Surface) handle(m *Msg) {
+	switch m.Op {
+	case 0: // enter(output)
+		if s.OnOutputEnter != nil {
+			s.OnOutputEnter(m.U32())
+		}
+	case 1: // leave(output)
+		if s.OnOutputLeave != nil {
+			s.OnOutputLeave(m.U32())
+		}
+	}
+}
 
 func (s *Surface) Destroy() { s.conn.newMsg(s.id, 0).Send() }
 func (s *Surface) Attach(b *Buffer, dx, dy int32) {
@@ -126,19 +148,21 @@ func (s *Surface) Attach(b *Buffer, dx, dy int32) {
 	}
 	m.i32(dx).i32(dy).Send()
 }
-func (s *Surface) Damage(x, y, w, h int32)      { s.conn.newMsg(s.id, 2).i32(x).i32(y).i32(w).i32(h).Send() }
-func (s *Surface) DamageBuffer(x, y, w, h int32) { s.conn.newMsg(s.id, 9).i32(x).i32(y).i32(w).i32(h).Send() }
-func (s *Surface) Commit()                      { s.conn.newMsg(s.id, 6).Send() }
-func (s *Surface) SetBufferScale(n int32)       { s.conn.newMsg(s.id, 8).i32(n).Send() }
+func (s *Surface) Damage(x, y, w, h int32) { s.conn.newMsg(s.id, 2).i32(x).i32(y).i32(w).i32(h).Send() }
+func (s *Surface) DamageBuffer(x, y, w, h int32) {
+	s.conn.newMsg(s.id, 9).i32(x).i32(y).i32(w).i32(h).Send()
+}
+func (s *Surface) Commit()                { s.conn.newMsg(s.id, 6).Send() }
+func (s *Surface) SetBufferScale(n int32) { s.conn.newMsg(s.id, 8).i32(n).Send() }
 
 // FrameRequest 是一次 wl_surface.frame 回调。
 type FrameRequest struct {
-	obj    *frameObj
+	obj *frameObj
 }
 
 type frameObj struct {
-	done    atomic.Bool
-	onDone  func()
+	done   atomic.Bool
+	onDone func()
 }
 
 // Frame 请求下一次呈现帧回调（v1 节拍用）。
@@ -241,6 +265,10 @@ type XdgToplevel struct {
 	Object
 	Width, Height int
 	Closed        bool
+	Maximized     bool
+	Fullscreen    bool
+	Activated     bool
+	Tiled         bool
 	OnConfigure   func(w, h int)
 	OnClose       func()
 }
@@ -250,12 +278,56 @@ func (t *XdgToplevel) SetAppID(id string)    { t.conn.newMsg(t.id, 3).str(id).Se
 func (t *XdgToplevel) SetMaxSize(w, h int32) { t.conn.newMsg(t.id, 7).i32(w).i32(h).Send() }
 func (t *XdgToplevel) SetMinSize(w, h int32) { t.conn.newMsg(t.id, 8).i32(w).i32(h).Send() }
 
+// SetMaximized 请求最大化（configure 状态生效）。
+func (t *XdgToplevel) SetMaximized() { t.conn.newMsg(t.id, 9).Send() }
+
+// UnsetMaximized 取消最大化。
+func (t *XdgToplevel) UnsetMaximized() { t.conn.newMsg(t.id, 10).Send() }
+
+// SetMinimized 最小化。
+func (t *XdgToplevel) SetMinimized() { t.conn.newMsg(t.id, 13).Send() }
+
+// SetFullscreen 请求全屏（output=0 表示合成器选择输出）。
+func (t *XdgToplevel) SetFullscreen(output uint32) { t.conn.newMsg(t.id, 11).u32(output).Send() }
+
+// UnsetFullscreen 退出全屏。
+func (t *XdgToplevel) UnsetFullscreen() { t.conn.newMsg(t.id, 12).Send() }
+
+// ShowWindowMenu 请求合成器窗口菜单（右键标题栏/键盘菜单键同一语义）。
+func (t *XdgToplevel) ShowWindowMenu(seatID, serial uint32, x, y int32) {
+	t.conn.newMsg(t.id, 4).u32(seatID).u32(serial).i32(x).i32(y).Send()
+}
+
+// Move 进入合成器窗口移动模式（serial=触发的指针按键事件）。
+func (t *XdgToplevel) Move(seatID uint32, serial uint32) {
+	t.conn.newMsg(t.id, 5).u32(seatID).u32(serial).Send()
+}
+
+// Resize 进入合成器窗口缩放模式（edges=xdg_toplevel resize_edge 位）。
+func (t *XdgToplevel) Resize(seatID uint32, serial uint32, edges uint32) {
+	t.conn.newMsg(t.id, 6).u32(seatID).u32(serial).u32(edges).Send()
+}
+
 func (t *XdgToplevel) handle(m *Msg) {
 	switch m.Op {
 	case 0: // configure(w, h, states array)
 		w, h := int(m.I32()), int(m.I32())
-		// states array: 跳过（长度头 + 数据）。
-		t.Width, t.Height = w, h
+		n := int(m.U32())
+		max, full, active, tiled := false, false, false, false
+		for i := 0; i < n; i++ {
+			switch m.U32() {
+			case 1: // xdg_toplevel_state.maximized
+				max = true
+			case 2: // fullscreen
+				full = true
+			case 4: // activated
+				active = true
+			case 5, 6, 7, 8: // tiled_left/right/top/bottom
+				tiled = true
+			}
+		}
+		t.Width, t.Height, t.Maximized = w, h, max
+		t.Fullscreen, t.Activated, t.Tiled = full, active, tiled
 		if t.OnConfigure != nil {
 			t.OnConfigure(w, h)
 		}
@@ -272,10 +344,10 @@ func (t *XdgToplevel) handle(m *Msg) {
 // Seat 是 wl_seat。
 type Seat struct {
 	Object
-	Caps             uint32
-	Pointer          *Pointer
-	Keyboard         *Keyboard
-	OnCapabilities   func(caps uint32)
+	Caps           uint32
+	Pointer        *Pointer
+	Keyboard       *Keyboard
+	OnCapabilities func(caps uint32)
 }
 
 const (
@@ -315,12 +387,14 @@ func (s *Seat) handle(m *Msg) {
 // Pointer 是 wl_pointer（事件回调在壳 UI 线程触发）。
 type Pointer struct {
 	Object
-	OnEnter  func(serial uint32, sx, sy float32)
-	OnLeave  func()
+	OnEnter  func(serial, surface uint32, sx, sy float32)
+	OnLeave  func(surface uint32)
 	OnMotion func(sx, sy float32)
 	OnButton func(serial, time, button uint32, pressed bool)
 	OnAxis   func(time uint32, axis uint32, value float32)
-	OnFrame  func()
+	// OnAxis120 是 axis_value120（v8，精度 1/120 格；优先于 fixed axis）。
+	OnAxis120 func(axis int, value120 int32)
+	OnFrame   func()
 }
 
 func (p *Pointer) SetCursor(serial uint32, surf *Surface, hx, hy int32) {
@@ -339,14 +413,16 @@ func (p *Pointer) handle(m *Msg) {
 	switch m.Op {
 	case 0: // enter(serial, surface, sx, sy)
 		serial := m.U32()
-		m.U32() // surface
+		surface := m.U32()
 		sx, sy := fixedToFloat(m.U32()), fixedToFloat(m.U32())
 		if p.OnEnter != nil {
-			p.OnEnter(serial, sx, sy)
+			p.OnEnter(serial, surface, sx, sy)
 		}
 	case 1: // leave(serial, surface)
+		m.U32()
+		surface := m.U32()
 		if p.OnLeave != nil {
-			p.OnLeave()
+			p.OnLeave(surface)
 		}
 	case 2: // motion(time, sx, sy)
 		m.U32()
@@ -364,6 +440,23 @@ func (p *Pointer) handle(m *Msg) {
 		if p.OnAxis != nil {
 			p.OnAxis(tm, axis, fixedToFloat(m.U32()))
 		}
+	case 6: // axis_source
+		m.U32()
+	case 7: // axis_stop(time, axis)
+		m.U32()
+		m.U32()
+	case 8: // axis_discrete(axis, discrete) — v5 兼容事件
+		axis := int(m.U32())
+		disc := int32(m.U32())
+		if p.OnAxis120 != nil {
+			p.OnAxis120(axis, disc*120)
+		}
+	case 9: // axis_value120(axis, value120) — v8 高精度
+		axis := int(m.U32())
+		v := int32(m.U32())
+		if p.OnAxis120 != nil {
+			p.OnAxis120(axis, v)
+		}
 	case 5: // frame
 		if p.OnFrame != nil {
 			p.OnFrame()
@@ -374,10 +467,10 @@ func (p *Pointer) handle(m *Msg) {
 // Keyboard 是 wl_keyboard。
 type Keyboard struct {
 	Object
-	OnKeymap   func(format uint32, fd int, size uint32)
-	OnEnter    func(serial uint32)
-	OnLeave    func()
-	OnKey      func(serial, time, key, state uint32)
+	OnKeymap    func(format uint32, fd int, size uint32)
+	OnEnter     func(serial, surface uint32)
+	OnLeave     func(surface uint32)
+	OnKey       func(serial, time, key, state uint32)
 	OnModifiers func(serial, depressed, latched, locked, group uint32)
 }
 
@@ -392,14 +485,16 @@ func (k *Keyboard) handle(m *Msg) {
 		}
 	case 1: // enter(serial, surface, keys array)
 		serial := m.U32()
-		m.U32() // surface
+		surface := m.U32()
 		m.U32() // array len
 		if k.OnEnter != nil {
-			k.OnEnter(serial)
+			k.OnEnter(serial, surface)
 		}
 	case 2: // leave(serial, surface)
+		m.U32()
+		surface := m.U32()
 		if k.OnLeave != nil {
-			k.OnLeave()
+			k.OnLeave(surface)
 		}
 	case 3: // key(serial, time, key, state)
 		serial, tm, key, st := m.U32(), m.U32(), m.U32(), m.U32()
@@ -428,6 +523,7 @@ type Output struct {
 	WidthPx, HeightPx int
 	Scale             int
 	Done              bool
+	OnChanged         func(*Output) // scale/done 变化（多输出缩放跟踪）
 }
 
 func (o *Output) handle(m *Msg) {
@@ -441,7 +537,13 @@ func (o *Output) handle(m *Msg) {
 		}
 	case 2: // done
 		o.Done = true
+		if o.OnChanged != nil {
+			o.OnChanged(o)
+		}
 	case 3: // scale
 		o.Scale = int(m.I32())
+		if o.OnChanged != nil {
+			o.OnChanged(o)
+		}
 	}
 }

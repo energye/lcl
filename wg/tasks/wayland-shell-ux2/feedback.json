@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "id": "wayland-shell-ux2",
+  "component": "Host/Shell",
+  "severity": "P1",
+  "steps": [
+    "GNOME Wayland 会话运行 /tmp/wg/wg-input-new --host=wayland（IBus 为当前输入法）",
+    "按默认方式启动后无法切换输入法、只能输入英文，无法输入中文（此前正常）",
+    "鼠标移到窗口边框附近没有出现对应方向的可调整鼠标样式",
+    "窗口标题栏文字完全是锯齿位图，不是统一系统字体",
+    "鼠标移到按钮/输入框等控件上，光标没有变成手型/I 型等对应样式"
+  ],
+  "expected": "默认启动即可用当前系统输入法（IBus）切换中英并出中文；CSD 四边/角悬停显示对应 resize 光标；标题栏使用系统 UI 字体抗锯齿渲染；控件悬停光标=按钮手型/输入框 I 型/禁用等（与 X11/Win32 语义一致）",
+  "actual": "默认启动走 text-input-v3，但 gnome-shell 的 IBus 上下文在 daemon 重启后失联→preedit 为空、按键按 ASCII 落盘；CSD 无边缘光标（Wayland Binder.SetCursor 空实现）；标题栏用 5x7 位图字体；控件语义光标未落到 wl_pointer",
+  "reviewer": "user",
+  "evidence": [
+    "用户手测（2026-12-18 Wayland GNOME）",
+    "gedit 同会话同样只能输入 ASCII（环境级问题证据）",
+    "WG_IME=ibus 直连 D-Bus 可正常出候选/中文（同进程证据）"
+  ]
+}

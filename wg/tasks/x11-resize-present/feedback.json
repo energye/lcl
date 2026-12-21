@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "id": "x11-resize-present",
+  "component": "Host/Shell",
+  "severity": "P1",
+  "steps": [
+    "VM GNOME X11 会话启动 input 示例（800x600），双击标题栏最大化",
+    "窗口客户区变为 1866x894；开启 WG_X11_TRACE 观察呈现链路",
+    "拖动调整窗口大小的过程中，窗口内的内容渲染页面闪屏"
+  ],
+  "expected": "最大化/拖拽缩放后内容按新视口重排并 1:1 铺满（无黑块）；拖动过程不闪黑/白（暴露区即时主题底色、旧内容 1:1 过渡）；缩放后交互正常",
+  "actual": "最大化后右侧/底部黑块；拖动缩放过程中内容页面闪屏（暴露区先被窗口黑色底色填充、无 1:1 过渡帧）",
+  "reviewer": "user",
+  "evidence": [
+    "H:/Temp/wg-vm/resize-max.png（最大化后右侧/底部黑块）",
+    "H:/Temp/wg-vm/resize2.log（submit frames=2 damage={{0 0} {1866 894}}；无对应 ShmPutImage 上屏）",
+    "H:/Temp/wg-vm/{fl-0.png,fl-3.png,drag-scan.txt}"
+  ]
+}

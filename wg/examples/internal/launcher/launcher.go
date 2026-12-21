@@ -387,6 +387,16 @@ func auditWindow(meta doc.Meta, o options) int {
 	return exitCode
 }
 
+// applyExampleMin 给示例窗口声明内容最小尺寸（GTK compute_toplevel_size
+// 语义的显式等价）：窗口不得被拖到标题栏互叠的塌缩态（input 实测
+// 1703×21）。示例是固定内容页，自然最小值由这里给出。
+func applyExampleMin(sp *platform.Spec, id string) {
+	sp.MinWidth, sp.MinHeight = 320, 240
+	if id == "input" {
+		sp.MinWidth, sp.MinHeight = 400, 300
+	}
+}
+
 // nativeRealWindow 用平台默认原生壳（win32/x11）打开真窗。
 func nativeRealWindow(meta doc.Meta, o options, host string) int {
 	prewarmInput()
@@ -395,9 +405,11 @@ func nativeRealWindow(meta doc.Meta, o options, host string) int {
 		fmt.Fprintln(os.Stderr, "功能窗启动失败:", err)
 		return 1
 	}
-	win, err := app.NewWindow(platform.Spec{
+	spec := platform.Spec{
 		Title: meta.Title + " · wg 功能窗 · " + hostLabel(host), Width: int32(o.w), Height: int32(o.h),
-	})
+	}
+	applyExampleMin(&spec, meta.ID)
+	win, err := app.NewWindow(spec)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "功能窗启动失败:", err)
 		return 1

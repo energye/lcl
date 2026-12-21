@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "x11-resize-present",
+  "treeHash": "d8abf8db4a78669fedd003b3e07e2bac138dc76e",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "x11-resize-present",
+      "status": "PASS",
+      "durationMs": 31458,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\x11-resize-present\\logs\\d8abf8db4a78669fedd003b3e07e2bac138dc76e\\probe_x11-resize-present.log"
+    }
+  ]
+}

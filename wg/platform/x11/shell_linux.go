@@ -30,10 +30,14 @@ type App struct {
 	mu        sync.Mutex
 	conn      *Conn
 	main      *Window
+	windows   map[uint32]*Window
+	scale     float32
+	ew        *ewmhAtoms
 	wakeR     uintptr // 自唤醒 pipe（present/invoke 投递）
 	wakeW     uintptr
 	quit      bool
 	keymap    map[uint8][]uint32
+	xkb       *xkbMap
 	clipboard *Clipboard
 	uiTID     uintptr
 }
@@ -46,17 +50,19 @@ func NewApp() *App {
 
 func (a *App) ensure() error {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.conn != nil {
+	ready := a.conn != nil
+	a.mu.Unlock()
+	if ready {
 		return nil
 	}
 	c, err := Dial(displayFromEnv())
 	if err != nil {
 		return err
 	}
+	// MIT-SHM 可用则启用（不可用时呈现走核心 PutImage 回退；X11 壳
+	// 不得因扩展缺失拒绝启动——Xvfb/远程 X 均可能无 SHM）。
 	if err := c.InitSHM(); err != nil {
-		c.Close()
-		return err
+		trace("MIT-SHM 不可用，使用 PutImage 回退: %v", err)
 	}
 	km, err := c.GetKeyboardMapping()
 	if err != nil {
@@ -68,7 +74,14 @@ func (a *App) ensure() error {
 		c.Close()
 		return err
 	}
+	a.mu.Lock()
 	a.conn, a.keymap, a.wakeR, a.wakeW = c, km, uintptr(p[0]), uintptr(p[1])
+	a.windows = map[uint32]*Window{}
+	a.mu.Unlock()
+	a.initEWMH(c)
+	a.scale = a.readXftDPI()
+	a.watchRootChanges(c)
+	a.initXKB(c)
 	return nil
 }
 
@@ -94,15 +107,24 @@ func (a *App) NewWindow(spec platform.Spec) (platform.Window, error) {
 	wid := c.NewXID()
 	mask := uint32(MaskExposure | MaskStructureNoti | MaskKeyPress | MaskKeyRelease |
 		MaskButtonPress | MaskButtonRelease | MaskPointerMotion | MaskEnterWindow |
-		MaskLeaveWindow | MaskFocusChange)
-	if err := c.CreateWindow(wid, c.Setup().Root, 0, 0, uint16(spec.Width), uint16(spec.Height), mask, 0x101010); err != nil {
+		MaskLeaveWindow | MaskFocusChange | MaskPropertyChg)
+	// 初始位置：按主屏居中（GTK/Qt 默认语义；多屏由 WM 调整）。
+	sx, sy := int16(0), int16(0)
+	if c.Setup().WidthPx > uint16(spec.Width) && spec.Width > 0 {
+		sx = int16((int(c.Setup().WidthPx) - int(spec.Width)) / 2)
+	}
+	if c.Setup().HeightPx > uint16(spec.Height) && spec.Height > 0 {
+		sy = int16((int(c.Setup().HeightPx) - int(spec.Height)) / 2)
+	}
+	if err := c.CreateWindow(wid, c.Setup().Root, sx, sy, uint16(spec.Width), uint16(spec.Height), mask, 0x101010); err != nil {
 		return nil, err
 	}
-	w := &Window{app: a, spec: spec, wid: wid, scale: 1,
+	w := &Window{app: a, spec: spec, wid: wid, scale: a.scale,
 		client: geom.Sz(float32(spec.Width), float32(spec.Height))}
 	// 标题与关窗协议。
 	w.setTitleAtoms()
 	a.mu.Lock()
+	a.windows[wid] = w
 	if a.main == nil {
 		a.main = w
 	}
@@ -156,11 +178,14 @@ func (a *App) Run() error {
 				}
 			}
 			a.mu.Lock()
-			win := a.main
+			wins := make([]*Window, 0, len(a.windows))
+			for _, w := range a.windows {
+				wins = append(wins, w)
+			}
 			a.mu.Unlock()
-			if win != nil {
+			for _, w := range wins {
 				trace("wake")
-				win.presentIfNeeded()
+				w.presentIfNeeded()
 			}
 		}
 	}
@@ -197,16 +222,35 @@ func (a *App) drainEvents(c *Conn) error {
 	return nil
 }
 
-// dispatch 把事件路由到目标窗口。
+// dispatch 把事件路由到目标窗口（根窗口级事件先处理）。
 func (a *App) dispatch(ev Event) {
-	a.mu.Lock()
-	win := a.main
-	a.mu.Unlock()
-	if win == nil || win.wid != eventWindow(ev) {
-		// 多窗时按 event window 查找（P2 首轮单窗，main 兜底）。
-		if win == nil {
-			return
+	if ev.Type == EvExtension {
+		// XKB MapNotify：键盘布局/映射变化，整表重载。
+		if ev.Code == a.conn.xkbEventBase && ev.Detail == 1 {
+			a.reloadKeymap()
 		}
+		return
+	}
+	if a.handleRootEvent(ev) {
+		return
+	}
+	if a.clipboard != nil && a.clipboard.handleEvent(ev) {
+		return // 外发 INCR 的 PropertyNotify（requestor 窗口）
+	}
+	if ev.Type == EvMappingNotify {
+		a.reloadKeymap()
+		return
+	}
+	wid := eventWindow(ev)
+	a.mu.Lock()
+	win := a.windows[wid]
+	if win == nil && (ev.Type == EvKeyPress || ev.Type == EvKeyRelease) {
+		// 键盘事件目标=焦点窗口；事件窗口缺失时兜底主窗（不丢键）。
+		win = a.main
+	}
+	a.mu.Unlock()
+	if win == nil {
+		return
 	}
 	win.handleEvent(ev)
 }
@@ -290,16 +334,33 @@ func maxfd(a, b uintptr) int {
 
 // Window 实现 platform.Window。
 type Window struct {
-	app      *App
-	spec     platform.Spec
-	wid      uint32
-	scale    float32
-	mu       sync.Mutex
-	client   geom.Size
-	hooks    platform.StartHooks
-	started  bool
-	binder   atomic.Pointer[Binder]
+	app       *App
+	spec      platform.Spec
+	wid       uint32
+	scale     float32
+	mu        sync.Mutex
+	client    geom.Size
+	hooks     platform.StartHooks
+	started   bool
+	binder    atomic.Pointer[Binder]
 	presenter *Presenter
+
+	// EWMH _NET_WM_SYNC_REQUEST：WM 在 resize 时等待客户端完成重绘再
+	// 上屏；避免拖拽 resize 出现内容↔背景交替闪烁。
+	syncCounter     uint32
+	syncAtom        uint32
+	syncPending     uint64
+	syncHave        bool
+	wmProtocolsAtom uint32
+
+	// configure 合并（GTK next_layout 语义）：ConfigureNotify 只更新几何
+	// 账本，引擎 Relayout 在本帧首统一应用；拖动中多条 configure 只落
+	// 最新尺寸（WM 的 sync counter 在整帧上屏后 ack）。
+	resizeDirty bool
+	resizeW     int
+	resizeH     int
+
+	state platform.WindowState // 最近一次请求的窗口状态
 }
 
 func (w *Window) conn() *Conn { return w.app.conn }
@@ -346,12 +407,10 @@ func (w *Window) Start(sink platform.EventSink, hooks platform.StartHooks) error
 	b := newBinder(w, sink)
 	b.setResizeHook(hooks.ClientSizeChanged)
 	b.SetRender(hooks.Render)
-	trace("start: shm")
-	seg, err := w.conn().NewShmSegment(int(w.ClientSize().W)*int(w.ClientSize().H)*4 + 64)
-	if err != nil {
-		return err
-	}
-	p := newPresenter(w, seg)
+	trace("start: presenter")
+	// 共享段延迟到窗口可见后的首帧创建（XWayland 对 Map 前创建的 SHM
+	// 段偶发 attach 失败 → 内容空白；Xvfb 从无此问题）。
+	p := newPresenter(w)
 	p.SetResizePresent(hooks.Stretch, hooks.Background)
 	b.SetPresenter(p)
 	w.presenter = p
@@ -359,8 +418,16 @@ func (w *Window) Start(sink platform.EventSink, hooks platform.StartHooks) error
 	// 关窗协议 + 映射（Expose 后壳才提交像素）。
 	trace("start: wm protocols")
 	w.installWMProtocols()
+	w.installSyncCounter()
+	w.applyWindowProps()
 	trace("start: map")
-	return w.conn().MapWindow(w.wid)
+	if err := w.conn().MapWindow(w.wid); err != nil {
+		return err
+	}
+	if w.spec.Minimized {
+		w.SetWindowState(platform.WindowStateMinimized)
+	}
+	return nil
 }
 
 // trace 输出壳内调试信息（WG_X11_TRACE 开启）。
@@ -391,6 +458,9 @@ func (w *Window) installWMProtocols() {
 	if err1 != nil || err2 != nil {
 		return
 	}
+	w.mu.Lock()
+	w.wmProtocolsAtom = proto
+	w.mu.Unlock()
 	buf := make([]byte, 4)
 	buf[0] = byte(del)
 	buf[1] = byte(del >> 8)
@@ -399,9 +469,74 @@ func (w *Window) installWMProtocols() {
 	c.ChangeProperty(w.wid, proto, 4 /*XA_ATOM*/, 32, buf)
 }
 
+// installSyncCounter 注册 EWMH _NET_WM_SYNC_REQUEST 同步计数器。
+func (w *Window) installSyncCounter() {
+	c := w.conn()
+	if err := c.InitSync(); err != nil {
+		trace("sync counter 不可用: %v", err)
+		return
+	}
+	counter := c.NewXID()
+	if err := c.SyncCreateCounter(counter, 0); err != nil {
+		trace("sync counter 创建失败: %v", err)
+		return
+	}
+	atom, err := c.InternAtom("_NET_WM_SYNC_REQUEST_COUNTER", false)
+	if err != nil || atom == 0 {
+		_ = c.SyncDestroyCounter(counter)
+		return
+	}
+	var data [4]byte
+	data[0] = byte(counter)
+	data[1] = byte(counter >> 8)
+	data[2] = byte(counter >> 16)
+	data[3] = byte(counter >> 24)
+	if err := c.ChangeProperty(w.wid, atom, 6 /*XA_CARDINAL*/, 32, data[:]); err != nil {
+		_ = c.SyncDestroyCounter(counter)
+		return
+	}
+	syncAtom, _ := c.InternAtom("_NET_WM_SYNC_REQUEST", false)
+	w.mu.Lock()
+	w.syncCounter, w.syncAtom = counter, syncAtom
+	w.mu.Unlock()
+	trace("sync counter=%d atom=%d", counter, syncAtom)
+}
+
+// hasSyncRequest 报告窗口是否注册了可用的 _NET_WM_SYNC_REQUEST 计数器。
+func (w *Window) hasSyncRequest() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.syncCounter != 0 && w.syncAtom != 0
+}
+
+// ackSyncPresented 在新尺寸整帧完整上屏后确认 WM 的 sync 请求。
+func (w *Window) ackSyncPresented(fw, fh int) {
+	cs := w.ClientSize()
+	if int(cs.W) != fw || int(cs.H) != fh {
+		return
+	}
+	w.mu.Lock()
+	counter, atom := w.syncCounter, w.syncAtom
+	target, have := w.syncPending, w.syncHave
+	w.syncPending, w.syncHave = 0, false
+	w.mu.Unlock()
+	if counter == 0 || atom == 0 || !have {
+		return
+	}
+	if err := w.conn().SyncSetCounter(counter, target); err != nil {
+		trace("sync set counter 失败: %v", err)
+		return
+	}
+	trace("sync ack %d (size %dx%d)", target, fw, fh)
+	if syncTrace {
+		fmt.Fprintf(os.Stderr, "x11 sync: ack %d %dx%d\n", target, fw, fh)
+	}
+}
+
 // Show 实现 platform.Window（Start 已 Map；此处把窗口抬到最前）。
 func (w *Window) Show() {
-	w.conn().MapWindow(w.wid)
+	_ = w.conn().MapWindow(w.wid)
+	_ = w.conn().RaiseWindow(w.wid)
 }
 
 // Close 实现 platform.Window。
@@ -409,11 +544,31 @@ func (w *Window) Close() {
 	if b := w.binder.Load(); b != nil {
 		b.disableTextInput()
 	}
-	w.conn().DestroyWindow(w.wid)
+	w.mu.Lock()
+	counter := w.syncCounter
+	w.syncCounter = 0
+	w.mu.Unlock()
+	isMain := false
+	w.app.mu.Lock()
+	if w.app.windows != nil {
+		delete(w.app.windows, w.wid)
+	}
+	if w.app.main == w {
+		w.app.main = nil
+		isMain = true
+	}
+	w.app.mu.Unlock()
+	_ = w.conn().DestroyWindow(w.wid)
+	if counter != 0 {
+		_ = w.conn().SyncDestroyCounter(counter)
+	}
+	if isMain {
+		w.app.Quit()
+	}
 }
 
-// Focus 实现 platform.Window。
-func (w *Window) Focus() { w.conn().SetInputFocus(w.wid) }
+// Focus 实现 platform.Window（EWMH 激活请求，焦点窃取防护下的标准路径）。
+func (w *Window) Focus() { w.requestActivate() }
 
 // SetTitle 实现 platform.Window。
 func (w *Window) SetTitle(title string) {
@@ -556,26 +711,94 @@ var _ platform.PixelProbe = (*Window)(nil)
 // handleEvent 是窗口事件入口（UI 线程）。
 func (w *Window) handleEvent(ev Event) {
 	switch ev.Type {
+	case EvMapNotify:
+		if w.presenter != nil {
+			w.presenter.SetViewable(true)
+		}
+		if b := w.binder.Load(); b != nil {
+			b.refreshOrigin()
+		}
+	case EvUnmapNotify:
+		if w.presenter != nil {
+			w.presenter.SetViewable(false)
+		}
+	case EvDestroyNotify:
+		w.app.mu.Lock()
+		if w.app.windows != nil {
+			delete(w.app.windows, w.wid)
+		}
+		if w.app.main == w {
+			w.app.main = nil
+		}
+		w.app.mu.Unlock()
 	case EvExpose:
 		if w.presenter != nil {
 			w.presenter.onExpose()
 		}
 	case EvConfigureNotify:
+		if b := w.binder.Load(); b != nil {
+			// 窗口移动同样改屏幕原点（候选绝对坐标依赖）；尺寸不变也要刷。
+			b.refreshOrigin()
+		}
 		cw, ch := int(ev.Width), int(ev.Height)
 		if cw > 0 && ch > 0 {
 			old := w.ClientSize()
 			w.setClientSize(cw, ch)
 			if int(old.W) != cw || int(old.H) != ch {
+				// 过渡帧：旧内容 1:1 重放 + 窗口底主题色填边（先于引擎
+				// 重排帧，拖动 resize 不闪黑）。
+				if w.presenter != nil {
+					w.presenter.onConfigure()
+				}
 				if w.hooks.ClientSizeChanged != nil {
 					w.hooks.ClientSizeChanged(cw, ch)
 				}
+				// 引擎 Relayout 推迟到本帧首（多条 Configure 合并为一次）。
+				w.mu.Lock()
+				w.resizeDirty = true
+				w.resizeW, w.resizeH = cw, ch
+				w.mu.Unlock()
 				if b := w.binder.Load(); b != nil {
-					b.onResize(cw, ch)
+					b.sink.RequestFrame()
 				}
 			}
 		}
+	case EvFocusIn:
+		// XWayland 在焦点切换时可能清空客户区背景（重定向/合成路径），
+		// 重新请求整帧可避免“首显/失焦回来变空白”。
+		if b := w.binder.Load(); b != nil {
+			b.refreshOrigin()
+		}
+		if w.presenter != nil {
+			w.presenter.needsFull.Store(true)
+			if b := w.binder.Load(); b != nil {
+				b.sink.RequestFrame()
+			}
+		}
+		if b := w.binder.Load(); b != nil {
+			b.handleEvent(ev)
+		}
 	case EvClientMessage:
 		c := w.conn()
+		w.mu.Lock()
+		syncAtom, protoAtom := w.syncAtom, w.wmProtocolsAtom
+		w.mu.Unlock()
+		trace("client message type=%d data=%v", ev.MsgType, ev.Data[:5])
+		// EWMH _NET_WM_SYNC_REQUEST：message_type=WM_PROTOCOLS，
+		// data[0]=_NET_WM_SYNC_REQUEST，data[1]=timestamp，
+		// data[2]=counter 目标值低 32 位，data[3]=高 32 位（Mutter
+		// send_sync_request 同布局）；data[4]=extended 标志。
+		if syncAtom != 0 && ev.MsgType == protoAtom && ev.Data[0] == syncAtom {
+			target := uint64(ev.Data[2]) | uint64(ev.Data[3])<<32
+			w.mu.Lock()
+			w.syncPending, w.syncHave = target, true
+			w.mu.Unlock()
+			trace("sync request %d", target)
+			if syncTrace {
+				fmt.Fprintf(os.Stderr, "x11 sync: request %d\n", target)
+			}
+			return
+		}
 		del, _ := c.InternAtom("WM_DELETE_WINDOW", false)
 		if ev.MsgType == mustAtom(c, "WM_PROTOCOLS") && ev.Data[0] == del {
 			if b := w.binder.Load(); b != nil {
@@ -584,7 +807,28 @@ func (w *Window) handleEvent(ev Event) {
 			if w.hooks.OnClose != nil {
 				w.hooks.OnClose()
 			}
-			w.app.Quit()
+			// 副窗关闭只销毁本窗；主窗关闭才退出消息循环（Win32 同语义）。
+			isMain := false
+			w.app.mu.Lock()
+			if w.app.windows != nil {
+				delete(w.app.windows, w.wid)
+			}
+			if w.app.main == w {
+				w.app.main = nil
+				isMain = true
+			}
+			w.app.mu.Unlock()
+			w.mu.Lock()
+			counter := w.syncCounter
+			w.syncCounter = 0
+			w.mu.Unlock()
+			_ = c.DestroyWindow(w.wid)
+			if counter != 0 {
+				_ = c.SyncDestroyCounter(counter)
+			}
+			if isMain {
+				w.app.Quit()
+			}
 		}
 	case EvSelectionRequest:
 		if cb := w.app.clipboard; cb != nil {
@@ -609,11 +853,26 @@ func mustAtom(c *Conn, name string) uint32 {
 	return a
 }
 
+// flushPendingResize 把 ConfigureNotify 期间累积的最新客户区尺寸交给
+// 引擎（GTK next_layout 语义：事件只记几何，帧首统一 Relayout）。
+func (w *Window) flushPendingResize(b *Binder) {
+	w.mu.Lock()
+	if !w.resizeDirty {
+		w.mu.Unlock()
+		return
+	}
+	cw, ch := w.resizeW, w.resizeH
+	w.resizeDirty = false
+	w.mu.Unlock()
+	b.onResize(cw, ch)
+}
+
 // presentIfNeeded 在事件循环里提交缓存帧（pipe 唤醒路径）。
 func (w *Window) presentIfNeeded() {
 	if b := w.binder.Load(); b != nil {
 		b.drainInvoke()
 		if b.renderPending.Swap(false) && b.render != nil {
+			w.flushPendingResize(b)
 			b.render()
 		}
 	}

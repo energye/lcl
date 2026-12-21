@@ -97,6 +97,7 @@ var defaultFamilies = []string{
 	"Segoe UI",
 	"Noto Sans CJK SC",
 	"Noto Sans",
+	"Noto Color Emoji",
 	"DejaVu Sans",
 	"Arial",
 	"sans-serif",

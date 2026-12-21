@@ -170,13 +170,20 @@ func shapeParagraph(runes []rune, f Font) *shapedParagraph {
 		in.Script = language.LookupScript(runes[in.RunStart])
 		out := shaper.Shape(in)
 		pen := runOrigin
+		extraAdv := float32(0)
 		for _, g := range out.Glyphs {
 			c := g.ClusterIndex
-			if !seen[c] {
+			first := !seen[c]
+			if first {
 				seen[c] = true
 				starts = append(starts, c)
 			}
 			adv := float32(g.Advance) / 64
+			// 每簇只补一次 1em（ZWJ 序列同簇多字形不能重复加宽）。
+			if adv == 0 && first && c >= 0 && c < len(runes) && isEmojiBase(runes[c]) {
+				extraAdv += f.Size
+				adv = f.Size
+			}
 			widths[c] += adv
 			p.glyphs = append(p.glyphs, paraGlyph{
 				glyph: Glyph{
@@ -190,7 +197,7 @@ func shapeParagraph(runes []rune, f Font) *shapedParagraph {
 			})
 			pen += adv
 		}
-		runOrigin += float32(out.Advance) / 64
+		runOrigin += float32(out.Advance)/64 + extraAdv
 	}
 
 	sort.Ints(starts)

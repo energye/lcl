@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "wayland-shell-freeze",
+  "title": "Wayland 壳稳定性：IME D-Bus 异步化与事件循环防卡死",
+  "component": "Host/Shell",
+  "state": "VERIFIED",
+  "source": {
+    "type": "human-feedback",
+    "id": "wayland-shell-freeze"
+  },
+  "requirements": [
+    "UI 线程任何时刻不被 IME D-Bus/合成器等待阻塞；连续输入、切换、拖动、daemon 重启、最小化/恢复各 20 轮无可感知卡死（单次停顿 \u003c200ms），watchdog/pprof 无死锁"
+  ],
+  "specs": [
+    "wg/tasks/wayland-shell-freeze/plan.md"
+  ],
+  "probes": [
+    "wayland-shell-freeze"
+  ],
+  "evidence": {
+    "regression": "wg/tasks/wayland-shell-freeze/regression.json",
+    "probeReport": "wg/tasks/wayland-shell-freeze/probe-report.json",
+    "verifiedTree": "48aa4efb07f24ffb1e707265ca5ebc933affb350"
+  },
+  "createdAt": "2026-12-18T21:18:27.9236843+08:00",
+  "updatedAt": "2026-12-19T17:31:00.8834829+08:00"
+}

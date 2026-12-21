@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "taskId": "wayland-ime-candidate",
+  "probeId": "wayland-ime-candidate",
+  "covers": [
+    "wg/textinput/key.go",
+    "wg/textinput/method.go",
+    "wg/platform/linux/textinput_linux.go",
+    "wg/platform/linux/ibus/method.go",
+    "wg/platform/linux/fcitx/method.go",
+    "wg/platform/wayland/binder_linux.go",
+    "wg/platform/wayland/candidates_linux.go",
+    "wg/platform/wayland/csd_linux.go",
+    "wg/platform/wayland/presenter_linux.go",
+    "wg/platform/freetype/freetype_linux.go",
+    "wg/raster/textdraw/painter.go",
+    "wg/raster/textdraw/provider.go",
+    "wg/text/advance.go",
+    "wg/text/shape.go",
+    "wg/text/resolve.go",
+    "wg/internal/gate/probes/wayland_ime_candidate_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeWaylandIMECandidate$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

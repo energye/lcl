@@ -37,6 +37,12 @@ type SurroundingTextProvider interface {
 	SurroundingText() (text string, selection TextRange, ok bool)
 }
 
+// SurroundingSelectionProvider 是可选能力：上报周边文本与方向化光标
+// （cursor=焦点端，anchor=固定端），供 text-input-v3/IBus 的 anchor 语义。
+type SurroundingSelectionProvider interface {
+	SurroundingSelection() (text string, cursor, anchor int, ok bool)
+}
+
 // SurroundingTextDeleter 是可选能力：引擎要求删除光标周边文本
 // （IBus DeleteSurroundingText 信号 / fcitx 同名信号）。
 //
@@ -48,6 +54,12 @@ type SurroundingTextDeleter interface {
 // SelectionSetter 是可选能力：平台设置选区/光标（TSF 组合与光标同步用）。
 type SelectionSetter interface {
 	SetSelection(r TextRange)
+}
+
+// CaretRefresher 是可选能力：窗口屏幕原点变化（X11 移动/缩放）后
+// 重发最近一次光标位置，让候选窗跟随窗口。
+type CaretRefresher interface {
+	RefreshCaret()
 }
 
 // CharacterBoundsProvider 是可选能力：逐字矩形（候选跟随/触摸定位用）。

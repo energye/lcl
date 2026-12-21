@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "taskId": "x11-xwayland-present",
+  "probeId": "x11-xwayland-present",
+  "covers": [
+    "wg/platform/x11/presenter_linux.go",
+    "wg/platform/x11/shell_linux.go",
+    "wg/platform/x11/binder_linux.go",
+    "wg/platform/x11/wire.go",
+    "wg/platform/x11/wire_test.go",
+    "wg/internal/gate/probes/x11_xwayland_present_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeX11XWaylandPresent$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

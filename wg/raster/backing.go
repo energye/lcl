@@ -99,6 +99,42 @@ func NewBackingFrom(w, h int, pix []uint32) *Backing {
 	return b
 }
 
+// Reset 把缓冲改为 w×h，容量足够时复用底层像素（Qt backingstore 的
+// 段容量语义）：新尺寸超过容量或容量 ≥ 2×新尺寸才重新分配。
+// 复用后旧像素按新 stride 不再有意义，调用方必须以整屏脏区重绘。
+func (b *Backing) Reset(w, h int) bool {
+	if w <= 0 || h <= 0 {
+		return false
+	}
+	if int64(w)*int64(h)*4 > 1<<30 {
+		return false
+	}
+	n := w * h
+	if b.pix == nil || cap(b.pix) < n || cap(b.pix) >= 2*n {
+		c := backingCapacity(n)
+		b.pix = make([]uint32, c)[:n]
+	} else {
+		b.pix = b.pix[:n]
+	}
+	b.w, b.h, b.stride = w, h, w*4
+	b.format = FormatBGRA32Premul
+	b.opaque = false
+	return true
+}
+
+// backingCapacity 返回 ≥n 的 2 的幂容量：拖动 resize 在容量内增长不重新
+// 分配（Qt backingstore 段容量语义），整屏光栅前会全量填色，旧像素无害。
+func backingCapacity(n int) int {
+	if n <= 1 {
+		return 1
+	}
+	c := 1
+	for c < n {
+		c <<= 1
+	}
+	return c
+}
+
 // W 返回宽度（像素）。
 func (b *Backing) W() int { return b.w }
 

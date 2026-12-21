@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "taskId": "wayland-shell-freeze",
+  "probeId": "wayland-shell-freeze",
+  "covers": [
+    "wg/container.go",
+    "wg/textinput/key.go",
+    "wg/platform/linux/textinput_linux.go",
+    "wg/platform/linux/ibus/method.go",
+    "wg/platform/linux/ibus/async.go",
+    "wg/platform/linux/ibus/engine.go",
+    "wg/platform/linux/ibus/control.go",
+    "wg/platform/linux/fcitx/method.go",
+    "wg/platform/linux/fcitx/async.go",
+    "wg/platform/linux/fcitx/engine.go",
+    "wg/platform/wayland/binder_linux.go",
+    "wg/platform/x11/binder_linux.go",
+    "wg/internal/gate/probes/wayland_shell_freeze_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeWaylandShellFreeze$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

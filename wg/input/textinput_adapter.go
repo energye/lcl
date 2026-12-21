@@ -151,6 +151,24 @@ func (a TextInputClient) PointToACP(x, y float32) (int32, bool) {
 // 组合串不进入周边文本（preedit 属输入法内部，成熟客户端同语义）；
 // 组合期光标收敛到组合起点。选区为相对窗口起点的区间。
 func (a TextInputClient) SurroundingText() (string, textinput.TextRange, bool) {
+	text, cursor, anchor, ok := a.surroundingWindow()
+	if !ok {
+		return "", textinput.TextRange{}, false
+	}
+	if cursor > anchor {
+		cursor, anchor = anchor, cursor
+	}
+	return text, textinput.RangeOf(cursor, anchor), true
+}
+
+// SurroundingSelection 上报方向化光标（cursor=焦点端，anchor=固定端）。
+func (a TextInputClient) SurroundingSelection() (string, int, int, bool) {
+	text, cursor, anchor, ok := a.surroundingWindow()
+	return text, int(cursor), int(anchor), ok
+}
+
+// surroundingWindow 生成周边文本窗口与窗口内 cursor/anchor（rune）。
+func (a TextInputClient) surroundingWindow() (string, int32, int32, bool) {
 	const around = 100
 	n := a.E.Len()
 	comp := a.E.Composing()
@@ -177,7 +195,7 @@ func (a TextInputClient) SurroundingText() (string, textinput.TextRange, bool) {
 	}
 	text := left + right
 	leftLen := int32(len([]rune(left)))
-	// 选区（原坐标）→ 去组合窗口坐标。
+	// 原坐标 → 去组合窗口坐标。
 	mapPos := func(pos int32) int32 {
 		if pos <= caret {
 			p := pos - leftStart
@@ -197,20 +215,26 @@ func (a TextInputClient) SurroundingText() (string, textinput.TextRange, bool) {
 		}
 		return leftLen + (pos - caret)
 	}
-	sel := a.E.Selection().Clamp(n)
-	s := mapPos(sel.Start)
-	e := mapPos(sel.End)
 	total := leftLen + int32(len([]rune(right)))
-	if s > e {
-		s, e = e, s
+	clamp := func(v int32) int32 {
+		if v < 0 {
+			return 0
+		}
+		if v > total {
+			return total
+		}
+		return v
 	}
-	if s > total {
-		s = total
+	cursorPos, anchorPos := a.E.FocusPosition(), a.E.Anchor()
+	sel := a.E.Selection().Clamp(n)
+	if !sel.IsEmpty() && cursorPos == anchorPos {
+		// 程序设值/SetValue 不保留方向（anchor=focus=End）：按 End 为
+		// 光标、Start 为固定端，兼容旧 SurroundingText 语义。
+		cursorPos, anchorPos = sel.End, sel.Start
 	}
-	if e > total {
-		e = total
-	}
-	return text, textinput.RangeOf(s, e), true
+	cursor := clamp(mapPos(cursorPos))
+	anchor := clamp(mapPos(anchorPos))
+	return text, cursor, anchor, true
 }
 
 func textinputAction(a textinput.Action) Action {

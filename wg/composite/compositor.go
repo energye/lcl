@@ -252,9 +252,15 @@ func (c *Compositor) Resize(w, h int) error {
 	if w <= 0 || h <= 0 {
 		return errors.New("wg/composite: 尺寸非法")
 	}
-	dst := raster.NewBacking(w, h)
-	if dst == nil {
-		return errors.New("wg/composite: 帧缓冲分配失败")
+	if c.dst != nil && c.lastSize.W == float32(w) && c.lastSize.H == float32(h) {
+		return nil
+	}
+	dst := c.dst
+	if dst == nil || !dst.Reset(w, h) {
+		dst = raster.NewBacking(w, h)
+		if dst == nil {
+			return errors.New("wg/composite: 帧缓冲分配失败")
+		}
 	}
 	c.dst = dst
 	c.lastSize = geom.Sz(float32(w), float32(h))

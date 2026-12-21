@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "wayland-shell-ux2",
+  "title": "wayland-shell-ux2",
+  "component": "Host/Shell",
+  "state": "VERIFIED",
+  "source": {
+    "type": "human-feedback",
+    "id": "wayland-shell-ux2"
+  },
+  "requirements": [
+    "默认启动即可用当前系统输入法（IBus）切换中英并出中文；CSD 四边/角悬停显示对应 resize 光标；标题栏使用系统 UI 字体抗锯齿渲染；控件悬停光标=按钮手型/输入框 I 型/禁用等（与 X11/Win32 语义一致）"
+  ],
+  "specs": [
+    "wg/tasks/wayland-shell-ux2/plan.md"
+  ],
+  "probes": [
+    "wayland-shell-ux2"
+  ],
+  "evidence": {
+    "regression": "wg/tasks/wayland-shell-ux2/regression.json",
+    "probeReport": "wg/tasks/wayland-shell-ux2/probe-report.json",
+    "verifiedTree": "6c406ed4c8e0e3af145a72ede2423b5432ae28e6"
+  },
+  "createdAt": "2026-12-18T19:08:58.6867135+08:00",
+  "updatedAt": "2026-12-19T17:29:52.1436982+08:00"
+}

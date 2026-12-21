@@ -227,6 +227,36 @@ func (c *Conn) AddMatch(rule string) error {
 //	IBusText 为参数的方法（ibus 1.5.26 源玛 serialize 实证）。
 type IBusTextValue struct{ Text string }
 
+// ContentTypeValue 是 IBus InputContext.ContentType 属性的 variant (uu)
+// 编码（hint,purpose；DBus Properties.Set 第三参）。
+type ContentTypeValue struct{ Hint, Purpose uint32 }
+
+// appendContentType 编码 ContentTypeValue（variant 内 (uu) 结构）。
+func appendContentType(it *dbusIter, v ContentTypeValue) error {
+	fail := func(what string) error { return fmt.Errorf("libdbus: 编码 ContentType %s 失败", what) }
+	var vIter, stIter dbusIter
+	if dbusIterOpenContainer(it, typeVariant, cstr("(uu)"), &vIter) == 0 {
+		return fail("variant")
+	}
+	if dbusIterOpenContainer(&vIter, typeStruct, nil, &stIter) == 0 {
+		return fail("struct")
+	}
+	h, p := v.Hint, v.Purpose
+	if dbusIterAppendBasic(&stIter, typeUint32, unsafe.Pointer(&h)) == 0 {
+		return fail("hint")
+	}
+	if dbusIterAppendBasic(&stIter, typeUint32, unsafe.Pointer(&p)) == 0 {
+		return fail("purpose")
+	}
+	if dbusIterCloseContainer(&vIter, &stIter) == 0 {
+		return fail("struct-close")
+	}
+	if dbusIterCloseContainer(it, &vIter) == 0 {
+		return fail("variant-close")
+	}
+	return nil
+}
+
 // appendIBusText 编码 IBusTextValue（variant）。
 func appendIBusText(it *dbusIter, text string) error {
 	fail := func(what string) error { return fmt.Errorf("libdbus: 编码 IBusText %s 失败", what) }
@@ -334,6 +364,10 @@ func (c *Conn) Call(dest, path, iface, method string, args ...any) (*Reply, erro
 		case IBusTextValue: // 变体 IBusText（IBus SetSurroundingText 等）
 			if err := appendIBusText(&it, v.Text); err != nil {
 				return fail("IBusText 编码失败")
+			}
+		case ContentTypeValue: // 变体 (uu)：IBus InputContext.ContentType 属性
+			if err := appendContentType(&it, v); err != nil {
+				return fail("ContentType 编码失败")
 			}
 		case [][2]string: // a(ss)：键值对数组（如 fcitx CreateInputContext）
 			var sub, st dbusIter

@@ -22,22 +22,22 @@ import (
 // ctlMethod 同时实现三款可选控制器（模拟 IBus/fcitx 后端）。
 type ctlMethod struct {
 	*textinput.FakeMethod
-	engines  []textinput.Engine
-	props    []textinput.Property
-	curEng   string
+	engines   []textinput.Engine
+	props     []textinput.Property
+	curEng    string
 	activated string
 }
 
-func (m *ctlMethod) Engines() []textinput.Engine          { return m.engines }
-func (m *ctlMethod) CurrentEngine() string               { return m.curEng }
-func (m *ctlMethod) SetEngine(id string) error           { m.curEng = id; return nil }
-func (m *ctlMethod) Toggle() error                       { return nil }
-func (m *ctlMethod) Properties() []textinput.Property    { return m.props }
-func (m *ctlMethod) ActivateProperty(id string) error    { m.activated = id; return nil }
-func (m *ctlMethod) PrevPage() error                     { return nil }
-func (m *ctlMethod) NextPage() error                     { return nil }
-func (m *ctlMethod) SelectCandidate(index int) error     { return nil }
-func (m *ctlMethod) ClickCandidate(i, b, s int) error    { return nil }
+func (m *ctlMethod) Engines() []textinput.Engine      { return m.engines }
+func (m *ctlMethod) CurrentEngine() string            { return m.curEng }
+func (m *ctlMethod) SetEngine(id string) error        { m.curEng = id; return nil }
+func (m *ctlMethod) Toggle() error                    { return nil }
+func (m *ctlMethod) Properties() []textinput.Property { return m.props }
+func (m *ctlMethod) ActivateProperty(id string) error { m.activated = id; return nil }
+func (m *ctlMethod) PrevPage() error                  { return nil }
+func (m *ctlMethod) NextPage() error                  { return nil }
+func (m *ctlMethod) SelectCandidate(index int) error  { return nil }
+func (m *ctlMethod) ClickCandidate(i, b, s int) error { return nil }
 
 func TestProbeLinuxIMEControlPassthrough(t *testing.T) {
 	cm := &ctlMethod{FakeMethod: textinput.NewFakeMethod(),

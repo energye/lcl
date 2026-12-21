@@ -24,6 +24,10 @@ import (
 // traceX11 打开协议级调试输出（WG_X11_TRACE=1）。
 var traceX11 = os.Getenv("WG_X11_TRACE") != ""
 
+// syncTrace 只输出 _NET_WM_SYNC_REQUEST 请求/ack（WG_X11_SYNC_TRACE=1；
+// 轻量诊断，不打印协议字节，不影响拖动帧路径）。
+var syncTrace = os.Getenv("WG_X11_SYNC_TRACE") != ""
+
 // Errors。
 var (
 	ErrNoDisplay  = errors.New("x11: 无法连接 DISPLAY")
@@ -48,6 +52,7 @@ const (
 	opQueryTree        = 15
 	opInternAtom       = 16
 	opChangeProperty   = 18
+	opDeleteProperty   = 19
 	opGetProperty      = 20
 	opSetSelectionOwn  = 22
 	opGetSelectionOwn  = 23
@@ -63,6 +68,10 @@ const (
 	opCreateGC         = 55
 	opGetImage         = 73
 	opCreateGlyphCur   = 94
+	opPutImage         = 72
+	opCreatePixmap     = 53
+	opFreePixmap       = 54
+	opCopyArea         = 62
 	opQueryExtension   = 98
 	opGetKbdMapping    = 101
 	opNoOperation      = 127
@@ -70,27 +79,30 @@ const (
 
 // 事件码。
 const (
-	EvKeyPress        = 2
-	EvKeyRelease      = 3
-	EvButtonPress     = 4
-	EvButtonRelease   = 5
-	EvMotionNotify    = 6
-	EvEnterNotify     = 7
-	EvLeaveNotify     = 8
-	EvFocusIn         = 9
-	EvFocusOut        = 10
-	EvExpose          = 12
-	EvDestroyNotify   = 17
-	EvUnmapNotify     = 18
-	EvMapNotify       = 19
-	EvConfigureNotify = 22
-	EvPropertyNotify  = 28
-	EvSelectionClear    = 29
-	EvSelectionRequest  = 30
-	EvSelectionNotify   = 31
-	EvClientMessage   = 33
-	EvMappingNotify   = 34
-	EvGenericEvent    = 35
+	EvKeyPress         = 2
+	EvKeyRelease       = 3
+	EvButtonPress      = 4
+	EvButtonRelease    = 5
+	EvMotionNotify     = 6
+	EvEnterNotify      = 7
+	EvLeaveNotify      = 8
+	EvFocusIn          = 9
+	EvFocusOut         = 10
+	EvExpose           = 12
+	EvDestroyNotify    = 17
+	EvUnmapNotify      = 18
+	EvMapNotify        = 19
+	EvConfigureNotify  = 22
+	EvPropertyNotify   = 28
+	EvSelectionClear   = 29
+	EvSelectionRequest = 30
+	EvSelectionNotify  = 31
+	EvClientMessage    = 33
+	EvMappingNotify    = 34
+	EvGenericEvent     = 35
+	// EvExtension 表示扩展事件（原始 code>=128；Code/Detail 携带扩展码与
+	// 扩展内事件类型）。XKB MapNotify 等按扩展区分派。
+	EvExtension = 255
 )
 
 // 事件掩码。
@@ -111,21 +123,24 @@ const (
 // Event 是一条 X 事件（已解析公共字段；按 Type 取用对应字段）。
 type Event struct {
 	Type   uint8
+	Code   uint8 // 原始事件码（扩展事件码；核心事件=掩掉 send_event 位）
 	Detail uint8
 	Seq    uint16
 	Time   uint32
+	// SendEvent 表示该核心事件由 XSendEvent 投递（原始码 bit7=1）。
+	SendEvent bool
 
 	Root, EventWin, Child uint32
 
 	RootX, RootY   int16
 	EventX, EventY int16
 
-	State  uint16
-	Button uint8
+	State   uint16
+	Button  uint8
 	Keycode uint8
 
 	// ConfigureNotify。
-	Above        uint32
+	Above         uint32
 	Width, Height uint16
 
 	// Expose。
@@ -137,11 +152,13 @@ type Event struct {
 	Data    [5]uint32
 
 	// Selection 事件。
-	Requestor  uint32
-	Selection  uint32
-	Target     uint32
-	Property   uint32
+	Requestor     uint32
+	Selection     uint32
+	Target        uint32
+	Property      uint32
 	SelectionTime uint32
+	// PropertyNotify 的 state（0=NewValue，1=Delete；INCR 分块用）。
+	PropertyState uint8
 }
 
 // Setup 是连接握手结果。
@@ -191,9 +208,18 @@ type Conn struct {
 	hasSHM     bool
 	shmChecked bool
 
+	syncOpcode  uint8
+	hasSync     bool
+	syncChecked bool
+
 	xtestOpcode  uint8
 	hasXTEST     bool
 	xtestChecked bool
+
+	xkbOpcode    uint8
+	xkbEventBase uint8
+	hasXKB       bool
+	xkbChecked   bool
 
 	keymapCache map[uint8][]uint32
 
@@ -389,9 +415,14 @@ func (c *Conn) parseSetup(b []byte) error {
 func align4(n int) int { return (n + 3) &^ 3 }
 
 // NewXID 分配一个客户端资源 ID（窗口/GC/光标/SHM 段等）。
+// NewXID 分配客户端资源 ID。
+//
+// X11 资源 ID = resource-id-base | (n << 2)：低两位必须为 0、按 4 步进。
+// 曾按 +1 分配：Xvfb 宽容未暴露，XWayland 严格校验时 GC/字体等资源
+// 与窗口 ID 相互覆盖 → PutImage/ShmPutImage 报 BadMatch、窗口内容不更新。
 func (c *Conn) NewXID() uint32 {
 	id := c.xidNext
-	c.xidNext++
+	c.xidNext += 4
 	return id
 }
 
@@ -400,7 +431,9 @@ func (c *Conn) Setup() Setup { return c.setup }
 
 // FD 返回底层连接的文件描述符（事件循环 poll 用）。
 func (c *Conn) FD() (uintptr, error) {
-	type sc interface{ SyscallConn() (syscall.RawConn, error) }
+	type sc interface {
+		SyscallConn() (syscall.RawConn, error)
+	}
 	u, ok := c.c.(sc)
 	if !ok {
 		return 0, errors.New("x11: 连接不支持 SyscallConn")
@@ -587,6 +620,28 @@ func (c *Conn) ReadEvent() (Event, error) {
 	if code == 0 {
 		return Event{}, c.xerr(head[:])
 	}
+	// 扩展事件码可能 >=128（与 send_event 位同域）：先按已知扩展码精确
+	// 匹配，再按核心事件 send_event 位解析（SelectionNotify 等）。
+	if c.hasXKB && code == c.xkbEventBase {
+		return Event{Type: EvExtension, Code: code, Detail: head[1], Seq: binary.LittleEndian.Uint16(head[2:])}, nil
+	}
+	if code&0x80 != 0 {
+		// 核心事件经 XSendEvent 投递时服务器置 send_event 位（0x80）：
+		// SelectionNotify/ClientMessage 等必须按核心类型解析。扩展事件码
+		// 本身可 >=64（XKB 等），但没有 send 位时不落入本分支。
+		base := code & 0x7f
+		if base <= 35 {
+			ev, _ := parseEvent(head[:])
+			ev.Code = base
+			ev.SendEvent = true
+			return ev, nil
+		}
+		return Event{Type: EvExtension, Code: code, Detail: head[1], Seq: binary.LittleEndian.Uint16(head[2:])}, nil
+	}
+	if code > 35 {
+		// 扩展事件（无 send 位）：XKB 等；扩展内事件类型在 byte1。
+		return Event{Type: EvExtension, Code: code, Detail: head[1], Seq: binary.LittleEndian.Uint16(head[2:])}, nil
+	}
 	ev, _ := parseEvent(head[:])
 	return ev, nil
 }
@@ -643,6 +698,7 @@ func parseEvent(b []byte) (Event, bool) {
 		ev.EventWin = le.Uint32(b[4:])
 		ev.Selection = le.Uint32(b[8:]) // atom
 		ev.Time = le.Uint32(b[12:])
+		ev.PropertyState = b[16]
 		return ev, true
 	case EvClientMessage:
 		ev.EventWin = le.Uint32(b[4:])
@@ -730,6 +786,17 @@ func (c *Conn) CreateWindow(wid, parent uint32, x, y int16, w, h uint16, mask ui
 	return c.sendNoReply(buf)
 }
 
+// ConfigureWindow 调整窗口宽高（CWWidth|CWHeight；值按 4 字节槽编码）。
+func (c *Conn) ConfigureWindow(wid uint32, w, h uint16) error {
+	buf := c.newReq(opConfigureWindow, 0, 16)
+	le := binary.LittleEndian
+	le.PutUint32(buf[4:], wid)
+	le.PutUint16(buf[8:], 0x0004|0x0008) // CWWidth|CWHeight
+	le.PutUint32(buf[12:], uint32(w))
+	le.PutUint32(buf[16:], uint32(h))
+	return c.sendNoReply(buf)
+}
+
 // ChangeWindowAttributes（属性掩码见 CW*）。
 func (c *Conn) ChangeWindowAttributes(wid, mask uint32, values ...uint32) error {
 	buf := c.newReq(opChangeWindowAttr, 0, 8+4*len(values))
@@ -738,6 +805,23 @@ func (c *Conn) ChangeWindowAttributes(wid, mask uint32, values ...uint32) error 
 	for i, v := range values {
 		binary.LittleEndian.PutUint32(buf[12+i*4:], v)
 	}
+	return c.sendNoReply(buf)
+}
+
+// DeleteProperty 删除窗口属性（INCR 分块读取的确认语义）。
+func (c *Conn) DeleteProperty(wid, prop uint32) error {
+	buf := c.newReq(opDeleteProperty, 0, 8)
+	binary.LittleEndian.PutUint32(buf[4:], wid)
+	binary.LittleEndian.PutUint32(buf[8:], prop)
+	return c.sendNoReply(buf)
+}
+
+// RaiseWindow 把窗口抬到同层最上（CWStackMode=Above）。
+func (c *Conn) RaiseWindow(wid uint32) error {
+	buf := c.newReq(opConfigureWindow, 0, 12)
+	binary.LittleEndian.PutUint32(buf[4:], wid)
+	binary.LittleEndian.PutUint16(buf[8:], 0x0040) // CWStackMode
+	binary.LittleEndian.PutUint32(buf[12:], 0)     // Above
 	return c.sendNoReply(buf)
 }
 
@@ -839,7 +923,7 @@ func (c *Conn) CreateGlyphCursor(cid, source, mask uint32, sourceChar, maskChar 
 	le.PutUint32(buf[12:], mask)
 	le.PutUint16(buf[16:], sourceChar)
 	le.PutUint16(buf[18:], maskChar)
-	comp := func(color uint32, shift uint) uint16 { return uint16((color>>shift&0xFF)*0x101) }
+	comp := func(color uint32, shift uint) uint16 { return uint16((color >> shift & 0xFF) * 0x101) }
 	le.PutUint16(buf[20:], comp(fg, 16))
 	le.PutUint16(buf[22:], comp(fg, 8))
 	le.PutUint16(buf[24:], comp(fg, 0))
@@ -855,8 +939,8 @@ func (c *Conn) GrabPointer(win uint32, eventMask uint16, ownerEvents bool, curso
 	le := binary.LittleEndian
 	le.PutUint32(buf[4:], win)
 	le.PutUint16(buf[8:], eventMask)
-	buf[10] = 1 // pointer-mode GrabModeAsync
-	buf[11] = 1 // keyboard-mode GrabModeAsync
+	buf[10] = 1               // pointer-mode GrabModeAsync
+	buf[11] = 1               // keyboard-mode GrabModeAsync
 	le.PutUint32(buf[12:], 0) // confine-to none
 	le.PutUint32(buf[16:], cursor)
 	le.PutUint32(buf[20:], 0) // time CurrentTime
@@ -911,6 +995,16 @@ func (c *Conn) ConvertSelection(requestor, selection, target, property uint32) e
 func (c *Conn) SendEvent(dst uint32, propagate bool, ev [32]byte) error {
 	buf := c.newReq(opSendEvent, boolByte(propagate), 40)
 	binary.LittleEndian.PutUint32(buf[4:], dst)
+	copy(buf[12:], ev[:])
+	return c.sendNoReply(buf)
+}
+
+// SendEventMask 同 SendEvent，但带 event-mask（EWMH 根窗口消息必须用
+// SubstructureNotify|SubstructureRedirect）。
+func (c *Conn) SendEventMask(dst, mask uint32, ev [32]byte) error {
+	buf := c.newReq(opSendEvent, 0, 40)
+	binary.LittleEndian.PutUint32(buf[4:], dst)
+	binary.LittleEndian.PutUint32(buf[8:], mask)
 	copy(buf[12:], ev[:])
 	return c.sendNoReply(buf)
 }
@@ -1107,6 +1201,75 @@ func (c *Conn) InitSHM() error {
 	return nil
 }
 
+// InitSync 探测 XSync 扩展并初始化（_NET_WM_SYNC_REQUEST 用）。
+func (c *Conn) InitSync() error {
+	if c.syncChecked {
+		if c.hasSync {
+			return nil
+		}
+		return errors.New("x11: 无 XSync 扩展")
+	}
+	c.syncChecked = true
+	name := "SYNC"
+	buf := c.newReq(opQueryExtension, 0, 4+align4(len(name)))
+	le := binary.LittleEndian
+	le.PutUint16(buf[4:], uint16(len(name)))
+	copy(buf[8:], name)
+	rep, err := c.roundTrip(buf)
+	if err != nil {
+		return err
+	}
+	if rep[8] == 0 {
+		return errors.New("x11: 无 XSync 扩展")
+	}
+	c.syncOpcode = rep[9]
+	// XSyncInitialize：majorVersion/minorVersion 各 1 字节。
+	initBuf := c.newReq(c.syncOpcode, 0 /*X_SyncInitialize*/, 4)
+	initBuf[4] = 3 // 支持版本
+	initBuf[5] = 1
+	if _, err := c.roundTrip(initBuf); err != nil {
+		return err
+	}
+	c.hasSync = true
+	return nil
+}
+
+// SyncCreateCounter 创建同步计数器（XID 由 NewXID 分配）。
+func (c *Conn) SyncCreateCounter(counter uint32, initial uint64) error {
+	if err := c.InitSync(); err != nil {
+		return err
+	}
+	buf := c.newReq(c.syncOpcode, 2 /*X_SyncCreateCounter*/, 12)
+	le := binary.LittleEndian
+	le.PutUint32(buf[4:], counter)
+	le.PutUint32(buf[8:], uint32(initial>>32))
+	le.PutUint32(buf[12:], uint32(initial))
+	return c.sendNoReply(buf)
+}
+
+// SyncSetCounter 设置同步计数器（resize 完成后的 EWMH ack）。
+func (c *Conn) SyncSetCounter(counter uint32, value uint64) error {
+	if err := c.InitSync(); err != nil {
+		return err
+	}
+	buf := c.newReq(c.syncOpcode, 3 /*X_SyncSetCounter*/, 12)
+	le := binary.LittleEndian
+	le.PutUint32(buf[4:], counter)
+	le.PutUint32(buf[8:], uint32(value>>32))
+	le.PutUint32(buf[12:], uint32(value))
+	return c.sendNoReply(buf)
+}
+
+// SyncDestroyCounter 销毁同步计数器。
+func (c *Conn) SyncDestroyCounter(counter uint32) error {
+	if err := c.InitSync(); err != nil {
+		return err
+	}
+	buf := c.newReq(c.syncOpcode, 6 /*X_SyncDestroyCounter*/, 4)
+	binary.LittleEndian.PutUint32(buf[4:], counter)
+	return c.sendNoReply(buf)
+}
+
 // SHM 段（SysV shared memory + X 侧 ShmSeg XID）。
 type ShmSegment struct {
 	c      *Conn
@@ -1154,13 +1317,23 @@ func (c *Conn) NewShmSegment(size int) (*ShmSegment, error) {
 		seg.Release()
 		return nil, err
 	}
-	// 客户端可立即标记删除：服务器 attach 后段继续存活。
-	syscall.Syscall(syscall.SYS_SHMCTL, shmid, ipcRmid, 0)
+	// 不能在 Attach 后立即 IPC_RMID：XWayland 可能尚未处理 Attach，
+	// 此时 RMID 会让服务器的 shmat 失败（EIDRM）→ ShmPutImage 静默不生效
+	// （Xvfb 处理快，偶发通过，真机表现为窗口内容空白）。
+	// 段在 Release 中随 Detach 一起释放。
 	return seg, nil
 }
 
 // Bytes 返回段内存视图。
 func (s *ShmSegment) Bytes() []byte { return s.buf }
+
+// Size 返回段容量（字节）。
+func (s *ShmSegment) Size() int {
+	if s == nil {
+		return 0
+	}
+	return s.size
+}
 
 // PutImage 用 ShmPutImage 把段内图像的子区画到窗口。
 //
@@ -1186,10 +1359,101 @@ func (c *Conn) ShmPutImage(seg *ShmSegment, drawable, gc uint32, totalW, totalH 
 	le.PutUint16(buf[24:], uint16(dstX))
 	le.PutUint16(buf[26:], uint16(dstY))
 	buf[28] = depth
-	buf[29] = 2 // ZPixmap
-	buf[30] = 0 // sendEvent
+	buf[29] = 2                     // ZPixmap
+	buf[30] = 0                     // sendEvent
 	le.PutUint32(buf[32:], seg.xid) // X 侧 SHMSEG（非 SysV id）
 	le.PutUint32(buf[36:], offset)
+	return c.sendNoReply(buf)
+}
+
+// PutImageRegion 用核心 PutImage（非 SHM）把 BGRA/BGRX 位图子区画到窗口。
+// 用于 XWayland 首帧 SHM 被丢弃时的标准回退路径；按行带分块，避免超出
+// X11 请求长度上限。数据行 stride = w*4（ZPixmap、depth 24）。
+func (c *Conn) PutImageRegion(drawable, gc uint32, pix []byte, w, h int, x0, y0, x1, y1 int) error {
+	if pix == nil || w <= 0 || h <= 0 {
+		return ErrBadReply
+	}
+	if x0 < 0 {
+		x0 = 0
+	}
+	if y0 < 0 {
+		y0 = 0
+	}
+	if x1 > w {
+		x1 = w
+	}
+	if y1 > h {
+		y1 = h
+	}
+	if x0 >= x1 || y0 >= y1 || len(pix) < w*4*h {
+		return ErrBadReply
+	}
+	stride := w * 4
+	const maxRows = 32 // 32*800*4 ≈ 100KB < 256KB 请求上限
+	for row := y0; row < y1; row += maxRows {
+		end := row + maxRows
+		if end > y1 {
+			end = y1
+		}
+		rows := end - row
+		dataLen := rows * (x1 - x0) * 4
+		// Xproto PutImageReq：byte1=format（2=ZPixmap）、byte21=depth、
+		// byte22..23=16 位 pad。旧编码把 depth 写进 format → BadValue 24。
+		buf := c.newReq(opPutImage, 2, 20+dataLen)
+		le := binary.LittleEndian
+		le.PutUint32(buf[4:], drawable)
+		le.PutUint32(buf[8:], gc)
+		le.PutUint16(buf[12:], uint16(x1-x0))
+		le.PutUint16(buf[14:], uint16(rows))
+		le.PutUint16(buf[16:], uint16(x0))
+		le.PutUint16(buf[18:], uint16(row))
+		buf[20] = 0  // leftPad
+		buf[21] = 24 // depth
+		buf[22] = 0
+		buf[23] = 0
+		dst := buf[24:]
+		for r := 0; r < rows; r++ {
+			s := (row+r)*stride + x0*4
+			copy(dst[r*(x1-x0)*4:(r+1)*(x1-x0)*4], pix[s:s+(x1-x0)*4])
+		}
+		if err := c.sendNoReply(buf); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CreatePixmap 创建同窗口 depth 的离屏 pixmap（双缓冲后端）。
+func (c *Conn) CreatePixmap(pid, drawable uint32, w, h uint16, depth uint8) error {
+	buf := c.newReq(opCreatePixmap, depth, 12)
+	le := binary.LittleEndian
+	le.PutUint32(buf[4:], pid)
+	le.PutUint32(buf[8:], drawable)
+	le.PutUint16(buf[12:], w)
+	le.PutUint16(buf[14:], h)
+	return c.sendNoReply(buf)
+}
+
+// FreePixmap 释放 pixmap。
+func (c *Conn) FreePixmap(pid uint32) error {
+	buf := c.newReq(opFreePixmap, 0, 4)
+	binary.LittleEndian.PutUint32(buf[4:], pid)
+	return c.sendNoReply(buf)
+}
+
+// CopyArea 在 drawable 间原子拷贝矩形（双缓冲上屏）。
+func (c *Conn) CopyArea(src, dst, gc uint32, srcX, srcY, dstX, dstY int16, w, h uint16) error {
+	buf := c.newReq(opCopyArea, 0, 24)
+	le := binary.LittleEndian
+	le.PutUint32(buf[4:], src)
+	le.PutUint32(buf[8:], dst)
+	le.PutUint32(buf[12:], gc)
+	le.PutUint16(buf[16:], uint16(srcX))
+	le.PutUint16(buf[18:], uint16(srcY))
+	le.PutUint16(buf[20:], uint16(dstX))
+	le.PutUint16(buf[22:], uint16(dstY))
+	le.PutUint16(buf[24:], w)
+	le.PutUint16(buf[26:], h)
 	return c.sendNoReply(buf)
 }
 
@@ -1204,6 +1468,9 @@ func (s *ShmSegment) Release() {
 	binary.LittleEndian.PutUint32(buf[4:], s.xid)
 	s.c.sendNoReply(buf)
 	syscall.Syscall(syscall.SYS_SHMDT, s.addr, 0, 0)
+	if s.id != 0 {
+		syscall.Syscall(syscall.SYS_SHMCTL, uintptr(s.id), ipcRmid, 0)
+	}
 	s.buf = nil
 }
 

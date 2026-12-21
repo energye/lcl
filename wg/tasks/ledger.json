@@ -490,5 +490,77 @@
     "component": "Input/IME",
     "state": "CLOSED",
     "updatedAt": "2026-12-18T00:14:02.5348932+08:00"
+  },
+  {
+    "taskId": "linux-ime-ibus-fix",
+    "component": "Input/IME",
+    "state": "VERIFIED",
+    "updatedAt": "2026-12-19T17:28:34.5564051+08:00"
+  },
+  {
+    "taskId": "x11-resize-present",
+    "component": "Host/Shell",
+    "state": "VERIFIED",
+    "updatedAt": "2026-12-19T17:30:32.0567507+08:00"
+  },
+  {
+    "taskId": "wayland-shell-ux",
+    "component": "Host/Shell",
+    "state": "VERIFIED",
+    "updatedAt": "2026-12-19T17:29:13.0588971+08:00"
+  },
+  {
+    "taskId": "wayland-shell-ux2",
+    "component": "Host/Shell",
+    "state": "VERIFIED",
+    "updatedAt": "2026-12-19T17:29:52.1555688+08:00"
+  },
+  {
+    "taskId": "wayland-shell-freeze",
+    "component": "Host/Shell",
+    "state": "VERIFIED",
+    "updatedAt": "2026-12-19T17:31:00.8895432+08:00"
+  },
+  {
+    "taskId": "wayland-ime-switch",
+    "component": "Input/IME",
+    "state": "VERIFIED",
+    "updatedAt": "2026-12-19T17:31:29.1207874+08:00"
+  },
+  {
+    "taskId": "wayland-ime-candidate",
+    "component": "Input/IME",
+    "state": "VERIFIED",
+    "updatedAt": "2026-12-19T17:31:58.3192639+08:00"
+  },
+  {
+    "taskId": "wayland-csd-rewrite",
+    "component": "Host/Shell",
+    "state": "VERIFIED",
+    "updatedAt": "2026-12-19T17:32:24.7988106+08:00"
+  },
+  {
+    "taskId": "x11-xwayland-present",
+    "component": "Host/Shell",
+    "state": "VERIFIED",
+    "updatedAt": "2026-12-19T17:32:53.8682769+08:00"
+  },
+  {
+    "taskId": "linux-ime-hot-switch",
+    "component": "Input/IME",
+    "state": "SPEC_RED",
+    "updatedAt": "2026-12-19T19:23:39.4012627+08:00"
+  },
+  {
+    "taskId": "linux-backend-complete",
+    "component": "platform",
+    "state": "NEW",
+    "updatedAt": "2026-12-20T01:49:57.8724697+08:00"
+  },
+  {
+    "taskId": "linux-live-resize-native",
+    "component": "platform",
+    "state": "NEW",
+    "updatedAt": "2026-12-20T09:50:18.0391039+08:00"
   }
 ]

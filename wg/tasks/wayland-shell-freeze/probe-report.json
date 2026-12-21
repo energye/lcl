@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "wayland-shell-freeze",
+  "treeHash": "48aa4efb07f24ffb1e707265ca5ebc933affb350",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "wayland-shell-freeze",
+      "status": "PASS",
+      "durationMs": 21385,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\wayland-shell-freeze\\logs\\48aa4efb07f24ffb1e707265ca5ebc933affb350\\probe_wayland-shell-freeze.log"
+    }
+  ]
+}

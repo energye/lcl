@@ -7,13 +7,10 @@ package linux
 
 import (
 	"os"
-	"strings"
 	"sync"
 
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/platform"
-	"github.com/energye/lcl/wg/platform/linux/fcitx"
-	"github.com/energye/lcl/wg/platform/linux/ibus"
 	"github.com/energye/lcl/wg/textinput"
 )
 
@@ -83,40 +80,11 @@ var (
 	imBackend textinput.Method
 )
 
-// platformIM 返回进程级输入法后端（惰性创建一次）。
+// platformIM 返回进程级输入法后端（惰性创建一次；内部支持 IBus↔fcitx
+// 运行中热切换，见 ime_proxy_linux.go）。
 func platformIM() textinput.Method {
 	imOnce.Do(func() {
-		if os.Getenv("WG_NO_IBUS") != "" && os.Getenv("WG_IME") == "" {
-			return
-		}
-		switch os.Getenv("WG_IME") {
-		case "none":
-			return
-		case "ibus":
-			imBackend = ibus.New()
-			return
-		case "fcitx", "fcitx5":
-			imBackend = fcitx.New()
-			return
-		}
-		x := os.Getenv("XMODIFIERS")
-		if strings.Contains(x, "@im=fcitx") {
-			imBackend = fcitx.New()
-			return
-		}
-		if strings.Contains(x, "@im=ibus") {
-			imBackend = ibus.New()
-			return
-		}
-		if fcitx.Available() {
-			imBackend = fcitx.New()
-			return
-		}
-		if ibus.Available() {
-			imBackend = ibus.New()
-			return
-		}
-		imBackend = fcitx.New() // 惰性：daemon 后启动按热启用重建
+		imBackend = newIMEHotSwitch()
 	})
 	return imBackend
 }

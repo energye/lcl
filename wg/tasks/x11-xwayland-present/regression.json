@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "taskId": "x11-xwayland-present",
+  "caseName": "反馈回归：x11-xwayland-present",
+  "component": "Host/Shell",
+  "expected": "XWayland 下窗口首显 1s 内有完整界面（不依赖点击/--shot）；拖动/最大化/缩小后内容按新视口 1:1 同步无黑块；Xorg :99 回归不退化",
+  "actual": "X11 壳 Start 只 Map 不等 MapNotify/Expose，首帧 ShmPutImage 可能被丢弃且无重试→默认空白；upload 失败仍清 dirty、onConfigure 无 staged 直接返回→resize 帧丢失/内容停旧尺寸",
+  "status": "RED_REQUIRED"
+}

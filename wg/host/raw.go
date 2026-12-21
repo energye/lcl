@@ -80,6 +80,9 @@ type RawEvent struct {
 	Buttons input.Buttons
 	// Wheel 是滚轮增量（一格 120，向前为正）。
 	Wheel int32
+	// WheelX 是水平滚轮增量（一格 120，向右为正；Wayland axis=1/
+	// X11 button 6-7 映射到此处）。
+	WheelX int32
 	// Key 是语义键码（VK 映射在 bind_key.go）。
 	Key input.KeyCode
 	// Text 是 RawChar 的字符。
@@ -287,15 +290,17 @@ func (n *Normalizer) up(raw RawEvent) []input.Event {
 	return []input.Event{e}
 }
 
-// wheel 处理滚轮：一格 120 → WheelStep DIP，向前滚为负 Y（内容上移）。
+// wheel 处理滚轮：一格 120 → WheelStep DIP，向前滚为负 Y（内容上移），
+// 向右滚为负 X（内容左移，与 GTK/Qt 的 delta 语义一致）。
 func (n *Normalizer) wheel(raw RawEvent) []input.Event {
 	p := n.toRoot(raw.X, raw.Y)
 	out := n.enterIfNeeded(p, raw)
 
-	notches := float32(raw.Wheel) / 120
+	ny := float32(raw.Wheel) / 120
+	nx := float32(raw.WheelX) / 120
 	e := &input.WheelEvent{
 		Pos:   p,
-		Delta: geom.Pt(0, -notches*WheelStep),
+		Delta: geom.Pt(-nx*WheelStep, -ny*WheelStep),
 		Mods:  raw.Mods,
 		Time:  raw.Time,
 	}

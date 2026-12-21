@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "wayland-ime-switch",
+  "title": "Wayland 输入法切换对齐 GTK/Qt：控制器重写",
+  "component": "Input/IME",
+  "state": "VERIFIED",
+  "source": {
+    "type": "human-feedback",
+    "id": "wayland-ime-switch"
+  },
+  "requirements": [
+    "输入法切换 20/20 次成功且与同会话 gedit 一致：Super+Space 切系统输入源、Ctrl+Space（系统绑定后）切源、Shift 切中英；失焦/Alt+Tab/输入源切换后无需重点击即可输入；顶栏与引擎状态同步，无重复 toggle/回声"
+  ],
+  "specs": [
+    "wg/tasks/wayland-ime-switch/plan.md"
+  ],
+  "probes": [
+    "wayland-ime-switch"
+  ],
+  "evidence": {
+    "regression": "wg/tasks/wayland-ime-switch/regression.json",
+    "probeReport": "wg/tasks/wayland-ime-switch/probe-report.json",
+    "verifiedTree": "26a8389293aa2dbb68335ec34e8ca95178e20638"
+  },
+  "createdAt": "2026-12-18T21:18:41.1962114+08:00",
+  "updatedAt": "2026-12-19T17:31:29.115012+08:00"
+}

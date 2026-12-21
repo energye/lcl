@@ -354,6 +354,12 @@ func (c *Conn) HasBuffered() bool {
 // dispatch 按对象路由一条消息。
 func (c *Conn) dispatch(m *Msg) {
 	tracef("recv obj=%d op=%d size=%d type=%T", m.Obj, m.Op, len(m.args)+8, c.objs[m.Obj])
+	// 通用事件处理器（新增协议对象只需实现 handle(*Msg)；既有类型继续
+	// 走下面的兼容分支）。
+	if h, ok := c.objs[m.Obj].(interface{ handle(*Msg) }); ok {
+		h.handle(m)
+		return
+	}
 	handled := false
 	switch o := c.objs[m.Obj].(type) {
 	case nil:
@@ -366,6 +372,7 @@ func (c *Conn) dispatch(m *Msg) {
 	case *frameObj:
 		handled = true
 		if m.Op == 0 { // done
+			delete(c.objs, m.Obj) // wl_callback 无 destroy 请求，done 后对象即终止
 			o.done.Store(true)
 			if o.onDone != nil {
 				o.onDone()
@@ -413,7 +420,8 @@ func (c *Conn) dispatch(m *Msg) {
 		handled = true
 		o.handle(m)
 	case *Surface:
-		handled = m.Op <= 1 // enter/leave 忽略
+		handled = true
+		o.handle(m)
 	case *Object:
 		handled = true
 		if m.Obj == 1 && m.Op == 0 { // wl_display.error

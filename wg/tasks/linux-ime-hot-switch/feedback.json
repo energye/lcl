@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "id": "linux-ime-hot-switch",
+  "component": "Input/IME",
+  "severity": "P1",
+  "steps": [
+    "在 GNOME Wayland / X11（XWayland）会话启动 wg 应用并聚焦输入框，分别用 IBus 与 fcitx 输入 nihao",
+    "不重启应用，按系统方式切换输入法框架（停 IBus 启 fcitx，或反向），再次聚焦输入框继续输入 nihao"
+  ],
+  "expected": "切换框架后应用无需重启：组合、候选、上屏与候选定位继续使用当前框架；与 gedit 的无重启切换行为一致",
+  "actual": "platform/linux.Services.TextInput 用 sync.Once 在进程启动时固定后端；Session/Binding 绑定该 Method；运行中系统切换 IBus↔fcitx 后应用不再跟随，必须重启并显式 WG_IME；IBus 还过滤 fcitx 的 IBus 兼容地址",
+  "reviewer": "user",
+  "evidence": [
+    "用户 2026-12-19 反馈：gedit 可在 IBus 与 fcitx 间无重启切换（当前 IBus→fcitx、fcitx→IBus 均可继续输入）",
+    "源码：wg/platform/linux/linux.go platformIM() sync.Once 固定后端；wg/platform/linux/ibus/method.go isFcitxCompatAddress 过滤兼容地址",
+    "VM 实测 gedit 环境 GTK_IM_MODULE 未设置（走系统桥接）；fcitx 独立启动不覆盖 IBus 地址",
+    "用户要求：按成熟框架标准实现，非标准方案不考虑（代理方案已拍板）"
+  ]
+}

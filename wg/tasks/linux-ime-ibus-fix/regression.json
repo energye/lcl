@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "taskId": "linux-ime-ibus-fix",
+  "caseName": "反馈回归：linux-ime-ibus-fix",
+  "component": "Input/IME",
+  "expected": "Ctrl+Space/Super+Space 可切输入法且 GNOME 顶栏同步；Shift 切中/英且顶栏同步；失焦/切换后输入与鼠标立即可用；候选窗可见且键盘（↑↓/数字/空格）与鼠标可选；IBus 能力位/属性/候选与 GTK3/Qt 口径一致",
+  "actual": "修复后 VM 真窗通过：能力位对齐 GTK3/Qt=PREEDIT|FOCUS|SURROUNDING（候选/辅助/属性归 IBus 面板，应用内候选弹窗贴光标、数字/↑↓/空格/鼠标点选全通，顶栏中/英随 Shift 同步）；切换热键归系统（GNOME switch-input-source 绑 <Control>space，顶栏 zh/中文源同步；应用内兜底=切全局引擎 IME↔键盘）；应用跟随系统全局引擎（WG_IBUS_ENGINE 可强制）、ContentType 下发、preedit 下划线属性→Clauses；GlobalEngineChanged 不回写 SetEngine；X11 FocusOut 只 ResetComposition 保留引擎焦点（Super+Space/Alt+Tab 回切不点输入框直接输入）；fcitx 补 ResetComposition；回归 fx-ibus（独立地址 daemon）XT1=0、fcitx XT1–4 全 0、Wayland ti3 冒烟 XT=0、IBus live 探针与单测 4 项 PASS",
+  "status": "PASS"
+}

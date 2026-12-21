@@ -33,7 +33,7 @@ func (p *zoomProbePage) Build(ctx *ui.BuildContext) *scene.Node {
 		box := scene.Box(scene.BoxSpec{Fill: scene.Solid(geom.RGBA(uint8(40+i*5), 120, 200))})
 		box.SetSize2(24, 16)
 		row.Add(box)
-		row.Add((&widgets.Label{Text: fmt.Sprintf("缩放探针行 %02d：连续拖动下每帧整树重排+整屏重绘", i + 1)}).Build(ctx))
+		row.Add((&widgets.Label{Text: fmt.Sprintf("缩放探针行 %02d：连续拖动下每帧整树重排+整屏重绘", i+1)}).Build(ctx))
 		col.Add(row)
 		if i%8 == 7 {
 			col.Add((&widgets.Divider{}).Build(ctx))

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "wayland-ime-switch",
+  "component": "Input/IME",
+  "severity": "P1",
+  "steps": [
+    "GNOME Wayland 默认启动 input 示例（IBus 为当前输入法）",
+    "反复按 Ctrl+Space / Super+Space / Shift 切换中英与输入源；切换输入法引擎、Alt+Tab 失焦再返回后继续输入"
+  ],
+  "expected": "输入法切换 20/20 次成功且与同会话 gedit 一致：Super+Space 切系统输入源、Ctrl+Space（系统绑定后）切源、Shift 切中英；失焦/Alt+Tab/输入源切换后无需重点击即可输入；顶栏与引擎状态同步，无重复 toggle/回声",
+  "actual": "应用层 consumeTrigger→SetGlobalEngine+上下文 SetEngine 与 GNOME 全局输入源切换重复/打架；wl_keyboard enter/leave 未接导致焦点状态缺失；lastIME 空时硬编码 libpinyin；fcitx 仅 WG_IME 显式才 Activate → 时好时坏、切换失败",
+  "reviewer": "user",
+  "evidence": [
+    "源码审计：wg/platform/linux/ibus/method.go:524-630、engine.go:110-144；wg/platform/wayland/shell_linux.go:169-189；wg/platform/linux/fcitx/method.go:175-199/569-571",
+    "用户 2026-12-18 GNOME Wayland 手测：输入法不能随意切换、有时切换失败"
+  ]
+}

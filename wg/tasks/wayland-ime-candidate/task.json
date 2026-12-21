@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "wayland-ime-candidate",
+  "title": "Wayland 候选框定位：相对坐标与多窗独立 caret",
+  "component": "Input/IME",
+  "state": "VERIFIED",
+  "source": {
+    "type": "human-feedback",
+    "id": "wayland-ime-candidate"
+  },
+  "requirements": [
+    "候选框始终贴在当前输入光标下方（与 gedit 并排误差≤1 字符高）；窗口移动、CSD 标题条、最大化、多窗口切换均不偏移；输入法 daemon 重连后仍正确"
+  ],
+  "specs": [
+    "wg/tasks/wayland-ime-candidate/plan.md"
+  ],
+  "probes": [
+    "wayland-ime-candidate"
+  ],
+  "evidence": {
+    "regression": "wg/tasks/wayland-ime-candidate/regression.json",
+    "probeReport": "wg/tasks/wayland-ime-candidate/probe-report.json",
+    "verifiedTree": "b4a6b0f7b7bc8fd3931584724a5f1f1252aa26e1"
+  },
+  "createdAt": "2026-12-18T21:18:49.6613566+08:00",
+  "updatedAt": "2026-12-19T17:31:58.3133373+08:00"
+}

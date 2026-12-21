@@ -72,3 +72,42 @@ type CommitCharSuppressor interface {
 	TakeCommitChar(winID uintptr, code uint16) bool
 	ClearSuppressed(winID uintptr)
 }
+
+// CandidateItem 是客户端候选面板的一行（label + 正文）。
+type CandidateItem struct {
+	Label string
+	Text  string
+}
+
+// CandidatePopup 是一次客户端候选面板快照（fcitx UpdateClientSideUI）。
+//
+// Layout 对齐 fcitx CandidateLayoutHint：0=NotSet（经典默认横向）、
+// 1=Vertical、2=Horizontal。HasPrev/HasNext 驱动翻页箭头/滚轮。
+type CandidatePopup struct {
+	Caret    geom.Rect
+	Items    []CandidateItem
+	Selected int
+	Layout   int
+	HasPrev  bool
+	HasNext  bool
+	AuxUp    string
+	AuxDown  string
+}
+
+// CandidatePopupHost 由宿主实现：渲染客户端候选面板（fcitx
+// ClientSideInputPanel；GNOME Wayland 下服务端面板不可见时使用）。
+type CandidatePopupHost interface {
+	ShowCandidates(winID uintptr, popup CandidatePopup)
+}
+
+// HostClientSideCandidates 由宿主声明是否需要客户端候选面板
+// （Wayland=true；X11 交给 fcitx 自身 UI）。
+type HostClientSideCandidates interface {
+	ClientSideCandidates(winID uintptr) bool
+}
+
+// HostDisplay 由宿主提供后端可见的显示标识（fcitx CreateInputContext
+// display：Wayland="wayland:<name>"，X11="x11:<DISPLAY>"）。
+type HostDisplay interface {
+	HostDisplay(winID uintptr) string
+}

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "taskId": "linux-backend-complete",
+  "probeId": "linux-backend-complete",
+  "covers": [
+    "wg/platform/platform.go",
+    "wg/platform/x11/",
+    "wg/platform/wayland/",
+    "wg/platform/linux/xkbcompose_linux.go",
+    "wg/platform/linux/stub_other.go",
+    "wg/host/raw.go",
+    "wg/cmd/wg-platformtest/"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeLinuxBackendComplete$",
+    "-count=1"
+  ],
+  "timeout": 300000000000
+}

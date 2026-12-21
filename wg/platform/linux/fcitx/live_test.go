@@ -9,7 +9,35 @@ package fcitx
 import (
 	"os"
 	"testing"
+	"time"
+
+	"github.com/energye/lcl/wg/geom"
+	"github.com/energye/lcl/wg/textinput"
 )
+
+type probeClient struct{}
+
+func (probeClient) Value() textinput.EditValue                                                 { return textinput.EditValue{} }
+func (probeClient) InsertText(string)                                                          {}
+func (probeClient) DeleteBackward()                                                            {}
+func (probeClient) DeleteForward()                                                             {}
+func (probeClient) SetComposingRegion(textinput.TextRange, string, textinput.CompositionStyle) {}
+func (probeClient) CommitComposing(string)                                                     {}
+func (probeClient) CancelComposing()                                                           {}
+func (probeClient) PerformAction(textinput.Action)                                             {}
+func (probeClient) CursorRect() geom.Rect                                                      { return geom.ZeroRect }
+
+func waitForLive(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("等待超时：%s", what)
+}
 
 func TestLiveEngineController(t *testing.T) {
 	if os.Getenv("WG_LIVE") == "" {
@@ -20,22 +48,18 @@ func TestLiveEngineController(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 	defer m.Stop()
-	// 真实会话：建 IC 并 FocusIn（引擎信号只在有焦点时下发）。
-	b := &binding{m: m, winID: 42}
-	if err := m.ensureIC(b); err != nil {
-		t.Fatalf("ensureIC: %v", err)
+	b, err := m.Attach(42)
+	if err != nil {
+		t.Fatalf("Attach: %v", err)
 	}
-	m.mu.Lock()
-	conn := m.conn
-	m.mu.Unlock()
-	if _, err := conn.Call(service, b.path, icIface, "FocusIn"); err != nil {
-		t.Fatalf("FocusIn: %v", err)
+	if err := b.Focus(probeClient{}, textinput.InputText); err != nil {
+		t.Fatalf("Focus: %v", err)
 	}
-	m.drain()
-	engs := m.Engines()
-	if len(engs) == 0 {
-		t.Fatalf("Engines 为空（AvailableInputMethods 解析失败，err=%v）", m.LastError())
-	}
+	var engs []textinput.Engine
+	waitForLive(t, "Engines 非空", func() bool {
+		engs = m.Engines()
+		return len(engs) > 0
+	})
 	hasPinyin := false
 	for _, e := range engs {
 		if e.ID == "pinyin" {
@@ -45,31 +69,21 @@ func TestLiveEngineController(t *testing.T) {
 	if !hasPinyin {
 		t.Fatalf("引擎列表无 pinyin（共 %d 个）", len(engs))
 	}
-	t.Logf("engines=%d current=%q", len(engs), m.CurrentEngine())
 	if err := m.SetEngine("pinyin"); err != nil {
 		t.Fatalf("SetEngine(pinyin): %v", err)
 	}
-	m.drain()
-	if got := m.CurrentEngine(); got != "pinyin" {
-		t.Fatalf("CurrentEngine=%q，期望 pinyin", got)
-	}
+	waitForLive(t, "CurrentEngine=pinyin", func() bool { return m.CurrentEngine() == "pinyin" })
 	if err := m.SetEngine("keyboard-us"); err != nil {
 		t.Fatalf("SetEngine(keyboard-us): %v", err)
 	}
-	m.drain()
-	if got := m.CurrentEngine(); got != "keyboard-us" {
-		t.Fatalf("CurrentEngine=%q，期望 keyboard-us", got)
-	}
+	waitForLive(t, "CurrentEngine=keyboard-us", func() bool { return m.CurrentEngine() == "keyboard-us" })
 	if err := m.Toggle(); err != nil {
 		t.Fatalf("Toggle: %v", err)
 	}
-	m.drain()
 	if err := m.Toggle(); err != nil {
 		t.Fatalf("Toggle(back): %v", err)
 	}
-	m.drain()
-	t.Logf("engine controller OK")
-	// 候选导航 API（无候选列表时为空操作；按键路径走真实 IC）。
+	t.Logf("engines=%d engine controller OK", len(engs))
 	if err := m.PrevPage(); err != nil {
 		t.Logf("PrevPage: %v", err)
 	}

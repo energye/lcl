@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "wayland-ime-candidate",
+  "component": "Input/IME",
+  "severity": "P1",
+  "steps": [
+    "GNOME Wayland 运行 input，窗口置于屏幕不同位置/大小/最大化状态下输入 nihao，观察候选框相对输入光标的位置",
+    "开两个窗口交替聚焦输入，观察候选框是否跳到别的窗口"
+  ],
+  "expected": "候选框始终贴在当前输入光标下方（与 gedit 并排误差≤1 字符高）；窗口移动、CSD 标题条、最大化、多窗口切换均不偏移；输入法 daemon 重连后仍正确",
+  "actual": "D-Bus 路径把客户区像素当屏幕坐标上报（Wayland 无窗口原点），未加 CSD 30px；Method 单 caret 被多窗覆盖；重连不回放 → 候选框位置错误/跳位",
+  "reviewer": "user",
+  "evidence": [
+    "源码审计：wg/platform/linux/ibus/method.go:405-435；wg/platform/linux/fcitx/method.go:519-534；wg/platform/linux/textinput_linux.go:57-66；wg/textinput/service.go:289-298",
+    "VM 内 IBus 1.5.26 源码 bus/inputcontext.c 已确认存在 SetCursorLocationRelative（GTK Wayland 分支同款用法）",
+    "用户 2026-12-18 GNOME Wayland 手测：候选框位置不正确"
+  ]
+}

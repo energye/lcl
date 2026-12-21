@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "id": "linux-ime-hot-switch",
+  "title": "Linux IME 后端热切换：IBus↔fcitx 无重启",
+  "component": "Input/IME",
+  "state": "SPEC_RED",
+  "source": {
+    "type": "human-feedback",
+    "id": "linux-ime-hot-switch"
+  },
+  "requirements": [
+    "切换框架后应用无需重启：组合、候选、上屏与候选定位继续使用当前框架；与 gedit 的无重启切换行为一致"
+  ],
+  "specs": [
+    "wg/tasks/linux-ime-hot-switch/plan.md"
+  ],
+  "probes": [
+    "linux-ime-hot-switch"
+  ],
+  "evidence": {
+    "regression": "wg/tasks/linux-ime-hot-switch/regression.json"
+  },
+  "createdAt": "2026-12-19T18:57:08.510189+08:00",
+  "updatedAt": "2026-12-19T19:23:39.3886589+08:00"
+}

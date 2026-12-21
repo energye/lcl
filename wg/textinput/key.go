@@ -41,3 +41,23 @@ type HostScreen interface {
 	// ScreenOrigin 返回窗口客户区左上角的屏幕像素坐标。
 	ScreenOrigin(winID uintptr) (x, y int, ok bool)
 }
+
+// HostUIA 由能异步投递到 UI 线程的宿主实现（异步 IME 后端用）。
+//
+// IME 的 D-Bus 泵在专属 goroutine；组合/提交等 Client 回调必须切回
+// UI 线程执行（Client 契约）。RunOnUI 在 UI 线程调用时可直接执行。
+type HostUIA interface {
+	RunOnUI(winID uintptr, fn func())
+}
+
+// HostKeyForwarder 由宿主实现：把输入法未消费的按键原样送回引擎键链
+// （GTK/Qt 在 Wayland 的 ForwardKeyEvent 等价路径；异步 IME 必需）。
+type HostKeyForwarder interface {
+	ForwardKey(winID uintptr, in KeyInput)
+}
+
+// HostChrome 由宿主实现：返回窗口客户区左上角相对 surface 的偏移
+// （CSD 标题条；Wayland 候选定位用 surface 局部坐标时必须计入）。
+type HostChrome interface {
+	ChromeOffset(winID uintptr) (x, y int)
+}

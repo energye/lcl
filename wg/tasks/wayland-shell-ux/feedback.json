@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "id": "wayland-shell-ux",
+  "component": "Host/Shell",
+  "severity": "P1",
+  "steps": [
+    "GNOME Wayland 会话（Ubuntu on Wayland）运行 input --host=wayland；IBus 经合成器正常",
+    "设 WG_IME=fcitx 测试 fcitx：有时可输入/切输入法，有时完全无反应、切不了中文",
+    "窗口无装饰（无标题栏/边框），鼠标无法调整窗口大小",
+    "切换主题/点击控件/点清空/拖滚动条/鼠标滚轮滚动时，页面整页闪一下；重复几次后不闪，再操作又闪"
+  ],
+  "expected": "WG_IME=fcitx|ibus 显式选择必须生效（不被告原生通道覆盖）；窗口有可用装饰与鼠标缩放（或明确的最小装饰方案）；任何交互的呈现帧不整页闪；滚动/主题切换稳定",
+  "actual": "WG_IME 被 Wayland 原生 text-input-v3 通道无视（fcitx 选择时好时坏）；Mutter 42 无服务端装饰、壳无客户端装饰→无标题栏/无缩放把手；双缓冲仅上传本帧脏区，落后一帧的缓冲缺中间变更→整页闪帧",
+  "reviewer": "user",
+  "evidence": [
+    "用户手测反馈（2026-12-18 Wayland）",
+    "H:/Temp/wg-vm/wl-max4.png（鼠标/键盘快捷可最大化=缩放能力存在，缺装饰与鼠标把手）",
+    "wayland presenter Submit/present: 每缓冲未累计脏区（代码审计根因）"
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "taskId": "wayland-csd-rewrite",
+  "probeId": "wayland-csd-rewrite",
+  "covers": [
+    "wg/platform/wayland/csd_linux.go",
+    "wg/platform/wayland/csd_linux_test.go",
+    "wg/platform/wayland/presenter_linux.go",
+    "wg/platform/wayland/shell_linux.go",
+    "wg/platform/wayland/wl.go",
+    "wg/platform/wayland/binder_linux.go",
+    "wg/internal/gate/probes/wayland_csd_rewrite_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeWaylandCSDRewrite$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

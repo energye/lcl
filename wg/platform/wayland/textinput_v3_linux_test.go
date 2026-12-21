@@ -360,6 +360,20 @@ func TestNativeBindingDeleteBeforeCommit(t *testing.T) {
 	}
 }
 
+// TestNativeBindingDeleteCJK 协议删除长度是 UTF-8 字节，客户端是 rune。
+func TestNativeBindingDeleteCJK(t *testing.T) {
+	dc := &delFrameClient{frameClient: newFrameClient("")}
+	b := newTestBinding(dc)
+	b.surroundText = "你好"
+	b.surroundCursor = 1
+	b.surroundOK = true
+	b.onDelete(3, 3) // 光标前 3 字节=1 字，光标后 3 字节=1 字
+	b.onDone(1)
+	if len(dc.calls) != 2 || dc.calls[0] != "-1/1" || dc.calls[1] != "0/1" {
+		t.Fatalf("CJK 删除调用=%v，期望 [-1/1 0/1]", dc.calls)
+	}
+}
+
 // TestByteRuneConversion 协议字节偏移与 rune 偏移换算。
 func TestByteRuneConversion(t *testing.T) {
 	s := "你好"
