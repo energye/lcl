@@ -39,21 +39,25 @@ func TestProbeWaylandIMESwitch(t *testing.T) {
 	if body := funcBody(ibus, "(m *Method) FilterKey"); body != "" {
 		// 必须按宿主真实 display（x11:/wayland:）判定：GNOME 里 X11
 		// 进程同样带 WAYLAND_DISPLAY，直接用环境变量会误放行/误消费。
-		if !strings.Contains(body, "hostIsWayland") || !strings.Contains(body, "consumeTrigger") {
+		if !strings.Contains(body, "imeutil.HostIsWayland") || !strings.Contains(body, "consumeTrigger") {
 			t.Fatalf("IBus FilterKey 未按 Wayland 让出切换权:\n%s", body)
 		}
 	}
-	if !strings.Contains(ibus, "func hostIsWayland") || !strings.Contains(ibus, "HostDisplay") {
+	if !strings.Contains(ibus, "imeutil.HostIsWayland") {
 		t.Fatalf("IBus 缺少宿主 display（x11:/wayland:）判定")
+	}
+	util := readProbeFile(t, dir, "wg/platform/linux/imeutil/imeutil.go")
+	if !strings.Contains(util, "HostIsWayland") || !strings.Contains(util, "HostDisplay") {
+		t.Fatalf("imeutil 缺少宿主 display（x11:/wayland:）判定")
 	}
 	if !strings.Contains(ibus, "isFcitxCompatAddress") || !strings.Contains(ibus, "daemonAlive") {
 		t.Fatalf("IBus 缺少 fcitx 兼容/死 daemon 地址过滤")
 	}
 	// 后端选择在热切换代理（linux-ime-hot-switch）内：按可用性回退。
 	proxy := readProbeFile(t, dir, "wg/platform/linux/ime_proxy_linux.go")
-	if !strings.Contains(proxy, "fcitx.Available()") || !strings.Contains(proxy, "ibus.DaemonAlive") ||
-		!strings.Contains(proxy, "@im=fcitx") {
-		t.Fatalf("输入后端选择缺少按可用性回退（selectIMKind）")
+	if !strings.Contains(proxy, "func selectIMKindWith") || !strings.Contains(proxy, "fcitx.Available") ||
+		!strings.Contains(proxy, "ibus.DaemonAlive") || !strings.Contains(proxy, "@im=fcitx") {
+		t.Fatalf("输入后端选择缺少按可用性回退（selectIMKindWith）")
 	}
 
 	svc := readProbeFile(t, dir, "wg/textinput/service.go")

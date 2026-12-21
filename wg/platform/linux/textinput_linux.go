@@ -11,10 +11,14 @@ import (
 
 // 进程内服务池：每 UI 线程一个输入服务，每窗口一个会话（与
 // platform/windows 同构；Linux 双壳共用同一 IBus 后端）。
+//
+// 宿主状态按 UI 线程注册（threadHosts），窗口表生命周期与线程服务引用
+// 绑定：最后一个窗口 Close 时整表移除。不再使用进程级 winID→host
+// 全局表（原实现会在多壳/测试同进程时 winID 冲突，且关闭后容易残留）。
 var (
-	tiPool  textinput.Pool
-	tiMu    sync.Mutex
-	tiHosts = map[uintptr]*windowHost{}
+	tiPool     textinput.Pool
+	hostsMu    sync.Mutex
+	hostsByTID = map[uintptr]*threadHosts{}
 )
 
 // windowHost 是每窗宿主侧信息（候选定位/缩放/帧请求/UI 投递/按键回送）。
@@ -30,118 +34,132 @@ type windowHost struct {
 	display    string
 }
 
-// hubHost 把池内共享服务接到各窗口宿主（按 winID 分发）。
-type hubHost struct{}
+// threadHosts 是一个 UI 线程的窗口宿主表（refs=附着窗口数）。
+type threadHosts struct {
+	mu    sync.Mutex
+	byWin map[uintptr]*windowHost
+	refs  int
+}
+
+func (th *threadHosts) get(winID uintptr) *windowHost {
+	th.mu.Lock()
+	h := th.byWin[winID]
+	th.mu.Unlock()
+	return h
+}
+
+func (th *threadHosts) put(winID uintptr, h *windowHost) {
+	th.mu.Lock()
+	th.byWin[winID] = h
+	th.mu.Unlock()
+}
+
+func (th *threadHosts) remove(winID uintptr) {
+	th.mu.Lock()
+	delete(th.byWin, winID)
+	th.mu.Unlock()
+}
+
+func (th *threadHosts) snapshot() []*windowHost {
+	th.mu.Lock()
+	out := make([]*windowHost, 0, len(th.byWin))
+	for _, h := range th.byWin {
+		out = append(out, h)
+	}
+	th.mu.Unlock()
+	return out
+}
+
+// hubHost 把池内共享服务接到本线程的窗口宿主表（按 winID 分发）。
+type hubHost struct{ th *threadHosts }
 
 // Scale 实现 textinput.Host。
-func (hubHost) Scale(winID uintptr) float32 {
-	tiMu.Lock()
-	h := tiHosts[winID]
-	tiMu.Unlock()
-	if h == nil || h.scale == nil {
+func (h hubHost) Scale(winID uintptr) float32 {
+	wh := h.th.get(winID)
+	if wh == nil || wh.scale == nil {
 		return 1
 	}
-	return h.scale()
+	return wh.scale()
 }
 
 // RequestFrame 广播帧请求（IBus 组合/提交发生在 UI 线程按键调用链内，
 // Client 编辑一般已经 OnChanged 置脏；这里兜底唤醒各窗出帧）。
-func (hubHost) RequestFrame() {
-	tiMu.Lock()
-	hosts := make([]*windowHost, 0, len(tiHosts))
-	for _, h := range tiHosts {
-		hosts = append(hosts, h)
-	}
-	tiMu.Unlock()
-	for _, h := range hosts {
-		if h.frame != nil {
-			h.frame()
+func (h hubHost) RequestFrame() {
+	for _, wh := range h.th.snapshot() {
+		if wh.frame != nil {
+			wh.frame()
 		}
 	}
 }
 
 // ScreenOrigin 实现 textinput.HostScreen（Wayland 无屏幕原点能力时返回 false）。
-func (hubHost) ScreenOrigin(winID uintptr) (int, int, bool) {
-	tiMu.Lock()
-	h := tiHosts[winID]
-	tiMu.Unlock()
-	if h == nil || h.origin == nil {
+func (h hubHost) ScreenOrigin(winID uintptr) (int, int, bool) {
+	wh := h.th.get(winID)
+	if wh == nil || wh.origin == nil {
 		return 0, 0, false
 	}
-	return h.origin()
+	return wh.origin()
 }
 
 // RunOnUI 实现 textinput.HostUIA：把 IME 工作线程的回调切到 UI 线程。
-func (hubHost) RunOnUI(winID uintptr, fn func()) {
+func (h hubHost) RunOnUI(winID uintptr, fn func()) {
 	if fn == nil {
 		return
 	}
-	tiMu.Lock()
-	h := tiHosts[winID]
-	tiMu.Unlock()
-	if h != nil && h.ui != nil {
-		h.ui(fn)
+	wh := h.th.get(winID)
+	if wh != nil && wh.ui != nil {
+		wh.ui(fn)
 		return
 	}
 	fn()
 }
 
 // ForwardKey 实现 textinput.HostKeyForwarder：输入法未消费的键回到键链。
-func (hubHost) ForwardKey(winID uintptr, in textinput.KeyInput) {
-	tiMu.Lock()
-	h := tiHosts[winID]
-	tiMu.Unlock()
-	if h == nil || h.key == nil {
+func (h hubHost) ForwardKey(winID uintptr, in textinput.KeyInput) {
+	wh := h.th.get(winID)
+	if wh == nil || wh.key == nil {
 		return
 	}
-	if h.ui != nil {
-		h.ui(func() { h.key(in) })
+	if wh.ui != nil {
+		wh.ui(func() { wh.key(in) })
 		return
 	}
-	h.key(in)
+	wh.key(in)
 }
 
 // ChromeOffset 实现 textinput.HostChrome：CSD 标题条偏移（surface 局部）。
-func (hubHost) ChromeOffset(winID uintptr) (int, int) {
-	tiMu.Lock()
-	h := tiHosts[winID]
-	tiMu.Unlock()
-	if h == nil || h.chrome == nil {
+func (h hubHost) ChromeOffset(winID uintptr) (int, int) {
+	wh := h.th.get(winID)
+	if wh == nil || wh.chrome == nil {
 		return 0, 0
 	}
-	return h.chrome()
+	return wh.chrome()
 }
 
 // HostDisplay 实现 textinput.HostDisplay。
-func (hubHost) HostDisplay(winID uintptr) string {
-	tiMu.Lock()
-	h := tiHosts[winID]
-	tiMu.Unlock()
-	if h == nil {
+func (h hubHost) HostDisplay(winID uintptr) string {
+	wh := h.th.get(winID)
+	if wh == nil {
 		return ""
 	}
-	return h.display
+	return wh.display
 }
 
 // ClientSideCandidates 实现 textinput.HostClientSideCandidates。
-func (hubHost) ClientSideCandidates(winID uintptr) bool {
-	tiMu.Lock()
-	h := tiHosts[winID]
-	tiMu.Unlock()
-	return h != nil && h.clientSide
+func (h hubHost) ClientSideCandidates(winID uintptr) bool {
+	wh := h.th.get(winID)
+	return wh != nil && wh.clientSide
 }
 
 // ShowCandidates 实现 textinput.CandidatePopupHost：客户端候选面板。
-func (hubHost) ShowCandidates(winID uintptr, popup textinput.CandidatePopup) {
-	tiMu.Lock()
-	h := tiHosts[winID]
-	tiMu.Unlock()
-	if h == nil || h.cand == nil {
+func (h hubHost) ShowCandidates(winID uintptr, popup textinput.CandidatePopup) {
+	wh := h.th.get(winID)
+	if wh == nil || wh.cand == nil {
 		return
 	}
-	run := func() { h.cand(winID, popup) }
-	if h.ui != nil {
-		h.ui(run)
+	run := func() { wh.cand(winID, popup) }
+	if wh.ui != nil {
+		wh.ui(run)
 		return
 	}
 	run()
@@ -172,6 +190,7 @@ type TextInputSession struct {
 	sess  *textinput.Session
 	winID uintptr
 	tid   uintptr
+	th    *threadHosts
 }
 
 // Service 返回线程级服务（按键过滤入口）。
@@ -190,17 +209,29 @@ func (t *TextInputSession) Session() *textinput.Session {
 	return t.sess
 }
 
+// releaseHost 注销窗口宿主并递减线程引用；最后一个窗口移除线程表。
+func releaseHost(tid uintptr, th *threadHosts, winID uintptr) {
+	if th == nil {
+		return
+	}
+	th.remove(winID)
+	hostsMu.Lock()
+	th.refs--
+	if th.refs <= 0 && hostsByTID[tid] == th {
+		delete(hostsByTID, tid)
+	}
+	hostsMu.Unlock()
+}
+
 // Close 注销窗口会话并归还线程服务引用（最后一个窗口关闭才停后端）。
 func (t *TextInputSession) Close() {
 	if t == nil || t.svc == nil {
 		return
 	}
 	t.sess.Detach()
-	tiMu.Lock()
-	delete(tiHosts, t.winID)
-	tiMu.Unlock()
+	releaseHost(t.tid, t.th, t.winID)
 	tiPool.Release(t.tid)
-	t.svc, t.sess = nil, nil
+	t.svc, t.sess, t.th = nil, nil, nil
 }
 
 // currentThreadID 返回当前 OS 线程 ID。
@@ -218,23 +249,29 @@ func AttachTextInput(winID uintptr, m textinput.Method, host TextInputHost) (*Te
 		return nil, nil
 	}
 	tid := currentThreadID()
-	tiMu.Lock()
-	tiHosts[winID] = &windowHost{scale: host.ScaleFn, frame: host.FrameFn, origin: host.OriginFn, chrome: host.ChromeFn, ui: host.UIFn, key: host.KeyFn, cand: host.CandFn, clientSide: host.ClientSide, display: host.Display}
-	tiMu.Unlock()
-	svc, err := tiPool.Acquire(tid, hubHost{}, m)
+	hostsMu.Lock()
+	th := hostsByTID[tid]
+	if th == nil {
+		th = &threadHosts{byWin: map[uintptr]*windowHost{}}
+		hostsByTID[tid] = th
+	}
+	th.refs++
+	hostsMu.Unlock()
+	th.put(winID, &windowHost{
+		scale: host.ScaleFn, frame: host.FrameFn, origin: host.OriginFn,
+		chrome: host.ChromeFn, ui: host.UIFn, key: host.KeyFn,
+		cand: host.CandFn, clientSide: host.ClientSide, display: host.Display,
+	})
+	svc, err := tiPool.Acquire(tid, hubHost{th: th}, m)
 	if err != nil {
-		tiMu.Lock()
-		delete(tiHosts, winID)
-		tiMu.Unlock()
+		releaseHost(tid, th, winID)
 		return nil, err
 	}
 	sess, err := svc.Attach(winID)
 	if err != nil {
-		tiMu.Lock()
-		delete(tiHosts, winID)
-		tiMu.Unlock()
 		tiPool.Release(tid)
+		releaseHost(tid, th, winID)
 		return nil, err
 	}
-	return &TextInputSession{svc: svc, sess: sess, winID: winID, tid: tid}, nil
+	return &TextInputSession{svc: svc, sess: sess, winID: winID, tid: tid, th: th}, nil
 }

@@ -54,13 +54,14 @@ func TestProbeWaylandShellUX(t *testing.T) {
 	}
 
 	shell := read("wg/platform/wayland/shell_linux.go")
-	if !strings.Contains(shell, `os.Getenv("WG_IME") != ""`) ||
-		!strings.Contains(shell, `os.Getenv("WG_IME_LEGACY") != ""`) {
+	if !strings.Contains(shell, "options.Get()") ||
+		!strings.Contains(shell, "opts.IMELegacy || opts.IME != \"\"") {
 		t.Fatalf("nativeTextInput 缺少 WG_IME 显式分流（fcitx/ibus 选择会被原生通道覆盖）")
 	}
+	optsSrc := read("wg/platform/linux/options/options.go")
 	if !strings.Contains(shell, "func explicitIMModule") ||
-		!strings.Contains(shell, "GTK_IM_MODULE") ||
-		!strings.Contains(shell, `strings.Contains(desk, "gnome")`) {
+		!strings.Contains(optsSrc, "GTK_IM_MODULE") ||
+		!strings.Contains(optsSrc, `strings.Contains(o.Desktop, "gnome")`) {
 		t.Fatalf("nativeTextInput 未尊重 GNOME 显式输入法模块（默认 IBus 直连会失效）")
 	}
 	tiMethod := read("wg/platform/wayland/ti_method_linux.go")

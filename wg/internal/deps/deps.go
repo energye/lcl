@@ -137,17 +137,21 @@ var rules = map[string]ruleSet{
 	// Win32 原生壳（P1）：纯 Go syscall 窗口/消息循环/DIB 呈现/TSF 复用。
 	"platform/win32": platformRule("geom", "host", "input", "platform", "raster", "text", "textinput", "platform/windows"),
 	// X11 原生壳（P2）：纯 Go 协议 + MIT-SHM 呈现 + 事件循环；服务走 linux。
-	"platform/x11": platformRule("geom", "host", "input", "platform", "raster", "text", "textinput", "platform/linux", "platform/linux/keymap"),
+	"platform/x11": platformRule("geom", "host", "input", "platform", "raster", "text", "textinput", "platform/linux", "platform/linux/keymap", "platform/linux/options"),
 	// Wayland 原生壳（P3）：纯 Go wl_shm/xdg-shell 协议 + 事件循环；服务走 linux。
-	"platform/wayland": platformRule("geom", "host", "input", "platform", "raster", "text", "textinput", "platform/linux", "platform/linux/keymap"),
+	"platform/wayland": platformRule("geom", "host", "input", "platform", "raster", "text", "textinput", "platform/linux", "platform/linux/keymap", "platform/linux/options"),
 	// Linux 平台服务（字形纯 Go 引擎 + purego FreeType 后端；输入法后端）。
-	"platform/linux": platformRule("geom", "input", "platform", "textinput", "platform/freetype", "platform/linux/ibus", "platform/linux/fcitx"),
+	"platform/linux": platformRule("geom", "input", "platform", "textinput", "platform/freetype", "platform/linux/ibus", "platform/linux/fcitx", "platform/linux/options"),
 	// 两壳共享的 keysym → 语义键码表（纯函数，仅依赖 input 契约）。
 	"platform/linux/keymap": {allow: set("input")},
+	// Linux 环境配置单入口（无 wg 依赖）。
+	"platform/linux/options": {allow: set()},
+	// IME 后端共享的 display/宿主判定工具。
+	"platform/linux/imeutil": {allow: set("textinput")},
 	// Linux 输入法后端共用的纯 Go libdbus 封装（purego dlopen libdbus-1）。
 	"platform/linux/dbus":  {allow: set(), allowPurego: true, allowUnsafe: true},
-	"platform/linux/ibus":  platformRule("geom", "textinput", "platform/linux/dbus"),
-	"platform/linux/fcitx": platformRule("geom", "textinput", "platform/linux/dbus"),
+	"platform/linux/ibus":  platformRule("geom", "textinput", "platform/linux/dbus", "platform/linux/options", "platform/linux/imeutil"),
+	"platform/linux/fcitx": platformRule("geom", "textinput", "platform/linux/dbus", "platform/linux/options", "platform/linux/imeutil"),
 	// FreeType 字形后端（purego dlopen；掩版中性数据）。
 	"platform/freetype": {allow: set("platform"), allowPurego: true, allowUnsafe: true},
 	// 平台默认壳工厂（按 GOOS 选默认；拆包避免 壳→接口 的依赖环）。

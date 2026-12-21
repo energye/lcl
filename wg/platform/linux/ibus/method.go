@@ -20,6 +20,8 @@ import (
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/platform/linux/dbus"
+	"github.com/energye/lcl/wg/platform/linux/imeutil"
+	"github.com/energye/lcl/wg/platform/linux/options"
 	"github.com/energye/lcl/wg/textinput"
 )
 
@@ -122,7 +124,7 @@ func DaemonAlive() bool {
 // New 创建 IBus 后端（未连接；Start 才连总线）。
 func New() *Method { return &Method{bindings: map[uintptr]*binding{}} }
 
-var traceOn = os.Getenv("WG_IBUS_TRACE") != ""
+var traceOn = options.Get().TraceIBus
 
 // tracef 诊断输出（WG_IBUS_TRACE=1 时打到 stderr）。
 func tracef(format string, args ...any) {
@@ -143,7 +145,8 @@ func (m *Method) LastError() error {
 // 重连时逐个尝试）。
 func busAddressCandidates() []string {
 	var out []string
-	if a := os.Getenv("IBUS_ADDRESS"); a != "" && !isFcitxCompatAddress(a) {
+	opts := options.Get()
+	if a := opts.IBusAddress; a != "" && !isFcitxCompatAddress(a) {
 		out = append(out, a)
 	}
 	home, err := os.UserHomeDir()
@@ -155,7 +158,7 @@ func busAddressCandidates() []string {
 	if err != nil {
 		return out
 	}
-	disp := os.Getenv("DISPLAY")
+	disp := opts.Display
 	dispNum := ""
 	if i := strings.LastIndexByte(disp, ':'); i >= 0 {
 		dispNum = disp[i+1:]
@@ -163,7 +166,7 @@ func busAddressCandidates() []string {
 			dispNum = dispNum[:j]
 		}
 	}
-	wl := os.Getenv("WAYLAND_DISPLAY")
+	wl := opts.WaylandDisplay
 	wlNum := ""
 	if i := strings.LastIndexByte(wl, '-'); i >= 0 {
 		wlNum = wl[i+1:]
@@ -312,7 +315,7 @@ func (m *Method) ensureConnected() error {
 		if focused != nil && focusedTyp != textinput.InputPassword {
 			tracef("replay: focusin")
 			c.Call(ibusService, path, icIface, "FocusIn")
-			if eng := os.Getenv("WG_IBUS_ENGINE"); eng != "" {
+			if eng := options.Get().IBusEngine; eng != "" {
 				c.Call(ibusService, path, icIface, "SetEngine", eng)
 			}
 			m.mu.Lock()
@@ -395,7 +398,17 @@ func (m *Method) Stop() {
 	if stop != nil {
 		close(stop)
 	}
-	m.workerWG.Wait()
+	// worker 退出有上界（与 fcitx 同语义）：D-Bus 卡顿时不无限阻塞。
+	done := make(chan struct{})
+	go func() {
+		m.workerWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		tracef("worker 退出超时（2s）")
+	}
 	m.mu.Lock()
 	m.focused = nil
 	m.focusedWin = 0
@@ -472,7 +485,7 @@ func (m *Method) doFocus(b *binding, c textinput.Client, t textinput.InputType) 
 	// 引擎策略：默认跟随系统全局引擎（InputContext 自动跟随
 	// GlobalEngineChanged，不能在每次 Focus 重写 SetEngine——会重置用户
 	// Shift 切到的英文模式）；WG_IBUS_ENGINE 仅在显式强制时应用一次。
-	if eng := os.Getenv("WG_IBUS_ENGINE"); eng != "" {
+	if eng := options.Get().IBusEngine; eng != "" {
 		m.mu.Lock()
 		applied := m.engineSet && m.eng == eng
 		m.mu.Unlock()
@@ -515,22 +528,7 @@ func (m *Method) doFocus(b *binding, c textinput.Client, t textinput.InputType) 
 	m.pumpSignals()
 }
 
-// hostIsWayland 按宿主真实上报的 display 判定（x11:/wayland:）。
-// 不能用 WAYLAND_DISPLAY 环境变量：GNOME 会话里 X11 壳进程同样带有该
-// 变量，会误把 X11 光标坐标发成 surface 相对坐标（候选框错位根因）。
-func hostIsWayland(host textinput.Host, win uintptr) bool {
-	if h, ok := host.(textinput.HostDisplay); ok {
-		if d := h.HostDisplay(win); d != "" {
-			if strings.HasPrefix(d, "wayland:") {
-				return true
-			}
-			if strings.HasPrefix(d, "x11:") {
-				return false
-			}
-		}
-	}
-	return os.Getenv("WAYLAND_DISPLAY") != ""
-}
+// hostIsWayland 已迁至 platform/linux/imeutil（fcitx/ibus 共用）。
 
 func (b *binding) Blur() {
 	m := b.m
@@ -586,7 +584,7 @@ func (m *Method) pushCaretFor(b *binding) {
 		return
 	}
 	x, y := int(caret.Min.X), int(caret.Min.Y)
-	if hostIsWayland(host, win) {
+	if imeutil.HostIsWayland(host, win, options.Get().WaylandDisplay != "") {
 		// Wayland 没有屏幕原点：按 GTK3 ibusimcontext.c 的 Wayland 分支，
 		// 用 surface 相对坐标（含 CSD 标题条偏移）调 SetCursorLocationRelative。
 		if ch, okc := host.(textinput.HostChrome); okc && win != 0 {
@@ -669,7 +667,7 @@ func (m *Method) FilterKey(winID uintptr, in textinput.KeyInput) bool {
 	}
 	// Wayland 下切换权归系统/合成器（Super+Space/系统绑定 Ctrl+Space）；
 	// 应用层抓 Ctrl+Space 会与 GNOME 输入源切换重复/打架。X11 保留兜底。
-	if !hostIsWayland(host, winID) && m.consumeTrigger(&in) {
+	if !imeutil.HostIsWayland(host, winID, options.Get().WaylandDisplay != "") && m.consumeTrigger(&in) {
 		return true
 	}
 	if !m.post(func() { m.processKey(winID, in) }) {
@@ -826,7 +824,7 @@ func (m *Method) doTriggerToggle() {
 		// IME → 键盘引擎（关闭输入法）。
 		target = lastKeyboard
 		if target == "" {
-			target = os.Getenv("WG_IBUS_KEYBOARD_ENGINE")
+			target = options.Get().IBusKeyboardEngine
 		}
 		if target == "" {
 			target = "xkb:us::eng"
@@ -835,7 +833,7 @@ func (m *Method) doTriggerToggle() {
 		// 键盘引擎 → 最近 IME（打开输入法）。
 		target = lastIME
 		if target == "" {
-			target = os.Getenv("WG_IBUS_ENGINE")
+			target = options.Get().IBusEngine
 		}
 		if target == "" {
 			m.mu.Lock()

@@ -92,3 +92,38 @@
   （/tmp/wg/wg-input-b2 md5 `8bd5e43b…`）。
 - 延期：xtest/虚拟输入移出产品包挪到 B5（先给 Conn 原始请求 API，
   避免在生命周期批次扩大产品接口）。
+
+## B2 收口（2026-12-21）
+
+- 门禁 PASS tree=`b8e3bd83`（158 步、audits 110/110 含暗色 15/15，
+  无 FAIL/TIMEOUT）；提交 lcl `a15428b`、docs `70a00f4`。
+- VM B2 selftest：X11/Wayland EXIT=0、clipOK/multiOK=true
+  （/tmp/wg/wg-input-b2 md5 `8bd5e43b…`）。
+- 下一步：B3 IME 每窗 Host / linux.Options 单点 env / 后端选择与健康
+  统一 / Stop 超时 / daemon-Xwayland 重启矩阵。
+
+## 2026-12-21 B3 IME 会话/配置/健康（实现）
+
+- `platform/linux/options`：Linux 环境配置单入口（WG_IME/WG_NO_IBUS/
+  WG_IME_LEGACY/GTK_IM_MODULE/QT_IM_MODULE/XMODIFIERS/XDG_CURRENT_DESKTOP/
+  IBUS_ADDRESS/WG_IBUS_ENGINE/WG_IBUS_KEYBOARD_ENGINE/DISPLAY/
+  WAYLAND_DISPLAY/IME trace/WG_NO_FREETYPE）；`ExplicitDBusIMModule`
+  与 `DisplayString` 纯函数；单测覆盖优先级/GNOME 作用域。
+- `platform/linux/imeutil`：fcitx/ibus 共享 `HostIsWayland`（HostDisplay
+  优先、环境回退），删除两后端本地重复实现；单测覆盖 x11/wayland/回退。
+- `textinput_linux.go`：进程级 winID→host 全局表替换为 **每 UI 线程
+  threadHosts**（refs=附着窗口数；最后窗口 Close 移除线程表）；hubHost
+  持有本线程表；Attach/Close 显式注册/注销；新增 Linux host registry
+  单测（两窗路由/Close 移除/最后窗口 Stop/线程表清空），VM 交叉编译
+  测试二进制 PASS。
+- fcitx/ibus：env 读取迁到 options；display/宿主判定走共享 util；
+  `Stop` 的 worker 退出加 2s 上界并记录超时原因。
+- wayland nativeTextInput / explicitIMModule：走 options 单入口；
+  ime_proxy 选择逻辑拆 `selectIMKindWith(opts,current,ibusProbe,fcitxProbe)`
+  便于单测；proxy 仍按可用性回退。
+- 探针：新增 `linux-robustness-ime`（Options/imeutil 单测 + Linux 包
+  host 单测交叉编译 + 架构护栏），单跑 PASS。
+- VM：B3 双壳 selftest EXIT=0、clipOK/multiOK=true；X11 fcitx 候选
+  基本链路（B3 产物）出现 325×34 候选窗；fcitx 杀重启后的二次候选
+  验证受 VM 注入环境失准（基线 final7 同样点不进应用）未完成，真实
+  daemon 重启矩阵留 B5 收口执行（后端重连代码本轮未改）。

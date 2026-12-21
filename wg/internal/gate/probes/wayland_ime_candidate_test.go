@@ -44,10 +44,14 @@ func TestProbeWaylandIMECandidate(t *testing.T) {
 		t.Fatalf("IBus caret 未按窗口绑定存储")
 	}
 	fcitx := readProbeFile(t, dir, "wg/platform/linux/fcitx/method.go")
-	for _, marker := range []string{"HostChrome", "WAYLAND_DISPLAY", "UpdateClientSideUI", "capClientSidePanel", "HostClientSideCandidates"} {
+	for _, marker := range []string{"HostChrome", "UpdateClientSideUI", "capClientSidePanel", "HostClientSideCandidates"} {
 		if !strings.Contains(fcitx, marker) {
 			t.Fatalf("fcitx Wayland 候选面板/定位护栏缺失: %s", marker)
 		}
+	}
+	optsSrc := readProbeFile(t, dir, "wg/platform/linux/options/options.go")
+	if !strings.Contains(optsSrc, "WAYLAND_DISPLAY") {
+		t.Fatalf("options 单入口未解析 WAYLAND_DISPLAY")
 	}
 	linuxHost := readProbeFile(t, dir, "wg/platform/linux/textinput_linux.go")
 	if !strings.Contains(linuxHost, "HostDisplay") {
@@ -90,10 +94,12 @@ func TestProbeWaylandIMECandidate(t *testing.T) {
 	// display（x11:/wayland:）判定，不能直接读环境变量。
 	for _, f := range []string{"wg/platform/linux/ibus/method.go", "wg/platform/linux/fcitx/method.go"} {
 		src := readProbeFile(t, dir, f)
-		for _, marker := range []string{"hostIsWayland", "HostDisplay"} {
-			if !strings.Contains(src, marker) {
-				t.Fatalf("%s 缺少宿主 display 判定护栏: %s", f, marker)
-			}
+		if !strings.Contains(src, "imeutil.HostIsWayland") {
+			t.Fatalf("%s 缺少宿主 display 判定护栏", f)
 		}
+	}
+	util := readProbeFile(t, dir, "wg/platform/linux/imeutil/imeutil.go")
+	if !strings.Contains(util, "HostIsWayland") || !strings.Contains(util, "HostDisplay") {
+		t.Fatalf("imeutil 缺少宿主 display（x11:/wayland:）判定")
 	}
 }

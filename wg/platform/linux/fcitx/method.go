@@ -26,12 +26,13 @@ package fcitx
 import (
 	"fmt"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/platform/linux/dbus"
+	"github.com/energye/lcl/wg/platform/linux/imeutil"
+	"github.com/energye/lcl/wg/platform/linux/options"
 	"github.com/energye/lcl/wg/textinput"
 )
 
@@ -64,40 +65,12 @@ const (
 	formatHighlight = 1 << 4
 )
 
-var traceOn = os.Getenv("WG_FCITX_TRACE") != ""
+var traceOn = options.Get().TraceFcitx
 
 func tracef(format string, args ...any) {
 	if traceOn {
 		fmt.Fprintf(os.Stderr, "fcitx: "+format+"\n", args...)
 	}
-}
-
-// displayString 返回本会话的 display 属性（影响 fcitx 客户端 UI 决策）。
-func displayString() string {
-	if d := os.Getenv("WAYLAND_DISPLAY"); d != "" {
-		return "wayland:" + d
-	}
-	if d := os.Getenv("DISPLAY"); d != "" {
-		return "x11:" + d
-	}
-	return ""
-}
-
-// hostIsWayland 按宿主真实上报的 display（x11:/wayland:）判定。
-// 不能用 WAYLAND_DISPLAY 环境变量：GNOME 会话里 X11 壳进程同样带有该
-// 变量，会误把 X11 光标坐标当 surface 相对坐标（候选框错位根因）。
-func hostIsWayland(host textinput.Host, win uintptr) bool {
-	if h, ok := host.(textinput.HostDisplay); ok {
-		if d := h.HostDisplay(win); d != "" {
-			if strings.HasPrefix(d, "wayland:") {
-				return true
-			}
-			if strings.HasPrefix(d, "x11:") {
-				return false
-			}
-		}
-	}
-	return os.Getenv("WAYLAND_DISPLAY") != ""
 }
 
 // Method 实现 textinput.Method + textinput.KeyFilter + CompositionState。
@@ -192,7 +165,7 @@ func Available() bool {
 
 // New 创建 Fcitx5 后端（未连接；首次使用才连会话总线）。
 func New() *Method {
-	return &Method{display: displayString(), bindings: map[uintptr]*binding{}}
+	return &Method{display: options.Get().DisplayString(), bindings: map[uintptr]*binding{}}
 }
 
 // LastError 返回最近一次错误（诊断用）。
@@ -214,7 +187,7 @@ func (m *Method) Start(host textinput.Host) error {
 
 // isExplicitFcitx 显式选择 fcitx 后端（WG_IME=fcitx|fcitx5）。
 func isExplicitFcitx() bool {
-	v := os.Getenv("WG_IME")
+	v := options.Get().IME
 	return v == "fcitx" || v == "fcitx5"
 }
 
@@ -258,7 +231,18 @@ func (m *Method) Stop() {
 	if stop != nil {
 		close(stop)
 	}
-	m.workerWG.Wait()
+	// worker 退出有上界：正阻塞在 D-Bus（GL/daemon 卡顿）时不能无限等，
+	// 超时记录原因后返回（后续热重建会新建 Method）。
+	done := make(chan struct{})
+	go func() {
+		m.workerWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		tracef("worker 退出超时（2s）")
+	}
 }
 
 // Attach 创建窗口会话（IC 延迟到首次使用创建）。
@@ -779,7 +763,7 @@ func (m *Method) pushCaret(b *binding) {
 		return
 	}
 	x, y := int(caret.Min.X), int(caret.Min.Y)
-	if hostIsWayland(host, b.winID) {
+	if imeutil.HostIsWayland(host, b.winID, options.Get().WaylandDisplay != "") {
 		// Wayland：SetCursorRect 使用 surface 相对坐标，CSD 标题条必须计入。
 		if ch, okc := host.(textinput.HostChrome); okc && b.winID != 0 {
 			cx, cy := ch.ChromeOffset(b.winID)
@@ -1036,7 +1020,7 @@ func (m *Method) FilterKey(winID uintptr, in textinput.KeyInput) bool {
 		return false
 	}
 	// Wayland 下切换权归系统/合成器；应用层不再抓 Ctrl+Space（X11 兜底）。
-	if !hostIsWayland(host, winID) && m.consumeTrigger(&in) {
+	if !imeutil.HostIsWayland(host, winID, options.Get().WaylandDisplay != "") && m.consumeTrigger(&in) {
 		return true
 	}
 	if !m.post(func() { m.processKey(winID, in) }) {

@@ -144,4 +144,104 @@ func TestProbeLinuxRobustnessProto(t *testing.T) {
 	if !strings.Contains(xs, "事件循环退出") {
 		t.Fatalf("X11 连接丢失原因日志缺失")
 	}
+
+	// B3 IME：env 单入口 / 共享宿主判定 / 每线程 host 表 / Stop 上界。
+	optsSrc := readProbeFile(t, dir, "wg/platform/linux/options/options.go")
+	for _, marker := range []string{"func FromEnv()", "func (o Options) ExplicitDBusIMModule", "func (o Options) DisplayString"} {
+		if !strings.Contains(optsSrc, marker) {
+			t.Fatalf("Linux Options 单入口护栏缺失: %s", marker)
+		}
+	}
+	ti := readProbeFile(t, dir, "wg/platform/linux/textinput_linux.go")
+	for _, marker := range []string{"type threadHosts struct", "hostsByTID", "func releaseHost", "hubHost{th: th}"} {
+		if !strings.Contains(ti, marker) {
+			t.Fatalf("IME 每线程宿主表护栏缺失: %s", marker)
+		}
+	}
+	if strings.Contains(ti, "tiHosts") {
+		t.Fatalf("IME 仍保留进程级 winID→host 全局表")
+	}
+	for _, f := range []string{"wg/platform/linux/fcitx/method.go", "wg/platform/linux/ibus/method.go"} {
+		src := readProbeFile(t, dir, f)
+		for _, marker := range []string{"imeutil.HostIsWayland", "options.Get()", "worker 退出超时"} {
+			if !strings.Contains(src, marker) {
+				t.Fatalf("%s B3 护栏缺失: %s", f, marker)
+			}
+		}
+		if strings.Contains(src, "func hostIsWayland") {
+			t.Fatalf("%s 仍保留本地 hostIsWayland 重复实现", f)
+		}
+	}
+	if !strings.Contains(readProbeFile(t, dir, "wg/platform/linux/imeutil/imeutil.go"), "func HostIsWayland") {
+		t.Fatalf("imeutil 共享宿主判定缺失")
+	}
+	if !strings.Contains(wshell, "opts.IMELegacy || opts.IME != \"\"") {
+		t.Fatalf("Wayland nativeTextInput 未走 options 单入口")
+	}
+}
+
+// TestProbeLinuxRobustnessIME 覆盖 B3：env 单入口 / 共享宿主判定 /
+// 每线程 host 表 / Stop 上界 / Linux 包（含 host 单测）可编译。
+func TestProbeLinuxRobustnessIME(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("交叉编译检查在 Windows 门禁环境执行")
+	}
+	root, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		t.Fatalf("定位仓库根: %v", err)
+	}
+	dir := filepath.Clean(string(root[:len(root)-1]))
+
+	unit := exec.Command("go", "test", "-count=1",
+		"./wg/platform/linux/options", "./wg/platform/linux/imeutil")
+	unit.Dir = dir
+	if out, err := unit.CombinedOutput(); err != nil {
+		t.Fatalf("Options/imeutil 单测失败: %v\n%s", err, out)
+	}
+	tc := exec.Command("go", "test", "-c", "./wg/platform/linux",
+		"-o", filepath.Join(t.TempDir(), "linux.test"))
+	tc.Dir = dir
+	tc.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0")
+	if out, err := tc.CombinedOutput(); err != nil {
+		t.Fatalf("platform/linux 测试交叉编译失败: %v\n%s", err, out)
+	}
+
+	optsSrc := readProbeFile(t, dir, "wg/platform/linux/options/options.go")
+	for _, marker := range []string{
+		"func FromEnv()", "func (o Options) ExplicitDBusIMModule",
+		"func (o Options) DisplayString", "WG_IME_LEGACY",
+	} {
+		if !strings.Contains(optsSrc, marker) {
+			t.Fatalf("Options 单入口护栏缺失: %s", marker)
+		}
+	}
+	ti := readProbeFile(t, dir, "wg/platform/linux/textinput_linux.go")
+	for _, marker := range []string{"type threadHosts struct", "hostsByTID", "func releaseHost", "hubHost{th: th}"} {
+		if !strings.Contains(ti, marker) {
+			t.Fatalf("每线程 host 表护栏缺失: %s", marker)
+		}
+	}
+	if strings.Contains(ti, "tiHosts") {
+		t.Fatalf("仍保留进程级 winID→host 全局表")
+	}
+	for _, f := range []string{
+		"wg/platform/linux/fcitx/method.go", "wg/platform/linux/ibus/method.go",
+	} {
+		src := readProbeFile(t, dir, f)
+		for _, marker := range []string{"imeutil.HostIsWayland", "options.Get()", "worker 退出超时"} {
+			if !strings.Contains(src, marker) {
+				t.Fatalf("%s B3 护栏缺失: %s", f, marker)
+			}
+		}
+		if strings.Contains(src, "func hostIsWayland") {
+			t.Fatalf("%s 仍保留本地 hostIsWayland 重复实现", f)
+		}
+	}
+	if !strings.Contains(readProbeFile(t, dir, "wg/platform/linux/ime_proxy_linux.go"), "func selectIMKindWith") {
+		t.Fatalf("后端选择缺少可注入纯逻辑 selectIMKindWith")
+	}
+	shell := readProbeFile(t, dir, "wg/platform/wayland/shell_linux.go")
+	if !strings.Contains(shell, "options.Get()") || !strings.Contains(shell, "ExplicitDBusIMModule") {
+		t.Fatalf("Wayland nativeTextInput 未走 options 单入口")
+	}
 }

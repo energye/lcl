@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"runtime"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -16,6 +15,7 @@ import (
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/platform"
 	"github.com/energye/lcl/wg/platform/linux"
+	"github.com/energye/lcl/wg/platform/linux/options"
 	"github.com/energye/lcl/wg/textinput"
 )
 
@@ -728,10 +728,11 @@ func (w *Window) Interactive() bool { return true }
 // 成熟路径；sway 等未设置显式模块时仍走 text-input-v3。
 // 显式 WG_IME=fcitx|ibus|none 或 WG_IME_LEGACY=1 一律 D-Bus。
 func (a *App) nativeTextInput() *nativeIM {
-	if os.Getenv("WG_IME_LEGACY") != "" || os.Getenv("WG_IME") != "" {
+	opts := options.Get()
+	if opts.IMELegacy || opts.IME != "" {
 		return nil
 	}
-	if explicitIMModule() {
+	if opts.ExplicitDBusIMModule() {
 		return nil
 	}
 	a.mu.Lock()
@@ -745,23 +746,9 @@ func (a *App) nativeTextInput() *nativeIM {
 	return a.tiIM
 }
 
-// explicitIMModule 判断会话是否显式指定了 D-Bus 输入法模块。
-// 只对 GNOME 生效：sway 等会话可能从父会话继承 GTK_IM_MODULE，仍应
-// 优先合成器 text-input-v3（R5 场景）。
-func explicitIMModule() bool {
-	desk := strings.ToLower(os.Getenv("XDG_CURRENT_DESKTOP"))
-	if !strings.Contains(desk, "gnome") {
-		return false
-	}
-	for _, k := range []string{"GTK_IM_MODULE", "QT_IM_MODULE"} {
-		switch strings.ToLower(os.Getenv(k)) {
-		case "ibus", "fcitx", "fcitx5":
-			return true
-		}
-	}
-	x := strings.ToLower(os.Getenv("XMODIFIERS"))
-	return strings.Contains(x, "@im=ibus") || strings.Contains(x, "@im=fcitx")
-}
+// explicitIMModule 判断会话是否显式指定了 D-Bus 输入法模块（GNOME 生效）。
+// 语义实现在 platform/linux/options（唯一 env 入口），此处保留薄封装。
+func explicitIMModule() bool { return options.Get().ExplicitDBusIMModule() }
 
 // waylandServices 同构：linux 平台服务；输入通道按协议可用性选择。
 type waylandServices struct {

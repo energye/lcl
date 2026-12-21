@@ -16,6 +16,7 @@ import (
 	"github.com/energye/lcl/wg/platform"
 	"github.com/energye/lcl/wg/platform/linux"
 	"github.com/energye/lcl/wg/platform/linux/keymap"
+	"github.com/energye/lcl/wg/platform/linux/options"
 	"github.com/energye/lcl/wg/text"
 	"github.com/energye/lcl/wg/textinput"
 )
@@ -135,7 +136,7 @@ func (b *Binder) attachTextInput() {
 		FrameFn: func() { b.sink.RequestFrame() },
 		UIFn:    b.InvokeAsync,
 		KeyFn:   b.forwardKey,
-		Display: "x11:" + os.Getenv("DISPLAY"),
+		Display: "x11:" + options.Get().Display,
 		OriginFn: func() (int, int, bool) {
 			return b.cachedOrigin()
 		},

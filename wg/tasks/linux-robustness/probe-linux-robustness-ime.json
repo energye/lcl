@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "taskId": "linux-robustness",
+  "probeId": "linux-robustness-ime",
+  "covers": [
+    "wg/platform/linux/options/",
+    "wg/platform/linux/imeutil/",
+    "wg/platform/linux/textinput_linux.go",
+    "wg/platform/linux/ime_proxy_linux.go",
+    "wg/platform/linux/glyph_linux.go",
+    "wg/platform/linux/fcitx/",
+    "wg/platform/linux/ibus/",
+    "wg/platform/wayland/shell_linux.go",
+    "wg/platform/wayland/binder_linux.go",
+    "wg/platform/x11/binder_linux.go",
+    "wg/internal/deps/deps.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeLinuxRobustnessIME$",
+    "-count=1"
+  ],
+  "timeout": 300000000000
+}

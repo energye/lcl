@@ -19,6 +19,7 @@ import (
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/platform/linux/fcitx"
 	"github.com/energye/lcl/wg/platform/linux/ibus"
+	"github.com/energye/lcl/wg/platform/linux/options"
 	"github.com/energye/lcl/wg/textinput"
 )
 
@@ -54,10 +55,11 @@ func defaultIMBackend(k imeKind) textinput.Method {
 
 // initialIMKind 保留原有启动选择语义；explicit=true 表示 WG_IME 固定。
 func initialIMKind() (kind imeKind, explicit bool, off bool) {
-	if os.Getenv("WG_NO_IBUS") != "" && os.Getenv("WG_IME") == "" {
+	opts := options.Get()
+	if opts.NoIBUS && opts.IME == "" {
 		return imeKindNone, false, true
 	}
-	switch os.Getenv("WG_IME") {
+	switch opts.IME {
 	case "none":
 		return imeKindNone, false, true
 	case "ibus":
@@ -75,9 +77,15 @@ func initialIMKind() (kind imeKind, explicit bool, off bool) {
 
 // selectIMKind 按 XMODIFIERS 声明与可用性选择后端；ok=false 表示两者都不可用。
 func selectIMKind(current imeKind) (imeKind, bool) {
-	ibusOK := ibus.DaemonAlive()
-	fcitxOK := fcitx.Available()
-	x := os.Getenv("XMODIFIERS")
+	return selectIMKindWith(options.Get(), current, ibus.DaemonAlive, fcitx.Available)
+}
+
+// selectIMKindWith 是可注入可用性探针的纯选择逻辑（单测覆盖优先级）。
+func selectIMKindWith(opts options.Options, current imeKind,
+	ibusAlive, fcitxAvailable func() bool) (imeKind, bool) {
+	ibusOK := ibusAlive()
+	fcitxOK := fcitxAvailable()
+	x := opts.XModifiers
 	var want imeKind
 	switch {
 	case strings.Contains(x, "@im=fcitx"):
@@ -446,7 +454,7 @@ func oldMethodKind(m textinput.Method) string {
 	return "unknown"
 }
 
-var imeTrace = os.Getenv("WG_IME_SWITCH_TRACE") != ""
+var imeTrace = options.Get().TraceIMESwitch
 
 func traceIMSwitch(format string, args ...any) {
 	if imeTrace {

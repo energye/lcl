@@ -16,6 +16,7 @@ import (
 	"github.com/energye/lcl/wg/platform"
 	"github.com/energye/lcl/wg/platform/linux"
 	"github.com/energye/lcl/wg/platform/linux/keymap"
+	"github.com/energye/lcl/wg/platform/linux/options"
 	"github.com/energye/lcl/wg/text"
 	"github.com/energye/lcl/wg/textinput"
 )
@@ -122,7 +123,7 @@ func (b *Binder) attachTextInput() {
 		KeyFn:      b.forwardKey,
 		CandFn:     b.win.showCandidates,
 		ClientSide: true,
-		Display:    "wayland:" + os.Getenv("WAYLAND_DISPLAY"),
+		Display:    "wayland:" + options.Get().WaylandDisplay,
 	}
 	ts, err := linux.AttachTextInput(uintptr(b.win.surface.id), m, h)
 	if err != nil {
