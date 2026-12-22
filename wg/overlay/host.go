@@ -110,8 +110,13 @@ type Entry struct {
 	Dismiss Dismiss
 	// Modal 表示带遮罩并阻断下层。
 	Modal bool
+	// NoMask 关闭视觉遮罩（antd Drawer mask=false）：Modal 语义仍保留
+	// （TrapFocus 等），但不创建遮罩节点，外侧点击穿透下层且不触发关闭。
+	NoMask bool
 	// TrapFocus 表示键鼠焦点限制在浮层内（Modal 通常为 true）。
 	TrapFocus bool
+	// NoAutoFocus 进入焦点域但不迁移当前焦点（antd autoFocus=false）。
+	NoAutoFocus bool
 	// Duration 是 DismissTimeout 的时长。
 	Duration time.Duration
 	// Build 构造内容节点。调用方在更高层构造，overlay 不依赖 ui。
@@ -257,7 +262,7 @@ func (h *Host) Show(e Entry) Handle {
 	e.content = content
 	e.theme = h.th
 	e.shownAt = h.opts.Now()
-	if e.Modal {
+	if e.Modal && !e.NoMask {
 		e.mask = h.buildMask()
 	}
 	h.next++
@@ -267,6 +272,7 @@ func (h *Host) Show(e Entry) Handle {
 	// 之后再改 e.scope 只会改到栈上的临时变量，关闭时找不到要退出的域。
 	if e.TrapFocus && h.opts.Focus != nil {
 		e.scope = input.NewFocusScope(e.TagOr("overlay"), focusRoot(&e))
+		h.opts.Focus.BindSceneScope(content, e.scope)
 	}
 	h.entries[id] = eptr(e)
 	h.order = append(h.order, id)
@@ -275,10 +281,46 @@ func (h *Host) Show(e Entry) Handle {
 	h.rebuild()
 	h.relayout()
 	if e.scope != nil {
-		h.opts.Focus.EnterScope(e.scope)
+		if e.NoAutoFocus {
+			h.opts.Focus.EnterScopeNoFocus(e.scope)
+		} else {
+			h.opts.Focus.EnterScope(e.scope)
+		}
 	}
 	h.changed()
 	return id
+}
+
+// replaceContent 替换条目的内容节点并迁移焦点域绑定（主题重建/Refresh）。
+func (h *Host) replaceContent(e *Entry, content *scene.Node) {
+	if e == nil || content == nil {
+		return
+	}
+	if e.scope != nil && h.opts.Focus != nil && e.content != nil {
+		h.opts.Focus.UnbindSceneScope(e.content)
+	}
+	e.content = content
+	if e.scope != nil && h.opts.Focus != nil {
+		h.opts.Focus.BindSceneScope(content, e.scope)
+	}
+}
+
+// Refresh 重跑条目 Build 并替换内容（对应 React 重渲染：打开状态保留，
+// 内容/尺寸随组件当前字段刷新）。返回是否找到并替换成功。
+func (h *Host) Refresh(id Handle) bool {
+	e, ok := h.entries[id]
+	if !ok || e.Build == nil {
+		return false
+	}
+	content := e.Build()
+	if content == nil {
+		return false
+	}
+	h.replaceContent(e, content)
+	h.rebuild()
+	h.relayout()
+	h.changed()
+	return true
 }
 
 // eptr 把值转成指针（Entry 登记后由宿主独占）。
@@ -383,7 +425,7 @@ func (h *Host) SetTheme(th *theme.Data) int {
 		if content == nil || content == e.content {
 			continue
 		}
-		e.content = content
+		h.replaceContent(e, content)
 	}
 	if rebuilt > 0 {
 		h.stats.Rebuilt += rebuilt
@@ -417,6 +459,7 @@ func (h *Host) CloseAll(band theme.Band) int {
 // closeEntry 真正移除并做清理。
 func (h *Host) closeEntry(e *Entry) {
 	if e.scope != nil && h.opts.Focus != nil {
+		h.opts.Focus.UnbindSceneScope(e.content)
 		// 退出焦点域会还原打开前的焦点（§A5.4）。
 		if h.opts.Focus.ActiveScope() == e.scope {
 			h.opts.Focus.ExitScope()
@@ -736,17 +779,28 @@ func (h *Host) HandlePointer(ev *input.PointerEvent, root geom.Point) bool {
 		// 命中浮层：点击不透传到下层（浮层是"最上面的一层纸"）。
 		return false
 	}
-	// 未命中任何浮层：关闭所有接受 OutsideClick 的浮层（保持锚点例外），
-	// 点击继续下传内容树。
+	// 未命中任何浮层：从最上层向下处理。
+	// - Modal 有遮罩：吞掉点击（不穿透）；若声明 DismissOutsideClick
+	//   （maskClosable）则点击遮罩关闭该条目。
+	// - Modal 无遮罩（NoMask）：点击穿透下层，且不关闭条目。
+	// - 非 Modal：OutsideClick 关闭（保持锚点例外），点击继续下传内容树。
 	es := h.Entries()
 	for i := len(es) - 1; i >= 0; i-- {
-		if es[i].Modal {
-			// 模态遮罩挡住一切：不关闭下层浮层、点击不穿透。
+		e := es[i]
+		if e.Modal {
+			if e.NoMask {
+				return true
+			}
+			if e.Dismiss.Has(DismissOutsideClick) {
+				h.stats.Outside++
+				h.stats.Dismissed++
+				h.closeEntry(e)
+			}
 			return false
 		}
-		if es[i].Dismiss.Has(DismissOutsideClick) {
-			if es[i].Dismiss.Has(DismissOutsideKeepAnchor) &&
-				es[i].Anchor.Resolve().Contains(root) {
+		if e.Dismiss.Has(DismissOutsideClick) {
+			if e.Dismiss.Has(DismissOutsideKeepAnchor) &&
+				e.Anchor.Resolve().Contains(root) {
 				// 锚点（触发区）不属于"浮层外部"：不关闭、不吞事件，
 				// 由锚点控件自己的 Pointer 处理开合（antd combobox 点击
 				// 输入框保持展开；Select 触发框点击走自身 toggle）。
@@ -754,7 +808,7 @@ func (h *Host) HandlePointer(ev *input.PointerEvent, root geom.Point) bool {
 			}
 			h.stats.Outside++
 			h.stats.Dismissed++
-			h.closeEntry(es[i])
+			h.closeEntry(e)
 		}
 	}
 	return true

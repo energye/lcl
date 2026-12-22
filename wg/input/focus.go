@@ -233,6 +233,11 @@ type FocusManager struct {
 	mode  HighlightMode
 	disp  *Dispatcher
 
+	// sceneScopes 把浮层内容根节点绑定到其焦点域：内容子树里的焦点节点
+	// 由 BuildContext.Focus 挂到全局根，父链不含域根；成员判定改按场景
+	// 祖先查绑定域，避免域根与内容焦点树脱节导致模态内控件无法聚焦。
+	sceneScopes map[*scene.Node]*FocusScope
+
 	saved     *FocusNode
 	suspended bool
 	stats     FocusStats
@@ -244,6 +249,43 @@ func NewFocusManager(root *FocusNode) *FocusManager {
 	m := &FocusManager{root: root}
 	m.scope = ownerScope(root)
 	return m
+}
+
+// BindSceneScope 把场景子树 root 绑定到焦点域 s：该子树内控件创建的
+// FocusNode（Node 字段指向子树内节点）归属 s，参与 s 的 Tab 链与 Trap
+// 判定。浮层宿主在 Show/Refresh 换内容时调用；同一 root 重复绑定覆盖。
+func (m *FocusManager) BindSceneScope(root *scene.Node, s *FocusScope) {
+	if m == nil || root == nil || s == nil {
+		return
+	}
+	if m.sceneScopes == nil {
+		m.sceneScopes = map[*scene.Node]*FocusScope{}
+	}
+	m.sceneScopes[root] = s
+}
+
+// UnbindSceneScope 解除场景子树的焦点域绑定（浮层关闭/内容替换时调用）。
+func (m *FocusManager) UnbindSceneScope(root *scene.Node) {
+	if m == nil || root == nil || m.sceneScopes == nil {
+		return
+	}
+	delete(m.sceneScopes, root)
+}
+
+// scopeOf 返回焦点节点归属的域：先按场景祖先查浮层绑定，未命中再回退
+// 焦点树父链（兼容非场景焦点树，如 input 包单测）。
+func (m *FocusManager) scopeOf(n *FocusNode) *FocusScope {
+	if n == nil {
+		return nil
+	}
+	if m != nil && len(m.sceneScopes) > 0 && n.Node != nil {
+		for sn := n.Node; sn != nil; sn = sn.Parent() {
+			if s, ok := m.sceneScopes[sn]; ok {
+				return s
+			}
+		}
+	}
+	return ownerScope(n)
 }
 
 // SetRoot 更换根节点（重挂载）。焦点被清空。
@@ -328,7 +370,7 @@ func (m *FocusManager) Focus(n *FocusNode) bool {
 	if n == nil {
 		return false
 	}
-	if m.scope != nil && m.scope.Trap && ownerScope(n) != m.scope {
+	if m.scope != nil && m.scope.Trap && m.scopeOf(n) != m.scope {
 		return false
 	}
 	return m.SetCurrent(n)
@@ -397,7 +439,7 @@ func (m *FocusManager) flat() []*FocusNode {
 func (m *FocusManager) listIn(s *FocusScope) []*FocusNode {
 	var out []*FocusNode
 	for _, n := range m.flat() {
-		if ownerScope(n) == s {
+		if m.scopeOf(n) == s {
 			out = append(out, n)
 		}
 	}
@@ -441,7 +483,7 @@ func (m *FocusManager) MoveNext(back bool) bool {
 	// 走出序列（= 域边界）返回 nil。
 	scan := func(s *FocusScope) *FocusNode {
 		for j := from + dir; j >= 0 && j < len(flat); j += dir {
-			if ownerScope(flat[j]) == s {
+			if m.scopeOf(flat[j]) == s {
 				return flat[j]
 			}
 		}
@@ -454,7 +496,7 @@ func (m *FocusManager) MoveNext(back bool) bool {
 			if j == from {
 				break
 			}
-			if ownerScope(flat[j]) == s {
+			if m.scopeOf(flat[j]) == s {
 				return flat[j]
 			}
 		}
@@ -509,6 +551,17 @@ func (m *FocusManager) EnterScope(s *FocusScope) {
 	} else {
 		m.SetCurrent(nil)
 	}
+}
+
+// EnterScopeNoFocus 进入焦点域但不迁移当前焦点（antd autoFocus=false：
+// 域生效、Tab 陷阱保留，只是打开瞬间不抢焦点）。
+func (m *FocusManager) EnterScopeNoFocus(s *FocusScope) {
+	if s == nil {
+		return
+	}
+	s.restore = m.cur
+	m.stats.Scopes++
+	m.scope = s
 }
 
 // ExitScope 退出当前焦点域（关闭模态），还原进入前的焦点。

@@ -507,3 +507,179 @@ func TestSetSizeRelayouts(t *testing.T) {
 		t.Fatal("未知句柄应返回 false")
 	}
 }
+
+// ── Drawer 对齐轮：贴边定位/无遮罩/遮罩点击关闭/Refresh/焦点域绑定 ──
+
+func TestPlaceViewportStartFlush(t *testing.T) {
+	v := vp()
+	cases := []struct {
+		p    Placement
+		size geom.Size
+		want geom.Rect
+	}{
+		{PlacementTopStart, geom.Sz(400, 100), geom.RectXYWH(0, 0, 400, 100)},
+		{PlacementBottomStart, geom.Sz(400, 120), geom.RectXYWH(0, 180, 400, 120)},
+		{PlacementLeftStart, geom.Sz(150, 300), geom.RectXYWH(0, 0, 150, 300)},
+		{PlacementRightStart, geom.Sz(150, 300), geom.RectXYWH(250, 0, 150, 300)},
+	}
+	for _, c := range cases {
+		got := placeViewport(c.p, v, c.size, geom.Point{})
+		if !near(got.Rect, c.want) {
+			t.Fatalf("%v 贴边得到 %v 期望 %v", c.p, got.Rect, c.want)
+		}
+	}
+	// 非 Start 方位保留 16 留白（Notification/Message）。
+	got := placeViewport(PlacementTopEnd, v, geom.Sz(100, 50), geom.Point{})
+	if want := geom.RectXYWH(284, 16, 100, 50); !near(got.Rect, want) {
+		t.Fatalf("TopEnd 留白得到 %v 期望 %v", got.Rect, want)
+	}
+}
+
+func TestNoMaskPassesThroughAndDoesNotClose(t *testing.T) {
+	h := newHost()
+	id := h.Show(Entry{
+		Band: theme.BandModal, Modal: true, NoMask: true,
+		Dismiss:   DismissEsc | DismissOutsideClick,
+		Placement: PlacementRightStart, Size: geom.Sz(120, 300),
+		Build: func() *scene.Node { return mkNode(120, 300) }, Tag: "drawer",
+	})
+	if id == 0 || h.Count() != 1 {
+		t.Fatal("无遮罩 Drawer 未显示")
+	}
+	if len(h.Root().Children()) != 1 {
+		t.Fatalf("NoMask 不应创建遮罩节点，子数=%d", len(h.Root().Children()))
+	}
+	if !h.HandlePointer(&input.PointerEvent{Kind: input.PointerDown}, geom.Pt(20, 20)) {
+		t.Fatal("无遮罩外侧点击应穿透")
+	}
+	if h.Count() != 1 {
+		t.Fatal("无遮罩外侧点击不应关闭")
+	}
+}
+
+func TestMaskClosableClosesTopModal(t *testing.T) {
+	h := newHost()
+	closed := 0
+	h.Show(Entry{
+		Band: theme.BandModal, Modal: true,
+		Dismiss:   DismissEsc | DismissOutsideClick,
+		Placement: PlacementRightStart, Size: geom.Sz(120, 300),
+		OnClose: func() { closed++ },
+		Build:   func() *scene.Node { return mkNode(120, 300) }, Tag: "drawer",
+	})
+	if len(h.Root().Children()) != 2 {
+		t.Fatalf("模态应有遮罩+内容，子数=%d", len(h.Root().Children()))
+	}
+	if h.HandlePointer(&input.PointerEvent{Kind: input.PointerDown}, geom.Pt(20, 20)) {
+		t.Fatal("maskClosable 遮罩点击应被消费不穿透")
+	}
+	if h.Count() != 0 || closed != 1 {
+		t.Fatalf("点遮罩应关闭并回调一次，count=%d closed=%d", h.Count(), closed)
+	}
+}
+
+func TestMaskNotClosableConsumesButKeeps(t *testing.T) {
+	h := newHost()
+	h.Show(Entry{
+		Band: theme.BandModal, Modal: true, Dismiss: DismissEsc,
+		Placement: PlacementRightStart, Size: geom.Sz(120, 300),
+		Build: func() *scene.Node { return mkNode(120, 300) }, Tag: "modal",
+	})
+	if h.HandlePointer(&input.PointerEvent{Kind: input.PointerDown}, geom.Pt(20, 20)) {
+		t.Fatal("遮罩应吞掉点击")
+	}
+	if h.Count() != 1 {
+		t.Fatal("未声明 OutsideClick 不应关闭")
+	}
+}
+
+func TestRefreshReplacesContent(t *testing.T) {
+	h := newHost()
+	id := h.Show(Entry{
+		Band: theme.BandModal, Placement: PlacementRightStart,
+		Size:  geom.Sz(100, 200),
+		Build: func() *scene.Node { return mkNode(100, 200) }, Tag: "drawer",
+	})
+	if !h.Refresh(id) {
+		t.Fatal("Refresh 应命中句柄")
+	}
+	if len(h.Root().Children()) != 1 {
+		t.Fatalf("Refresh 后内容数=%d", len(h.Root().Children()))
+	}
+	if h.Refresh(Handle(999)) {
+		t.Fatal("未知句柄应返回 false")
+	}
+}
+
+func TestOverlayFocusScopeBindsSceneContent(t *testing.T) {
+	root := input.NewFocusNode(false)
+	page := input.NewFocusNode(true)
+	page.Tag = "page"
+	root.AddChild(page)
+	fm := input.NewFocusManager(root)
+	fm.Focus(page)
+
+	h := New(Options{Viewport: vp, Focus: fm})
+	var inner *input.FocusNode
+	id := h.Show(Entry{
+		Band: theme.BandModal, Modal: true, TrapFocus: true,
+		Placement: PlacementRightStart, Size: geom.Sz(120, 300),
+		Build: func() *scene.Node {
+			box := mkNode(120, 300)
+			child := scene.Box(scene.BoxSpec{}).SetSize2(40, 40)
+			box.Add(child)
+			inner = input.NewFocusNode(true)
+			inner.Tag = "inner"
+			inner.Node = child
+			root.AddChild(inner)
+			return box
+		},
+		Tag: "drawer",
+	})
+	if fm.Current() != inner {
+		t.Fatalf("上层浮层内焦点节点应自动成为域内首焦点，实际 %v", fm.Current())
+	}
+	if got := fm.List(); len(got) != 1 || got[0] != inner {
+		t.Fatalf("各域 Tab 链应含浮层内焦点节点，实际 %v", got)
+	}
+	h.Close(id)
+	if fm.Current() != page {
+		t.Fatalf("关闭应还原页面焦点，实际 %v", fm.Current())
+	}
+}
+
+func TestNoAutoFocusKeepsPageFocus(t *testing.T) {
+	root := input.NewFocusNode(false)
+	page := input.NewFocusNode(true)
+	page.Tag = "page"
+	root.AddChild(page)
+	fm := input.NewFocusManager(root)
+	fm.Focus(page)
+
+	h := New(Options{Viewport: vp, Focus: fm})
+	id := h.Show(Entry{
+		Band: theme.BandModal, Modal: true, TrapFocus: true, NoAutoFocus: true,
+		Placement: PlacementRightStart, Size: geom.Sz(120, 300),
+		Build: func() *scene.Node {
+			box := mkNode(120, 300)
+			child := scene.Box(scene.BoxSpec{}).SetSize2(40, 40)
+			box.Add(child)
+			inner := input.NewFocusNode(true)
+			inner.Tag = "inner"
+			inner.Node = child
+			root.AddChild(inner)
+			return box
+		},
+		Tag: "drawer",
+	})
+	if fm.Current() != page {
+		t.Fatalf("NoAutoFocus 不应迁移焦点，实际 %v", fm.Current())
+	}
+	if fm.ActiveScope() == nil {
+		t.Fatal("焦点域应已激活")
+	}
+	h.Close(id)
+	if fm.Current() != page {
+		t.Fatalf("关闭后仍保持页面焦点，实际 %v", fm.Current())
+	}
+}

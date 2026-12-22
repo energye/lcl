@@ -364,3 +364,72 @@ func TestFocusRejectsUnfocusable(t *testing.T) {
 		t.Fatal("焦点被错误设置")
 	}
 }
+
+// TestSceneBoundScopeFocusesContentNodes 复现浮层内容焦点节点挂在全局根
+// （父链不含域根）时被 Trap 拒绝的问题；场景绑定后应可聚焦并纳入 Tab 链。
+func TestSceneBoundScopeFocusesContentNodes(t *testing.T) {
+	root := NewFocusNode(false)
+	pageNode := scene.Box(scene.BoxSpec{}).SetSize2(40, 40)
+	pageFocus := fn("page")
+	pageFocus.Node = pageNode
+	root.AddChild(pageFocus)
+
+	content := scene.Stack()
+	child := scene.Box(scene.BoxSpec{}).SetSize2(80, 80)
+	content.Add(child)
+	inner := fn("inner")
+	inner.Node = child
+	root.AddChild(inner)
+
+	m := NewFocusManager(root)
+	m.Focus(pageFocus)
+
+	scopeNode := NewFocusNode(false)
+	scopeNode.Tag = "drawer"
+	scope := NewFocusScope("drawer", scopeNode)
+	m.BindSceneScope(content, scope)
+	m.EnterScope(scope)
+
+	if m.Current() != inner {
+		t.Fatalf("进入焦点域后应聚焦内容内节点，实际 %v", m.Current())
+	}
+	if m.Focus(pageFocus) {
+		t.Fatal("Trap 域应拒绝把焦点移回页面")
+	}
+	if got := tags(m.List()); len(got) != 1 || got[0] != "inner" {
+		t.Fatalf("Tab 链应仅含域内节点，实际 %v", got)
+	}
+	m.MoveNext(false) // Trap 循环回唯一节点
+	if m.Current() != inner {
+		t.Fatalf("Trap 循环后焦点 = %v", m.Current())
+	}
+
+	m.UnbindSceneScope(content)
+	m.ExitScope()
+	if m.Current() != pageFocus {
+		t.Fatalf("退出域应还原页面焦点，实际 %v", m.Current())
+	}
+}
+
+// TestEnterScopeNoFocusKeepsCurrent 对应 antd autoFocus=false：进入域但不抢焦点。
+func TestEnterScopeNoFocusKeepsCurrent(t *testing.T) {
+	root := NewFocusNode(false)
+	a := fn("a")
+	root.AddChild(a)
+	scopeRoot := NewFocusNode(false)
+	scope := NewFocusScope("drawer", scopeRoot)
+	m := NewFocusManager(root)
+	m.Focus(a)
+
+	m.EnterScopeNoFocus(scope)
+	if m.Current() != a {
+		t.Fatalf("EnterScopeNoFocus 不应迁移焦点，当前 %v", m.Current())
+	}
+	if m.ActiveScope() != scope {
+		t.Fatal("域应已生效")
+	}
+	m.ExitScope()
+	if m.Current() != a {
+		t.Fatalf("退出还原焦点 = %v", m.Current())
+	}
+}

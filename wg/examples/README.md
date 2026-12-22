@@ -61,7 +61,7 @@ app 型示例窗（[app](./app) / [app-container](./app-container)）顶部常�
 | [datepicker](./datepicker) | DatePicker 日期选择 | 日期、范围、禁用日期与时间联动 |
 | [descriptions](./descriptions) | Descriptions 描述列表 | 基本/带边框/垂直/垂直带边框/自定义尺寸/整行/复杂文本/间距/扩展 |
 | [divider](./divider) | Divider 分隔线 | 水平/带文字/间距档位/plain/竖直/线型变体/组件 token/自定义线色 |
-| [drawer](./drawer) | Drawer 抽屉 | 滑出面板、预设尺寸与自定义 footer |
+| [drawer](./drawer) | Drawer 抽屉 | 四向/尺寸/header·body·footer/loading/extra/closable/mask/maskClosable/push/组件 Token（官方 16 demo→12 卡） |
 | [dropdown](./dropdown) | Dropdown 下拉菜单 | 悬停展开菜单浮层 |
 | [effect-blur-glow](./effect-blur-glow) | 组模糊与发光 | 离屏滤镜的模糊与发光效果 |
 | [empty](./empty) | Empty 空状态 | 列表/内容为空的占位 |

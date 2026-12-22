@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "taskId": "drawer-antd-parity",
+  "probeId": "drawer-antd-parity-100",
+  "covers": [
+    "wg/widgets/drawer.go",
+    "wg/widgets/feedback.go",
+    "wg/overlay/host.go",
+    "wg/overlay/place.go",
+    "wg/input/focus.go",
+    "wg/theme/theme.go",
+    "wg/theme/seed.go",
+    "wg/examples/drawer/main.go",
+    "wg/examples/drawer/spec.json",
+    "wg/internal/gate/probes/drawer_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeDrawerAntdParity100$",
+    "-count=1"
+  ],
+  "timeout": 300000000000
+}

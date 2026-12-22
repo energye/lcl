@@ -145,10 +145,9 @@ func Place(p Placement, anchor geom.Rect, size geom.Size, offset geom.Point) geo
 // 贴边，并保留默认边距（Toast 顶部留白、右侧通知留白）。
 //
 // Placement 语义映射到视口边：
-//   - BottomStart/Bottom/BottomEnd → 贴视口底缘（左/中/右）
-//   - TopStart/Top/TopEnd         → 贴视口顶缘（左/中/右）
-//   - LeftStart                    → 贴视口左缘、通栏高
-//   - RightStart                   → 贴视口右缘、通栏高
+//   - Start 系列（TopStart/BottomStart/LeftStart/RightStart）贴边无留白
+//     （Drawer 通栏四向）；
+//   - Top/TopEnd/Bottom/BottomEnd → 贴视口边并保留 16 边距（Toast/通知留白）；
 //   - Center                       → 视口正中
 //   - Point                        → 左上角（+offset）
 func placeViewport(p Placement, vp geom.Rect, size geom.Size, offset geom.Point) Placed {
@@ -159,13 +158,13 @@ func placeViewport(p Placement, vp geom.Rect, size geom.Size, offset geom.Point)
 	var r geom.Rect
 	switch p {
 	case PlacementTopStart:
-		r = geom.RectXYWH(left+margin+offset.X, top+margin+offset.Y, w, h)
+		r = geom.RectXYWH(left+offset.X, top+offset.Y, w, h)
 	case PlacementTop:
 		r = geom.RectXYWH(left+(vp.W()-w)/2+offset.X, top+margin+offset.Y, w, h)
 	case PlacementTopEnd:
 		r = geom.RectXYWH(vp.Max.X-w-margin+offset.X, top+margin+offset.Y, w, h)
 	case PlacementBottomStart:
-		r = geom.RectXYWH(left+margin+offset.X, vp.Max.Y-h-margin-offset.Y, w, h)
+		r = geom.RectXYWH(left+offset.X, vp.Max.Y-h-offset.Y, w, h)
 	case PlacementBottom:
 		r = geom.RectXYWH(left+(vp.W()-w)/2+offset.X, vp.Max.Y-h-margin-offset.Y, w, h)
 	case PlacementBottomEnd:

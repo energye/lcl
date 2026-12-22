@@ -228,14 +228,14 @@ type ColorTokens struct {
 	TextPlaceholder geom.Color // 占位文本（colorTextPlaceholder #BFBFBF）
 	OnDark          geom.Color
 
-		// 图标（antd colorIcon/colorIconHover）：关闭按钮等弱化图标用。
-		Icon      geom.Color // colorIcon
-		IconHover geom.Color // colorIconHover
+	// 图标（antd colorIcon/colorIconHover）：关闭按钮等弱化图标用。
+	Icon      geom.Color // colorIcon
+	IconHover geom.Color // colorIconHover
 
-		// Spotlight 是深底提示面（antd colorBgSpotlight）：Tooltip 等
-		// "反相底"用。亮色 #1F1F1F、暗色 #424242（antd dark 实色）；
-		// 不能用 Text 代替——暗色下 Text 是浅色，Tooltip 会变白底白字。
-		Spotlight geom.Color
+	// Spotlight 是深底提示面（antd colorBgSpotlight）：Tooltip 等
+	// "反相底"用。亮色 #1F1F1F、暗色 #424242（antd dark 实色）；
+	// 不能用 Text 代替——暗色下 Text 是浅色，Tooltip 会变白底白字。
+	Spotlight geom.Color
 
 	// 语义
 	Danger       geom.Color
@@ -268,6 +268,10 @@ type ColorTokens struct {
 
 	// Overlay 是模态遮罩色（带 alpha）
 	Overlay geom.Color
+
+	// Elevated 是浮层面板底（antd colorBgElevated：light #FFFFFF /
+	// dark #1F1F1F）；Modal/Drawer 等抬升面用，区别于页面容器 Surface。
+	Elevated geom.Color
 
 	// Button 投影色（antd alias token：controlOutline / controlTmpOutline /
 	// colorErrorOutline）。官方按钮 box-shadow 是 `0 2px 0 <色>`——0 模糊的
@@ -474,8 +478,8 @@ func Light() *Data {
 			FocusRing:         geom.RGBA(22, 119, 255),
 			Selection:         geom.RGBA(186, 224, 255), // antd blue-2 #BAE0FF
 
-			Overlay: geom.RGBAa(0, 0, 0, 115), // colorBgMask rgba(0,0,0,.45)
-
+			Overlay:  geom.RGBAa(0, 0, 0, 115), // colorBgMask rgba(0,0,0,.45)
+			Elevated: geom.RGBA(255, 255, 255), // colorBgElevated #FFFFFF
 			// antd 按钮投影 alias（5.29.3 getDesignToken 实测）：
 			// controlOutline rgba(5,145,255,.1)、controlTmpOutline
 			// rgba(0,0,0,.02)、colorErrorOutline rgba(255,38,5,.06)。
@@ -563,7 +567,8 @@ func Dark() *Data {
 			FocusRing:         geom.RGBA(22, 104, 220),
 			Selection:         geom.RGBA(20, 41, 70), // primary 25% 实色等价
 
-			Overlay: geom.RGBAa(0, 0, 0, 166), // colorBgMask rgba(0,0,0,.65)
+			Overlay:  geom.RGBAa(0, 0, 0, 166), // colorBgMask rgba(0,0,0,.65)
+			Elevated: geom.RGBA(31, 31, 31),    // colorBgElevated #1F1F1F
 
 			// dark 投影 alias（实测）：rgba(23,117,249,.31) /
 			// rgba(255,255,255,.04) / rgba(238,38,56,.11)。

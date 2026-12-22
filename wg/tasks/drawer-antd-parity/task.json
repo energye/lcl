@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "drawer-antd-parity",
+  "title": "Drawer antd 5.29.3 现有 API 对齐",
+  "component": "Drawer",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "按 antd 5.29.3 对齐 Drawer：placement（默认 right）/尺寸 width·height·size（378/736，显式优先）/header-body-footer 结构与像素（16·24 内距、24 关闭钮、extra、footer 8·16 与分隔线）/loading 骨架屏（5 行）/closable·closeIcon·placement·disabled/mask·maskClosable·keyboard/遮罩点击与无遮罩/afterOpenChange/push/底部分离/富 Node 与 CSS·DOM 记 N/A/官方 demo 映射/示例 spec/单测像素/§6A 探针"
+  ],
+  "specs": [
+    "wg/examples/drawer/spec.json"
+  ],
+  "probes": [
+    "drawer-antd-parity-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/drawer-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-d92e649bcbcb9d86a78328915d79adb52d043cd3.json",
+    "verifiedTree": "048937233f32a6cfc8f9b89a5e0cb5c4ea6e29f8"
+  },
+  "createdAt": "2026-12-22T19:18:40.7679697+08:00",
+  "updatedAt": "2026-12-22T21:56:49.121508+08:00",
+  "closedAt": "2026-12-22T21:56:49.121508+08:00"
+}

@@ -115,6 +115,8 @@ func Build(cfg Config) *Data {
 
 			Overlay: t["colorBgMask"].toGeom(),
 
+			Elevated: t["colorBgElevated"].toGeom(),
+
 			ControlOutline:    t["controlOutline"].toGeom(),
 			ControlTmpOutline: t["controlTmpOutline"].toGeom(),
 			ErrorOutline:      t["colorErrorOutline"].toGeom(),

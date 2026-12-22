@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "drawer-antd-parity",
+  "treeHash": "048937233f32a6cfc8f9b89a5e0cb5c4ea6e29f8",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "drawer-antd-parity-100",
+      "status": "PASS",
+      "durationMs": 14051,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\drawer-antd-parity\\logs\\048937233f32a6cfc8f9b89a5e0cb5c4ea6e29f8\\probe_drawer-antd-parity-100.log"
+    }
+  ]
+}
