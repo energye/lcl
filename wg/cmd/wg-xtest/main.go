@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux && wgxtest
 
 // wg-xtest 是 X11 XTEST 输入注入工具（Linux 壳验收专用；与壳共用同一条
 // 纯 Go 协议栈）。

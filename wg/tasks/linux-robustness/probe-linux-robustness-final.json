@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "taskId": "linux-robustness",
+  "probeId": "linux-robustness-final",
+  "covers": [
+    "wg/cmd/wg-xtest/",
+    "wg/platform/x11/xtest.go",
+    "wg/platform/wayland/xtest.go",
+    "wg/examples/internal/audit/spec.go",
+    "wg/internal/gate/commands.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeLinuxRobustnessFinal$",
+    "-count=1"
+  ],
+  "timeout": 600000000000
+}

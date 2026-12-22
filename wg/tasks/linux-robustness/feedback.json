@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "id": "linux-robustness",
+  "component": "platform",
+  "severity": "P1",
+  "steps": [
+    "Linux X11 窗口：首次拖拽 1-2 秒不跟随、大窗口内容撕裂、偶发退出",
+    "Wayland CSD：上边框/其它边缘光标不恢复、标题栏最小化/最大化/关闭按钮无 hover/press 效果",
+    "Xwayland 重启后 X11 fcitx 候选框消失",
+    "用户要求：Linux 模块改动几处就引发新问题，需要做全功能代码健壮性检查；设计规范化、禁冗余/耦合、按功能模块化解耦、提高可读性与可用性"
+  ],
+  "expected": "Linux 全功能代码完成健壮性审计与模块化：协议/状态机/生命周期/IME 会话边界清晰；行为与 final7 基线一致；X11/Wayland/IME/CSD/resize/剪贴板真实矩阵通过；无新增资源泄漏/连接退出无原因/回调重排等问题",
+  "actual": "B1 协议纯化、B2 生命周期、B3 IME Options/宿主/健康、B4 chrome 状态机已实现并逐批门禁提交；B5 完成 xtest 构建标签隔离、纯包 -race、收口探针；最终真机矩阵与全量门禁收口中",
+  "reviewer": "user",
+  "evidence": [
+    "docs/wg-engine/10-LINUX-ARCH-ROBUSTNESS.md",
+    "wg/tasks/linux-robustness/progress.md",
+    "H:/Temp/wg-vm/b5-x11.json、b5-wl.json（双壳 selftest）"
+  ]
+}

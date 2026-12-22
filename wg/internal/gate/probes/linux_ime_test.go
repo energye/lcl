@@ -68,7 +68,7 @@ func TestProbeLinuxIMEBuild(t *testing.T) {
 		t.Fatalf("定位仓库根: %v", err)
 	}
 	dir := string(root[:len(root)-1])
-	cmd := exec.Command("go", "build",
+	cmd := exec.Command("go", "build", "-tags", "wgxtest",
 		"./wg/platform/linux/...",
 		"./wg/platform/x11", "./wg/platform/wayland",
 		"./wg/platform/default",

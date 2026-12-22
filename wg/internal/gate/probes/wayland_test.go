@@ -31,7 +31,7 @@ func TestProbeWaylandBuild(t *testing.T) {
 		t.Fatalf("定位仓库根: %v", err)
 	}
 	dir := string(root[:len(root)-1])
-	cmd := exec.Command("go", "build",
+	cmd := exec.Command("go", "build", "-tags", "wgxtest",
 		"./wg/platform/wayland", "./wg/platform/linux", "./wg/platform/freetype",
 		"./wg/platform/default", "./wg/cmd/wg-xtest",
 		"./wg/examples/internal/launcher")

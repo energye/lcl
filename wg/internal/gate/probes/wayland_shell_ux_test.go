@@ -30,7 +30,7 @@ func TestProbeWaylandShellUX(t *testing.T) {
 	}
 	dir := filepath.Clean(string(root[:len(root)-1]))
 	env := append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0")
-	build := exec.Command("go", "build",
+	build := exec.Command("go", "build", "-tags", "wgxtest",
 		"./wg/platform/wayland", "./wg/examples/input", "./wg/cmd/wg-xtest")
 	build.Dir = dir
 	build.Env = env

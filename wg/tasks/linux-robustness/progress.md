@@ -156,3 +156,35 @@
   壳/绘制接线护栏），单跑 PASS。
 - VM smoke：B4 产物 X11/Wayland selftest EXIT=0、clipOK/multiOK=true
   （/tmp/wg/wg-input-b4 md5 `c111acaa…`）。
+
+## B4 收口（2026-12-22）
+
+- 门禁 PASS tree=`638b225d`（158 步、audits 110/110 含暗色 15/15，
+  无 FAIL/TIMEOUT；前几轮 mention/input 模板与 darwin 交叉编译 OOM
+  均已单跑复核/环境修复后零改动重跑）；提交 lcl `63488e9`、
+  docs `83ee459`。
+- B4 产物双壳 selftest EXIT=0、clipOK/multiOK=true
+  （/tmp/wg/wg-input-b4 md5 `c111acaa…`）。
+- 下一步：B5 最终收口（探针行为化、-race、xtest 移出产品包、
+  真机 IME daemon 重启/CSD 像素/泄漏矩阵、全量门禁）。
+
+## 2026-12-22 B5 探针/测试硬化（实现）
+
+- xtest 验收工具退出产品包：`wg/cmd/wg-xtest`、`platform/x11/xtest.go`、
+  `platform/wayland/xtest.go` 统一 `//go:build linux && wgxtest`；相关
+  探针构建同步 `-tags wgxtest`；默认 Linux 全树构建不再含注入代码。
+- 新增 `linux-robustness-final` 探针：纯包 `-race`（x11/proto、
+  wayland/proto、wayland/chrome、linux/options、linux/imeutil、
+  linux/keymap）+ 默认 Linux 全树构建 + wgxtest 构建 + 标签护栏；
+  tree `d87190e8` 四探针全 PASS（final 123.9s）。
+- VM B5（Ubuntu 22.04.3 GNOME Wayland）：双壳 selftest EXIT=0、
+  clipOK/multiOK=true；fcitx5 候选 325×34，键入 nihao→候选→点击提交
+  “你好是”；fcitx5 杀 PID 9761→source env.sh 重启 PID 10207→候选
+  325×34 重建；Wayland CSD 关闭按钮 hover 像素 204→188、移出恢复 204。
+
+## B5 收口（2026-12-22）
+
+- 门禁 PASS tree=`3ce8fdcd`（158 步、audits 110/110 含暗色 15/15，
+  无 FAIL/TIMEOUT）；任务 `linux-robustness` CLOSED。
+- 验收证据：`wg/tasks/linux-robustness/probe-report.json`、
+  `H:/Temp/wg-vm/b5-vm-matrix.txt`。

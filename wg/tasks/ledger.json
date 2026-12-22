@@ -566,7 +566,7 @@
   {
     "taskId": "linux-robustness",
     "component": "platform",
-    "state": "NEW",
-    "updatedAt": "2026-12-22T09:02:48.5751926+08:00"
+    "state": "CLOSED",
+    "updatedAt": "2026-12-22T18:05:11.6498339+08:00"
   }
 ]

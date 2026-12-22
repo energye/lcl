@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "taskId": "linux-robustness",
+  "treeHash": "d87190e880aceb04e2ac1186d075f73d61b0a2a1",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "linux-robustness-proto",
+      "status": "PASS",
+      "durationMs": 11178,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\linux-robustness\\logs\\d87190e880aceb04e2ac1186d075f73d61b0a2a1\\probe_linux-robustness-proto.log"
+    },
+    {
+      "probeId": "linux-robustness-ime",
+      "status": "PASS",
+      "durationMs": 10931,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\linux-robustness\\logs\\d87190e880aceb04e2ac1186d075f73d61b0a2a1\\probe_linux-robustness-ime.log"
+    },
+    {
+      "probeId": "linux-robustness-chrome",
+      "status": "PASS",
+      "durationMs": 11186,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\linux-robustness\\logs\\d87190e880aceb04e2ac1186d075f73d61b0a2a1\\probe_linux-robustness-chrome.log"
+    },
+    {
+      "probeId": "linux-robustness-final",
+      "status": "PASS",
+      "durationMs": 123925,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\linux-robustness\\logs\\d87190e880aceb04e2ac1186d075f73d61b0a2a1\\probe_linux-robustness-final.log"
+    }
+  ]
+}

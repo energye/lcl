@@ -37,7 +37,7 @@ func TestProbeLinuxRobustnessProto(t *testing.T) {
 	}
 
 	// Linux 目标交叉编译（含验收工具，覆盖 xtest 引用面）。
-	build := exec.Command("go", "build",
+	build := exec.Command("go", "build", "-tags", "wgxtest",
 		"./wg/platform/x11", "./wg/platform/wayland",
 		"./wg/examples/input", "./wg/cmd/wg-xtest")
 	build.Dir = dir
@@ -289,5 +289,52 @@ func TestProbeLinuxRobustnessChrome(t *testing.T) {
 	if !strings.Contains(presenter, "chromeState chrome.Snapshot") ||
 		!strings.Contains(presenter, "p.chromeState.Hover") {
 		t.Fatalf("Presenter 未消费 chrome.Snapshot")
+	}
+}
+
+// TestProbeLinuxRobustnessFinal 覆盖 B5 收口：纯包 -race 行为测试、
+// xtest/虚拟输入仅在 wgxtest 构建标签下进入产品包（默认构建排除）、
+// wg-xtest 带标签可编译。
+func TestProbeLinuxRobustnessFinal(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("交叉编译检查在 Windows 门禁环境执行")
+	}
+	root, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		t.Fatalf("定位仓库根: %v", err)
+	}
+	dir := filepath.Clean(string(root[:len(root)-1]))
+
+	// 纯协议/状态机/共享表在 -race 下的行为测试（Windows cgo）。
+	race := exec.Command("go", "test", "-race", "-count=1",
+		"./wg/platform/x11/proto", "./wg/platform/wayland/proto",
+		"./wg/platform/wayland/chrome", "./wg/platform/linux/options",
+		"./wg/platform/linux/imeutil", "./wg/platform/linux/keymap")
+	race.Dir = dir
+	race.Env = append(os.Environ(), "CGO_ENABLED=1")
+	if out, err := race.CombinedOutput(); err != nil {
+		t.Fatalf("纯包 -race 失败: %v\n%s", err, out)
+	}
+
+	// 默认（无 wgxtest）Linux 构建必须成功：xtest 代码不进入产品包。
+	def := exec.Command("go", "build", "./wg/platform/x11", "./wg/platform/wayland", "./wg/...")
+	def.Dir = dir
+	def.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0")
+	if out, err := def.CombinedOutput(); err != nil {
+		t.Fatalf("默认 Linux 全树构建失败（xtest 未隔离）: %v\n%s", err, out)
+	}
+	// wgxtest 标签构建验收工具。
+	tagged := exec.Command("go", "build", "-tags", "wgxtest", "./wg/cmd/wg-xtest")
+	tagged.Dir = dir
+	tagged.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0")
+	if out, err := tagged.CombinedOutput(); err != nil {
+		t.Fatalf("wgxtest 标签构建失败: %v\n%s", err, out)
+	}
+
+	for _, f := range []string{"wg/platform/x11/xtest.go", "wg/platform/wayland/xtest.go", "wg/cmd/wg-xtest/main.go"} {
+		src := readProbeFile(t, dir, f)
+		if !strings.Contains(src, "linux && wgxtest") {
+			t.Fatalf("%s 缺少 wgxtest 构建标签（仍进入产品包）", f)
+		}
 	}
 }

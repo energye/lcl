@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "taskId": "linux-robustness",
+  "caseName": "反馈回归：linux-robustness",
+  "component": "platform",
+  "expected": "Linux 全功能代码完成健壮性审计与模块化：协议/状态机/生命周期/IME 会话边界清晰；行为与 final7 基线一致；X11/Wayland/IME/CSD/resize/剪贴板真实矩阵通过；无新增资源泄漏/连接退出无原因/回调重排等问题",
+  "actual": "B1 协议纯化（lcl 46fdd7e，gate b2b1a58f）、B2 生命周期（a15428b，b8e3bd83）、B3 IME Options/宿主/健康（d5d08d7，2b1c3838）、B4 chrome 状态机（63488e9，638b225d）已逐批门禁提交；B5 完成 xtest wgxtest 构建标签隔离、纯包 -race、linux-robustness-final 探针与真机 IME/CSD 矩阵，最终门禁 PASS tree=3ce8fdcd（audits 110/110 含暗色 15/15），任务 CLOSED",
+  "status": "RED_REQUIRED"
+}

@@ -3,20 +3,30 @@
   "id": "linux-robustness",
   "title": "Linux 模块健壮性与模块化收口",
   "component": "platform",
-  "state": "NEW",
+  "state": "CLOSED",
   "source": {
-    "type": "plan"
+    "type": "human-feedback",
+    "id": "linux-robustness"
   },
   "requirements": [
     "Linux 全功能代码健壮性检查：模块化/解耦/可读可用；禁止冗余与耦合；先只读审计与方案评审，再分批重构（每批门禁+VM）。"
   ],
-  "specs": null,
+  "specs": [
+    "wg/examples/input/spec.json"
+  ],
   "probes": [
     "linux-robustness-proto",
     "linux-robustness-ime",
-    "linux-robustness-chrome"
+    "linux-robustness-chrome",
+    "linux-robustness-final"
   ],
-  "evidence": {},
+  "evidence": {
+    "regression": "wg/tasks/linux-robustness/regression.json",
+    "probeReport": "wg/tasks/linux-robustness/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-3ce8fdcd8e2f89c8e64986a6daa2cf6199ea6cef.json",
+    "verifiedTree": "d87190e880aceb04e2ac1186d075f73d61b0a2a1"
+  },
   "createdAt": "2026-12-21T09:26:18.5112379+08:00",
-  "updatedAt": "2026-12-22T09:02:48.5686126+08:00"
+  "updatedAt": "2026-12-22T18:05:11.6450956+08:00",
+  "closedAt": "2026-12-22T18:05:11.6450956+08:00"
 }
