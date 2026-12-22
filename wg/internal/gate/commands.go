@@ -126,7 +126,9 @@ func baseSteps() []StepSpec {
 		}
 	}
 	return []StepSpec{
-		{ID: "build", Args: []string{"go", "build", "./wg/..."}, Timeout: 10 * time.Minute},
+		// 全树 host build 在 Windows 工作机冷缓存下会超过 10 分钟（lcl 绑定
+		// 相关，实测 600s 截断）；给足 20 分钟余量，范围不变。
+		{ID: "build", Args: []string{"go", "build", "./wg/..."}, Timeout: 20 * time.Minute},
 		cross("crossbuild-linux", "linux", "amd64", "./wg/..."),
 		cross("crossbuild-darwin", "darwin", "arm64", "./wg/..."),
 		cross("crossbuild-android", "android", "arm64", core...),

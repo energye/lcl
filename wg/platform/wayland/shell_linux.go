@@ -16,6 +16,7 @@ import (
 	"github.com/energye/lcl/wg/platform"
 	"github.com/energye/lcl/wg/platform/linux"
 	"github.com/energye/lcl/wg/platform/linux/options"
+	"github.com/energye/lcl/wg/platform/wayland/chrome"
 	"github.com/energye/lcl/wg/textinput"
 )
 
@@ -568,25 +569,19 @@ type Window struct {
 	surfaceH    int
 	ptrX, ptrY  float32
 	ptrInClient bool
-	// clientCursor 是引擎最近一次语义光标（离开 CSD 边缘后恢复用）；
-	// edgeHover 表示当前指针在缩放边缘上（引擎光标不得覆盖方向光标）。
+	// clientCursor 是引擎最近一次语义光标（离开 CSD 边缘后恢复用）。
 	clientCursor cursorKind
-	edgeHover    bool
-	moveArmed    bool
-	moveSerial   uint32
-	moveStartX   float32
-	moveStartY   float32
-	lastClick    time.Time
-	lastClickX   float32
-	lastClickY   float32
+	// cs 是 CSD 交互状态机（活动/按钮 hover-press/tiled/fullscreen/edge）。
+	cs         chrome.State
+	moveArmed  bool
+	moveSerial uint32
+	moveStartX float32
+	moveStartY float32
+	lastClick  time.Time
+	lastClickX float32
+	lastClickY float32
 
-	// CSD 状态机（活动/按钮悬停/按下/tiled/fullscreen）。
-	active      bool
-	hoverBtn    csdButtonKind
-	pressBtn    csdButtonKind
 	pressSerial uint32
-	tiled       bool
-	fullscreen  bool
 	candPressed bool
 
 	configured bool
@@ -971,9 +966,9 @@ func (w *Window) applyConfigure(cw, ch int) {
 	}
 	w.surfaceW, w.surfaceH = cw, ch
 	if w.toplevel != nil {
-		w.active = w.toplevel.Activated || w.active
-		w.tiled = w.toplevel.Tiled
-		w.fullscreen = w.toplevel.Fullscreen
+		w.cs.Active = w.toplevel.Activated || w.cs.Active
+		w.cs.Tiled = w.toplevel.Tiled
+		w.cs.Fullscreen = w.toplevel.Fullscreen
 	}
 	w.mu.Unlock()
 	w.syncChromeState()

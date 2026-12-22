@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/energye/lcl/wg/geom"
+	"github.com/energye/lcl/wg/platform/wayland/chrome"
 	"github.com/energye/lcl/wg/text"
 )
 
@@ -152,34 +153,21 @@ func csdGlyph(c byte) ([7]uint8, bool) {
 	return g, ok
 }
 
-// csdButton 是标题栏按钮位（按从右到左顺序）。
-type csdButtonKind int
+// csdButton 是标题栏按钮位（纯状态机 chrome.Button 的别名，绘制/命中同源）。
+type csdButtonKind = chrome.Button
 
 const (
-	csdNone csdButtonKind = iota
-	csdClose
-	csdMaximize
-	csdMinimize
+	csdNone     = chrome.None
+	csdClose    = chrome.Close
+	csdMaximize = chrome.Maximize
+	csdMinimize = chrome.Minimize
 )
 
 // csdButtonWidth 是按钮点击区宽度。
 const csdButtonWidth = 30
 
-// csdButtonAt 返回 x 所在按钮（标题栏内）。
-func csdButtonAt(x, w int) csdButtonKind {
-	if w < csdButtonWidth*3 {
-		return csdNone
-	}
-	switch {
-	case x >= w-csdButtonWidth:
-		return csdClose
-	case x >= w-csdButtonWidth*2:
-		return csdMaximize
-	case x >= w-csdButtonWidth*3:
-		return csdMinimize
-	}
-	return csdNone
-}
+// csdButtonAt 返回 x 所在按钮（标题栏内；实现在 chrome.ButtonAt）。
+func csdButtonAt(x, w int) csdButtonKind { return chrome.ButtonAt(x, w) }
 
 // csdInactiveBar 非活动窗口标题条（向背景收敛、降低对比）。
 func csdInactiveBar(bar, bg geom.Color) geom.Color {
@@ -552,33 +540,8 @@ func drawCSDBitmapTitle(buf []byte, width, titleH int, fg geom.Color, title stri
 
 // ── 窗口侧命中/动作 ──────────────────────────────────────────────────
 
-// csdEdges 返回 (x,y) 命中的缩放边（xdg_toplevel resize_edge 位：
-// top=1 bottom=2 left=4 right=8）。
-func csdEdges(x, y, w, h int) uint32 {
-	const e = 8
-	const corner = 12
-	if x < 0 || y < 0 || x >= w || y >= h {
-		return 0
-	}
-	ex, ey := e, e
-	if (x < corner || x >= w-corner) && (y < corner || y >= h-corner) {
-		ex, ey = corner, corner // 四角放大命中区（成熟 CSD 同语义）
-	}
-	var edges uint32
-	if y < ey {
-		edges |= 1
-	}
-	if y >= h-ey {
-		edges |= 2
-	}
-	if x < ex {
-		edges |= 4
-	}
-	if x >= w-ex {
-		edges |= 8
-	}
-	return edges
-}
+// csdEdges 返回 (x,y) 命中的缩放边（纯状态机 chrome.Edges 的薄封装）。
+func csdEdges(x, y, w, h int) uint32 { return chrome.Edges(x, y, w, h) }
 
 // csdClickWindow 是双击判定窗口。
 const csdClickWindow = 400 * time.Millisecond
@@ -587,8 +550,7 @@ const csdClickWindow = 400 * time.Millisecond
 func (w *Window) syncChromeState() {
 	w.mu.Lock()
 	p := w.presenter
-	active, hover, press := w.active, w.hoverBtn, w.pressBtn
-	tiled, full := w.tiled, w.fullscreen
+	st := w.cs
 	maximized := false
 	if w.toplevel != nil {
 		maximized = w.toplevel.Maximized
@@ -596,18 +558,18 @@ func (w *Window) syncChromeState() {
 	w.mu.Unlock()
 	if p != nil {
 		p.SetMaximizedState(maximized)
-		p.SetChromeState(active, hover, press, tiled, full)
+		p.SetChromeState(st.Active, st.Hover, st.Press, st.Tiled, st.Fullscreen)
 	}
 }
 
 // setActive 更新活动窗口态（wl_keyboard enter/leave / xdg activated）。
 func (w *Window) setActive(active bool) {
 	w.mu.Lock()
-	if w.active == active {
+	if w.cs.Active == active {
 		w.mu.Unlock()
 		return
 	}
-	w.active = active
+	w.cs.Active = active
 	w.mu.Unlock()
 	w.syncChromeState()
 }
@@ -615,19 +577,17 @@ func (w *Window) setActive(active bool) {
 // setHoverButton 更新标题栏按钮悬停态。
 func (w *Window) setHoverButton(kind csdButtonKind) {
 	w.mu.Lock()
-	if w.hoverBtn == kind {
-		w.mu.Unlock()
-		return
-	}
-	w.hoverBtn = kind
+	changed := w.cs.SetHover(kind)
 	w.mu.Unlock()
-	w.syncChromeState()
+	if changed {
+		w.syncChromeState()
+	}
 }
 
-// setEdgeHover 标记/清除指针处于缩放边缘。
-func (w *Window) setEdgeHover(on bool) {
+// setEdge 记录当前缩放边缘（0=不在边缘）。
+func (w *Window) setEdge(e uint32) {
 	w.mu.Lock()
-	w.edgeHover = on
+	w.cs.SetEdge(e)
 	w.mu.Unlock()
 }
 
@@ -637,7 +597,7 @@ func (w *Window) setEdgeHover(on bool) {
 func (w *Window) applyClientCursor(k cursorKind) {
 	w.mu.Lock()
 	w.clientCursor = k
-	block := w.edgeHover || (w.csdH > 0 && int(w.ptrY) < w.csdH)
+	block := w.cs.InEdge() || (w.csdH > 0 && int(w.ptrY) < w.csdH)
 	w.mu.Unlock()
 	if block {
 		return
@@ -648,7 +608,7 @@ func (w *Window) applyClientCursor(k cursorKind) {
 // restoreClientCursor 离开边缘/标题栏后恢复引擎最近一次语义光标。
 func (w *Window) restoreClientCursor() {
 	w.mu.Lock()
-	w.edgeHover = false
+	w.cs.SetEdge(0)
 	k := w.clientCursor
 	w.mu.Unlock()
 	w.app.setCursorKind(k)
@@ -681,16 +641,15 @@ func (w *Window) inputEnter(sx, sy float32) {
 	csd, sw, sh := w.csdH, w.surfaceW, w.surfaceH
 	w.mu.Unlock()
 	if csd > 0 {
-		if e := csdEdges(int(sx), int(sy), sw, sh); e != 0 {
-			w.setEdgeHover(true)
+		m := chrome.Hit(int(sx), int(sy), sw, sh, csd)
+		w.setEdge(m.Edge)
+		if m.Edge != 0 {
 			w.setHoverButton(csdNone)
-			w.app.setCursorKind(cursorForEdges(e))
-		} else if int(sy) < csd {
-			w.setEdgeHover(false)
-			w.setHoverButton(csdButtonAt(int(sx), sw))
+			w.app.setCursorKind(cursorForEdges(m.Edge))
+		} else if m.InTitle {
+			w.setHoverButton(m.Hover)
 			w.app.setCursorKind(cursorKindArrow)
 		} else {
-			w.setEdgeHover(false)
 			w.restoreClientCursor()
 		}
 	}
@@ -711,7 +670,7 @@ func (w *Window) inputEnter(sx, sy float32) {
 func (w *Window) inputLeave() {
 	w.mu.Lock()
 	w.ptrInClient = false
-	w.edgeHover = false
+	w.cs.SetEdge(0)
 	w.mu.Unlock()
 	w.setHoverButton(csdNone)
 	w.app.setCursorKind(cursorKindArrow)
@@ -731,11 +690,12 @@ func (w *Window) inputMotion(sx, sy float32) {
 		tracef("csd: motion %.1f,%.1f surface=%dx%d csd=%d", sx, sy, sw, sh, csd)
 	}
 	w.updateCandidateHover(sx, sy)
-	e := csdEdges(int(sx), int(sy), sw, sh)
-	inTitle := csd > 0 && int(sy) < csd
+	m := chrome.Hit(int(sx), int(sy), sw, sh, csd)
+	e, inTitle := m.Edge, m.InTitle
 	if csd > 0 {
+		w.setEdge(e)
 		if inTitle && e == 0 {
-			w.setHoverButton(csdButtonAt(int(sx), sw))
+			w.setHoverButton(m.Hover)
 		} else {
 			w.setHoverButton(csdNone)
 		}
@@ -764,10 +724,7 @@ func (w *Window) inputMotion(sx, sy float32) {
 	// 缩放边缘优先（含标题栏内上边缘）：方向光标不得被标题栏箭头或
 	// 引擎光标覆盖；离开边缘后恢复引擎语义光标（文本/手型等）。
 	if e != 0 {
-		w.setEdgeHover(true)
 		w.app.setCursorKind(cursorForEdges(e))
-	} else {
-		w.setEdgeHover(false)
 	}
 	if inTitle {
 		if e == 0 {
@@ -865,8 +822,7 @@ func (w *Window) inputButton(serial, button uint32, pressed bool) {
 	inTitle := int(y) < csd
 	if !pressed {
 		w.mu.Lock()
-		pb := w.pressBtn
-		w.pressBtn = csdNone
+		pb := w.cs.PressUp()
 		w.moveArmed = false
 		in := w.ptrInClient
 		w.mu.Unlock()
@@ -906,7 +862,7 @@ func (w *Window) inputButton(serial, button uint32, pressed bool) {
 	if inTitle {
 		if kind := csdButtonAt(int(x), sw); kind != csdNone {
 			w.mu.Lock()
-			w.pressBtn = kind
+			w.cs.PressDown(kind)
 			w.pressSerial = serial
 			w.mu.Unlock()
 			w.syncChromeState()

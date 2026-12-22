@@ -127,3 +127,32 @@
   基本链路（B3 产物）出现 325×34 候选窗；fcitx 杀重启后的二次候选
   验证受 VM 注入环境失准（基线 final7 同样点不进应用）未完成，真实
   daemon 重启矩阵留 B5 收口执行（后端重连代码本轮未改）。
+
+## B3 收口（2026-12-22）
+
+- 门禁 PASS tree=`2b1c3838`（158 步、audits 110/110 含暗色 15/15，
+  无 FAIL/TIMEOUT；前两轮为既有 form/input 单窗偶发与全树 build 步超时，
+  单跑复核后零改动重跑）；提交 lcl `d5d08d7`、docs `0b09214`。
+- VM host registry 单测（linux-b3.test）PASS；B3 双壳 selftest
+  EXIT=0、clipOK/multiOK=true；X11 fcitx 候选基本链路 325×34。
+- 下一步：B4 CSD/输入/呈现状态机（chrome.State 单测、presenter
+  chrome/candidates 拆分、两壳共享语义工具）。
+
+## 2026-12-22 B4 CSD/输入/呈现状态机（实现）
+
+- 新增 `platform/wayland/chrome` 纯状态机：Edges（8 向边/12px 角）、
+  ButtonAt（30px 右排按钮）、Hit（边缘优先于标题栏按钮）、
+  State/Snapshot（active/hover/press/tiled/fullscreen/edge）；单测覆盖
+  8 方向/角、按钮、边缘与标题栏优先级、press 释放/edge/snapshot。
+- Wayland Window：`active/hoverBtn/pressBtn/tiled/fullscreen/edgeHover`
+  分散字段替换为 `cs chrome.State`；pointer enter/motion/leave/button
+  统一走 `chrome.Hit`/`SetHover`/`PressUp`/`SetEdge`；applyClientCursor
+  /restoreClientCursor 使用状态机 edge。
+- Presenter：`active/hover/press/tiled/fullscreen` 替换为
+  `chromeState chrome.Snapshot`，绘制只消费快照；chrome 重绘路径不变。
+- csd_linux.go 的 csdEdges/csdButtonAt 降为 chrome 薄封装；绘制签名保持
+  `csdButtonKind` 别名（chrome.Button），行为不变。
+- 探针：新增 `linux-robustness-chrome`（chrome 单测 + Wayland 交叉编译 +
+  壳/绘制接线护栏），单跑 PASS。
+- VM smoke：B4 产物 X11/Wayland selftest EXIT=0、clipOK/multiOK=true
+  （/tmp/wg/wg-input-b4 md5 `c111acaa…`）。

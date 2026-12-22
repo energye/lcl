@@ -9,6 +9,7 @@ import (
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/platform"
+	"github.com/energye/lcl/wg/platform/wayland/chrome"
 	"github.com/energye/lcl/wg/raster"
 	"github.com/energye/lcl/wg/textinput"
 )
@@ -56,12 +57,8 @@ type Presenter struct {
 	maximized   bool
 	chromeDirty bool
 
-	// CSD 视觉状态（活动/按钮悬停/按下/tiled/fullscreen）。
-	active     bool
-	hoverBtn   csdButtonKind
-	pressBtn   csdButtonKind
-	tiled      bool
-	fullscreen bool
+	// CSD 视觉状态快照（活动/按钮悬停/按下/tiled/fullscreen）。
+	chromeState chrome.Snapshot
 
 	// 客户端候选面板（fcitx ClientSideInputPanel）。
 	candVisible   bool
@@ -275,11 +272,15 @@ func (p *Presenter) SetMaximizedState(max bool) {
 // SetChromeState 更新标题栏交互/窗口状态（活动、悬停/按下按钮、tiled、全屏）。
 func (p *Presenter) SetChromeState(active bool, hover, press csdButtonKind, tiled, fullscreen bool) {
 	p.mu.Lock()
-	changed := p.active != active || p.hoverBtn != hover || p.pressBtn != press ||
-		p.tiled != tiled || p.fullscreen != fullscreen
+	next := chrome.Snapshot{
+		Active: active, Hover: hover, Press: press,
+		Tiled: tiled, Fullscreen: fullscreen, Maximized: p.maximized,
+	}
+	changed := p.chromeState.Active != next.Active ||
+		p.chromeState.Hover != next.Hover || p.chromeState.Press != next.Press ||
+		p.chromeState.Tiled != next.Tiled || p.chromeState.Fullscreen != next.Fullscreen
 	if changed {
-		p.active, p.hoverBtn, p.pressBtn = active, hover, press
-		p.tiled, p.fullscreen = tiled, fullscreen
+		p.chromeState = next
 		p.chromeDirty = p.titleH > 0
 	}
 	p.mu.Unlock()
@@ -315,11 +316,11 @@ func (p *Presenter) drawChromeLocked() geom.Rect {
 	}
 	bar := csdBarColor(p.background)
 	fg := csdFgColor(bar)
-	if !p.active {
+	if !p.chromeState.Active {
 		bar = csdInactiveBar(bar, p.background)
 		fg = geom.RGBA(150, 150, 150)
 	}
-	p.win.drawCSD(p.staged, p.sw, titleH, bar, fg, p.title, p.maximized, p.hoverBtn, p.pressBtn)
+	p.win.drawCSD(p.staged, p.sw, titleH, bar, fg, p.title, p.maximized, p.chromeState.Hover, p.chromeState.Press)
 	p.chromeDirty = false
 	return geom.RectXYWH(0, 0, float32(p.sw), float32(titleH))
 }

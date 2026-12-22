@@ -2025,51 +2025,62 @@ func (r *specRunner) tplDisabledNoOp(caseName string, t SpecTarget, as SpecAsser
 		fmt.Sprintf("区域变化 %.3f==0 全帧 %.4f<0.002", region, frame))
 }
 
-// tplInputFocus：点击后焦点归属该输入框。
-func (r *specRunner) tplInputFocus(caseName string, t SpecTarget) {
-	n, ok := r.locate(t)
-	if !ok {
-		r.add(caseName, "template:input-focus", false, "目标不存在")
-		return
+// tplInputFocus：点击后焦点归属该输入框（失败时重定位重试，防高负载点空）。
+func (r *specRunner) tplInputFocus(caseName string, t SpecTarget) bool {
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			settleFrames(r.c, 200*time.Millisecond)
+		}
+		p, ok := r.clickPointIntoView(t, nil)
+		if !ok {
+			continue
+		}
+		injectDown(r.c, p.X, p.Y)
+		time.Sleep(60 * time.Millisecond)
+		injectUp(r.c, p.X, p.Y)
+		time.Sleep(200 * time.Millisecond)
+		if r.focusWithin(t) {
+			r.add(caseName, "template:input-focus", true,
+				fmt.Sprintf("焦点 %s == %s", t.Label, t.Label))
+			return true
+		}
 	}
-	p := clickPoint(n.BoundsInRoot(), nil)
-	injectDown(r.c, p.X, p.Y)
-	time.Sleep(60 * time.Millisecond)
-	injectUp(r.c, p.X, p.Y)
-	time.Sleep(300 * time.Millisecond)
 	label := "nil"
 	if d := r.c.Dispatcher(); d != nil {
 		if fn := d.Focus(); fn != nil {
 			label = fn.HitSpec().Label
 		}
 	}
-	r.add(caseName, "template:input-focus", label == t.Label,
+	r.add(caseName, "template:input-focus", false,
 		fmt.Sprintf("焦点 %s == %s", label, t.Label))
+	return false
 }
 
-// tplInputType：聚焦后键入，文本出现在输入框内。
+// tplInputType：聚焦后键入，文本出现在输入框内（未落地时重聚焦补输一次）。
 func (r *specRunner) tplInputType(caseName string, t SpecTarget) {
-	r.tplInputFocus(caseName, t)
-	for _, ch := range "wg" {
-		injectChar(r.c, ch)
-		time.Sleep(20 * time.Millisecond)
-	}
-	// 轮询等键入落地（高负载下固定 300ms 会读到未处理的键入——canvas-editor
-	// 门禁 356ms 停顿实证）；2s 内未落地按真实失败报出。
-	var n *scene.Node
-	var ok bool
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		n, ok = r.locate(t)
-		if ok && nodeTextContains(n, "wg") {
-			break
+	_ = r.tplInputFocus(caseName, t)
+	typeOnce := func() bool {
+		for _, ch := range "wg" {
+			injectChar(r.c, ch)
+			time.Sleep(20 * time.Millisecond)
 		}
-		if time.Now().After(deadline) {
-			break
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			if n, ok := r.locate(t); ok && nodeTextContains(n, "wg") {
+				return true
+			}
+			if time.Now().After(deadline) {
+				return false
+			}
+			time.Sleep(50 * time.Millisecond)
 		}
-		time.Sleep(50 * time.Millisecond)
 	}
-	pass := ok && nodeTextContains(n, "wg")
+	pass := typeOnce()
+	if !pass {
+		// 聚焦晚落帧/首击点空：重聚焦后补输（真丢键仍由最终断言报失败）。
+		_ = r.tplInputFocus(caseName, t)
+		pass = typeOnce()
+	}
 	r.add(caseName, "template:input-type", pass, "输入框文本包含 wg")
 }
 

@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "taskId": "linux-robustness",
+  "probeId": "linux-robustness-chrome",
+  "covers": [
+    "wg/platform/wayland/chrome/",
+    "wg/platform/wayland/csd_linux.go",
+    "wg/platform/wayland/shell_linux.go",
+    "wg/platform/wayland/presenter_linux.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeLinuxRobustnessChrome$",
+    "-count=1"
+  ],
+  "timeout": 300000000000
+}

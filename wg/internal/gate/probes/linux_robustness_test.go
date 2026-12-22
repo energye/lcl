@@ -245,3 +245,49 @@ func TestProbeLinuxRobustnessIME(t *testing.T) {
 		t.Fatalf("Wayland nativeTextInput 未走 options 单入口")
 	}
 }
+
+// TestProbeLinuxRobustnessChrome 覆盖 B4：CSD chrome.State 纯状态机、
+// 壳命中走 chrome.Hit、Presenter 只消费 Snapshot、Wayland 交叉编译。
+func TestProbeLinuxRobustnessChrome(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("交叉编译检查在 Windows 门禁环境执行")
+	}
+	root, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		t.Fatalf("定位仓库根: %v", err)
+	}
+	dir := filepath.Clean(string(root[:len(root)-1]))
+
+	unit := exec.Command("go", "test", "-count=1", "./wg/platform/wayland/chrome")
+	unit.Dir = dir
+	if out, err := unit.CombinedOutput(); err != nil {
+		t.Fatalf("chrome 状态机单测失败: %v\n%s", err, out)
+	}
+	build := exec.Command("go", "build", "./wg/platform/wayland", "./wg/examples/input")
+	build.Dir = dir
+	build.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("Wayland 交叉编译失败: %v\n%s", err, out)
+	}
+
+	st := readProbeFile(t, dir, "wg/platform/wayland/chrome/state.go")
+	for _, marker := range []string{
+		"func Edges", "func ButtonAt", "func Hit", "type State struct", "type Snapshot struct",
+		"func (s *State) SetHover", "func (s *State) PressUp",
+	} {
+		if !strings.Contains(st, marker) {
+			t.Fatalf("chrome 状态机护栏缺失: %s", marker)
+		}
+	}
+	csd := readProbeFile(t, dir, "wg/platform/wayland/csd_linux.go")
+	for _, marker := range []string{"chrome.Hit(", "w.cs.SetHover", "w.cs.PressUp", "w.cs.SetEdge"} {
+		if !strings.Contains(csd, marker) {
+			t.Fatalf("CSD 未走 chrome 状态机: %s", marker)
+		}
+	}
+	presenter := readProbeFile(t, dir, "wg/platform/wayland/presenter_linux.go")
+	if !strings.Contains(presenter, "chromeState chrome.Snapshot") ||
+		!strings.Contains(presenter, "p.chromeState.Hover") {
+		t.Fatalf("Presenter 未消费 chrome.Snapshot")
+	}
+}

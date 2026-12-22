@@ -37,12 +37,20 @@ func TestProbeWaylandCSDRewrite(t *testing.T) {
 	for _, marker := range []string{
 		"csdInactiveBar", "drawCSDTextCentered", "hover, press csdButtonKind",
 		"activateButton", "ShowWindowMenu",
-		// 光标状态机：边缘优先、标题栏内不覆盖、离开后恢复引擎光标。
+		// B4：命中/悬停/按下/边缘统一走 chrome 状态机。
+		"chrome.Hit(", "w.cs.SetHover", "w.cs.PressUp", "w.cs.SetEdge",
 		"func (w *Window) applyClientCursor", "func (w *Window) restoreClientCursor",
-		"func (w *Window) setEdgeHover", "w.setEdgeHover(true)", "w.restoreClientCursor()",
 	} {
 		if !strings.Contains(csd, marker) {
 			t.Fatalf("CSD 完整性护栏缺失: %s", marker)
+		}
+	}
+	chromeSrc := readProbeFile(t, dir, "wg/platform/wayland/chrome/state.go")
+	for _, marker := range []string{
+		"func Edges", "func ButtonAt", "func Hit", "type State struct", "type Snapshot struct",
+	} {
+		if !strings.Contains(chromeSrc, marker) {
+			t.Fatalf("chrome 状态机护栏缺失: %s", marker)
 		}
 	}
 	// 标题栏 hover/按下必须在引擎无像素脏区时也能上屏（壳合成层自查）。
@@ -50,6 +58,7 @@ func TestProbeWaylandCSDRewrite(t *testing.T) {
 	for _, marker := range []string{
 		"func (p *Presenter) requestChromeRepaint", "func (p *Presenter) drawChromeLocked",
 		"func (p *Presenter) prepareChrome", "p.prepareChrome()",
+		"chromeState chrome.Snapshot",
 	} {
 		if !strings.Contains(wp, marker) {
 			t.Fatalf("CSD 按钮 hover 重绘护栏缺失: %s", marker)
