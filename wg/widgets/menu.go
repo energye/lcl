@@ -52,8 +52,16 @@ type MenuItem struct {
 	// （缩进渲染子项+展开箭头），横向模式点击弹出子菜单浮层。
 	Children []*MenuItem
 	// Group 分组标题（antd itemGroup）：Label 渲染为置灰标题行，
-	// 不可点、不参与选中。
+	// 不可点、不参与选中；Children 非空时为其子项（Dropdown 分组语义）。
 	Group bool
+	// Extra 右侧附加文本（antd Menu item.extra，Dropdown 示例 ⌘P/⌘S）。
+	Extra string
+	// Disabled 禁用项（置灰、not-allowed、不可点击/选中/展开）。
+	Disabled bool
+	// Danger 危险项（红色文字，hover 红底白字）。
+	Danger bool
+	// Divider 分割线项（antd items type:'divider'；Key/Label 忽略）。
+	Divider bool
 }
 
 // Menu 是导航菜单（扁平项；子菜单浮层为后续轮）。

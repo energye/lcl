@@ -705,3 +705,43 @@ func TestOpacityChangeKeepsLayerRasterCache(t *testing.T) {
 		t.Fatal("透明度变化后应命中层位图缓存（LayerCacheHits=0）")
 	}
 }
+
+// TestOpacityGroupPreservesSubpixelPhase 离屏组（opacity）必须保留亚像素
+// 相位：同高同 y 的不透明黑盒经 0.5 组透明，与直接半透明黑盒（同几何）
+// 逐像素对齐。旧实现把离屏层 origin 取整到设备像素，分数坐标下 opacity
+// 节点相对非离屏兄弟偏移最多 1px（组合按钮加载态左钮与右钮错位）。
+func TestOpacityGroupPreservesSubpixelPhase(t *testing.T) {
+	y := float32(5.55)
+	left := scene.Opacity(0.5, solid(10, 10, geom.RGBA(0, 0, 0)))
+	left.SetPositionKeepSize(true)
+	left.SetStackPosition(geom.Pt(5, y))
+	right := solid(10, 10, geom.RGBAa(0, 0, 0, 128))
+	right.SetPositionKeepSize(true)
+	right.SetStackPosition(geom.Pt(25, y))
+	root := scene.Stack(left, right).SetSize2(45, 25)
+	root.Layout(scene.Unbounded())
+
+	c := newComp(t, 45, 25)
+	tr := Build(root, BuildOptions{Cache: false})
+	if _, err := c.DrawTree(tr); err != nil {
+		t.Fatal(err)
+	}
+	bk := c.Backing()
+	for yy := 0; yy < 25; yy++ {
+		lp := bk.Row(yy)[8]
+		rp := bk.Row(yy)[28]
+		lr, lg, lb := int((lp>>16)&0xFF), int((lp>>8)&0xFF), int(lp&0xFF)
+		rr, rg, rb := int((rp>>16)&0xFF), int((rp>>8)&0xFF), int(rp&0xFF)
+		if absI(lr-rr) > 2 || absI(lg-rg) > 2 || absI(lb-rb) > 2 {
+			t.Fatalf("y=%d 组透明与直接半透明像素错位: left=(%d,%d,%d) right=(%d,%d,%d)",
+				yy, lr, lg, lb, rr, rg, rb)
+		}
+	}
+}
+
+func absI(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}

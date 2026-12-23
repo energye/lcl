@@ -469,13 +469,14 @@ func (ic *Icon) Build(ctx *ui.BuildContext) *scene.Node {
 	if size <= 0 {
 		size = 16
 	}
-	color := ic.Color
-	if color == (geom.Color{}) {
-		color = ctx.ThemeOr().Color.Text
-	}
+	fallbackColor := ctx.ThemeOr().Color.Text
 	const spinPeriod = 800 * time.Millisecond
 	def := iconPainters[ic.Name]
 	n := scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
+		color := ic.Color
+		if color == (geom.Color{}) {
+			color = fallbackColor
+		}
 		if def.stroke == nil && def.fill == nil {
 			// 未知图标：画一个橙色占位块，问题在视觉上直接暴露。
 			cv.FillRect(geom.RectXYWH(0, 0, sz.W, sz.H), render.Fill(geom.RGBA(250, 173, 20)))

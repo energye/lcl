@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "id": "dropdown-antd-parity",
+  "title": "Dropdown antd 5.29.3 现有 API 语义对齐",
+  "component": "Dropdown",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "按 antd 5.29.3 对齐 Dropdown/Dropdown.Button：trigger hover/click/contextMenu（默认 hover、延迟 150/100ms）、placement 六向+4px offset+autoAdjustOverflow、箭头（含 pointAtCenter）、open/onOpenChange(source)、disabled、autoFocus/键盘、destroyOnHidden、菜单项结构（icon/label/extra/disabled/danger/divider/group/submenu 弹出/selectable/multiple/selectedKeys）、面板视觉（padding4/radius8/行32/5×12/危险/选中/分组缩进/额外项/分割线/dark）、触发器宽 min-width 拉伸、Dropdown.Button 组合（type/size/danger/loading/icon/onClick/disabled）",
+    "API 全量梳理：仅 CSS 类/DOM 类属性与富 Node 记 N/A，其余行为属性全部实现或语义等价并在 coverage-matrix/对齐卡逐条留证",
+    "示例按官方 18 demo 映射（N/A 项如实标注）并重写 spec：面板几何/颜色、触发方式（hover/click/右键）、放置/箭头/箭头指向、下拉菜单项交互（禁用/危险/分割线/额外/分组/子菜单/可选）、受控 open、Dropdown.Button 与 loading",
+    "单测含像素/几何/交互/主题/受控/键盘/多级子菜单；§6A 探针覆盖 100 实例批量与稳态/首帧预算并注册 gateprobe",
+    "文档台账同步：antd-parity Dropdown 行、coverage-audit、新 alignment-cards/dropdown.md、examples/README 与旧卡勘误；全量门禁 PASS 后任务 close 等提交授权"
+  ],
+  "specs": [
+    "wg/examples/dropdown/spec.json"
+  ],
+  "probes": [
+    "dropdown-antd-parity-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/dropdown-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-148a59b0168033a2f63f571d22cf763a1d1b6b0f.json",
+    "verifiedTree": "83297e5f3ef095857029cb23ce35a0a5c01c2ed6"
+  },
+  "createdAt": "2026-12-22T22:22:43.4571665+08:00",
+  "updatedAt": "2026-12-23T05:48:51.9547734+08:00",
+  "closedAt": "2026-12-23T05:48:51.9547734+08:00"
+}

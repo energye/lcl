@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "dropdown-antd-parity",
+  "treeHash": "83297e5f3ef095857029cb23ce35a0a5c01c2ed6",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "dropdown-antd-parity-100",
+      "status": "PASS",
+      "durationMs": 3801,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\dropdown-antd-parity\\logs\\83297e5f3ef095857029cb23ce35a0a5c01c2ed6\\probe_dropdown-antd-parity-100.log"
+    }
+  ]
+}

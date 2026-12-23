@@ -424,7 +424,7 @@ func (c *Compositor) DrawTree(t *Tree) (Stats, error) {
 		}
 		c.dst.FillRect(clip, c.bg)
 		if root != nil {
-			c.drawLayer(root, c.dst, 0, 0, clip, 1, true)
+			c.drawLayer(root, c.dst, geom.Point{}, clip, 1, true)
 		}
 	}
 	st.ClearDuration = time.Since(tClear)

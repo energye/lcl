@@ -106,6 +106,9 @@ type Entry struct {
 	Offset geom.Point
 	// Size 是期望尺寸（用于定位；内容实际尺寸可能不同）。
 	Size geom.Size
+	// NoAdjust 关闭视口溢出修正（antd autoAdjustOverflow=false）：
+	// 保持首选方位与位置，不做翻转/挤压。
+	NoAdjust bool
 	// Dismiss 是关闭策略。
 	Dismiss Dismiss
 	// Modal 表示带遮罩并阻断下层。
@@ -211,11 +214,56 @@ type Stats struct {
 // New 创建宿主。
 func New(opts Options) *Host {
 	h := &Host{opts: opts, entries: make(map[Handle]*Entry, 8), next: 1}
-	h.root = scene.Stack().SetSize2(0, 0)
+	h.root = scene.Stack().SetSize2(0, 0).SetLayoutBoundary(true)
 	if opts.Now == nil {
 		h.opts.Now = time.Now
 	}
 	return h
+}
+
+// entryDamageRect 返回条目当前内容的绘制包围盒（含阴影外扩，根坐标）。
+func entryDamageRect(e *Entry) geom.Rect {
+	if e == nil {
+		return geom.ZeroRect
+	}
+	var out geom.Rect
+	for _, n := range []*scene.Node{e.mask, e.content} {
+		if n == nil || !n.Visible() || !n.LaidOut() || n.Size().W <= 0 || n.Size().H <= 0 {
+			continue
+		}
+		r := n.SubtreePaintBoundsInRoot()
+		if r.IsEmpty() {
+			continue
+		}
+		if out.IsEmpty() {
+			out = r
+		} else {
+			out = out.Union(r)
+		}
+	}
+	return out
+}
+
+func (h *Host) allDamageRect() geom.Rect {
+	var out geom.Rect
+	for _, e := range h.Entries() {
+		r := entryDamageRect(e)
+		if r.IsEmpty() {
+			continue
+		}
+		if out.IsEmpty() {
+			out = r
+		} else {
+			out = out.Union(r)
+		}
+	}
+	return out
+}
+
+func (h *Host) recordDamage(r geom.Rect) {
+	if h.root != nil && !r.IsEmpty() {
+		h.root.RecordDamage(r)
+	}
 }
 
 // Root 返回浮层根节点（宿主把它挂在内容之上）。
@@ -259,6 +307,7 @@ func (h *Host) Show(e Entry) Handle {
 	if content == nil {
 		return 0
 	}
+	content.SetPositionKeepSize(true)
 	e.content = content
 	e.theme = h.th
 	e.shownAt = h.opts.Now()
@@ -274,12 +323,14 @@ func (h *Host) Show(e Entry) Handle {
 		e.scope = input.NewFocusScope(e.TagOr("overlay"), focusRoot(&e))
 		h.opts.Focus.BindSceneScope(content, e.scope)
 	}
-	h.entries[id] = eptr(e)
+	ep := eptr(e)
+	h.entries[id] = ep
 	h.order = append(h.order, id)
 	h.stats.Shown++
 
 	h.rebuild()
 	h.relayout()
+	h.recordDamage(entryDamageRect(ep))
 	if e.scope != nil {
 		if e.NoAutoFocus {
 			h.opts.Focus.EnterScopeNoFocus(e.scope)
@@ -316,9 +367,12 @@ func (h *Host) Refresh(id Handle) bool {
 	if content == nil {
 		return false
 	}
+	old := entryDamageRect(e)
+	content.SetPositionKeepSize(true)
 	h.replaceContent(e, content)
 	h.rebuild()
 	h.relayout()
+	h.recordDamage(old.Union(entryDamageRect(e)))
 	h.changed()
 	return true
 }
@@ -369,8 +423,10 @@ func (h *Host) SetOffset(id Handle, offset geom.Point) bool {
 	if !ok {
 		return false
 	}
+	old := entryDamageRect(e)
 	e.Offset = offset
 	h.relayout()
+	h.recordDamage(old.Union(entryDamageRect(e)))
 	h.changed()
 	return true
 }
@@ -383,8 +439,10 @@ func (h *Host) SetSize(id Handle, size geom.Size) bool {
 	if !ok {
 		return false
 	}
+	old := entryDamageRect(e)
 	e.Size = size
 	h.relayout()
+	h.recordDamage(old.Union(entryDamageRect(e)))
 	h.changed()
 	return true
 }
@@ -407,6 +465,7 @@ func (h *Host) SetTheme(th *theme.Data) int {
 	if len(h.entries) == 0 {
 		return 0
 	}
+	old := h.allDamageRect()
 	rebuilt := 0
 	for _, e := range h.Entries() {
 		if e.theme == th {
@@ -425,12 +484,14 @@ func (h *Host) SetTheme(th *theme.Data) int {
 		if content == nil || content == e.content {
 			continue
 		}
+		content.SetPositionKeepSize(true)
 		h.replaceContent(e, content)
 	}
 	if rebuilt > 0 {
 		h.stats.Rebuilt += rebuilt
 		h.rebuild()
 		h.relayout()
+		h.recordDamage(old.Union(h.allDamageRect()))
 		h.changed()
 	}
 	return rebuilt
@@ -458,6 +519,7 @@ func (h *Host) CloseAll(band theme.Band) int {
 
 // closeEntry 真正移除并做清理。
 func (h *Host) closeEntry(e *Entry) {
+	old := entryDamageRect(e)
 	if e.scope != nil && h.opts.Focus != nil {
 		h.opts.Focus.UnbindSceneScope(e.content)
 		// 退出焦点域会还原打开前的焦点（§A5.4）。
@@ -478,6 +540,7 @@ func (h *Host) closeEntry(e *Entry) {
 	}
 	h.stats.Closed++
 	h.rebuild()
+	h.recordDamage(old)
 	h.changed()
 }
 
@@ -488,18 +551,22 @@ func (h *Host) changed() {
 	}
 }
 
-// rebuild 按 (Band, 创建序) 重建根节点子树。
+// rebuild 按 (Band, 创建序) 增量替换根节点子表。
 //
-// 每次都重建而不是增量插入：浮层数量是个位数，重建的代价远小于
-// "插入位置算错导致弹窗被别的弹窗压在下面"的排查成本。
+// 浮层根是绝对定位层（子节点落点/尺寸由 relayout 显式管理）：只替换
+// 子节点表，不走 scene 的布局脏传播——否则每次弹层/关闭都会把整棵
+// 场景树标成布局脏，触发整屏重绘（真窗悬停卡顿实测）。旧/新覆盖区域
+// 由各入口 recordDamage 局部记账，合成只重画浮层范围。
 func (h *Host) rebuild() {
-	h.root.RemoveAll()
-	for _, e := range h.Entries() {
+	ents := h.Entries()
+	children := make([]*scene.Node, 0, len(ents)*2)
+	for _, e := range ents {
 		if e.mask != nil {
-			h.root.Add(e.mask)
+			children = append(children, e.mask)
 		}
-		h.root.Add(e.content)
+		children = append(children, e.content)
 	}
+	h.root.ReplaceChildrenPaint(children...)
 }
 
 // relayout 重新定位全部浮层（viewport/anchor 变化时调用）。
@@ -508,7 +575,7 @@ func (h *Host) relayout() {
 	if h.opts.Viewport != nil {
 		vp = h.opts.Viewport()
 	}
-	h.root.SetSize2(vp.W(), vp.H())
+	h.root.SetFixedSizeSilent(vp.W(), vp.H())
 	for _, e := range h.Entries() {
 		anchor := e.Anchor.Resolve()
 		// 高度 0 = 高度自适应：按内容根的自然高度定位（antd 对话框形态——
@@ -533,7 +600,12 @@ func (h *Host) relayout() {
 				size.W = e.content.Size().W
 			}
 		}
-		p := Resolve(e.Placement, anchor, size, e.Offset, vp)
+		var p Placed
+		if e.NoAdjust {
+			p = Placed{Rect: Place(e.Placement, anchor, size, e.Offset), Placement: e.Placement}
+		} else {
+			p = Resolve(e.Placement, anchor, size, e.Offset, vp)
+		}
 		// AnchorNone 是"视口相对"定位：Placement 指贴视口哪条边（Message 的
 		// Top=顶部居中、Notification 的 TopEnd=右上、Drawer 的 RightStart=右侧
 		// 通栏、Modal 的 Center=正中）。此前方位靠"零矩形锚点"算，负坐标再被
@@ -551,31 +623,28 @@ func (h *Host) relayout() {
 		e.placed = p
 		e.anchorRect, e.anchorSynced = anchor, true
 		if e.mask != nil {
-			e.mask.SetSize2(vp.W(), vp.H())
-			e.mask.SetStackPosition(geom.Pt(0, 0))
+			e.mask.SetFixedSizePaint(vp.W(), vp.H())
+			e.mask.SetStackPositionPaintFresh(geom.Pt(0, 0))
+			e.mask.Layout(scene.TightConstraints(geom.Sz(vp.W(), vp.H())))
 		}
-		e.content.SetStackPosition(p.Rect.Min)
 		// 浮层由定位决定位置、由内容决定尺寸，不能按 Stack 默认的紧约束拉满。
-		e.content.SetPositionKeepSize(true)
-		// SetStackPosition 走 MarkNeedsLayout 异步折算 offset——审计在
-		// Show 后 300ms 内 locate 时布局可能尚未跑完，浮层内节点的
-		// BoundsInRoot 读到旧值/零（实测 select-option 点击坐标打不到
-		// 浮层的根因）。SetStackPositionPaint **同步**写 offset（含
-		// parent.ContentOrigin），定位当帧坐标即刻正确。
-		e.content.SetStackPositionPaint(p.Rect.Min)
+		if !e.content.KeepSize() {
+			e.content.SetPositionKeepSize(true)
+		}
+		// SetStackPositionPaint **同步**写 offset（含 parent.ContentOrigin），
+		// 定位当帧坐标即刻正确且不冒泡布局脏（弹层只脏覆盖区域）。
+		e.content.SetStackPositionPaintFresh(p.Rect.Min)
 		// content 子树的 positioned 节点（modal 关闭钮等 Stack 内绝对
-		// 定位）offset 仍依赖一次布局折算：若 Show→rebuild 后恰好有帧
-		// 在 relayout 前跑了布局，子节点按 content 旧原点 (0,0) 折算，
-		// 之后 MarkNeedsPaint 不触发布局——静窗（审计）下 stale offset
-		// 永存（实测 image-close bounds y=10 误判越界）。强制重排整
-		// 子树让折算与新原点一致。
+		// 定位）offset 仍依赖一次布局折算：强制重排整子树让折算与新原点一致。
 		e.content.Relayout(scene.LooseConstraints(geom.Sz(size.W, size.H)))
 	}
 }
 
 // Relayout 供宿主在 resize/滚动后调用。
 func (h *Host) Relayout() {
+	old := h.allDamageRect()
 	h.relayout()
+	h.recordDamage(old.Union(h.allDamageRect()))
 	h.changed()
 }
 
@@ -627,7 +696,12 @@ func (h *Host) SyncAnchors() int {
 		if size.W <= 0 && e.content.Size().W > 0 {
 			size.W = e.content.Size().W
 		}
-		p := Resolve(e.Placement, rect, size, e.Offset, vp)
+		var p Placed
+		if e.NoAdjust {
+			p = Placed{Rect: Place(e.Placement, rect, size, e.Offset), Placement: e.Placement}
+		} else {
+			p = Resolve(e.Placement, rect, size, e.Offset, vp)
+		}
 		if p.Flipped {
 			h.stats.Flips++
 		}
@@ -635,7 +709,7 @@ func (h *Host) SyncAnchors() int {
 			h.stats.Shifts++
 		}
 		e.placed = p
-		e.content.SetStackPositionPaint(p.Rect.Min)
+		e.content.SetStackPositionPaintFresh(p.Rect.Min)
 		moved++
 	}
 	return moved

@@ -189,7 +189,23 @@ func (n *Node) recordBox(c render.Canvas) {
 				radius = 0
 			}
 		}
-		c.FillRRect(sr, radius, render.Fill(b.Shadow.Color))
+		if b.Corners != nil {
+			// 分角圆角元素（组合按钮等）：阴影轮廓必须沿用同一组分角半径，
+			// 否则直角侧被错误削圆（Dropdown.Button 右钮底影起点内缩，
+			// 形成截断短线）。
+			adj := func(v float32) float32 {
+				v += b.Shadow.Spread
+				if v < 0 {
+					return 0
+				}
+				return v
+			}
+			c.FillPath(render.NewPath().AddCornerRRect(sr,
+				adj(b.Corners.TL), adj(b.Corners.TR), adj(b.Corners.BR), adj(b.Corners.BL)),
+				render.Fill(b.Shadow.Color))
+		} else {
+			c.FillRRect(sr, radius, render.Fill(b.Shadow.Color))
+		}
 	}
 	if b.Fill.Shader != nil || !b.Fill.Color.IsTransparent() {
 		switch {

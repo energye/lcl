@@ -79,8 +79,17 @@ func TestDropdownHideTimerPostsToUI(t *testing.T) {
 	n := r.mount(d)
 	p := n.BoundsInRoot().Center()
 	r.disp.Pointer(&input.PointerEvent{Kind: input.PointerHover, Pointer: input.MousePointer, Pos: p, PosRoot: p})
-	if h.Count() != 1 {
-		t.Fatalf("悬停应展开浮层: %d", h.Count())
+	if h.Count() != 0 {
+		t.Fatalf("hover 开层延迟 150ms：回调执行前不应展开浮层: %d", h.Count())
+	}
+	select {
+	case fn := <-posted:
+		fn()
+		if h.Count() != 1 {
+			t.Fatalf("开层投递回调执行后应展开浮层: %d", h.Count())
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("下拉悬停开层延时未投递到 UI 线程")
 	}
 	r.disp.Pointer(&input.PointerEvent{Kind: input.PointerLeave, Pointer: input.MousePointer, Pos: p, PosRoot: p})
 	select {

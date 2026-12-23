@@ -226,7 +226,9 @@ type ColorTokens struct {
 	// TextMuted/TextFaint 在暗色下语义漂移，描述级文字用它）。
 	TextDescription geom.Color
 	TextPlaceholder geom.Color // 占位文本（colorTextPlaceholder #BFBFBF）
-	OnDark          geom.Color
+	// TextDisabled 是禁用文字色（antd colorTextDisabled = colorTextQuaternary）。
+	TextDisabled geom.Color
+	OnDark       geom.Color
 
 	// 图标（antd colorIcon/colorIconHover）：关闭按钮等弱化图标用。
 	Icon      geom.Color // colorIcon
@@ -250,9 +252,15 @@ type ColorTokens struct {
 	// DangerHover，二者不同档）。
 	DangerBorderHover geom.Color
 	// Alert 语义底色（antd colorXxxBg）：Alert/Notification 浅底形态用。
-	InfoBg    geom.Color // antd colorPrimaryBg #E6F4FF
+	// 注意 InfoBg 取的是 colorInfoBg（暗色 #111A2C）；colorPrimaryBg 另见
+	// PrimaryBg（暗色 #15325B，Menu/Dropdown 选中底）。
+	InfoBg    geom.Color // antd colorInfoBg #E6F4FF / dark #111A2C
 	SuccessBg geom.Color // antd colorSuccessBg #F6FFED
 	WarningBg geom.Color // antd colorWarningBg #FFFBE6
+	// PrimaryBg / PrimaryBgHover 是 antd colorPrimaryBg / colorPrimaryBgHover
+	// （controlItemBgActive / controlItemBgActiveHover）：菜单/下拉选中底。
+	PrimaryBg      geom.Color // light #E6F4FF / dark #15325B
+	PrimaryBgHover geom.Color // light #BAE0FF / dark #15417E
 	// Alert 语义边框（antd colorXxxBorder，antd 5.29.3 实测值）。
 	InfoBorder    geom.Color // colorInfoBorder #91CAFF
 	SuccessBorder geom.Color // colorSuccessBorder #B7EB8F
@@ -451,6 +459,7 @@ func Light() *Data {
 			TextFaint:       geom.RGBA(140, 140, 140), // #8C8C8C
 			TextDescription: geom.RGBA(140, 140, 140), // colorTextDescription .45 白底实色等价 #8C8C8C
 			TextPlaceholder: geom.RGBA(191, 191, 191), // colorTextPlaceholder #BFBFBF
+			TextDisabled:    geom.RGBA(191, 191, 191), // colorTextDisabled rgba(0,0,0,.25) 白底等价
 			OnDark:          geom.RGBA(255, 255, 255),
 			Icon:            geom.RGBA(140, 140, 140), // colorIcon rgba(0,0,0,.45) 实色等价 #8C8C8C
 			IconHover:       geom.RGBA(31, 31, 31),    // colorIconHover rgba(0,0,0,.88) 实色等价
@@ -463,7 +472,9 @@ func Light() *Data {
 			DangerBg:          geom.RGBA(255, 242, 240), // #FFF2F0（antd 5.29.3 实测）
 			DangerBgActive:    geom.RGBA(255, 204, 199), // colorErrorBgActive #FFCCC7
 			DangerBorderHover: geom.RGBA(255, 163, 158), // colorErrorBorderHover #FFA39E
-			InfoBg:            geom.RGBA(230, 244, 255), // colorPrimaryBg #E6F4FF
+			InfoBg:            geom.RGBA(230, 244, 255), // colorInfoBg #E6F4FF
+			PrimaryBg:         geom.RGBA(230, 244, 255), // colorPrimaryBg #E6F4FF
+			PrimaryBgHover:    geom.RGBA(186, 224, 255), // colorPrimaryBgHover #BAE0FF
 			SuccessBg:         geom.RGBA(246, 255, 237), // colorSuccessBg #F6FFED
 			WarningBg:         geom.RGBA(255, 251, 230), // colorWarningBg #FFFBE6
 			InfoBorder:        geom.RGBA(145, 202, 255), // #91CAFF
@@ -540,6 +551,7 @@ func Dark() *Data {
 			TextFaint:       geom.RGBA(90, 90, 90),    // .30
 			TextDescription: geom.RGBA(126, 126, 126), // colorTextDescription .45 在 #141414 的实色等价
 			TextPlaceholder: geom.RGBA(93, 93, 93),    // dark colorTextPlaceholder .25 实色等价
+			TextDisabled:    geom.RGBA(93, 93, 93),    // dark colorTextDisabled .25 实色等价
 			OnDark:          geom.RGBA(255, 255, 255),
 			Icon:            geom.RGBA(126, 126, 126), // dark colorIcon rgba(255,255,255,.45)
 			IconHover:       geom.RGBA(219, 219, 219), // dark colorIconHover .85
@@ -553,6 +565,8 @@ func Dark() *Data {
 			DangerBgActive:    geom.RGBA(91, 37, 38),  // dark colorErrorBgActive #5B2526
 			DangerBorderHover: geom.RGBA(126, 46, 47), // dark colorErrorBorderHover #7E2E2F
 			InfoBg:            geom.RGBA(17, 26, 44),  // dark colorInfoBg #111A2C
+			PrimaryBg:         geom.RGBA(21, 50, 91),  // dark colorPrimaryBg #15325B
+			PrimaryBgHover:    geom.RGBA(21, 65, 126), // dark colorPrimaryBgHover #15417E
 			SuccessBg:         geom.RGBA(22, 35, 18),  // dark colorSuccessBg #162312
 			WarningBg:         geom.RGBA(43, 33, 17),  // dark colorWarningBg #2B2111
 			InfoBorder:        geom.RGBA(21, 50, 91),  // #15325B

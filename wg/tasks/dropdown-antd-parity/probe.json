@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "taskId": "dropdown-antd-parity",
+  "probeId": "dropdown-antd-parity-100",
+  "covers": [
+    "wg/widgets/dropdown.go",
+    "wg/widgets/dropdown_button.go",
+    "wg/widgets/button.go",
+    "wg/widgets/icon.go",
+    "wg/widgets/menu.go",
+    "wg/widgets/control.go",
+    "wg/container.go",
+    "wg/overlay/host.go",
+    "wg/scene/node.go",
+    "wg/scene/paint.go",
+    "wg/raster/software/analytic.go",
+    "wg/raster/software/analytic_rrect.go",
+    "wg/composite/cache.go",
+    "wg/composite/compositor.go",
+    "wg/composite/draw.go",
+    "wg/composite/filter.go",
+    "wg/theme/theme.go",
+    "wg/theme/seed.go",
+    "wg/examples/dropdown/main.go",
+    "wg/examples/dropdown/spec.json",
+    "wg/examples/dropdown/spec.dark.json",
+    "wg/internal/gate/probes/dropdown_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeDropdownAntdParity100$",
+    "-count=1"
+  ],
+  "timeout": 300000000000
+}

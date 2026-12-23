@@ -708,6 +708,44 @@ func (n *Node) RemoveAll() *Node {
 	return n
 }
 
+// ReplaceChildrenPaint 仅替换子节点表（布局/绘制均由调用方自行结算）。
+//
+// 用于浮层宿主这类"绝对定位子树、尺寸与落点由宿主显式管理"的层：增删
+// 浮层只是局部覆盖，不应把整棵场景树标成布局脏（那会让每帧整屏重绘）。
+// 截断/复用旧列表前先清 parent 再重挂，避免已移除节点仍指向树内。
+func (n *Node) ReplaceChildrenPaint(children ...*Node) *Node {
+	for _, c := range n.children {
+		c.parent = nil
+	}
+	n.children = n.children[:0]
+	for _, c := range children {
+		if c == nil || c == n {
+			continue
+		}
+		if c.parent != nil && c.parent != n {
+			c.parent.removeChild(c)
+		}
+		if c.parent == n {
+			continue
+		}
+		c.parent = n
+		n.children = append(n.children, c)
+	}
+	return n
+}
+
+func (n *Node) removeChild(c *Node) {
+	for i, x := range n.children {
+		if x == c {
+			copy(n.children[i:], n.children[i+1:])
+			n.children[len(n.children)-1] = nil
+			n.children = n.children[:len(n.children)-1]
+			c.parent = nil
+			return
+		}
+	}
+}
+
 // IndexInParent 返回在父 children 中的位置（无父返回 -1）。
 func (n *Node) IndexInParent() int {
 	if n.parent == nil {
@@ -962,11 +1000,14 @@ func (n *Node) SetPaintOverscan(pad float32) *Node {
 // "焦点光晕只在全量帧出现"、边缘残留旧像素。
 func (n *Node) PaintBoundsInRoot() geom.Rect {
 	r := n.BoundsInRoot()
-	if n.box != nil && n.box.Shadow != nil {
-		sh := n.box.Shadow
+	expand := func(sh *ShadowSpec) {
+		if sh == nil {
+			return
+		}
 		pad := sh.Spread
 		if sh.Blur > 0 {
-			pad += sh.Blur
+			// 与 composite 的模糊外扩一致：3σ 覆盖 99.7%。
+			pad += float32(math.Ceil(float64(sh.Blur) * 3))
 		}
 		dx, dy := sh.Dx, sh.Dy
 		if dx < 0 {
@@ -982,10 +1023,64 @@ func (n *Node) PaintBoundsInRoot() geom.Rect {
 			}
 		}
 	}
+	if n.box != nil {
+		expand(n.box.Shadow)
+	}
+	if n.effect != nil {
+		expand(n.effect.Shadow)
+		if n.effect.BlurSigma > 0 {
+			r = r.Expand(float32(math.Ceil(float64(n.effect.BlurSigma) * 3)))
+		}
+		if n.effect.GlowRadius > 0 {
+			r = r.Expand(float32(math.Ceil(float64(n.effect.GlowRadius) * 3)))
+		}
+	}
 	if n.paintOverscan > 0 {
 		r = r.Expand(n.paintOverscan)
 	}
 	return r
+}
+
+func (n *Node) boundsInRootNow() geom.Rect {
+	if n == nil || !n.visible || !n.laidOut || n.size.W <= 0 || n.size.H <= 0 {
+		return geom.ZeroRect
+	}
+	return n.PaintBoundsInRoot()
+}
+
+// SubtreePaintBoundsInRoot 返回本节点及可见子树在根空间的绘制外包盒。
+//
+// 定位/移动一个容器会带着全部后代一起移（含被绝对定位到父盒之外
+// 的箭头/浮层附件），伤害必须覆盖整棵子树的绘制范围。
+func (n *Node) SubtreePaintBoundsInRoot() geom.Rect {
+	if n == nil {
+		return geom.ZeroRect
+	}
+	var out geom.Rect
+	n.Walk(func(x *Node) bool {
+		if !x.visible {
+			return false
+		}
+		if x.laidOut && x.size.W > 0 && x.size.H > 0 {
+			r := x.PaintBoundsInRoot()
+			if r.IsEmpty() {
+				return true
+			}
+			if out.IsEmpty() {
+				out = r
+			} else {
+				out = out.Union(r)
+			}
+		}
+		return true
+	})
+	return out
+}
+
+func (n *Node) recordSubtreeDamage() {
+	if r := n.SubtreePaintBoundsInRoot(); !r.IsEmpty() {
+		n.appendDamage(r.RoundOut())
+	}
 }
 
 // DirtyRect 返回脏节点在根空间的包围盒并集（无脏时为零矩形）。
@@ -1147,10 +1242,25 @@ func (n *Node) recordMoveDamage() {
 	if !n.visible || !n.laidOut || n.size.W <= 0 || n.size.H <= 0 {
 		return
 	}
-	r := n.BoundsInRoot().RoundOut()
+	r := n.SubtreePaintBoundsInRoot().RoundOut()
 	if r.IsEmpty() {
 		return
 	}
+	n.appendDamage(r)
+}
+
+// RecordDamage 记录一块根空间矩形需要重画（不触发布局/自身视觉脏）。
+//
+// 供浮层/覆盖层等外部管理子树在增删替换后补记旧/新像素区域：被移除的
+// 节点已不在遍历树里，其旧区域必须由仍挂在树上的宿主节点代为记账。
+func (n *Node) RecordDamage(r geom.Rect) {
+	if n == nil || r.IsEmpty() {
+		return
+	}
+	n.appendDamage(r.RoundOut())
+}
+
+func (n *Node) appendDamage(r geom.Rect) {
 	for _, old := range n.damageRects {
 		if old == r {
 			return
@@ -1175,6 +1285,7 @@ func (n *Node) SetMarginPaint(ins geom.Insets) *Node {
 	n.recordMoveDamage()
 	n.margin = ins
 	n.MarkNeedsPaint()
+	n.recordSubtreeDamage()
 	return n
 }
 
@@ -1186,6 +1297,7 @@ func (n *Node) SetOffsetPaint(p geom.Point) *Node {
 	n.recordMoveDamage()
 	n.offset = p
 	n.MarkNeedsPaint()
+	n.recordSubtreeDamage()
 	return n
 }
 
@@ -1195,6 +1307,18 @@ func (n *Node) SetOffsetPaint(p geom.Point) *Node {
 // 本节点尺寸不参与父布局（光标条、被固定框包住的文本）。
 func (n *Node) SetStackPositionPaint(p geom.Point) *Node {
 	n.recordMoveDamage()
+	return n.setStackPositionPaint(p)
+}
+
+// SetStackPositionPaintFresh 同 SetStackPositionPaint，但不记旧位置伤害。
+//
+// 用于首次定位或由宿主整体记账旧/新矩形的浮层子树：新内容布局前临时
+// 落在 (0,0) 的矩形从未呈现，记账会制造一块无意义的原点脏区。
+func (n *Node) SetStackPositionPaintFresh(p geom.Point) *Node {
+	return n.setStackPositionPaint(p)
+}
+
+func (n *Node) setStackPositionPaint(p geom.Point) *Node {
 	n.position = p
 	n.positioned = true
 	if n.parent != nil {
@@ -1202,6 +1326,7 @@ func (n *Node) SetStackPositionPaint(p geom.Point) *Node {
 		n.offset = geom.Pt(o.X+p.X+n.margin.Left, o.Y+p.Y+n.margin.Top)
 	}
 	n.MarkNeedsPaint()
+	n.recordSubtreeDamage()
 	return n
 }
 
@@ -1218,9 +1343,26 @@ func (n *Node) SetFixedSizePaint(w, h float32) *Node {
 		return n
 	}
 	n.recordMoveDamage()
+	n.setFixedSizeSilent(w, h)
+	n.MarkNeedsPaint()
+	n.recordSubtreeDamage()
+	return n
+}
+
+// SetFixedSizeSilent 更新固定尺寸与当前 size，但不标自身绘制脏。
+//
+// 用于不绘制自身、仅承载绝对定位子节点的布局容器（浮层根）：尺寸只
+// 影响诊断/裁剪框，子节点由宿主显式定位并整体记账伤害。
+func (n *Node) SetFixedSizeSilent(w, h float32) *Node {
+	if n.fixedW == w && n.fixedH == h && n.size == geom.Sz(w, h) {
+		return n
+	}
+	return n.setFixedSizeSilent(w, h)
+}
+
+func (n *Node) setFixedSizeSilent(w, h float32) *Node {
 	n.fixedW, n.fixedH = w, h
 	n.size = geom.Sz(w, h)
-	n.MarkNeedsPaint()
 	return n
 }
 

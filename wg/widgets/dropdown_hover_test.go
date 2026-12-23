@@ -32,6 +32,8 @@ func TestDropdownItemHover(t *testing.T) {
 		&MenuItem{Key: "a", Label: "操作一"},
 		&MenuItem{Key: "b", Label: "操作二"},
 	)
+	zero := time.Duration(0)
+	d.MouseEnterDelay = &zero
 	c.MountWidget(&ddPage{d: d})
 	c.FrameOnce()
 	// 触发按钮悬停展开浮层

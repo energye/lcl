@@ -1,87 +1,654 @@
 {
   "id": "dropdown",
   "structure": {
-    "apiRows": 3,
+    "apiRows": 12,
     "sections": [
-      "悬停下拉"
+      "基本",
+      "额外节点",
+      "弹出位置",
+      "箭头",
+      "箭头指向",
+      "触发方式",
+      "右键菜单",
+      "多级菜单",
+      "菜单隐藏方式",
+      "带下拉框的按钮",
+      "加载中状态",
+      "菜单可选选择"
     ]
   },
   "sections": [
     {
-      "name": "悬停下拉",
+      "name": "基本",
       "cases": [
         {
-          "name": "悬停触发元素弹出浮层菜单",
-          "target": {
-            "label": "button",
-            "text": "悬停下拉"
-          },
+          "name": "悬停展开：面板底/行高/分割线/额外项可见",
+          "target": { "label": "button", "text": "悬停下拉" },
           "when": [
-            {
-              "hover": {}
-            },
-            {
-              "wait": 900
-            }
+            { "hover": {} },
+            { "wait": 400 }
           ],
           "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
             {
-              "kind": "overlay",
-              "count": 1
+              "kind": "geometry",
+              "target": { "label": "dropdown-menu" },
+              "yAnchor": { "label": "button", "text": "悬停下拉" },
+              "yDelta": 36,
+              "heightBetween": [144, 146]
             },
             {
-              "kind": "text",
-              "text": "复制",
-              "target": {
-                "label": "dropdown-item",
-                "text": "复制"
-              }
+              "kind": "geometry",
+              "target": { "label": "dropdown-item" },
+              "heightBetween": [31, 33],
+              "widthAtLeast": 120
+            },
+            { "kind": "exists", "target": { "label": "dropdown-divider" }, "count": 1 },
+            { "kind": "exists", "target": { "label": "dropdown-item-extra" }, "count": 1 },
+            { "kind": "text", "target": { "label": "dropdown-item", "text": "删除（危险）" }, "text": "删除" }
+          ]
+        },
+        {
+          "name": "点击菜单项：回调状态文本 + 浮层关闭",
+          "target": { "label": "button", "text": "悬停下拉" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 },
+            { "click": { "target": { "label": "dropdown-item", "text": "操作一" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 0 },
+            { "kind": "text", "target": { "label": "dropdown-basic-status" }, "text": "基本状态：已选择 copy" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "额外节点",
+      "cases": [
+        {
+          "name": "extra 项三个可见（右对齐/描述色）",
+          "target": { "label": "button", "text": "额外节点下拉" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            { "kind": "exists", "target": { "label": "dropdown-item-extra" }, "count": 3 },
+            { "kind": "text", "target": { "label": "dropdown-item", "text": "Profile" }, "text": "⌘P" }
+          ]
+        },
+        {
+          "name": "点击带 extra 的项：回调状态",
+          "target": { "label": "button", "text": "额外节点下拉" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 },
+            { "click": { "target": { "label": "dropdown-item", "text": "Profile" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 0 },
+            { "kind": "text", "target": { "label": "dropdown-extra-status" }, "text": "额外状态：已选择 2" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "弹出位置",
+      "cases": [
+        {
+          "name": "bottomLeft：面板顶=触发底+4、左对齐",
+          "target": { "label": "button", "text": "bottomLeft" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            {
+              "kind": "geometry",
+              "target": { "label": "dropdown-menu" },
+              "yAnchor": { "label": "button", "text": "bottomLeft" },
+              "yDelta": 36,
+              "xAnchor": { "label": "button", "text": "bottomLeft" },
+              "xDelta": 0,
+              "heightBetween": [103, 105]
             }
           ]
         },
         {
-          "name": "点击菜单项回调（状态文本更新）+浮层关闭",
-          "target": {
-            "label": "button",
-            "text": "悬停下拉"
-          },
+          "name": "bottom 居中：面板顶=触发底+4",
+          "target": { "label": "button", "text": "bottom 居中" },
           "when": [
-            {
-              "hover": {
-                "target": {
-                  "label": "button",
-                  "text": "悬停下拉"
-                }
-              }
-            },
-            {
-              "wait": 300
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "dropdown-item",
-                  "text": "编辑"
-                }
-              }
-            },
-            {
-              "wait": 300
-            }
+            { "hover": {} },
+            { "wait": 400 }
           ],
           "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
             {
-              "kind": "overlay",
-              "count": 0
+              "kind": "geometry",
+              "target": { "label": "dropdown-menu" },
+              "yAnchor": { "label": "button", "text": "bottom 居中" },
+              "yDelta": 36,
+              "heightBetween": [103, 105]
+            }
+          ]
+        },
+        {
+          "name": "bottomRight：面板顶=触发底+4",
+          "target": { "label": "button", "text": "bottomRight" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            {
+              "kind": "geometry",
+              "target": { "label": "dropdown-menu" },
+              "yAnchor": { "label": "button", "text": "bottomRight" },
+              "yDelta": 36,
+              "heightBetween": [103, 105]
+            }
+          ]
+        },
+        {
+          "name": "topLeft：面板底=触发顶-4（面板顶=触发-108）",
+          "target": { "label": "button", "text": "topLeft" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            {
+              "kind": "geometry",
+              "target": { "label": "dropdown-menu" },
+              "yAnchor": { "label": "button", "text": "topLeft" },
+              "yDelta": -108,
+              "xAnchor": { "label": "button", "text": "topLeft" },
+              "xDelta": 0,
+              "heightBetween": [103, 105]
+            }
+          ]
+        },
+        {
+          "name": "top 居中：面板在触发上方 4px",
+          "target": { "label": "button", "text": "top 居中" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            {
+              "kind": "geometry",
+              "target": { "label": "dropdown-menu" },
+              "yAnchor": { "label": "button", "text": "top 居中" },
+              "yDelta": -108,
+              "heightBetween": [103, 105]
+            }
+          ]
+        },
+        {
+          "name": "topRight：面板在触发上方 4px",
+          "target": { "label": "button", "text": "topRight" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            {
+              "kind": "geometry",
+              "target": { "label": "dropdown-menu" },
+              "yAnchor": { "label": "button", "text": "topRight" },
+              "yDelta": -108,
+              "heightBetween": [103, 105]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "箭头",
+      "cases": [
+        {
+          "name": "arrow bottomLeft：箭头 16×8 + 距面板左 12",
+          "target": { "label": "button", "text": "箭头 bottomLeft" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            { "kind": "exists", "target": { "label": "dropdown-arrow" }, "count": 1 },
+            {
+              "kind": "geometry",
+              "target": { "label": "dropdown-menu" },
+              "heightBetween": [103, 105]
             },
             {
-              "kind": "text",
-              "text": "已选择：edit",
-              "target": {
-                "label": "button",
-                "text": "已选择：edit"
-              }
+              "kind": "geometry",
+              "target": { "label": "dropdown-arrow" },
+              "widthBetween": [15, 17],
+              "heightBetween": [7, 9],
+              "xAnchor": { "label": "dropdown-menu" },
+              "xDelta": 12,
+              "tol": 1
             }
+          ]
+        },
+        {
+          "name": "arrow topLeft：箭头存在并可展开",
+          "target": { "label": "button", "text": "箭头 topLeft" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            { "kind": "exists", "target": { "label": "dropdown-arrow" }, "count": 1 },
+            {
+              "kind": "geometry",
+              "target": { "label": "dropdown-arrow" },
+              "widthBetween": [15, 17],
+              "heightBetween": [7, 9]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "箭头指向",
+      "cases": [
+        {
+          "name": "居中 bottomLeft：箭头存在且距面板左 12",
+          "target": { "label": "button", "text": "居中 bottomLeft" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            { "kind": "exists", "target": { "label": "dropdown-arrow" }, "count": 1 },
+            {
+              "kind": "geometry",
+              "target": { "label": "dropdown-arrow" },
+              "widthBetween": [15, 17],
+              "heightBetween": [7, 9],
+              "xAnchor": { "label": "dropdown-menu" },
+              "xDelta": 12,
+              "tol": 1
+            }
+          ]
+        },
+        {
+          "name": "居中 bottomRight：箭头存在且距面板右 12",
+          "target": { "label": "button", "text": "居中 bottomRight" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            { "kind": "exists", "target": { "label": "dropdown-arrow" }, "count": 1 },
+            {
+              "kind": "geometry",
+              "target": { "label": "dropdown-arrow" },
+              "widthBetween": [15, 17],
+              "heightBetween": [7, 9]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "触发方式",
+      "cases": [
+        {
+          "name": "hover 触发：悬停展开",
+          "target": { "label": "button", "text": "悬停触发按钮" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            { "kind": "text", "target": { "label": "dropdown-item", "text": "悬停项一" }, "text": "悬停项一" }
+          ]
+        },
+        {
+          "name": "click 触发：点击展开",
+          "target": { "label": "button", "text": "点击触发按钮" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            { "kind": "text", "target": { "label": "dropdown-item", "text": "点击项一" }, "text": "点击项一" }
+          ]
+        },
+        {
+          "name": "click 触发：再点触发元素关闭",
+          "target": { "label": "button", "text": "点击触发按钮" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 },
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 0 }
+          ]
+        },
+        {
+          "name": "click 触发：菜单项回调状态",
+          "target": { "label": "button", "text": "点击触发按钮" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 },
+            { "click": { "target": { "label": "dropdown-item", "text": "点击项一" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 0 },
+            { "kind": "text", "target": { "label": "dropdown-trigger-status" }, "text": "触发状态：点击 c1" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "右键菜单",
+      "cases": [
+        {
+          "name": "右键区域：以指针为锚弹出菜单",
+          "target": { "label": "dropdown-ctx-area" },
+          "when": [
+            { "click": { "button": "right" } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            { "kind": "text", "target": { "label": "dropdown-item", "text": "右键菜单一" }, "text": "右键菜单一" }
+          ]
+        },
+        {
+          "name": "右键菜单项点击：回调状态并关闭",
+          "target": { "label": "dropdown-ctx-area" },
+          "when": [
+            { "click": { "button": "right" } },
+            { "wait": 300 },
+            { "click": { "target": { "label": "dropdown-item", "text": "右键菜单二" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 0 },
+            { "kind": "text", "target": { "label": "dropdown-ctx-status" }, "text": "右键状态：已选择 c2" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "多级菜单",
+      "cases": [
+        {
+          "name": "分组标题与组内项缩进 12",
+          "target": { "label": "button", "text": "多级菜单" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            { "kind": "exists", "target": { "label": "dropdown-group-title" }, "count": 1 },
+            {
+              "kind": "geometry",
+              "target": { "label": "dropdown-item", "text": "分组一" },
+              "xAnchor": { "label": "dropdown-menu" },
+              "xDelta": 12
+            },
+            { "kind": "text", "target": { "label": "dropdown-group-title", "text": "分组标题" }, "text": "分组标题" }
+          ]
+        },
+        {
+          "name": "子菜单右侧弹出（顶对齐标题）",
+          "target": { "label": "button", "text": "多级菜单" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 },
+            { "hover": { "target": { "label": "dropdown-submenu-title", "text": "子菜单" } } },
+            { "wait": 500 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 2 },
+            {
+              "kind": "geometry",
+              "target": { "label": "dropdown-submenu" },
+              "yAnchor": { "label": "dropdown-submenu-title", "text": "子菜单" },
+              "yDelta": 0,
+              "tol": 1.5
+            },
+            {
+              "kind": "sideIn",
+              "target": { "label": "dropdown-submenu" },
+              "ref": { "label": "dropdown-submenu-title", "text": "子菜单" },
+              "side": "right"
+            },
+            { "kind": "text", "target": { "label": "dropdown-item", "text": "子项一" }, "text": "子项一" }
+          ]
+        },
+        {
+          "name": "嵌套子菜单：三层浮层 + 点击孙项关闭全部",
+          "target": { "label": "button", "text": "多级菜单" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 },
+            { "hover": { "target": { "label": "dropdown-submenu-title", "text": "子菜单" } } },
+            { "wait": 450 },
+            { "hover": { "target": { "label": "dropdown-submenu-title", "text": "子项二" } } },
+            { "wait": 450 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 3 },
+            { "kind": "text", "target": { "label": "dropdown-item", "text": "孙项" }, "text": "孙项" }
+          ]
+        },
+        {
+          "name": "点击嵌套孙项：回调状态并关闭全部",
+          "target": { "label": "button", "text": "多级菜单" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 },
+            { "hover": { "target": { "label": "dropdown-submenu-title", "text": "子菜单" } } },
+            { "wait": 450 },
+            { "hover": { "target": { "label": "dropdown-submenu-title", "text": "子项二" } } },
+            { "wait": 450 },
+            { "click": { "target": { "label": "dropdown-item", "text": "孙项" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 0 },
+            { "kind": "text", "target": { "label": "dropdown-sub-status" }, "text": "多级状态：已选择 n1" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "菜单隐藏方式",
+      "cases": [
+        {
+          "name": "受控 open：悬停触发回调置 open=true 展开",
+          "target": { "label": "button", "text": "受控下拉" },
+          "when": [
+            { "hover": {} },
+            { "wait": 600 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            { "kind": "text", "target": { "label": "dropdown-item", "text": "点击不关闭一" }, "text": "点击不关闭一" }
+          ]
+        },
+        {
+          "name": "受控 open：点项 1 被 onOpenChange(menu) 忽略保持打开",
+          "target": { "label": "button", "text": "受控下拉" },
+          "when": [
+            { "hover": {} },
+            { "wait": 600 },
+            { "click": { "target": { "label": "dropdown-item", "text": "点击不关闭一" } } },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            { "kind": "text", "target": { "label": "dropdown-controlled-status" }, "text": "受控状态：已选择 1" }
+          ]
+        },
+        {
+          "name": "受控 open：点项 3 在 OnClick 置 open=false 关闭",
+          "target": { "label": "button", "text": "受控下拉" },
+          "when": [
+            { "hover": {} },
+            { "wait": 600 },
+            { "click": { "target": { "label": "dropdown-item", "text": "点击关闭" } } },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 0 },
+            { "kind": "text", "target": { "label": "dropdown-controlled-status" }, "text": "受控状态：已选择 3" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "带下拉框的按钮",
+      "cases": [
+        {
+          "name": "默认按钮：右触发悬停展开，默认 bottomRight（顶=触发底+4、右侧对齐）",
+          "target": { "label": "ddbtn-trigger" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            {
+              "kind": "geometry",
+              "target": { "label": "dropdown-menu" },
+              "heightBetween": [103, 105]
+            },
+            {
+              "kind": "sideIn",
+              "target": { "label": "dropdown-menu" },
+              "ref": { "label": "ddbtn-trigger" },
+              "side": "left"
+            }
+          ]
+        },
+        {
+          "name": "左按钮点击：回调状态（不展开菜单）",
+          "target": { "label": "button", "text": "Dropdown" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 0 },
+            { "kind": "text", "target": { "label": "dropdown-button-status" }, "text": "按钮状态：左侧点击" }
+          ]
+        },
+        {
+          "name": "菜单项点击：OnMenuClick 状态 + 关闭",
+          "target": { "label": "ddbtn-trigger" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 },
+            { "click": { "target": { "label": "dropdown-item", "text": "按钮菜单一" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 0 },
+            { "kind": "text", "target": { "label": "dropdown-button-status" }, "text": "按钮状态：菜单 1" }
+          ]
+        },
+        {
+          "name": "disabled / danger 按钮存在",
+          "target": { "label": "button", "text": "禁用按钮" },
+          "then": [
+            { "kind": "exists", "target": { "label": "button", "text": "禁用按钮", "disabled": true }, "count": 1 },
+            { "kind": "exists", "target": { "label": "button", "text": "危险按钮" }, "count": 1 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "加载中状态",
+      "cases": [
+        {
+          "name": "loading 左按钮点击无效（状态保持未操作）",
+          "target": { "label": "button", "text": "Submit" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 0 },
+            { "kind": "text", "target": { "label": "dropdown-loading-status" }, "text": "加载状态：未操作" }
+          ]
+        },
+        {
+          "name": "loading 右触发仍可展开菜单并选择",
+          "target": { "label": "ddbtn-load-trigger" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 },
+            { "click": { "target": { "label": "dropdown-item", "text": "Submit and continue" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 0 },
+            { "kind": "text", "target": { "label": "dropdown-loading-status" }, "text": "加载状态：已提交 1" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "菜单可选选择",
+      "cases": [
+        {
+          "name": "defaultSelectedKeys=['3']：选中项 PrimaryBg 底",
+          "target": { "label": "button", "text": "可选下拉" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 1 },
+            { "kind": "text", "target": { "label": "dropdown-item", "text": "可选三" }, "text": "可选三" },
+            {
+              "kind": "colorRatio",
+              "target": { "label": "dropdown-item", "text": "可选三" },
+              "expect": { "token": "PrimaryBg" },
+              "minRatio": 0.7,
+              "tol": 8
+            }
+          ]
+        },
+        {
+          "name": "点击另一项：单选替换回调并关闭",
+          "target": { "label": "button", "text": "可选下拉" },
+          "when": [
+            { "hover": {} },
+            { "wait": 400 },
+            { "click": { "target": { "label": "dropdown-item", "text": "可选二" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 0 },
+            { "kind": "text", "target": { "label": "dropdown-select-status" }, "text": "可选状态：已选 2" }
           ]
         }
       ]

@@ -1998,6 +1998,10 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	// 结构变化（增删画布/改尺寸）必须整屏重画：布局可能整体位移。
 	fullRepaint := c.fullRepaint.Swap(false)
 	dirty := root.HasDamage() || root.StructureDirty() || c.requested.Load() || sceneDirty.Any() || fullRepaint
+	sceneDamage := geom.ZeroRect
+	if dirty && c.scene != nil {
+		sceneDamage = c.scene.DirtyRect()
+	}
 	switch {
 	case root.StructureDirty() || needLayout:
 		c.comp.InvalidateAll()
@@ -2005,12 +2009,10 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 		c.comp.InvalidateAll()
 	case !root.Damage().IsEmpty():
 		c.comp.Invalidate(root.Damage())
+	case !sceneDamage.IsEmpty():
+		c.comp.Invalidate(damageBleed(sceneDamage))
 	case sceneDirty.Any():
-		if r := c.scene.DirtyRect(); !r.IsEmpty() {
-			c.comp.Invalidate(damageBleed(r))
-		} else {
-			c.comp.InvalidateAll()
-		}
+		c.comp.InvalidateAll()
 	}
 
 	// 滚动 blit：纯平移帧把已呈现像素整体搬移、只重画新暴露边条。

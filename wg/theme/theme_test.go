@@ -79,6 +79,9 @@ func TestDefaultTokenColors(t *testing.T) {
 	want(t, c(col.TextFaint), [3]int{140, 140, 140}, "TextFaint #8C8C8C")
 	want(t, c(col.TextDescription), [3]int{140, 140, 140}, "TextDescription #8C8C8C（colorTextDescription .45 白底）")
 	want(t, c(col.TextPlaceholder), [3]int{191, 191, 191}, "TextPlaceholder #BFBFBF")
+	want(t, c(col.TextDisabled), [3]int{191, 191, 191}, "TextDisabled #BFBFBF（colorTextDisabled .25 白底）")
+	want(t, c(col.PrimaryBg), [3]int{230, 244, 255}, "PrimaryBg #E6F4FF（colorPrimaryBg）")
+	want(t, c(col.PrimaryBgHover), [3]int{186, 224, 255}, "PrimaryBgHover #BAE0FF（colorPrimaryBgHover）")
 
 	// 语义色：#52C41A / #FAAD14 / #FF4D4F 系（含 hover/active/底色）。
 	want(t, c(col.Success), [3]int{82, 196, 26}, "Success #52C41A")
@@ -170,6 +173,9 @@ func TestDarkTokenColors(t *testing.T) {
 	want(t, c(col.Danger), [3]int{220, 68, 70}, "Dark Danger #DC4446")
 	// 状态底/边与 antd 5.29.3 暗色算法实测一致。
 	want(t, c(col.InfoBg), [3]int{17, 26, 44}, "Dark InfoBg #111A2C")
+	want(t, c(col.PrimaryBg), [3]int{21, 50, 91}, "Dark PrimaryBg #15325B（colorPrimaryBg）")
+	want(t, c(col.PrimaryBgHover), [3]int{21, 65, 126}, "Dark PrimaryBgHover #15417E（colorPrimaryBgHover）")
+	want(t, c(col.TextDisabled), [3]int{93, 93, 93}, "Dark TextDisabled #5D5D5D（colorTextDisabled .25）")
 	want(t, c(col.SuccessBg), [3]int{22, 35, 18}, "Dark SuccessBg #162312")
 	want(t, c(col.WarningBg), [3]int{43, 33, 17}, "Dark WarningBg #2B2111")
 	want(t, c(col.DangerBg), [3]int{44, 22, 24}, "Dark DangerBg #2C1618")

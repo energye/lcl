@@ -143,11 +143,11 @@ func rasterAnalytic(dst *raster.Backing, paint *render.Paint, clip geom.Rect, bb
 					row[x] = blendPremul(row[x], sr, sg, sb, sa)
 				}
 			} else {
-				a := uint32(cf*float32(sa) + 0.5)
-				if a == 0 {
+				pr, pg, pb, pa := premulCoverage(sr, sg, sb, sa, cf)
+				if pa == 0 {
 					continue
 				}
-				row[x] = blendPremul(row[x], sr*a/255, sg*a/255, sb*a/255, a)
+				row[x] = blendPremul(row[x], pr, pg, pb, pa)
 			}
 			st.Pixels++
 		}
@@ -542,11 +542,11 @@ func rasterAnnulusAnalytic(dst *raster.Backing, paint *render.Paint, clip geom.R
 						row[x] = blendPremul(row[x], ap.sr, ap.sg, ap.sb, ap.sa)
 					}
 				} else {
-					a := uint32(cf*float32(ap.sa) + 0.5)
-					if a == 0 {
+					pr, pg, pb, pa := premulCoverage(ap.sr, ap.sg, ap.sb, ap.sa, cf)
+					if pa == 0 {
 						continue
 					}
-					row[x] = blendPremul(row[x], ap.sr*a/255, ap.sg*a/255, ap.sb*a/255, a)
+					row[x] = blendPremul(row[x], pr, pg, pb, pa)
 				}
 				st.Pixels++
 			}
@@ -558,4 +558,19 @@ func rasterAnnulusAnalytic(dst *raster.Backing, paint *render.Paint, clip geom.R
 		st.Spans++
 	}
 	return st, true
+}
+
+// premulCoverage 把已预乘的源色按覆盖率 cf(0..1) 缩放。
+// 半透明源色（sa<255）的预乘通道已经含一次 alpha，这里只能再乘覆盖率；
+// 不能再乘 cf*sa/255（会把颜色二次压暗成灰/黑边——浮层投影/半透明描边
+// 在分数像素边上的错误着色即此）。sa==255 保持原整数运算逐位不变。
+func premulCoverage(sr, sg, sb, sa uint32, cf float32) (uint32, uint32, uint32, uint32) {
+	a := uint32(cf*float32(sa) + 0.5)
+	if a == 0 {
+		return 0, 0, 0, 0
+	}
+	if sa == 255 {
+		return sr * a / 255, sg * a / 255, sb * a / 255, a
+	}
+	return uint32(float32(sr)*cf + 0.5), uint32(float32(sg)*cf + 0.5), uint32(float32(sb)*cf + 0.5), a
 }

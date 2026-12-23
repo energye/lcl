@@ -39,6 +39,9 @@ type controlBase struct {
 // Node 返回最近一次构建出的场景节点（诊断/自动化点击用）。
 func (b *controlBase) Node() *scene.Node { return b.node }
 
+// focusNode 返回控件的持久焦点节点（跨重建存活；Dropdown 关闭时归还焦点用）。
+func (b *controlBase) focusNode() *input.FocusNode { return b.focus }
+
 func (b *controlBase) states(disabled bool) ui.StateSet {
 	var s ui.StateSet
 	if disabled {

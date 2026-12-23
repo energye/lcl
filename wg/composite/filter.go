@@ -201,13 +201,13 @@ func blendPremulPx(dst, sr, sg, sb, sa uint32) uint32 {
 //
 // content 与 dst 同尺寸（都已按 pad 扩过），content 的内容位于 (pad,pad)。
 func applyFilters(l *Layer, pad int, content, dst *raster.Backing) {
-	applyFiltersAt(l, pad, content, dst, 1)
+	applyFiltersAt(l, content, dst, 1, geom.Pt(float32(pad), float32(pad)))
 }
 
 // applyFiltersAt 是 applyFilters 的设备缩放版本：缓冲是物理像素，所有
-// 滤镜几何（节点尺寸/圆角/偏移/模糊半径/发光半径）按 S 换算。S=1 逐位
-// 等价旧路径。
-func applyFiltersAt(l *Layer, pad int, content, dst *raster.Backing, scale float32) {
+// 滤镜几何（节点尺寸/圆角/偏移/模糊半径/发光半径）按 S 换算。nodeOff 是
+// 节点局部原点 (0,0) 在缓冲内的设备像素坐标（含 pad 与亚像素相位）。
+func applyFiltersAt(l *Layer, content, dst *raster.Backing, scale float32, nodeOff geom.Point) {
 	if l == nil || content == nil || dst == nil {
 		return
 	}
@@ -216,7 +216,7 @@ func applyFiltersAt(l *Layer, pad int, content, dst *raster.Backing, scale float
 	// 1) 盒阴影：形状来自节点矩形 + 圆角，不是内容 alpha。
 	if l.boxShadow != nil {
 		m := make([]uint8, w*h)
-		nr := geom.RectXYWH(0, 0, l.nodeSize.W*scale, l.nodeSize.H*scale).Offset(float32(pad), float32(pad))
+		nr := geom.RectXYWH(0, 0, l.nodeSize.W*scale, l.nodeSize.H*scale).Offset(nodeOff.X, nodeOff.Y)
 		radius := l.boxRadius * scale
 		if sp := l.boxShadow.Spread * scale; sp != 0 {
 			nr = nr.Expand(sp)

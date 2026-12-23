@@ -683,3 +683,25 @@ func TestNoAutoFocusKeepsPageFocus(t *testing.T) {
 		t.Fatalf("关闭后仍保持页面焦点，实际 %v", fm.Current())
 	}
 }
+
+func TestNoAdjustKeepsPreferredPlacement(t *testing.T) {
+	h := newHost()
+	// 锚点贴底边：默认会翻到上方；NoAdjust 保持首选 bottomStart（越界不修正）。
+	anchor := geom.RectXYWH(100, 270, 80, 20)
+	id := h.Show(Entry{
+		Band: theme.BandPopup, Anchor: RectAnchor(anchor),
+		Placement: PlacementBottomStart, Size: geom.Sz(120, 40), NoAdjust: true,
+		Build: func() *scene.Node { return mkNode(120, 40) },
+	})
+	if id == 0 {
+		t.Fatal("Show 失败")
+	}
+	p := h.Entries()[0].Placed()
+	if p.Flipped || p.Shifted || p.Placement != PlacementBottomStart {
+		t.Fatalf("NoAdjust 应保留首选方位不翻转/挤压: %+v", p)
+	}
+	want := Place(PlacementBottomStart, anchor, geom.Sz(120, 40), geom.Point{})
+	if !near(p.Rect, want) {
+		t.Fatalf("NoAdjust 位置 = %v，期望 %v", p.Rect, want)
+	}
+}

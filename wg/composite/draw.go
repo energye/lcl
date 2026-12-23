@@ -9,8 +9,11 @@ import (
 	"github.com/energye/lcl/wg/render"
 )
 
-// drawLayer 把一个层画进 dst，ox/oy 是本层局部原点在 dst 中的**物理像素**位置
-// （层自身坐标系仍是 DIP：bounds/origin/指令均为 DIP，绘制出口统一乘 S）。
+// drawLayer 把一个层画进 dst；dstOrigin 是 dst 的 (0,0) 像素在全局设备
+// 空间中的整数像素坐标（根帧缓冲为 (0,0)，离屏组层为其缓冲原点）。
+// 层内容按 l.absOrigin（全局 DIP 原点）换算后落在 dst 局部坐标——**保留
+// 亚像素相位**，离屏组不再把整层吸到整数像素（否则 opacity 子节点会相对
+// 非离屏兄弟偏移最多 1px，组合按钮/相邻控件边缘出现错位亮线）。
 //
 // alpha 是"尚未施加到内容上的整体不透明度"：
 //   - 走离屏的层自己处理透明度（混合时乘），所以给子层传 1；
@@ -21,7 +24,7 @@ import (
 // 离屏组层（Clear 后透明）为 false，文字通道据此选择 LCD/灰度 AA。
 //
 // 这条区分很重要：如果两处都乘，透明度会被平方（0.5 变 0.25）。
-func (c *Compositor) drawLayer(l *Layer, dst *raster.Backing, ox, oy int, clip geom.Rect, alpha float32, opaqueDest bool) {
+func (c *Compositor) drawLayer(l *Layer, dst *raster.Backing, dstOrigin geom.Point, clip geom.Rect, alpha float32, opaqueDest bool) {
 	if l == nil {
 		return
 	}
@@ -29,20 +32,26 @@ func (c *Compositor) drawLayer(l *Layer, dst *raster.Backing, ox, oy int, clip g
 	case LayerPicture:
 		// 段整体不相交即整层跳过：动画帧的伤害是单个小矩形，其余子树
 		// （复用缓存段）只做一次包围盒判定，不再逐指令回放。
-		// 包围盒在段内坐标里（DIP），按当前累计设备原点换算到 dst 空间。
-		if !c.scaleRect(l.bounds).Offset(float32(ox), float32(oy)).Intersects(clip) {
+		// 包围盒在段内坐标里（DIP），按全局 DIP 原点换算到设备空间后
+		// 再平移到 dst 局部坐标。
+		gb := c.layerDeviceRect(l, l.bounds).Offset(-dstOrigin.X, -dstOrigin.Y)
+		if !gb.Intersects(clip) {
 			c.st.layerSkip++
 			return
 		}
-		st := c.drawPicture(dst, l.picture, ox, oy, clip, alpha, opaqueDest)
+		tx := l.absOrigin.X*c.scale - dstOrigin.X
+		ty := l.absOrigin.Y*c.scale - dstOrigin.Y
+		st := c.drawPicture(dst, l.picture, tx, ty, clip, alpha, opaqueDest)
 		c.st.ops += st.Ops
 		c.st.degraded += st.Degraded
 	case LayerGroup:
 		// 继承裁剪（滚动视口等非开层裁剪的累计交集，层局部 DIP 空间）在
 		// 合成时生效：它不烘进层内容，所以无论层是否命中缓存，视口都在
-		// 这里收口。裁剪是物理像素，比较前把 DIP 裁剪 ×S 再平移到设备原点。
+		// 这里收口。裁剪是物理像素，比较前换算到全局设备空间再平移到
+		// dst 局部坐标。
 		if l.inheritClipValid {
-			clip = clip.Intersect(c.scaleRect(l.inheritClip).Offset(float32(ox), float32(oy)))
+			ic := c.layerDeviceRect(l, l.inheritClip).Offset(-dstOrigin.X, -dstOrigin.Y)
+			clip = clip.Intersect(ic)
 			if clip.IsEmpty() {
 				c.st.layerSkip++
 				return
@@ -50,12 +59,22 @@ func (c *Compositor) drawLayer(l *Layer, dst *raster.Backing, ox, oy int, clip g
 		}
 		if !l.offscreen {
 			for _, ch := range l.children {
-				c.drawLayer(ch, dst, ox+c.roundDevice(ch.origin.X), oy+c.roundDevice(ch.origin.Y), clip, alpha*l.opacity, opaqueDest)
+				c.drawLayer(ch, dst, dstOrigin, clip, alpha*l.opacity, opaqueDest)
 			}
 			return
 		}
-		c.drawGroup(l, dst, ox, oy, clip)
+		c.drawGroup(l, dst, dstOrigin, clip)
 	}
+}
+
+// layerDeviceRect 把层局部空间矩形换算到全局设备空间（乘 S）。
+func (c *Compositor) layerDeviceRect(l *Layer, local geom.Rect) geom.Rect {
+	r := local.Offset(l.absOrigin.X, l.absOrigin.Y)
+	if c.scale == 1 || r.IsEmpty() {
+		return r
+	}
+	s := c.scale
+	return geom.RectLTRB(r.Min.X*s, r.Min.Y*s, r.Max.X*s, r.Max.Y*s)
 }
 
 // drawCommands 把 DIP 录制的指令表回放到 dst（落点 = 设备偏移 dx,dy）。
@@ -100,13 +119,14 @@ func (c *Compositor) paintText(dst *raster.Backing, dl *render.DisplayList, clip
 }
 
 // drawPicture 回放一段指令（形状走光栅后端，文字走 textdraw）。
+// dx/dy 是层局部 DIP 坐标到 dst 局部设备像素的平移（可带亚像素小数）。
 //
 // 文字由 textdraw 以普通预乘混合直接画进 dst（字形掩版来自平台后端），
 // 因此参与组透明度/裁剪蒙版/滤镜/缓存，不需要任何降级或补画。
 //
 // opaqueDest 与 alpha 任一不满足"全不透明落点"时，文字必须走灰度 AA：
 // 半透明指令（ScaleAlpha）同样会让 LCD 子像素通道在预乘合成里失真。
-func (c *Compositor) drawPicture(dst *raster.Backing, dl *render.DisplayList, dx, dy int, clip geom.Rect, alpha float32, opaqueDest bool) raster.Stats {
+func (c *Compositor) drawPicture(dst *raster.Backing, dl *render.DisplayList, dx, dy float32, clip geom.Rect, alpha float32, opaqueDest bool) raster.Stats {
 	if dl == nil || dl.Empty() || dst == nil {
 		return raster.Stats{}
 	}
@@ -114,19 +134,29 @@ func (c *Compositor) drawPicture(dst *raster.Backing, dl *render.DisplayList, dx
 	if alpha < 0.999 {
 		dl = dl.ScaleAlpha(alpha)
 	}
-	// S=1：落点偏移先并入 DIP 指令表——Draw 与文字通道必须共用同一个
-	// 偏移视图（旧路径语义；文字通道不认 dx/dy 参数）。S≠1 不预偏移：
-	// dx/dy 作为设备平移显式传给 DrawScaled/PaintTextScaled。
-	if c.scale == 1 && (dx != 0 || dy != 0) {
-		dl = dl.OffsetBy(float32(dx), float32(dy))
-		dx, dy = 0, 0
+	dxI, dyI := 0, 0
+	if c.scale == 1 {
+		// S=1：落点偏移先并入 DIP 指令表——Draw 与文字通道必须共用同一个
+		// 偏移视图（文字通道不认 dx/dy 参数）。小数偏移保留亚像素相位。
+		if dx != 0 || dy != 0 {
+			dl = dl.OffsetBy(dx, dy)
+		}
+	} else {
+		// S≠1：把设备像素平移拆成整数部分（DrawScaled 的 dx/dy）与小数
+		// 部分（先按 frac/S 并入 DIP 指令表，缩放后正好是设备小数像素）。
+		dxI = int(math.Floor(float64(dx)))
+		dyI = int(math.Floor(float64(dy)))
+		fx, fy := dx-float32(dxI), dy-float32(dyI)
+		if fx != 0 || fy != 0 {
+			dl = dl.OffsetBy(fx/c.scale, fy/c.scale)
+		}
 	}
 	tRaster := time.Now()
-	st := c.drawCommands(dst, dl, clip, dx, dy)
+	st := c.drawCommands(dst, dl, clip, dxI, dyI)
 	c.st.rasterTime += time.Since(tRaster)
 	if dl.HasText() && c.text != nil {
 		tText := time.Now()
-		c.st.textLines += c.paintText(dst, dl, clip, opaqueText, dx, dy)
+		c.st.textLines += c.paintText(dst, dl, clip, opaqueText, dxI, dyI)
 		c.st.textTime += time.Since(tText)
 	} else if dl.HasText() {
 		c.st.textSkipped = true
@@ -136,13 +166,20 @@ func (c *Compositor) drawPicture(dst *raster.Backing, dl *render.DisplayList, dx
 
 // drawGroup 把需要离屏的组渲染到一块缓冲里再整体混合。
 //
-// 一切落点与尺寸都是物理像素：bounds（DIP）经 RoundOut 后 ×S 取 ceil 作为
-// 离屏尺寸，子层原点按设备空间取整后再相对缓冲原点。S=1 时数值与旧路径
-// 逐位一致（ceil(W-ε)=W、round(v*1)=roundf(v)）。
-func (c *Compositor) drawGroup(l *Layer, dst *raster.Backing, ox, oy int, clip geom.Rect) {
+// 离屏缓冲对齐**全局设备像素网格**：原点 = floor(内容全局设备包围盒左上)-pad；
+// 子层按全局设备坐标减缓冲原点落入缓冲（保留亚像素相位），混合时贴回全局
+// 整数像素位置。整数坐标下与旧路径逐位一致；小数坐标下与直接绘制（非离屏
+// 兄弟）保持同一像素相位，不再因离屏把整层吸附到整数像素而错位。
+func (c *Compositor) drawGroup(l *Layer, dst *raster.Backing, dstOrigin geom.Point, clip geom.Rect) {
 	s := c.scale
-	rb := l.bounds.RoundOut()
-	bw, bh := int(math.Ceil(float64(rb.W())*float64(s)-1e-6)), int(math.Ceil(float64(rb.H())*float64(s)-1e-6))
+	minX := (l.absOrigin.X + l.bounds.Min.X) * s
+	minY := (l.absOrigin.Y + l.bounds.Min.Y) * s
+	maxX := (l.absOrigin.X + l.bounds.Max.X) * s
+	maxY := (l.absOrigin.Y + l.bounds.Max.Y) * s
+	bx := int(math.Floor(float64(minX)))
+	by := int(math.Floor(float64(minY)))
+	bw := int(math.Ceil(float64(maxX))) - bx
+	bh := int(math.Ceil(float64(maxY))) - by
 	if bw <= 0 || bh <= 0 {
 		return
 	}
@@ -152,12 +189,11 @@ func (c *Compositor) drawGroup(l *Layer, dst *raster.Backing, ox, oy int, clip g
 	if padDip > 0 {
 		pad = int(math.Ceil(float64(padDip)*float64(s) - 1e-6))
 	}
+	bx -= pad
+	by -= pad
 	w, h := bw+pad*2, bh+pad*2
-	// base 是离屏缓冲原点对应的层局部坐标（DIP）与设备偏移。
-	baseDip := rb.Min.Add(geom.Pt(-float32(padDip), -float32(padDip)))
-	baseDev := geom.Pt(float32(c.roundDevice(baseDip.X)), float32(c.roundDevice(baseDip.Y)))
-	dx := ox + int(baseDev.X)
-	dy := oy + int(baseDev.Y)
+	dx := bx - int(dstOrigin.X)
+	dy := by - int(dstOrigin.Y)
 
 	// 脏区外整层跳过：这是 damage 的第二个杠杆（第一个是清屏面积）。
 	if !geom.RectXYWH(float32(dx), float32(dy), float32(w), float32(h)).Intersects(clip) {
@@ -165,7 +201,10 @@ func (c *Compositor) drawGroup(l *Layer, dst *raster.Backing, ox, oy int, clip g
 		return
 	}
 
-	key := CacheKey{ID: l.node.ID(), Version: l.version, W: int32(w), H: int32(h)}
+	phaseX := minX - float32(math.Floor(float64(minX)))
+	phaseY := minY - float32(math.Floor(float64(minY)))
+	key := CacheKey{ID: l.node.ID(), Version: l.version, W: int32(w), H: int32(h),
+		PhaseX: phaseX, PhaseY: phaseY}
 	if c.cacheOn && l.cacheable && c.cache != nil {
 		if e := c.cache.Lookup(key); e != nil {
 			l.cached = true
@@ -195,26 +234,27 @@ func (c *Compositor) drawGroup(l *Layer, dst *raster.Backing, ox, oy int, clip g
 		target = content
 	}
 
+	bufOrigin := geom.Pt(float32(bx), float32(by))
 	for _, ch := range l.children {
-		// 子层的 origin 在**本层局部空间（DIP）**，离屏的 (0,0) 是 base，
-		// 所以"子层设备原点 - base 设备原点"才是离屏像素坐标。
-		cx := c.roundDevice(ch.origin.X) - int(baseDev.X)
-		cy := c.roundDevice(ch.origin.Y) - int(baseDev.Y)
+		// 子层把自己的全局设备坐标换算到本离屏缓冲局部坐标；不再对层
+		// origin 取整——亚像素相位原样保留。
 		// 离屏缓冲从透明 Clear 起步：文字默认不能用 LCD 子像素。
 		// 例外=层内容全不透明（l.opaqueContent：节点以不透明纯色铺满整层，
 		// 如白底浮层面板）——文字落点的 alpha=255，LCD 与灰度路径在预乘
 		// 合成里逐像素等价，保留 ClearType 锐度（Chromium contents_opaque）。
-		c.drawLayer(ch, target, cx, cy, target.Bounds(), 1, l.opaqueContent)
+		c.drawLayer(ch, target, bufOrigin, target.Bounds(), 1, l.opaqueContent)
 	}
 
+	// 层局部原点 (0,0) 落在缓冲内的设备像素坐标（含 pad 与亚像素相位）。
+	nodeOff := geom.Pt(l.absOrigin.X*s-float32(bx), l.absOrigin.Y*s-float32(by))
 	if pad > 0 {
-		applyFiltersAt(l, pad, content, off, s)
+		applyFiltersAt(l, content, off, s, nodeOff)
 		c.cache.Release(content)
 	}
 
 	var mask []uint8
 	if l.clip != ClipNone && l.clip != ClipRect {
-		mask = buildMaskAtScale(l, w, h, baseDev, s)
+		mask = buildMaskAtScale(l, w, h, geom.Pt(-nodeOff.X, -nodeOff.Y), s)
 	}
 	c.st.layerRaster++
 	c.st.blended += blendBacking(dst, off, dx, dy, l.opacity, mask, clip)
