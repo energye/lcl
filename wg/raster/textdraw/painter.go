@@ -215,8 +215,9 @@ func (p *Painter) paint(dst *raster.Backing, dl *render.DisplayList, clip geom.R
 			if len(line.Glyphs) == 0 && line.Text == "" {
 				continue
 			}
-			x0 := ox + ax*l.LineX(i) + cx*line.Baseline
-			y0 := oy + bx*l.LineX(i) + dyy*line.Baseline
+			lineDX := l.LineX(i)
+			x0 := ox + ax*lineDX + cx*line.Baseline
+			y0 := oy + bx*lineDX + dyy*line.Baseline
 			drew := false
 			// 轴对齐时只回放与脏区相交的字形：长行（数千字符）逐字形查缓存
 			// ×多个脏矩形是 O(行宽×脏矩形数) 的隐形大项（拖滑块 107ms 实证）。
@@ -224,7 +225,7 @@ func (p *Painter) paint(dst *raster.Backing, dl *render.DisplayList, clip geom.R
 			lo, hi := 0, len(gs)
 			if axis && len(gs) > 0 {
 				margin := sizePx * ax
-				xLine := ox + l.LineX(i)*ax
+				xLine := ox + lineDX*ax
 				lo = sort.Search(len(gs), func(k int) bool { return gs[k].X*ax >= area.Min.X-xLine-margin })
 				hi = sort.Search(len(gs), func(k int) bool { return gs[k].X*ax > area.Max.X-xLine+margin })
 			}
@@ -232,9 +233,9 @@ func (p *Painter) paint(dst *raster.Backing, dl *render.DisplayList, clip geom.R
 				if g.Face == nil {
 					continue
 				}
-				// 布局内偏移 (g.X, baseline+g.Y) 经矩阵线性部分映射到设备空间；
-				// Origin 已完成原点映射（recorder 的 C24 口径）。
-				lx := g.X
+				// 布局内偏移 (行偏移+g.X, baseline+g.Y) 经矩阵线性部分映射到设备
+				// 空间；Origin 已完成原点映射（recorder 的 C24 口径）。
+				lx := lineDX + g.X
 				ly := line.Baseline + g.Y
 				gx := ox + ax*lx + cx*ly
 				gy := oy + bx*lx + dyy*ly

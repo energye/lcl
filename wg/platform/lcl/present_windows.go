@@ -40,6 +40,7 @@ type presentPlatform struct {
 
 var (
 	gdiPresent             = syscall.NewLazyDLL("gdi32.dll")
+	userPresent            = syscall.NewLazyDLL("user32.dll")
 	procPresentCompDC      = gdiPresent.NewProc("CreateCompatibleDC")
 	procPresentDIBSection  = gdiPresent.NewProc("CreateDIBSection")
 	procPresentSelect      = gdiPresent.NewProc("SelectObject")
@@ -49,8 +50,9 @@ var (
 	procPresentStretchBlt  = gdiPresent.NewProc("StretchBlt")
 	procPresentStretchMode = gdiPresent.NewProc("SetStretchBltMode")
 	procPresentSolidBrush  = gdiPresent.NewProc("CreateSolidBrush")
-	procPresentFillRect    = gdiPresent.NewProc("FillRect")
-	procPresentGdiFlush    = gdiPresent.NewProc("GdiFlush")
+	// FillRect 在 user32.dll（winuser.h），不在 gdi32.dll。
+	procPresentFillRect = userPresent.NewProc("FillRect")
+	procPresentGdiFlush = gdiPresent.NewProc("GdiFlush")
 )
 
 // GDI 常量：SRCCOPY 位块传输；COLORONCOLOR 拉伸模式（LCL CopyRect 同款）。

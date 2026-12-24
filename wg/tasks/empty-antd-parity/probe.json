@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "taskId": "empty-antd-parity",
+  "probeId": "empty-antd-parity-100",
+  "covers": [
+    "wg/widgets/display.go",
+    "wg/widgets/empty_art.go",
+    "wg/widgets/empty_test.go",
+    "wg/widgets/empty_visual_test.go",
+    "wg/widgets/list.go",
+    "wg/scene/paint.go",
+    "wg/scene/text_align_test.go",
+    "wg/raster/textdraw/painter.go",
+    "wg/examples/empty/main.go",
+    "wg/examples/empty/spec.json",
+    "wg/internal/gate/probes/empty_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeEmpty100$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

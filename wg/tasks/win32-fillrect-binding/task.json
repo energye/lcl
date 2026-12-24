@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "win32-fillrect-binding",
+  "title": "Win32 Presenter FillRect DLL 绑定根修（gdi32→user32）",
+  "component": "Platform/Win32",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "Win32 精确呈现过渡帧（帧尺寸≠客户区）背景填边不再 panic：FillRect 按 Win32 头文件归属绑定到 user32.dll（win32 后端与 lcl 呈现两处）",
+    "回归：内存 DC 实跑 win32 Presenter.submitRegion 验证 1:1 拷贝与填边色 + 两处 proc Find 校验；全量门禁"
+  ],
+  "specs": [
+    "wg/tasks/win32-fillrect-binding/plan.md",
+    "wg/tasks/win32-fillrect-binding/progress.md"
+  ],
+  "probes": [
+    "win32-present-fillrect"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/win32-fillrect-binding/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-549a6d49baf535dcb5804a903e59c17cbe7a776c.json",
+    "verifiedTree": "86603fd446e5e8cf82035890d89761aaa4aed57d"
+  },
+  "createdAt": "2026-12-24T21:50:56.1312546+08:00",
+  "updatedAt": "2026-12-25T01:16:37.1556335+08:00",
+  "closedAt": "2026-12-25T01:16:37.1556335+08:00"
+}

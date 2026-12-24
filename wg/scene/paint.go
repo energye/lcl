@@ -295,6 +295,18 @@ func (n *Node) recordText(c render.Canvas) {
 	if !(size > 0) {
 		size = 14
 	}
+	// 文本节点宽 = 排版目标宽（desiredText 回填）；Layout.Size.W 是自然
+	// 行宽。对齐必须在节点盒内生效（CSS text-align），否则居中/右对齐
+	// 只能按最长行宽对齐、而不是在父级给的容器宽内对齐。
+	dx := float32(0)
+	if n.size.W > lay.Size.W {
+		switch lay.Align {
+		case text.AlignCenter:
+			dx = (n.size.W - lay.Size.W) * 0.5
+		case text.AlignEnd:
+			dx = n.size.W - lay.Size.W
+		}
+	}
 	hasSel := t.SelEnd > t.SelStart && t.SelectionColor.A > 0
 	hasComp := t.ComposingEnd > t.ComposingStart
 	type seg struct {
@@ -321,7 +333,7 @@ func (n *Node) recordText(c render.Canvas) {
 					x0, x1 := lineRuneX(line, s-start), lineRuneX(line, e-start)
 					if x1 > x0 {
 						y := line.Baseline - size
-						c.FillRect(geom.RectXYWH(x0, y, x1-x0, size*1.25), render.Fill(t.SelectionColor))
+						c.FillRect(geom.RectXYWH(dx+x0, y, x1-x0, size*1.25), render.Fill(t.SelectionColor))
 					}
 				}
 			}
@@ -347,7 +359,7 @@ func (n *Node) recordText(c render.Canvas) {
 			}
 		}
 	}
-	c.DrawText(lay, geom.Pt(0, 0), t.Color)
+	c.DrawText(lay, geom.Pt(dx, 0), t.Color)
 	if len(under) > 0 {
 		th := size * 0.07
 		if th < 1 {
@@ -356,14 +368,15 @@ func (n *Node) recordText(c render.Canvas) {
 		for _, u := range under {
 			line := &lay.Lines[u.line]
 			y := line.Baseline + size*0.12
+			x0 := dx + u.x0
 			switch u.kind {
 			case TextClauseConverted:
-				c.FillRect(geom.RectXYWH(u.x0, y, u.x1-u.x0, th*2), render.Fill(t.Color))
+				c.FillRect(geom.RectXYWH(x0, y, u.x1-u.x0, th*2), render.Fill(t.Color))
 			case TextClauseTarget:
-				c.FillRect(geom.RectXYWH(u.x0, y, u.x1-u.x0, th), render.Fill(t.Color))
-				c.FillRect(geom.RectXYWH(u.x0, y+th+2, u.x1-u.x0, th), render.Fill(t.Color))
+				c.FillRect(geom.RectXYWH(x0, y, u.x1-u.x0, th), render.Fill(t.Color))
+				c.FillRect(geom.RectXYWH(x0, y+th+2, u.x1-u.x0, th), render.Fill(t.Color))
 			default:
-				c.FillRect(geom.RectXYWH(u.x0, y, u.x1-u.x0, th), render.Fill(t.Color))
+				c.FillRect(geom.RectXYWH(x0, y, u.x1-u.x0, th), render.Fill(t.Color))
 			}
 		}
 	}

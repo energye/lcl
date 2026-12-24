@@ -1,9 +1,12 @@
 {
   "id": "empty",
   "structure": {
-    "apiRows": 3,
+    "apiRows": 10,
     "sections": [
-      "基本用法"
+      "基本用法",
+      "选择图片",
+      "自定义",
+      "无描述"
     ]
   },
   "sections": [
@@ -11,22 +14,15 @@
       "name": "基本用法",
       "cases": [
         {
-          "name": "空状态存在",
+          "name": "默认空状态存在与默认文案",
           "target": {
-            "label": "empty"
+            "label": "empty",
+            "index": 0
           },
           "then": [
             {
               "kind": "exists"
-            }
-          ]
-        },
-        {
-          "name": "主文案存在",
-          "target": {
-            "label": "empty"
-          },
-          "then": [
+            },
             {
               "kind": "text",
               "text": "暂无数据"
@@ -34,7 +30,7 @@
           ]
         },
         {
-          "name": "插图圆直径 40 且居中",
+          "name": "根内容盒 544×130 且左右外边距 8",
           "target": {
             "label": "empty",
             "index": 0
@@ -42,30 +38,447 @@
           "then": [
             {
               "kind": "geometry",
-              "widthAtLeast": 320
+              "widthBetween": [
+                544,
+                544
+              ],
+              "heightBetween": [
+                130,
+                130
+              ],
+              "xAnchor": {
+                "label": "empty-demo",
+                "index": 0
+              },
+              "xDelta": 8,
+              "yAnchor": {
+                "label": "empty-demo",
+                "index": 0
+              },
+              "yDelta": 0
             }
           ]
         },
         {
-          "name": "子文案为 TextFaint（次级灰）",
+          "name": "图区 544×100 贴根顶",
           "target": {
-            "label": "empty",
+            "label": "empty-image",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                544,
+                544
+              ],
+              "heightBetween": [
+                100,
+                100
+              ],
+              "yAnchor": {
+                "label": "empty",
+                "index": 0
+              },
+              "yDelta": 0
+            }
+          ]
+        },
+        {
+          "name": "默认插图主色 #AEB8C2（路径矢量）",
+          "target": {
+            "label": "empty-image",
             "index": 0
           },
           "then": [
             {
               "kind": "colorRatio",
               "frac": [
-                0.3,
-                0.8,
-                0.4,
-                0.15
+                0.41,
+                0,
+                0.21,
+                1
               ],
               "expect": {
-                "token": "TextFaint"
+                "hex": "#AEB8C2"
               },
-              "minRatio": 0.02,
-              "tol": 24
+              "minRatio": 0.15,
+              "tol": 10
+            }
+          ]
+        },
+        {
+          "name": "默认插图主色 #DCE0E6（屏幕/气泡）",
+          "target": {
+            "label": "empty-image",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.41,
+                0,
+                0.21,
+                1
+              ],
+              "expect": {
+                "hex": "#DCE0E6"
+              },
+              "minRatio": 0.2,
+              "tol": 10
+            }
+          ]
+        },
+        {
+          "name": "描述距图 8 且色 colorTextDescription",
+          "target": {
+            "label": "empty-description",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "yBottomAnchor": {
+                "label": "empty-image",
+                "index": 0
+              },
+              "yDelta": -8,
+              "heightBetween": [
+                22,
+                22
+              ]
+            },
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.42,
+                0,
+                0.16,
+                1
+              ],
+              "expect": {
+                "token": "TextDescription"
+              },
+              "minRatio": 0.04,
+              "tol": 40
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "选择图片",
+      "cases": [
+        {
+          "name": "simple 存在与默认文案",
+          "target": {
+            "label": "empty",
+            "index": 1
+          },
+          "then": [
+            {
+              "kind": "exists"
+            },
+            {
+              "kind": "text",
+              "text": "暂无数据"
+            }
+          ]
+        },
+        {
+          "name": "simple 根 544×70、margin-block 32、左右 8",
+          "target": {
+            "label": "empty",
+            "index": 1
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                544,
+                544
+              ],
+              "heightBetween": [
+                70,
+                70
+              ],
+              "xAnchor": {
+                "label": "empty-demo",
+                "index": 1
+              },
+              "xDelta": 8,
+              "yAnchor": {
+                "label": "empty-demo",
+                "index": 1
+              },
+              "yDelta": 32
+            }
+          ]
+        },
+        {
+          "name": "simple 图区 544×40",
+          "target": {
+            "label": "empty-image",
+            "index": 1
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                544,
+                544
+              ],
+              "heightBetween": [
+                40,
+                40
+              ]
+            }
+          ]
+        },
+        {
+          "name": "simple 阴影色 #F5F5F5",
+          "target": {
+            "label": "empty-image",
+            "index": 1
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.43,
+                0.65,
+                0.14,
+                0.35
+              ],
+              "expect": {
+                "hex": "#F5F5F5"
+              },
+              "minRatio": 0.25,
+              "tol": 6
+            }
+          ]
+        },
+        {
+          "name": "simple 内容色 #FAFAFA 与描边 #D9D9D9",
+          "target": {
+            "label": "empty-image",
+            "index": 1
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.43,
+                0,
+                0.14,
+                1
+              ],
+              "expect": {
+                "hex": "#FAFAFA"
+              },
+              "minRatio": 0.4,
+              "tol": 6
+            },
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.43,
+                0,
+                0.14,
+                1
+              ],
+              "expect": {
+                "hex": "#D9D9D9"
+              },
+              "minRatio": 0.05,
+              "tol": 20
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自定义",
+      "cases": [
+        {
+          "name": "自定义文案+children 按钮存在",
+          "target": {
+            "label": "empty",
+            "index": 2
+          },
+          "then": [
+            {
+              "kind": "exists"
+            },
+            {
+              "kind": "text",
+              "text": "自定义描述内容"
+            },
+            {
+              "kind": "text",
+              "text": "立即创建"
+            }
+          ]
+        },
+        {
+          "name": "根高 138（图 60+8+22+16+32）",
+          "target": {
+            "label": "empty",
+            "index": 2
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                544,
+                544
+              ],
+              "heightBetween": [
+                138,
+                138
+              ],
+              "xAnchor": {
+                "label": "empty-demo",
+                "index": 2
+              },
+              "xDelta": 8
+            }
+          ]
+        },
+        {
+          "name": "ImageHeight=60 图区 544×60",
+          "target": {
+            "label": "empty-image",
+            "index": 2
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                544,
+                544
+              ],
+              "heightBetween": [
+                60,
+                60
+              ]
+            }
+          ]
+        },
+        {
+          "name": "自定义位图绘制（蓝色 #1677FF）",
+          "target": {
+            "label": "empty-image",
+            "index": 2
+          },
+          "then": [
+            {
+              "kind": "colorRatio",
+              "frac": [
+                0.38,
+                0,
+                0.24,
+                1
+              ],
+              "expect": {
+                "hex": "#1677FF"
+              },
+              "minRatio": 0.3,
+              "tol": 10
+            }
+          ]
+        },
+        {
+          "name": "footer 距描述 16、按钮高 32",
+          "target": {
+            "label": "empty-footer",
+            "index": 0
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "heightBetween": [
+                32,
+                32
+              ],
+              "yBottomAnchor": {
+                "label": "empty-description",
+                "index": 2
+              },
+              "yDelta": -16
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "无描述",
+      "cases": [
+        {
+          "name": "隐藏描述：无「暂无数据」文本",
+          "target": {
+            "label": "empty",
+            "index": 3
+          },
+          "then": [
+            {
+              "kind": "exists"
+            },
+            {
+              "kind": "text",
+              "text": "暂无数据",
+              "notContains": true
+            }
+          ]
+        },
+        {
+          "name": "根高 100（只有图区）",
+          "target": {
+            "label": "empty",
+            "index": 3
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                544,
+                544
+              ],
+              "heightBetween": [
+                100,
+                100
+              ],
+              "xAnchor": {
+                "label": "empty-demo",
+                "index": 3
+              },
+              "xDelta": 8,
+              "yAnchor": {
+                "label": "empty-demo",
+                "index": 3
+              },
+              "yDelta": 0
+            }
+          ]
+        },
+        {
+          "name": "图区仍为 544×100",
+          "target": {
+            "label": "empty-image",
+            "index": 3
+          },
+          "then": [
+            {
+              "kind": "geometry",
+              "widthBetween": [
+                544,
+                544
+              ],
+              "heightBetween": [
+                100,
+                100
+              ]
             }
           ]
         }

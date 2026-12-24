@@ -60,15 +60,6 @@ func TestBadgeTagAvatar(t *testing.T) {
 }
 
 func TestEmptySkeletonSpin(t *testing.T) {
-	e := (&Empty{Text: "空空如也", Subtext: "试试新建", Width: 260}).Build(testCtx())
-	e.Layout(scene.Unbounded())
-	if e.Size().W != 260 || e.Size().H != 96 {
-		t.Fatalf("Empty 尺寸 = %+v", e.Size())
-	}
-	if got := len(e.Children()); got != 3 {
-		t.Fatalf("Empty 子节点 = %d（图标+主文案+副文案应为 3）", got)
-	}
-
 	s := (&Skeleton{Rows: 4, Width: 200, Height: 10}).Build(testCtx())
 	s.Layout(scene.Unbounded())
 	if got := len(s.Children()); got != 4 {

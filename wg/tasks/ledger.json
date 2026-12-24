@@ -592,5 +592,17 @@
     "component": "Engine",
     "state": "CLOSED",
     "updatedAt": "2026-12-24T20:04:24.5935629+08:00"
+  },
+  {
+    "taskId": "empty-antd-parity",
+    "component": "Empty",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-25T01:16:32.0412889+08:00"
+  },
+  {
+    "taskId": "win32-fillrect-binding",
+    "component": "Platform/Win32",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-25T01:16:37.1600973+08:00"
   }
 ]

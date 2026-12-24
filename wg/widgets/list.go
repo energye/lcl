@@ -42,9 +42,10 @@ func NewList(items ...ListItem) *List { return &List{Items: items} }
 // 节点被重建，正在输入的那个框会丢焦点、丢组合串。这里必须复用节点。
 func (l *List) Build(ctx *ui.BuildContext) *scene.Node {
 	ctx.BindState(l)
-	// 空态：Items 空且配置了 EmptyText——Empty 组件组合复用。
+	// 空态：Items 空且配置了 EmptyText——Empty 组件组合复用（simple 图）。
 	if len(l.Items) == 0 && l.EmptyText != "" {
-		return ctx.Build((&Empty{Text: l.EmptyText, Width: 300}))
+		desc := l.EmptyText
+		return ctx.Build(&Empty{Image: EmptyImageSimple, Description: &desc, Width: 300})
 	}
 	items := l.Items
 	// 分页切片：只渲染当前页项（KeyedList 键控复用照常生效）。

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "win32-fillrect-binding",
+  "treeHash": "86603fd446e5e8cf82035890d89761aaa4aed57d",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "win32-present-fillrect",
+      "status": "PASS",
+      "durationMs": 6152,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\win32-fillrect-binding\\logs\\86603fd446e5e8cf82035890d89761aaa4aed57d\\probe_win32-present-fillrect.log"
+    }
+  ]
+}

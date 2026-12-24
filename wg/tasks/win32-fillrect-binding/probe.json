@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "taskId": "win32-fillrect-binding",
+  "probeId": "win32-present-fillrect",
+  "covers": [
+    "wg/platform/win32/api_windows.go",
+    "wg/platform/win32/present_windows.go",
+    "wg/platform/lcl/present_windows.go",
+    "wg/platform/win32/api_windows_test.go",
+    "wg/platform/win32/presenter_windows_test.go",
+    "wg/platform/lcl/present_procs_windows_test.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "./wg/platform/win32",
+    "./wg/platform/lcl",
+    "-run",
+    "^(TestWin32ProcBindingsResolve|TestPresenterExactFillRegion|TestPresentWin32ProcBindingsResolve)$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

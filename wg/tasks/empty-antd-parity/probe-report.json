@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "empty-antd-parity",
+  "treeHash": "72dd7bea400780db80cb7fc431a6eceab0e9d09b",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "empty-antd-parity-100",
+      "status": "PASS",
+      "durationMs": 6240,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\empty-antd-parity\\logs\\72dd7bea400780db80cb7fc431a6eceab0e9d09b\\probe_empty-antd-parity-100.log"
+    }
+  ]
+}

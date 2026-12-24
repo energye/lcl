@@ -942,43 +942,106 @@ func (g *AvatarGroup) IsOpen() bool { return g.handle != 0 }
 
 // ── Empty / Skeleton / Spin ────────────────────────────────────────
 
-// Empty 是空状态占位（图标圆 + 主文案 + 可选副文案）。
+// emptyLineHeight 是 antd lineHeight token（22/14）的本地复算。
+const emptyLineHeight = 22.0 / 14.0
+
+// EmptyImage 是 Empty 的内置插图（antd Empty.PRESENTED_IMAGE_DEFAULT/SIMPLE）。
+type EmptyImage uint8
+
+const (
+	// EmptyImageDefault 默认插图（184×152 矢量，图区高 100）。
+	EmptyImageDefault EmptyImage = iota
+	// EmptyImageSimple 精简插图（64×41 矢量，图区高 40；根加 margin-block 32）。
+	EmptyImageSimple
+)
+
+// Empty 是空状态占位（antd 5.29.3 Empty）：插图 + 描述 + 可选底部内容。
 type Empty struct {
-	Text    string
-	Subtext string
-	Width   float32
+	// Image 内置插图形态（零值 EmptyImageDefault）。
+	Image EmptyImage
+	// Src 自定义图片位图（antd image 自定义地址；wg 无网络/文件 IO，由宿主
+	// 注入解码位图，与 Image.Src 同约定）；非 nil 时覆盖内置插图。
+	Src image.Image
+	// ImageHeight 图区高度覆盖（antd imageStyle / styles.image 的 height）；
+	// <=0 取默认：默认图 100 / simple 图 40。
+	ImageHeight float32
+	// Description 描述文案（antd description）：nil 用默认「暂无数据」；
+	// 指向空串不渲染（等价 description={false}/null/""）；非空为自定义文案。
+	Description *string
+	// Child 底部附加内容（antd children，如 Button）：描述下方，顶距 16。
+	Child ui.Widget
+	// Width 根内容宽（wg 布局扩展；antd 块级宽度来自父级）：<=0 有界父级
+	// 铺满、无界父级按内容收缩；>0 固定内容宽（不含左右 8 外边距）。
+	Width float32
+}
+
+// emptyDescriptionText 解析描述三态：nil=默认文案；空白串=不渲染。
+func emptyDescriptionText(e Empty) (string, bool) {
+	if e.Description == nil {
+		return "暂无数据", true
+	}
+	t := *e.Description
+	if strings.TrimSpace(t) == "" {
+		return "", false
+	}
+	return t, true
 }
 
 // Build 实现 ui.Widget。
 func (e Empty) Build(ctx *ui.BuildContext) *scene.Node {
 	th := ctx.ThemeOr()
-	w := e.Width
-	if w <= 0 {
-		w = 220
+	simple := e.Src == nil && e.Image == EmptyImageSimple
+	imageH := float32(100)
+	if simple {
+		imageH = 40
 	}
-	n := scene.Box(scene.BoxSpec{}).SetSize2(w, 96)
-	icon := scene.Box(scene.BoxSpec{
-		Fill: scene.Solid(th.Color.SurfaceSunken), Radius: 20,
-	}).SetSize2(40, 40)
-	icon.SetStackPosition(geom.Pt((w-40)/2, 0)).SetPositionKeepSize(true)
-	n.Add(icon)
-	label := e.Text
-	if label == "" {
-		label = "暂无数据"
+	if e.ImageHeight > 0 {
+		imageH = e.ImageHeight
 	}
-	font := ui.FontOf(th, th.Font.SizeBase)
-	layout := text.LayoutText(label, font, text.Options{})
-	t := scene.Text(scene.TextSpec{Src: label, Layout: layout, Color: th.Color.TextMuted})
-	t.SetStackPosition(geom.Pt((w-layout.Size.W)/2, 48)).SetPositionKeepSize(true)
-	n.Add(t)
-	if e.Subtext != "" {
-		sub := text.LayoutText(e.Subtext, ui.FontOf(th, th.Font.SizeBase), text.Options{})
-		st := scene.Text(scene.TextSpec{Src: e.Subtext, Layout: sub, Color: th.Color.TextFaint})
-		st.SetStackPosition(geom.Pt((w-sub.Size.W)/2, 70)).SetPositionKeepSize(true)
-		n.Add(st)
+	// 外层透明盒：水平 padding 8 对应 .ant-empty margin-inline:8px；
+	// simple（官方 .ant-empty-normal）根 margin-block 32。
+	outer := scene.Box(scene.BoxSpec{})
+	outer.SetPadding(geom.InLTRB(8, 0, 8, 0))
+	if simple {
+		outer.SetMargin(geom.InLTRB(0, 32, 0, 32))
 	}
-	n.SetHit(scene.HitSpec{Label: "empty"})
-	return n
+	if e.Width > 0 {
+		outer.SetWidth(e.Width + 16)
+	} else {
+		outer.SetFillWidth(true)
+	}
+	root := scene.Flex(scene.Vertical, 0)
+	root.SetFillWidth(true)
+	root.Add(e.buildImageNode(th, simple, imageH))
+	if desc, ok := emptyDescriptionText(e); ok {
+		font := ui.FontOf(th, th.Font.SizeBase)
+		lay := text.LayoutText(desc, font, text.Options{
+			Align:      text.AlignCenter,
+			LineHeight: emptyLineHeight,
+		})
+		dn := scene.Text(scene.TextSpec{
+			Src: desc, Layout: lay, Color: th.Color.TextDescription,
+			LayoutFont: font,
+		})
+		dn.SetFillWidth(true)
+		dn.SetMargin(geom.InLTRB(0, 8, 0, 0))
+		dn.SetHit(scene.HitSpec{Label: "empty-description"})
+		root.Add(dn)
+	}
+	if e.Child != nil {
+		if cn := buildChild(ctx, e.Child); cn != nil {
+			foot := scene.Flex(scene.Horizontal, 0)
+			foot.SetFillWidth(true)
+			foot.SetMainAlign(scene.MainCenter)
+			foot.SetMargin(geom.InLTRB(0, 16, 0, 0))
+			foot.Add(cn)
+			foot.SetHit(scene.HitSpec{Label: "empty-footer"})
+			root.Add(foot)
+		}
+	}
+	root.SetHit(scene.HitSpec{Label: "empty"})
+	outer.Add(root)
+	return outer
 }
 
 // Skeleton 是加载骨架。

@@ -64,7 +64,7 @@ app 型示例窗（[app](./app) / [app-container](./app-container)）顶部常�
 | [drawer](./drawer) | Drawer 抽屉 | 四向/尺寸/header·body·footer/loading/extra/closable/mask/maskClosable/push/组件 Token（官方 16 demo→12 卡） |
 | [dropdown](./dropdown) | Dropdown 下拉菜单 | hover/click/右键触发、六向+箭头+箭头指向、分组/子菜单/禁用/危险/extra/可选多选、受控 Open、Dropdown.Button（官方 18 demo→12 卡） |
 | [effect-blur-glow](./effect-blur-glow) | 组模糊与发光 | 离屏滤镜的模糊与发光效果 |
-| [empty](./empty) | Empty 空状态 | 列表/内容为空的占位 |
+| [empty](./empty) | Empty 空状态 | 官方默认/simple 插图（矢量路径+暗色 0.65）、描述三态、footer 按钮、ImageHeight/自定义位图（官方 5 demo→4 卡） |
 | [flex](./flex) | Flex 弹性布局 | Row/Column、主轴交叉轴与约束协商 |
 | [floatbutton](./floatbutton) | FloatButton 悬浮按钮 | 圆形悬浮按钮与按钮组 |
 | [focus](./focus) | 焦点域与 Tab | 焦点域划分与 Tab 键遍历 |

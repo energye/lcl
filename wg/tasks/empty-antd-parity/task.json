@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "id": "empty-antd-parity",
+  "title": "Empty antd 5.29.3 现有实现对齐",
+  "component": "Empty",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "按 antd 5.29.3 对齐 Empty：默认/简单插图（184×152 / 64×41 矢量路径 + 暗色 0.65）、description 默认/隐藏/自定义（colorTextDescription 14/22 居中换行）、children footer（marginTop 16）、image 自定义位图与 imageStyle.height、PRESENTED_IMAGE_DEFAULT/SIMPLE、宽度/边距（margin-inline 8、simple margin-block 32、图区高 100/40、间距 8/16）",
+    "API 全量梳理：仅 CSS 类/DOM 类属性与富 ReactNode 记 N/A；官方 5 demo 映射（config-provider N/A）；示例/spec/单测/像素/§6A/全量门禁"
+  ],
+  "specs": [
+    "wg/examples/empty/spec.json"
+  ],
+  "probes": [
+    "empty-antd-parity-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/empty-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-13d1694222ac6d161938c245a5de0cacb9620a56.json",
+    "verifiedTree": "72dd7bea400780db80cb7fc431a6eceab0e9d09b"
+  },
+  "createdAt": "2026-12-24T21:24:35.4125505+08:00",
+  "updatedAt": "2026-12-25T01:16:32.0358522+08:00",
+  "closedAt": "2026-12-25T01:16:32.0358522+08:00"
+}

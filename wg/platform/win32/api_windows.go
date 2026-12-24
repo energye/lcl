@@ -54,6 +54,8 @@ var (
 	procSetProcDpiCtx      = user32.NewProc("SetProcessDpiAwarenessContext")
 	procGetDpiForWindow    = user32.NewProc("GetDpiForWindow")
 	procGetDpiForSystem    = user32.NewProc("GetDpiForSystem")
+	// FillRect 在 user32.dll（winuser.h），不在 gdi32.dll。
+	procFillRect = user32.NewProc("FillRect")
 
 	procGetPixel           = gdi32.NewProc("GetPixel")
 	procCreateCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
@@ -65,7 +67,6 @@ var (
 	procStretchBlt         = gdi32.NewProc("StretchBlt")
 	procSetStretchBltMode  = gdi32.NewProc("SetStretchBltMode")
 	procCreateSolidBrush   = gdi32.NewProc("CreateSolidBrush")
-	procFillRect           = gdi32.NewProc("FillRect")
 	procGdiFlush           = gdi32.NewProc("GdiFlush")
 
 	procGetModuleHandleW = kernel.NewProc("GetModuleHandleW")
