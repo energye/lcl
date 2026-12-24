@@ -63,7 +63,7 @@ type TreeSelect struct {
 	childNode *scene.Node
 	anchor    *scene.Node
 	panelOpen bool
-	panelNode *scene.Node // 面板包装层（原地换内容用）
+	panelCtx  *ui.BuildContext // 浮层槽位上下文
 }
 
 // NewTreeSelect 创建树选择器（默认占位"请选择"）。
@@ -167,8 +167,8 @@ func (s *TreeSelect) toggleValue(key string, ctx *ui.BuildContext) {
 		s.OnValuesChange(s.Values)
 	}
 	// 树行高亮变化在浮层子树上——down 分发内不重建（真窗教训），
-	// AfterFunc(0) 推迟到分发后原地刷新（Cascader 搜索轮同款）。
-	uiPost(ctx, func() { s.refreshPanel(ctx) })
+	// AfterFunc(0) 推迟到分发后刷新浮层 Slot（Cascader 搜索轮同款）。
+	uiPost(ctx, func() { s.refreshPanel() })
 }
 
 // removeValue 多选：tag × 删除一个已选 Key。× 的 handler 同属 down
@@ -180,8 +180,8 @@ func (s *TreeSelect) removeValue(key string, ctx *ui.BuildContext) {
 	if s.OnValuesChange != nil {
 		s.OnValuesChange(s.Values)
 	}
-	if s.panelNode != nil {
-		uiPost(ctx, func() { s.refreshPanel(ctx) })
+	if s.handle != 0 {
+		uiPost(ctx, func() { s.refreshPanel() })
 	}
 }
 
@@ -235,7 +235,7 @@ func (s *TreeSelect) buildSingleTrigger(ctx *ui.BuildContext, th *theme.Data, w 
 	label := scene.Text(scene.TextSpec{Src: display, Layout: layout, Color: txtColor})
 	label.SetMargin(geom.InLTRB(11, (h-layout.Size.H)/2, 0, 0))
 	n.Add(label)
-	ic := (&Icon{Name: "down", Size: 12, Color: th.Color.TextFaint}).Build(ctx)
+	ic := ctx.Build((&Icon{Name: "down", Size: 12, Color: th.Color.TextFaint}))
 	ic.SetPositionKeepSize(true)
 	ic.SetStackPosition(geom.Pt(w-11-12, (h-12)/2))
 	n.Add(ic)
@@ -276,7 +276,7 @@ func (s *TreeSelect) buildMultiTrigger(ctx *ui.BuildContext, th *theme.Data, w f
 		tv := scene.Text(scene.TextSpec{Src: label, Layout: lv, Color: th.Color.TextMuted})
 		tv.SetMargin(geom.InLTRB(tagPad, (tagH-lv.Size.H)/2, 0, 0))
 		tag.Add(tv)
-		xx := (&Icon{Name: "close", Size: 10, Color: th.Color.TextFaint}).Build(ctx)
+		xx := ctx.Build((&Icon{Name: "close", Size: 10, Color: th.Color.TextFaint}))
 		xx.SetPositionKeepSize(true).SetStackPosition(geom.Pt(tagW-14, (tagH-10)/2))
 		xx.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "treeselect-tag-x", Cursor: scene.CursorPointer})
 		removed, buildCtx := key, ctx
@@ -316,7 +316,7 @@ func (s *TreeSelect) buildMultiTrigger(ctx *ui.BuildContext, th *theme.Data, w f
 		h = 34
 	}
 	n.SetSize2(w, h)
-	ic := (&Icon{Name: "down", Size: 12, Color: th.Color.TextFaint}).Build(ctx)
+	ic := ctx.Build((&Icon{Name: "down", Size: 12, Color: th.Color.TextFaint}))
 	ic.SetPositionKeepSize(true)
 	ic.SetStackPosition(geom.Pt(w-11-12, (h-12)/2))
 	n.Add(ic)
@@ -342,10 +342,11 @@ func (s *TreeSelect) Close() {
 }
 
 // openPanel 打开树面板（Tree 组件原样内嵌——组合复用）。
-func (s *TreeSelect) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *theme.Data) {
-	if s.handle != 0 {
+func (s *TreeSelect) openPanel(ctx *ui.BuildContext, anchor *scene.Node, _ *theme.Data) {
+	if s.handle != 0 || ctx == nil || ctx.Overlay == nil {
 		return
 	}
+	s.fb = captureHost(ctx)
 	s.panelOpen = true
 	if s.tree == nil {
 		// Tree 实例跨面板开合持有：展开状态保留（跨重建持有——教训⑨）。
@@ -372,40 +373,22 @@ func (s *TreeSelect) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *the
 		}
 		s.handle = 0
 		s.panelOpen = false
+		s.panelCtx = nil
 		if s.OnChange != nil {
 			s.OnChange(key)
 		}
 	}
-	// 浮层树子树不随根重建（Entry.Build 只在 Show 时调一次）：展开/收起
-	// 的行数与面板高度变化 → **原地换面板内容**（RemoveAll+重建子树+
-	// Overlay.Relayout 重算高度）。不走 Close+Show 重开：真窗 down 分发
-	// 中途重开即使推迟一拍（UI 线程投递）仍丢内容（探针实证）。
+	// 树展开/收起改变行数：OnToggle 经 UI 线程投递刷新面板 Slot
+	// （槽位宿主只重建浮层 Slot 并按新高度重定位）。
 	s.tree.OnToggle = func(string, bool) {
-		uiPost(ctx, func() { s.refreshPanel(ctx) })
+		uiPost(ctx, func() { s.refreshPanel() })
 	}
 	w := s.Width
 	if w <= 0 {
 		w = 220
 	}
 	s.tree.Width = w - 2
-	// Tree 根节点原样内嵌（不覆盖其自身 HitSpec——包一层带面板锚）。
-	inner := s.tree.Build(ctx)
-	panel := scene.Flex(scene.Vertical, 0)
-	panel.SetBox(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Border: scene.Stroke(th.Color.Border, 1),
-		Radius: th.Radius.SM,
-		Shadow: func() *scene.ShadowSpec {
-			if len(th.Elevation) > 1 {
-				e := th.Elevation[1]
-				return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
-			}
-			return nil
-		}(),
-	})
-	panel.Add(inner)
-	panel.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "tree-select-panel"})
-	s.panelNode = panel
+	s.panelCtx = nil
 	s.handle = ctx.Overlay.Show(overlay.Entry{
 		Band:      theme.BandPopup,
 		Anchor:    overlay.NodeAnchor(anchor),
@@ -413,44 +396,56 @@ func (s *TreeSelect) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *the
 		Size:      geom.Size{W: w, H: 0}, // 高自适应（按树行数）
 		Dismiss:   overlay.DismissOutsideClick | overlay.DismissEsc,
 		Tag:       "treeselect",
-		// 主题变更：换面板底色/阴影 + 重建内嵌树（保留展开状态）。
-		OnTheme: func() {
-			th := ctx.ThemeOr()
-			if s.panelNode != nil {
-				s.panelNode.SetBox(scene.BoxSpec{
-					Fill:   scene.Solid(th.Color.Surface),
-					Border: scene.Stroke(th.Color.Border, 1),
-					Radius: th.Radius.SM,
-					Shadow: func() *scene.ShadowSpec {
-						if len(th.Elevation) > 1 {
-							e := th.Elevation[1]
-							return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
-						}
-						return nil
-					}(),
-				})
-				s.panelNode.MarkNeedsPaint()
-			}
-			s.refreshPanel(ctx)
-		},
 		OnClose: func() {
 			s.handle = 0
 			s.panelOpen = false
+			s.panelCtx = nil
 		},
-		Build: func() *scene.Node { return panel },
+		BuildCtx: func(oc any) *scene.Node {
+			sc := ui.OverlayCtx(oc, ctx)
+			s.panelCtx = sc
+			th := sc.ThemeOr()
+			// Tree 根节点原样内嵌（不覆盖其自身 HitSpec——包一层带面板锚）。
+			inner := sc.Build(s.tree)
+			panel := scene.Flex(scene.Vertical, 0)
+			panel.SetBox(scene.BoxSpec{
+				Fill:   scene.Solid(th.Color.Surface),
+				Border: scene.Stroke(th.Color.Border, 1),
+				Radius: th.Radius.SM,
+				Shadow: func() *scene.ShadowSpec {
+					if len(th.Elevation) > 1 {
+						e := th.Elevation[1]
+						return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
+					}
+					return nil
+				}(),
+			})
+			panel.Add(inner)
+			panel.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "tree-select-panel"})
+			return panel
+		},
 	})
+	if s.handle == 0 {
+		s.panelOpen = false
+		s.panelCtx = nil
+	}
 }
 
-// refreshPanel 原地重建面板内的树子树（展开/收起后行数变化）。
-// 不重开 Entry：内容节点同一批，Overlay.Relayout 重算面板高度。
-func (s *TreeSelect) refreshPanel(ctx *ui.BuildContext) {
-	if ctx == nil || ctx.Overlay == nil || s.panelNode == nil || s.tree == nil {
+// refreshPanel 展开/收起后刷新面板（浮层 Slot 局部重建并更新尺寸）。
+func (s *TreeSelect) refreshPanel() {
+	if s.tree == nil {
 		return
 	}
-	s.panelNode.RemoveAll()
-	s.panelNode.Add(s.tree.Build(ctx))
-	s.panelNode.MarkNeedsLayout()
-	ctx.Overlay.Relayout()
+	if s.panelCtx != nil && s.panelCtx.InSlot() {
+		s.panelCtx.RebuildSlotNow()
+		if s.fb.host != nil && s.handle != 0 {
+			w := s.Width
+			if w <= 0 {
+				w = 220
+			}
+			s.fb.host.SetSize(s.handle, geom.Size{W: w, H: 0})
+		}
+	}
 }
 
 // closePanel 关闭面板。
@@ -460,4 +455,5 @@ func (s *TreeSelect) closePanel(ctx *ui.BuildContext) {
 	}
 	s.handle = 0
 	s.panelOpen = false
+	s.panelCtx = nil
 }

@@ -62,10 +62,12 @@ const (
 	KindSurface
 	// KindCustomPaint 逃生舱：回调里用 Canvas 录制。
 	KindCustomPaint
+	// KindSlot 透明挂载节点：单子内容、无自身绘制、无裁剪，布局/命中透明。
+	KindSlot
 )
 
 // KindCount 是 Kind 的总数（断言与遍历用）。
-const KindCount = 15
+const KindCount = 16
 
 // String 返回可读名。
 func (k Kind) String() string {
@@ -100,6 +102,8 @@ func (k Kind) String() string {
 		return "surface"
 	case KindCustomPaint:
 		return "custom-paint"
+	case KindSlot:
+		return "slot"
 	default:
 		return "?"
 	}
@@ -363,6 +367,19 @@ type Node struct {
 	paintOverscan float32
 	// span 是 Grid 跨列数（0/1 = 一列）。
 	span int
+
+	// ── Slot 透传（透明挂载节点） ───────────────────────────────────
+	// slotDeco 记录 Slot 上被父级显式设置的盒属性（含 NaN/0 清除）。
+	slotDeco uint8
+	// parentDeco 记录 Slot/节点上面向父级的布局属性是否被父级显式设置过
+	// （内容根构建期设值在上提时清零；父级后置装饰置位并优先保留）。
+	parentDeco uint8
+	// activeSlotBox 仅在一次 Slot 布局调用期间挂在内容节点上：把 Slot
+	// 的盒属性覆盖作为内容节点本次布局的等效盒属性。
+	activeSlotBox *slotBoxOverrides
+	// 布局缓存键附带最近一次生效的覆盖，避免覆盖变化误命中旧尺寸。
+	lastSlotBox slotBoxOverrides
+	hasSlotBox  bool
 
 	// Flex 参数
 	axis       Axis
@@ -669,6 +686,7 @@ func (n *Node) Children() []*Node { return n.children }
 //
 // 追加会标 needsLayout + needsPaint：结构变了，尺寸与绘制都可能变。
 func (n *Node) Add(children ...*Node) *Node {
+	added := false
 	for _, c := range children {
 		if c == nil {
 			continue
@@ -678,17 +696,23 @@ func (n *Node) Add(children ...*Node) *Node {
 		}
 		c.parent = n
 		n.children = append(n.children, c)
+		added = true
 	}
-	if len(children) > 0 {
+	if added {
+		// 新节点的绘制范围在布局后由局部布局快照记入；已有节点被重挂时
+		// 旧位置伤害已由旧父 Remove 记账。
 		n.MarkNeedsLayout()
 	}
 	return n
 }
 
-// Remove 移除直接子节点。
+// Remove 移除直接子节点，并先记录被移除子树旧位置的绘制伤害。
 func (n *Node) Remove(c *Node) bool {
 	for i, x := range n.children {
 		if x == c {
+			if old := c.subtreeDamageBoundsWithRecordedInRoot(); !old.IsEmpty() {
+				n.RecordDamage(old)
+			}
 			n.children = append(n.children[:i], n.children[i+1:]...)
 			c.parent = nil
 			n.MarkNeedsLayout()
@@ -698,23 +722,71 @@ func (n *Node) Remove(c *Node) bool {
 	return false
 }
 
-// RemoveAll 清空子节点。
+// RemoveAll 清空子节点（旧子树绘制范围整体记入宿主伤害）。
 func (n *Node) RemoveAll() *Node {
+	var old geom.Rect
 	for _, c := range n.children {
+		old = old.Union(c.subtreeDamageBoundsWithRecordedInRoot())
 		c.parent = nil
 	}
 	n.children = n.children[:0]
+	if !old.IsEmpty() {
+		n.RecordDamage(old)
+	}
 	n.MarkNeedsLayout()
 	return n
 }
 
-// ReplaceChildrenPaint 仅替换子节点表（布局/绘制均由调用方自行结算）。
+// ReplaceChild 原子替换单子内容（透明 Slot 重建用）：先接入新子节点再标
+// 布局脏，避免先摘除造成的空窗把布局脏错误冒泡到祖先；旧/新子树按
+// 实际绘制包围盒记入伤害。
 //
-// 用于浮层宿主这类"绝对定位子树、尺寸与落点由宿主显式管理"的层：增删
-// 浮层只是局部覆盖，不应把整棵场景树标成布局脏（那会让每帧整屏重绘）。
-// 截断/复用旧列表前先清 parent 再重挂，避免已移除节点仍指向树内。
-func (n *Node) ReplaceChildrenPaint(children ...*Node) *Node {
+// 新旧子树透传的固定尺寸不同时，布局脏必须越过本节点的"固定尺寸边界"
+// 继续上冒：父级布局依赖本节点尺寸，多选 Cascader tag 换行 32→60 后
+// 父级行仍按旧 32 约束把内容裁回 32（清除钮被裁到触发框外点不到）。
+func (n *Node) ReplaceChild(old, new *Node) *Node {
+	if old == new {
+		return n
+	}
+	ow, oh := fixedSizeThroughSlots(old)
+	nw, nh := fixedSizeThroughSlots(new)
+	if old != nil && old.parent == n {
+		if r := old.subtreeDamageBoundsWithRecordedInRoot(); !r.IsEmpty() {
+			n.RecordDamage(r)
+		}
+		old.parent = nil
+	}
+	if new != nil && new.parent != nil && new.parent != n {
+		new.parent.Remove(new)
+	}
+	n.children = n.children[:0]
+	if new != nil {
+		new.parent = n
+		n.children = append(n.children, new)
+	}
+	if ow != nw || oh != nh {
+		n.markNeedsLayoutUpward()
+	} else {
+		n.MarkNeedsLayout()
+	}
+	return n
+}
+
+// ReplaceChildren 替换子节点表（结构伤害原语）：旧子树绘制范围记入宿主
+// 伤害，重挂子树的旧父记账；新节点的落位/布局由调用方显式结算（绝对
+// 定位层、虚拟化列表等自行管理子节点尺寸与位置的容器）。
+func (n *Node) ReplaceChildren(children ...*Node) *Node {
+	keep := make(map[*Node]bool, len(children))
+	for _, c := range children {
+		if c != nil && c != n {
+			keep[c] = true
+		}
+	}
+	var old geom.Rect
 	for _, c := range n.children {
+		if !keep[c] {
+			old = old.Union(c.subtreeDamageBoundsWithRecordedInRoot())
+		}
 		c.parent = nil
 	}
 	n.children = n.children[:0]
@@ -723,6 +795,9 @@ func (n *Node) ReplaceChildrenPaint(children ...*Node) *Node {
 			continue
 		}
 		if c.parent != nil && c.parent != n {
+			if o := c.subtreeDamageBoundsWithRecordedInRoot(); !o.IsEmpty() {
+				c.parent.RecordDamage(o)
+			}
 			c.parent.removeChild(c)
 		}
 		if c.parent == n {
@@ -730,6 +805,9 @@ func (n *Node) ReplaceChildrenPaint(children ...*Node) *Node {
 		}
 		c.parent = n
 		n.children = append(n.children, c)
+	}
+	if !old.IsEmpty() {
+		n.RecordDamage(old)
 	}
 	return n
 }
@@ -790,6 +868,7 @@ func (n *Node) SetSize(s geom.Size) *Node {
 	if n.size == s {
 		return n
 	}
+	n.recordPaintDamage()
 	n.size = s
 	n.MarkNeedsPaint()
 	return n
@@ -825,19 +904,62 @@ func (n *Node) ContentSize() geom.Size {
 //
 // 之所以要冒泡：子节点变大后父节点的尺寸可能与内容不符（shrink-wrap），
 // 但冒泡必须停在布局边界，否则"改一个叶子就重排整棵树"。
+//
+// 有效布局边界：显式 SetLayoutBoundary、上次布局收到双轴紧约束、或自身
+// 固定宽高（尺寸不随内容变，父级布局不依赖它）。
 func (n *Node) MarkNeedsLayout() {
+	n.markLayout(true)
+}
+
+// markNeedsLayoutUpward 用于改变节点自身外部布局属性（宽高/边距/flex/
+// 定位等）的 setter：父级摆放依赖这些值，即使本节点是有效边界也不得拦截。
+//
+// 透明 Slot 祖先同样不拦截：Slot 的尺寸就是内容的固定尺寸，内容外部属性
+// 变化等价于 Slot 自身外部属性变化（嵌套 Slot 包装下也必须冒泡到真正的
+// 非 Slot 父级，否则父级行仍按旧尺寸约束裁回内容）。
+func (n *Node) markNeedsLayoutUpward() {
 	n.signature++
-	if n.needsLayout {
+	if !n.needsLayout {
+		n.needsLayout = true
+		n.needsPaint = true
+		n.needsComposite = true
+	}
+	if n.parent == nil {
 		return
 	}
-	n.needsLayout = true
-	n.needsPaint = true
-	n.needsComposite = true
+	if n.parent.kind == KindSlot {
+		n.parent.markNeedsLayoutUpward()
+		return
+	}
+	n.parent.markLayout(true)
+}
+
+func (n *Node) isRelayoutBoundary() bool {
 	if n.layoutBoundary {
+		return true
+	}
+	fw, fh := fixedSizeThroughSlots(n)
+	if isSet(fw) && isSet(fh) {
+		return true
+	}
+	if n.laidOut && n.lastConstraints.IsTightWidth() && n.lastConstraints.IsTightHeight() {
+		return true
+	}
+	return false
+}
+
+func (n *Node) markLayout(stopHere bool) {
+	n.signature++
+	if !n.needsLayout {
+		n.needsLayout = true
+		n.needsPaint = true
+		n.needsComposite = true
+	}
+	if stopHere && n.isRelayoutBoundary() {
 		return
 	}
 	if n.parent != nil {
-		n.parent.MarkNeedsLayout()
+		n.parent.markLayout(true)
 	}
 }
 
@@ -988,7 +1110,13 @@ func (n *Node) AnyDirty() Dirty {
 
 // SetPaintOverscan 声明节点在 bounds 外的绘制外扩量（伤害按此扩边）。
 // 典型场景：antd Wave 的 6px 光晕、需要画到父级内容区之外的装饰。
+// SetPaintOverscan 声明节点在 bounds 外的绘制外扩量（伤害按此扩边）。
+// 典型场景：antd Wave 的 6px 光晕、需要画到父级内容区之外的装饰。
 func (n *Node) SetPaintOverscan(pad float32) *Node {
+	if n.paintOverscan == pad {
+		return n
+	}
+	n.recordPaintDamage()
 	n.paintOverscan = pad
 	n.MarkNeedsPaint()
 	return n
@@ -999,7 +1127,11 @@ func (n *Node) SetPaintOverscan(pad float32) *Node {
 // 脏区若只按 bounds 算会漏掉外扩像素——局部重绘/blit 帧里表现为
 // "焦点光晕只在全量帧出现"、边缘残留旧像素。
 func (n *Node) PaintBoundsInRoot() geom.Rect {
-	r := n.BoundsInRoot()
+	return n.expandPaintBounds(n.BoundsInRoot())
+}
+
+// expandPaintBounds 在节点根空间包围盒基础上外扩阴影/滤镜/overscan。
+func (n *Node) expandPaintBounds(r geom.Rect) geom.Rect {
 	expand := func(sh *ShadowSpec) {
 		if sh == nil {
 			return
@@ -1085,44 +1217,12 @@ func (n *Node) recordSubtreeDamage() {
 
 // DirtyRect 返回脏节点在根空间的包围盒并集（无脏时为零矩形）。
 //
-// 用途：把"哪些节点变了"换算成"要重画哪块像素"。没有它就只能整屏重画，
-// 或者反过来只标脏不重画（画面停在上一帧，看起来像卡死）。
-//
 // 只统计 **selfDirty**（自己变了）的节点：needsPaint 会向上冒泡到祖先，
 // 若按它算脏区，改一个 8px 方块会得到整屏脏区——局部重绘等于没做。
 // 祖先的 needsPaint 只说明"要重录"，不代表它的像素变了。
 //
 // 前置条件：树已完成布局——BoundsInRoot 读的是当前 offset/size。
-// 布局脏的帧调用方应该整屏重画，不要用这个并集。
-func (n *Node) DirtyRect() geom.Rect {
-	var out geom.Rect
-	union := func(r geom.Rect) {
-		if r.IsEmpty() {
-			return
-		}
-		if out.IsEmpty() {
-			out = r
-		} else {
-			out = out.Union(r)
-		}
-	}
-	var walk func(*Node)
-	walk = func(x *Node) {
-		if x.selfDirty {
-			union(x.PaintBoundsInRoot())
-		}
-		for _, dr := range x.damageRects {
-			union(dr)
-		}
-		for _, c := range x.children {
-			walk(c)
-		}
-	}
-	walk(n)
-	return out
-}
-
-// Signature 返回视觉签名（重录/缓存键的一部分）。
+// 多矩形集合版本见 damage.go 的 DirtyRects。
 func (n *Node) Signature() uint64 { return n.signature }
 
 // DisplayList 返回最近一次录制结果（可能为 nil）。
@@ -1136,8 +1236,15 @@ func (n *Node) SetDisplayList(dl *render.DisplayList) { n.paint = dl }
 // SetVisible 设置可见性（不可见节点不参与绘制与命中，但仍占布局空间）。
 func (n *Node) SetVisible(v bool) *Node {
 	if n.visible != v {
+		if !v {
+			// 隐藏前记录整棵可见子树旧范围（子节点越界/阴影不遗漏）。
+			n.recordSubtreeDamage()
+		}
 		n.visible = v
 		n.MarkNeedsPaint()
+		if v {
+			n.recordSubtreeDamage()
+		}
 	}
 	return n
 }
@@ -1166,8 +1273,10 @@ func (n *Node) Enabled() bool { return n.enabled }
 func (n *Node) SetOpacity(a float32) *Node {
 	a = clampf(a, 0, 1)
 	if n.opacity != a {
+		n.recordPaintDamage()
 		n.opacity = a
 		n.MarkNeedsCompositeProps()
+		n.recordPaintDamage()
 	}
 	return n
 }
@@ -1177,15 +1286,22 @@ func (n *Node) Opacity() float32 { return n.opacity }
 
 // SetTransform 设置仿射变换（非轴对齐时合成阶段产生 TransformLayer）。
 func (n *Node) SetTransform(m geom.Matrix) *Node {
+	if n.transform == m {
+		return n
+	}
+	n.recordSubtreeDamage()
 	n.transform = m
 	n.MarkNeedsComposite()
+	n.recordSubtreeDamage()
 	return n
 }
 
 // SetClip 设置裁剪。
 func (n *Node) SetClip(spec *ClipSpec) *Node {
+	n.recordSubtreeDamage()
 	n.clip = spec
 	n.MarkNeedsComposite()
+	n.recordSubtreeDamage()
 	return n
 }
 
@@ -1230,7 +1346,8 @@ func (n *Node) SetPadding(ins geom.Insets) *Node {
 // SetMargin 设置外边距。
 func (n *Node) SetMargin(ins geom.Insets) *Node {
 	n.margin = ins
-	n.MarkNeedsLayout()
+	n.parentDeco |= pdecoMargin
+	n.markNeedsLayoutUpward()
 	return n
 }
 
@@ -1261,19 +1378,7 @@ func (n *Node) RecordDamage(r geom.Rect) {
 }
 
 func (n *Node) appendDamage(r geom.Rect) {
-	for _, old := range n.damageRects {
-		if old == r {
-			return
-		}
-	}
-	n.damageRects = append(n.damageRects, r)
-	if len(n.damageRects) > 16 {
-		u := n.damageRects[0]
-		for _, q := range n.damageRects[1:] {
-			u = u.Union(q)
-		}
-		n.damageRects = append(n.damageRects[:0], u)
-	}
+	appendDamageRect(&n.damageRects, r)
 }
 
 // SetMarginPaint 设置外边距并只标绘制脏。
@@ -1284,6 +1389,7 @@ func (n *Node) appendDamage(r geom.Rect) {
 func (n *Node) SetMarginPaint(ins geom.Insets) *Node {
 	n.recordMoveDamage()
 	n.margin = ins
+	n.parentDeco |= pdecoMargin
 	n.MarkNeedsPaint()
 	n.recordSubtreeDamage()
 	return n
@@ -1321,6 +1427,7 @@ func (n *Node) SetStackPositionPaintFresh(p geom.Point) *Node {
 func (n *Node) setStackPositionPaint(p geom.Point) *Node {
 	n.position = p
 	n.positioned = true
+	n.parentDeco |= pdecoPosition
 	if n.parent != nil {
 		o := n.parent.ContentOrigin()
 		n.offset = geom.Pt(o.X+p.X+n.margin.Left, o.Y+p.Y+n.margin.Top)
@@ -1331,7 +1438,12 @@ func (n *Node) setStackPositionPaint(p geom.Point) *Node {
 }
 
 // SetWidth 固定宽度（NaN 恢复自动）。
-func (n *Node) SetWidth(w float32) *Node { n.fixedW = w; n.MarkNeedsLayout(); return n }
+func (n *Node) SetWidth(w float32) *Node {
+	n.fixedW = w
+	n.slotDeco |= slotDecoFixedW
+	n.markNeedsLayoutUpward()
+	return n
+}
 
 // SetFixedSizePaint 更新固定尺寸并立即落到当前 size，只标绘制脏。
 //
@@ -1367,43 +1479,62 @@ func (n *Node) setFixedSizeSilent(w, h float32) *Node {
 }
 
 // SetHeight 固定高度（NaN 恢复自动）。
-func (n *Node) SetHeight(h float32) *Node { n.fixedH = h; n.MarkNeedsLayout(); return n }
+func (n *Node) SetHeight(h float32) *Node {
+	n.fixedH = h
+	n.slotDeco |= slotDecoFixedH
+	n.markNeedsLayoutUpward()
+	return n
+}
 
 // SetHeightAuto 恢复高度自动（由约束与内容决定）。
 //
 // 与 SetHeight(NaN) 等价；语义显式化：动画期固定高度的容器（Collapse
 // 内容裁剪盒）落定后必须回到自动，后代尺寸变化（嵌套面板展开）才能
 // 沿布局链自动撑开父级。
-func (n *Node) SetHeightAuto() *Node { n.fixedH = nan; n.MarkNeedsLayout(); return n }
+func (n *Node) SetHeightAuto() *Node {
+	n.fixedH = nan
+	n.slotDeco |= slotDecoFixedH
+	n.markNeedsLayoutUpward()
+	return n
+}
 
 // SetSize2 固定宽高。
 func (n *Node) SetSize2(w, h float32) *Node {
 	n.fixedW, n.fixedH = w, h
-	n.MarkNeedsLayout()
+	n.slotDeco |= slotDecoFixedW | slotDecoFixedH
+	n.markNeedsLayoutUpward()
 	return n
 }
 
 // SetMinSize 设置最小尺寸。
 func (n *Node) SetMinSize(w, h float32) *Node {
 	n.minW, n.minH = w, h
-	n.MarkNeedsLayout()
+	n.slotDeco |= slotDecoMinW | slotDecoMinH
+	n.markNeedsLayoutUpward()
 	return n
 }
 
 // SetMaxSize 设置最大尺寸。
 func (n *Node) SetMaxSize(w, h float32) *Node {
 	n.maxW, n.maxH = w, h
-	n.MarkNeedsLayout()
+	n.slotDeco |= slotDecoMaxW | slotDecoMaxH
+	n.markNeedsLayoutUpward()
 	return n
 }
 
 // SetAspectRatio 设置宽高比（<=0 清除）。
-func (n *Node) SetAspectRatio(r float32) *Node { n.ratio = r; n.MarkNeedsLayout(); return n }
+func (n *Node) SetAspectRatio(r float32) *Node {
+	n.ratio = r
+	n.slotDeco |= slotDecoRatio
+	n.markNeedsLayoutUpward()
+	return n
+}
 
 // SetFlex 设置 flex 权重与 fit。
 func (n *Node) SetFlex(f float32, fit FlexFit) *Node {
 	n.flex, n.flexFit = f, fit
-	n.MarkNeedsLayout()
+	n.parentDeco |= pdecoFlex
+	n.markNeedsLayoutUpward()
 	return n
 }
 
@@ -1414,7 +1545,8 @@ func (n *Node) SetFlex(f float32, fit FlexFit) *Node {
 // 父级内容宽无界时退化为自然宽度。
 func (n *Node) SetFillWidth(on bool) *Node {
 	n.fillWidth = on
-	n.MarkNeedsLayout()
+	n.parentDeco |= pdecoFillWidth
+	n.markNeedsLayoutUpward()
 	return n
 }
 
@@ -1485,7 +1617,8 @@ func HairlineSize(thick, scale float32) float32 {
 func (n *Node) SetStackPosition(p geom.Point) *Node {
 	n.position = p
 	n.positioned = true
-	n.MarkNeedsLayout()
+	n.parentDeco |= pdecoPosition
+	n.markNeedsLayoutUpward()
 	return n
 }
 
@@ -1496,7 +1629,8 @@ func (n *Node) SetStackPosition(p geom.Point) *Node {
 // 拉满父级会变成一个盖住整屏的方块。
 func (n *Node) SetPositionKeepSize(v bool) *Node {
 	n.keepSize = v
-	n.MarkNeedsLayout()
+	n.parentDeco |= pdecoKeepSize
+	n.markNeedsLayoutUpward()
 	return n
 }
 
@@ -1509,7 +1643,8 @@ func (n *Node) SetSpan(s int) *Node {
 		s = 1
 	}
 	n.span = s
-	n.MarkNeedsLayout()
+	n.parentDeco |= pdecoSpan
+	n.markNeedsLayoutUpward()
 	return n
 }
 
@@ -1619,6 +1754,41 @@ func (n *Node) IsScrollFixed() bool { return n.scrollFixed }
 
 // ScrollAxis 返回滚动轴向（仅 KindScroll 有意义）。
 func (n *Node) ScrollAxis() Axis { return n.axis }
+
+// LayoutDirtyConfinedToScrollPaintContent 报告当前全部布局脏节点都落在
+// 已呈现的 scrollPaintContent 滚动节点的内容子树内（虚拟化行增删/重排
+// 的正常滚动帧）：这类布局脏不改变滚动视口外几何，纯滚动 blit 仍可搬运。
+func (n *Node) LayoutDirtyConfinedToScrollPaintContent() bool {
+	if n == nil {
+		return false
+	}
+	found := false
+	ok := true
+	var walk func(x *Node, under bool)
+	walk = func(x *Node, under bool) {
+		if !ok {
+			return
+		}
+		if x.needsLayout {
+			if !under {
+				ok = false
+				return
+			}
+			found = true
+		}
+		if !under && x.kind == KindScroll && x.hasRendered && x.scrollPaintContent {
+			for _, c := range x.children {
+				walk(c, true)
+			}
+			return
+		}
+		for _, c := range x.children {
+			walk(c, under)
+		}
+	}
+	walk(n, false)
+	return ok && found
+}
 
 // PureScrollDelta 判定整棵树是否处于"纯滚动"帧，返回那个滚动节点与
 // 整数像素平移量（正=向下/向右滚，内容上移）。
@@ -1760,8 +1930,7 @@ func (n *Node) ScrollContentSize() geom.Size { return n.contentSize }
 // 不可见，需再滚一次才出现"（真窗实证）。
 func (n *Node) contentExtent() geom.Size {
 	if len(n.children) > 0 {
-		c := n.children[0]
-		w, h := c.fixedW, c.fixedH
+		w, h := fixedSizeThroughSlots(n.children[0])
 		if !math.IsNaN(float64(w)) || !math.IsNaN(float64(h)) {
 			if math.IsNaN(float64(w)) {
 				w = n.contentSize.W
@@ -1798,6 +1967,7 @@ func (n *Node) SetText(spec TextSpec) *Node {
 	if n.kind != KindText {
 		return n
 	}
+	n.recordSubtreeDamage()
 	s := spec
 	n.text = &s
 	if s.Layout != nil {
@@ -1839,6 +2009,7 @@ func (n *Node) SetBox(spec BoxSpec) *Node {
 	default:
 		return n
 	}
+	n.recordPaintDamage()
 	s := spec
 	n.box = &s
 	n.MarkNeedsPaint()

@@ -22,7 +22,7 @@ func main() {
 				root.Add(doc.Box(ctx, "不透明底", geom.RGBA(40, 50, 80), 400, 160))
 				for i := 0; i < 4; i++ {
 					layer := scene.Box(scene.BoxSpec{Fill: scene.Solid(geom.RGBAa(240, 100, 60, 90))},
-						(&widgets.Label{Text: "α", Color: geom.RGBA(255, 255, 255)}).Build(ctx))
+						ctx.Build((&widgets.Label{Text: "α", Color: geom.RGBA(255, 255, 255)})))
 					layer.SetSize2(180, 70).SetMargin(geom.InLTRB(float32(20+i*45), float32(20+i*22), 0, 0))
 					root.Add(layer)
 				}

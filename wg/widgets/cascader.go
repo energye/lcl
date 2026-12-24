@@ -110,10 +110,6 @@ type Cascader struct {
 	panelOpen bool
 	anchor    *scene.Node
 	childNode *scene.Node
-	// panelNode/showCtx 浮层内容根与构建 ctx（展开列/勾选/搜索刷新时
-	// 原地换内容 + overlay.SetSize，不 close+reopen）。
-	panelNode *scene.Node
-	showCtx   *ui.BuildContext
 	// expandPath 面板打开期间的展开路径（每级下标；长度=已展开列数-1，
 	// 末位可指向叶子——打开时按当前值预设）。
 	expandPath []int
@@ -124,6 +120,15 @@ type Cascader struct {
 	triggerHover bool
 	triggerNode  *scene.Node
 	clearNode    *scene.Node
+	// 悬停状态（hover 视觉由 Build 状态驱动，只刷新所属槽位）。
+	clearHover  bool
+	tagXHover   string // tag × 悬停的 path key
+	menuHover   string // 菜单项悬停的 path key
+	checkHover  string // 复选框悬停的 path key
+	searchHover string // 搜索行悬停的 path key
+	// panelCtx 面板槽位上下文（refreshPanel 只重建浮层 Slot）。
+	panelCtx      *ui.BuildContext
+	lastPanelSize geom.Size
 	// colScrolls 列滚动池（跨刷新保留滚动位置）。
 	colScrolls []*Scroll
 	// searchScroll 搜索列表滚动壳（与列分开，避免模式切换串位）。
@@ -256,11 +261,7 @@ func (c *Cascader) Build(ctx *ui.BuildContext) *scene.Node {
 // buildSingleTrigger 单选触发框（Select 单行形态）。
 func (c *Cascader) buildSingleTrigger(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
 	w := c.triggerWidth()
-	n := scene.Box(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Border: scene.Stroke(th.Color.Border, 1),
-		Radius: th.Radius.Base,
-	}).SetSize2(w, cascaderHeight)
+	n := scene.Box(c.triggerBoxSpec(th)).SetSize2(w, cascaderHeight)
 
 	display := c.displayText()
 	picked := len(c.Value) > 0
@@ -278,7 +279,7 @@ func (c *Cascader) buildSingleTrigger(ctx *ui.BuildContext, th *theme.Data) *sce
 	tv.SetStackPosition(geom.Pt(cascaderTextLeft, (cascaderHeight-l.Size.H)/2))
 	n.Add(tv)
 
-	ic := (&Icon{Name: "down", Size: cascaderArrowSize, Color: th.Color.TextPlaceholder}).Build(ctx)
+	ic := ctx.Build((&Icon{Name: "down", Size: cascaderArrowSize, Color: th.Color.TextPlaceholder}))
 	ic.SetPositionKeepSize(true)
 	ic.SetStackPosition(geom.Pt(w-cascaderArrowRight-cascaderArrowSize, (cascaderHeight-cascaderArrowSize)/2))
 	n.Add(ic)
@@ -290,10 +291,28 @@ func (c *Cascader) buildSingleTrigger(ctx *ui.BuildContext, th *theme.Data) *sce
 	}
 
 	c.wireTrigger(ctx, n)
-	c.styleTrigger(th)
 	c.triggerNode = n
 	c.childNode = n
 	return n
+}
+
+// triggerBoxSpec 触发框底板：悬停/开态边框（antd hover=colorPrimaryHover；
+// 开=colorPrimary + 0 0 0 2px colorPrimaryOutline）。
+func (c *Cascader) triggerBoxSpec(th *theme.Data) scene.BoxSpec {
+	border := th.Color.Border
+	var shadow *scene.ShadowSpec
+	if c.panelOpen {
+		border = th.Color.Primary
+		shadow = &scene.ShadowSpec{Spread: 2, Color: th.Color.ControlOutline}
+	} else if c.triggerHover {
+		border = th.Color.PrimaryHover
+	}
+	return scene.BoxSpec{
+		Fill:   scene.Solid(th.Color.Surface),
+		Border: scene.Stroke(border, 1),
+		Radius: th.Radius.Base,
+		Shadow: shadow,
+	}
 }
 
 // cascaderTriggerBox 触发框底板（Select 形态）。
@@ -346,11 +365,11 @@ func (c *Cascader) layoutMultiTags(ctx *ui.BuildContext, th *theme.Data, contain
 		tag.Add(lbl)
 		if removable {
 			// tag × 自绘（10×10 叉，色 .45，hover .88——官方 remove 图标）。
-			hoverX := false
+			xHover := c.tagXHover == cascaderPathKey(path)
 			var xNode *scene.Node
 			xNode = scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
 				col := th.Color.Icon
-				if hoverX {
+				if xHover {
 					col = th.Color.IconHover
 				}
 				p := render.NewPath()
@@ -362,6 +381,8 @@ func (c *Cascader) layoutMultiTags(ctx *ui.BuildContext, th *theme.Data, contain
 			xNode.SetStackPosition(geom.Pt(tw-14, (cascaderTagH-10)/2))
 			xNode.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "cascader-tag-x", Cursor: scene.CursorPointer})
 			removed := append([]string(nil), path...)
+			xKey := cascaderPathKey(path)
+			xNode.SetKey(c.instanceKey() + "|tagx|" + xKey)
 			if ctx.Input != nil {
 				ctx.Input.Set(xNode, input.Handler{
 					Pointer: func(ev *input.PointerEvent) bool {
@@ -371,8 +392,18 @@ func (c *Cascader) layoutMultiTags(ctx *ui.BuildContext, th *theme.Data, contain
 						c.togglePath(ctx, removed)
 						return true
 					},
-					Enter: func(*input.PointerEvent) { hoverX = true; xNode.MarkNeedsPaint() },
-					Leave: func(*input.PointerEvent) { hoverX = false; xNode.MarkNeedsPaint() },
+					Enter: func(*input.PointerEvent) {
+						if c.tagXHover != xKey {
+							c.tagXHover = xKey
+							ctx.RefreshSlot()
+						}
+					},
+					Leave: func(*input.PointerEvent) {
+						if c.tagXHover == xKey {
+							c.tagXHover = ""
+							ctx.RefreshSlot()
+						}
+					},
 				})
 			}
 			tag.Add(xNode)
@@ -451,7 +482,7 @@ func (c *Cascader) layoutMultiTags(ctx *ui.BuildContext, th *theme.Data, contain
 // 视觉），MaxTagCount 超出折叠 "+ N ..."，tag × 即删；显示叶子 Label。
 func (c *Cascader) buildMultiTrigger(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
 	w := c.triggerWidth()
-	n := scene.Box(cascaderTriggerBox(th))
+	n := scene.Box(c.triggerBoxSpec(th))
 	font := ui.FontOf(th, th.Font.SizeBase)
 	_, _, rows := c.layoutMultiTags(ctx, th, n, w, font)
 	hh := float32(rows*(int(cascaderTagH)+4)) + 4
@@ -466,7 +497,7 @@ func (c *Cascader) buildMultiTrigger(ctx *ui.BuildContext, th *theme.Data) *scen
 		n.Add(pt)
 	}
 	n.SetSize2(w, hh)
-	ic := (&Icon{Name: "down", Size: cascaderArrowSize, Color: th.Color.TextPlaceholder}).Build(ctx)
+	ic := ctx.Build((&Icon{Name: "down", Size: cascaderArrowSize, Color: th.Color.TextPlaceholder}))
 	ic.SetPositionKeepSize(true)
 	ic.SetStackPosition(geom.Pt(w-cascaderArrowRight-cascaderArrowSize, (hh-cascaderArrowSize)/2))
 	n.Add(ic)
@@ -476,7 +507,6 @@ func (c *Cascader) buildMultiTrigger(ctx *ui.BuildContext, th *theme.Data) *scen
 		c.clearNode = nil
 	}
 	c.wireTrigger(ctx, n)
-	c.styleTrigger(th)
 	c.triggerNode = n
 	c.childNode = n
 	return n
@@ -487,7 +517,7 @@ func (c *Cascader) buildMultiTrigger(ctx *ui.BuildContext, th *theme.Data) *scen
 // 输入在 tag 层之下（tag × 命中优先），文本从 tag 末尾槽位开始。
 func (c *Cascader) buildMultiSearchTrigger(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
 	w := c.triggerWidth()
-	box := scene.Box(cascaderTriggerBox(th))
+	box := scene.Box(c.triggerBoxSpec(th))
 	font := ui.FontOf(th, th.Font.SizeBase)
 	tagLayer := scene.Stack()
 	x, y, rows := c.layoutMultiTags(ctx, th, tagLayer, w, font)
@@ -513,13 +543,19 @@ func (c *Cascader) buildMultiSearchTrigger(ctx *ui.BuildContext, th *theme.Data)
 		c.searchInput = &Input{HitLabel: "cascader-input"}
 	}
 	c.searchInput.Variant = InputBorderless
-	c.searchInput.Placeholder = c.Placeholder
+	ph := c.Placeholder
 	if len(c.Values) > 0 {
-		c.searchInput.Placeholder = ""
+		ph = ""
 	}
-	c.searchInput.Value = c.search
-	c.searchInput.Width = inputW + 11 // 抵消 borderless 内部 11 左内距
-	c.searchInput.Height = cascaderTagH
+	inW := inputW + 11 // 抵消 borderless 内部 11 左内距
+	if c.searchInput.Placeholder != ph || c.searchInput.Value != c.search ||
+		c.searchInput.Width != inW || c.searchInput.Height != cascaderTagH {
+		c.searchInput.Placeholder = ph
+		c.searchInput.Value = c.search
+		c.searchInput.Width = inW
+		c.searchInput.Height = cascaderTagH
+		c.searchInput.MarkDirty()
+	}
 	var anchorNode *scene.Node
 	c.searchInput.OnChanged = func(v string) {
 		c.search = v
@@ -534,7 +570,7 @@ func (c *Cascader) buildMultiSearchTrigger(ctx *ui.BuildContext, th *theme.Data)
 			}
 		})
 	}
-	inputNode := c.searchInput.Build(ctx)
+	inputNode := ctx.Build(c.searchInput)
 	inputNode.SetPositionKeepSize(true)
 	inputNode.SetStackPosition(geom.Pt(slotX-11, slotY))
 	box.Add(inputNode) // 先加：位于 tag 层之下
@@ -543,7 +579,7 @@ func (c *Cascader) buildMultiSearchTrigger(ctx *ui.BuildContext, th *theme.Data)
 	tagLayer.SetSize2(w, hh)
 	box.Add(tagLayer)
 	box.SetSize2(w, hh)
-	ic := (&Icon{Name: "down", Size: cascaderArrowSize, Color: th.Color.TextPlaceholder}).Build(ctx)
+	ic := ctx.Build((&Icon{Name: "down", Size: cascaderArrowSize, Color: th.Color.TextPlaceholder}))
 	ic.SetPositionKeepSize(true)
 	ic.SetStackPosition(geom.Pt(w-cascaderArrowRight-cascaderArrowSize, (hh-cascaderArrowSize)/2))
 	box.Add(ic)
@@ -577,11 +613,10 @@ func (c *Cascader) buildMultiSearchTrigger(ctx *ui.BuildContext, th *theme.Data)
 			}
 			return false
 		},
-		Enter: func(*input.PointerEvent) { c.setTriggerHover(true, th) },
-		Leave: func(*input.PointerEvent) { c.setTriggerHover(false, th) },
+		Enter: func(*input.PointerEvent) { c.setTriggerHover(ctx, true) },
+		Leave: func(*input.PointerEvent) { c.setTriggerHover(ctx, false) },
 	}
 	c.attach(ctx, wrapper, h, false)
-	c.styleTrigger(th)
 	c.triggerNode = box
 	c.childNode = wrapper
 	return wrapper
@@ -594,15 +629,20 @@ func (c *Cascader) buildSearchTrigger(ctx *ui.BuildContext, th *theme.Data) *sce
 	if c.searchInput == nil {
 		c.searchInput = &Input{HitLabel: "cascader-input"}
 	}
-	c.searchInput.Placeholder = c.Placeholder
+	ph := c.Placeholder
 	if len(c.Value) > 0 {
 		// 值文本由下方覆盖层绘制（官方选中项与搜索输入同区；关闭态
 		// 选中项为正文色，开态转占位色），Input 自身不再显示占位。
-		c.searchInput.Placeholder = ""
+		ph = ""
 	}
-	c.searchInput.Value = c.search
-	c.searchInput.Width = w
-	c.searchInput.Height = cascaderHeight
+	if c.searchInput.Placeholder != ph || c.searchInput.Value != c.search ||
+		c.searchInput.Width != w || c.searchInput.Height != cascaderHeight {
+		c.searchInput.Placeholder = ph
+		c.searchInput.Value = c.search
+		c.searchInput.Width = w
+		c.searchInput.Height = cascaderHeight
+		c.searchInput.MarkDirty()
+	}
 	c.searchInput.OnChanged = func(v string) {
 		c.search = v
 		if c.OnSearch != nil {
@@ -617,7 +657,7 @@ func (c *Cascader) buildSearchTrigger(ctx *ui.BuildContext, th *theme.Data) *sce
 			}
 		})
 	}
-	inputNode := c.searchInput.Build(ctx)
+	inputNode := ctx.Build(c.searchInput)
 	wrapper := scene.Stack(inputNode)
 	wrapper.SetSize2(w, cascaderHeight)
 	wrapper.SetHit(scene.HitSpec{Label: "cascader"})
@@ -639,7 +679,7 @@ func (c *Cascader) buildSearchTrigger(ctx *ui.BuildContext, th *theme.Data) *sce
 		wrapper.Add(vt)
 	}
 
-	ic := (&Icon{Name: "down", Size: cascaderArrowSize, Color: th.Color.TextPlaceholder}).Build(ctx)
+	ic := ctx.Build((&Icon{Name: "down", Size: cascaderArrowSize, Color: th.Color.TextPlaceholder}))
 	ic.SetPositionKeepSize(true)
 	ic.SetStackPosition(geom.Pt(w-cascaderArrowRight-cascaderArrowSize, (cascaderHeight-cascaderArrowSize)/2))
 	wrapper.Add(ic)
@@ -665,8 +705,8 @@ func (c *Cascader) buildSearchTrigger(ctx *ui.BuildContext, th *theme.Data) *sce
 			}
 			return false
 		},
-		Enter: func(*input.PointerEvent) { c.setTriggerHover(true, th) },
-		Leave: func(*input.PointerEvent) { c.setTriggerHover(false, th) },
+		Enter: func(*input.PointerEvent) { c.setTriggerHover(ctx, true) },
+		Leave: func(*input.PointerEvent) { c.setTriggerHover(ctx, false) },
 	}
 	c.attach(ctx, wrapper, h, false)
 	c.triggerNode = wrapper
@@ -688,8 +728,8 @@ func (c *Cascader) wireTrigger(ctx *ui.BuildContext, n *scene.Node) {
 			}
 			return true
 		},
-		Enter: func(*input.PointerEvent) { c.setTriggerHover(true, c.themeOf(ctx)) },
-		Leave: func(*input.PointerEvent) { c.setTriggerHover(false, c.themeOf(ctx)) },
+		Enter: func(*input.PointerEvent) { c.setTriggerHover(ctx, true) },
+		Leave: func(*input.PointerEvent) { c.setTriggerHover(ctx, false) },
 	}
 	n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "cascader", Cursor: scene.CursorPointer})
 	c.attach(ctx, n, handler, false)
@@ -703,46 +743,19 @@ func (c *Cascader) themeOf(ctx *ui.BuildContext) *theme.Data {
 	return ctx.ThemeOr()
 }
 
-// setTriggerHover 悬停态切换：边框样式 + 清除钮显隐（paint-only）。
-func (c *Cascader) setTriggerHover(hover bool, th *theme.Data) {
+// setTriggerHover 悬停态切换：状态驱动，重建本组件 Slot（边框 + 清除钮）。
+func (c *Cascader) setTriggerHover(ctx *ui.BuildContext, hover bool) {
 	if c.triggerHover == hover {
 		return
 	}
 	c.triggerHover = hover
-	c.styleTrigger(th)
-	if c.clearNode != nil {
-		c.clearNode.SetVisible(hover)
-	}
-}
-
-// styleTrigger 原地刷新触发框边框（antd：hover=colorPrimaryHover；
-// 开=colorPrimary + 0 0 0 2px colorPrimaryOutline）。
-func (c *Cascader) styleTrigger(th *theme.Data) {
-	n := c.triggerNode
-	if n == nil || th == nil || c.ShowSearch {
-		return
-	}
-	border := th.Color.Border
-	var shadow *scene.ShadowSpec
-	if c.panelOpen {
-		border = th.Color.Primary
-		shadow = &scene.ShadowSpec{Spread: 2, Color: th.Color.ControlOutline}
-	} else if c.triggerHover {
-		border = th.Color.PrimaryHover
-	}
-	n.SetBox(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Border: scene.Stroke(border, 1),
-		Radius: th.Radius.Base,
-		Shadow: shadow,
-	})
-	n.MarkNeedsPaint()
+	ctx.RefreshSlot()
 }
 
 // addClearIcon 清除钮（CloseCircleFilled 近似：灰圆 + 白色叉，12×12，
 // 右 11 覆盖箭头；触发框 hover 时显示；点击清空值，不开关面板）。
 func (c *Cascader) addClearIcon(ctx *ui.BuildContext, th *theme.Data, parent *scene.Node, w, hgt float32, visible bool) {
-	hover := false
+	hover := c.clearHover
 	icon := scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
 		col := th.Color.TextPlaceholder
 		if hover {
@@ -760,18 +773,29 @@ func (c *Cascader) addClearIcon(ctx *ui.BuildContext, th *theme.Data, parent *sc
 	icon.SetStackPosition(geom.Pt(w-cascaderArrowRight-cascaderArrowSize, (hgt-cascaderArrowSize)/2))
 	icon.SetVisible(visible)
 	icon.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "cascader-clear", Cursor: scene.CursorPointer})
+	icon.SetKey(c.instanceKey() + "|clear")
 	if ctx != nil && ctx.Input != nil {
 		ctx.Input.Set(icon, input.Handler{
 			Pointer: func(ev *input.PointerEvent) bool {
 				if !ev.Down() {
 					return false
 				}
-				hover = false
+				c.clearHover = false
 				c.clearValues(ctx)
 				return true
 			},
-			Enter: func(*input.PointerEvent) { hover = true; icon.MarkNeedsPaint() },
-			Leave: func(*input.PointerEvent) { hover = false; icon.MarkNeedsPaint() },
+			Enter: func(*input.PointerEvent) {
+				if !c.clearHover {
+					c.clearHover = true
+					ctx.RefreshSlot()
+				}
+			},
+			Leave: func(*input.PointerEvent) {
+				if c.clearHover {
+					c.clearHover = false
+					ctx.RefreshSlot()
+				}
+			},
 		})
 	}
 	parent.Add(icon)
@@ -798,10 +822,7 @@ func (c *Cascader) clearValues(ctx *ui.BuildContext) {
 		return
 	}
 	c.Value = nil
-	c.search = ""
-	if c.searchInput != nil {
-		c.searchInput.Value = ""
-	}
+	c.clearSearchText()
 	c.MarkDirty()
 	if c.OnChange != nil {
 		c.OnChange(nil)
@@ -837,12 +858,11 @@ func (c *Cascader) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *theme
 	if !c.Multiple && !c.ShowSearch {
 		c.expandPath = c.valueIndexPath()
 	}
-	c.showCtx = ctx
 	c.host = ctx.Overlay
 	panel, sz := c.buildPanel(ctx, th)
 	root := scene.Stack().SetSize2(sz.W, sz.H)
 	root.Add(panel)
-	c.panelNode = root
+	c.lastPanelSize = sz
 	c.panelOpen = true
 	c.handle = ctx.Overlay.Show(overlay.Entry{
 		Band:      theme.BandPopup,
@@ -854,22 +874,28 @@ func (c *Cascader) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *theme
 		// 属于浮层交互域）；由触发框自己的 Pointer 决策。
 		Dismiss: overlay.DismissOutsideClick | overlay.DismissOutsideKeepAnchor | overlay.DismissEsc | overlay.DismissAnchorGone,
 		Tag:     "cascader",
-		OnTheme: c.refreshPanel, // 主题变更就地重建面板（保留展开列/滚动位）
 		OnClose: func() {
 			c.handle = 0
 			c.panelOpen = false
+			c.panelCtx = nil
+			c.menuHover, c.checkHover, c.searchHover = "", "", ""
 			if c.ShowSearch && c.search != "" {
-				c.search = ""
-				if c.searchInput != nil {
-					c.searchInput.Value = ""
-				}
-				c.MarkDirty()
+				c.clearSearchText()
 			}
-			c.styleTrigger(th)
+			ctx.RefreshSlot()
 		},
-		Build: func() *scene.Node { return root },
+		BuildCtx: func(oc any) *scene.Node {
+			sc := ui.OverlayCtx(oc, ctx)
+			c.panelCtx = sc
+			th := sc.ThemeOr()
+			panel, sz := c.buildPanel(sc, th)
+			c.lastPanelSize = sz
+			root := scene.Stack().SetSize2(sz.W, sz.H)
+			root.Add(panel)
+			return root
+		},
 	})
-	c.styleTrigger(th)
+	ctx.RefreshSlot()
 }
 
 // closePanel 关闭面板。
@@ -882,20 +908,16 @@ func (c *Cascader) closePanel() {
 	c.panelOpen = false
 }
 
-// refreshPanel 原地换面板内容/尺寸（展开列、勾选、搜索过滤）。
-// 用 overlay.SetSize + Relayout，不 close+reopen（保留滚动位与焦点）。
+// refreshPanel 刷新面板内容/尺寸（展开列、勾选、搜索过滤）：走浮层 Slot
+// 同步重建（保留滚动位与焦点），不 close+reopen。
 func (c *Cascader) refreshPanel() {
-	ctx := c.showCtx
-	if ctx == nil || ctx.Overlay == nil || !c.panelOpen || c.handle == 0 || c.panelNode == nil {
+	if !c.panelOpen || c.handle == 0 || c.panelCtx == nil {
 		return
 	}
-	th := ctx.ThemeOr()
-	panel, sz := c.buildPanel(ctx, th)
-	c.panelNode.RemoveAll()
-	c.panelNode.Add(panel)
-	c.panelNode.SetSize2(sz.W, sz.H)
-	c.panelNode.MarkNeedsLayout()
-	ctx.Overlay.SetSize(c.handle, sz)
+	c.panelCtx.RebuildSlotNow()
+	if c.host != nil && c.lastPanelSize.W > 0 {
+		c.host.SetSize(c.handle, c.lastPanelSize)
+	}
 }
 
 // openDepth 当前展开列数（1=仅第一列；值路径/点击展开链）。
@@ -1005,7 +1027,7 @@ func (c *Cascader) buildPanel(ctx *ui.BuildContext, th *theme.Data) (*scene.Node
 		menu := nodeFn(func(ctx *ui.BuildContext) *scene.Node {
 			return c.buildMenu(ctx, th, d, items, colW[d], checkedSet, halfSet)
 		})
-		scNode := c.columnScroll(d, colW[d], menu).Build(ctx)
+		scNode := ctx.Build(c.columnScroll(d, colW[d], menu))
 		scNode.SetHit(scene.HitSpec{Label: "cascader-col"})
 		panel.Add(scNode)
 	}
@@ -1030,6 +1052,7 @@ func (c *Cascader) columnScroll(d int, w float32, child ui.Widget) *Scroll {
 	s := c.colScrolls[d]
 	s.Width, s.Height = w, cascaderMenuH
 	s.Child = child
+	s.SetDirtyOnly()
 	return s
 }
 
@@ -1063,11 +1086,15 @@ func (c *Cascader) buildMenuItem(ctx *ui.BuildContext, th *theme.Data, d, i int,
 	}
 	label := ellipsizeCascader(opt.Label, font, textMax)
 	l := text.LayoutText(label, font, text.Options{})
+	itemPath := cascaderPathKey(c.pathPrefix(d, i, opt))
 	box := scene.BoxSpec{Fill: scene.Solid(geom.Color{}), Radius: th.Radius.SM}
 	if active {
 		box.Fill = scene.Solid(th.Color.InfoBg)
+	} else if c.menuHover == itemPath {
+		box.Fill = scene.Solid(th.Color.FillHover)
 	}
 	item := scene.Box(box).SetSize2(itemW, cascaderItemH)
+	item.SetKey(c.instanceKey() + "|item|" + itemPath)
 	item.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "cascader-item", Cursor: scene.CursorPointer})
 
 	if c.Multiple {
@@ -1083,24 +1110,14 @@ func (c *Cascader) buildMenuItem(ctx *ui.BuildContext, th *theme.Data, d, i int,
 	tv.SetStackPosition(geom.Pt(textX, (cascaderItemH-l.Size.H)/2))
 	item.Add(tv)
 	if hasChildren {
-		ic := (&Icon{Name: "right", Size: cascaderArrowSize, Color: th.Color.Icon}).Build(ctx)
+		ic := ctx.Build((&Icon{Name: "right", Size: cascaderArrowSize, Color: th.Color.Icon}))
 		ic.SetPositionKeepSize(true)
 		ic.SetStackPosition(geom.Pt(itemW-cascaderItemPadX-cascaderArrowSize, (cascaderItemH-cascaderArrowSize)/2))
 		ic.SetHit(scene.HitSpec{Label: "cascader-expand"})
 		item.Add(ic)
 	}
-	// hover 原地刷（活动条目 hover 仍保持激活底——官方 active:hover 同底）。
-	hover := false
-	apply := func() {
-		spec := scene.BoxSpec{Fill: scene.Solid(geom.Color{}), Radius: th.Radius.SM}
-		if active {
-			spec.Fill = scene.Solid(th.Color.InfoBg)
-		} else if hover {
-			spec.Fill = scene.Solid(th.Color.FillHover)
-		}
-		item.SetBox(spec)
-		item.MarkNeedsPaint()
-	}
+	// hover 高亮（活动条目 hover 仍保持激活底——官方 active:hover 同底）：
+	// 状态驱动，重建浮层 Slot。
 	if ctx != nil && ctx.Input != nil {
 		ctx.Input.Set(item, input.Handler{
 			Pointer: func(ev *input.PointerEvent) bool {
@@ -1111,15 +1128,15 @@ func (c *Cascader) buildMenuItem(ctx *ui.BuildContext, th *theme.Data, d, i int,
 				return true
 			},
 			Enter: func(*input.PointerEvent) {
-				if !active {
-					hover = true
-					apply()
+				if !active && c.menuHover != itemPath {
+					c.menuHover = itemPath
+					ctx.RefreshSlot()
 				}
 			},
 			Leave: func(*input.PointerEvent) {
-				if hover {
-					hover = false
-					apply()
+				if c.menuHover == itemPath {
+					c.menuHover = ""
+					ctx.RefreshSlot()
 				}
 			},
 		})
@@ -1130,33 +1147,27 @@ func (c *Cascader) buildMenuItem(ctx *ui.BuildContext, th *theme.Data, d, i int,
 // buildMenuItemCheck 列条目复选框（点击切换，不触发行展开/不换活动路径）。
 func (c *Cascader) buildMenuItemCheck(ctx *ui.BuildContext, th *theme.Data, path []string, checked, half bool) *scene.Node {
 	p := append([]string(nil), path...)
-	return c.buildCheckNode(ctx, th, checked, half, func() {
+	key := cascaderPathKey(p)
+	return c.buildCheckNode(ctx, th, key, checked, half, func() {
 		c.togglePath(ctx, p)
 	})
 }
 
 // buildCheckNode 多选复选框：勾/半/常三态，hover 边框主色（antd 规则）。
-func (c *Cascader) buildCheckNode(ctx *ui.BuildContext, th *theme.Data, checked, half bool, onToggle func()) *scene.Node {
-	hover := false
-	var node *scene.Node
-	apply := func() {
-		fill := th.Color.Surface
-		border := th.Color.Border
-		switch {
-		case checked && hover:
-			fill, border = th.Color.PrimaryHover, th.Color.PrimaryHover
-		case checked:
-			fill, border = th.Color.Primary, th.Color.Primary
-		case hover:
-			border = th.Color.Primary
-		}
-		node.SetBox(scene.BoxSpec{Fill: scene.Solid(fill), Border: scene.Stroke(border, 1), Radius: th.Radius.SM})
-		node.MarkNeedsPaint()
+func (c *Cascader) buildCheckNode(ctx *ui.BuildContext, th *theme.Data, key string, checked, half bool, onToggle func()) *scene.Node {
+	hover := c.checkHover != "" && c.checkHover == key
+	fill := th.Color.Surface
+	border := th.Color.Border
+	switch {
+	case checked && hover:
+		fill, border = th.Color.PrimaryHover, th.Color.PrimaryHover
+	case checked:
+		fill, border = th.Color.Primary, th.Color.Primary
+	case hover:
+		border = th.Color.Primary
 	}
-	box := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface), Border: scene.Stroke(th.Color.Border, 1), Radius: th.Radius.SM}).SetSize2(16, 16)
-	node = box
+	box := scene.Box(scene.BoxSpec{Fill: scene.Solid(fill), Border: scene.Stroke(border, 1), Radius: th.Radius.SM}).SetSize2(16, 16)
 	if checked {
-		box.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.Primary), Border: scene.Stroke(th.Color.Primary, 1), Radius: th.Radius.SM})
 		check := scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
 			p := render.NewPath()
 			p.MoveTo(2.5, 8).LineTo(6.5, 12).LineTo(13.5, 3.5)
@@ -1171,6 +1182,7 @@ func (c *Cascader) buildCheckNode(ctx *ui.BuildContext, th *theme.Data, checked,
 		box.Add(dash)
 	}
 	box.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "cascader-check", Cursor: scene.CursorPointer})
+	box.SetKey(c.instanceKey() + "|check|" + key)
 	if ctx != nil && ctx.Input != nil {
 		ctx.Input.Set(box, input.Handler{
 			Pointer: func(ev *input.PointerEvent) bool {
@@ -1182,8 +1194,18 @@ func (c *Cascader) buildCheckNode(ctx *ui.BuildContext, th *theme.Data, checked,
 				}
 				return true
 			},
-			Enter: func(*input.PointerEvent) { hover = true; apply() },
-			Leave: func(*input.PointerEvent) { hover = false; apply() },
+			Enter: func(*input.PointerEvent) {
+				if c.checkHover != key {
+					c.checkHover = key
+					ctx.RefreshSlot()
+				}
+			},
+			Leave: func(*input.PointerEvent) {
+				if c.checkHover == key {
+					c.checkHover = ""
+					ctx.RefreshSlot()
+				}
+			},
 		})
 	}
 	return box
@@ -1240,7 +1262,8 @@ func (c *Cascader) buildSearchPanel(ctx *ui.BuildContext, th *theme.Data) (*scen
 	}
 	c.searchScroll.Width, c.searchScroll.Height = colW, cascaderMenuH
 	c.searchScroll.Child = menu
-	scNode := c.searchScroll.Build(ctx)
+	c.searchScroll.SetDirtyOnly()
+	scNode := ctx.Build(c.searchScroll)
 	scNode.SetHit(scene.HitSpec{Label: "cascader-col"})
 	panel.Add(scNode)
 	return panel, geom.Sz(colW, cascaderMenuH)
@@ -1252,12 +1275,18 @@ func (c *Cascader) buildSearchPanel(ctx *ui.BuildContext, th *theme.Data) (*scen
 // onClick 先 triggerOpenPath）+ toggle。
 func (c *Cascader) buildSearchItem(ctx *ui.BuildContext, th *theme.Data, path []*CascaderOption, rowW float32, checked, half bool) *scene.Node {
 	font := ui.FontOf(th, th.Font.SizeBase)
-	row := scene.Box(scene.BoxSpec{}).SetSize2(rowW, cascaderItemH)
+	rowKey := cascaderPathKey(cascaderOptionValues(path))
+	rowBox := scene.BoxSpec{}
+	if c.searchHover == rowKey {
+		rowBox = scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover), Radius: th.Radius.SM}
+	}
+	row := scene.Box(rowBox).SetSize2(rowW, cascaderItemH)
+	row.SetKey(c.instanceKey() + "|search|" + rowKey)
 	row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "cascader-search-item", Cursor: scene.CursorPointer})
 	values := cascaderOptionValues(path)
 	x := cascaderItemPadX
 	if c.Multiple {
-		ck := c.buildCheckNode(ctx, th, checked, half, func() {
+		ck := c.buildCheckNode(ctx, th, "s:"+rowKey, checked, half, func() {
 			c.clearSearchText()
 			c.togglePath(ctx, values)
 		})
@@ -1289,7 +1318,6 @@ func (c *Cascader) buildSearchItem(ctx *ui.BuildContext, th *theme.Data, path []
 			addPiece(piece.text, piece.hit)
 		}
 	}
-	hover := false
 	if ctx != nil && ctx.Input != nil {
 		ctx.Input.Set(row, input.Handler{
 			Pointer: func(ev *input.PointerEvent) bool {
@@ -1300,15 +1328,15 @@ func (c *Cascader) buildSearchItem(ctx *ui.BuildContext, th *theme.Data, path []
 				return true
 			},
 			Enter: func(*input.PointerEvent) {
-				hover = true
-				row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover), Radius: th.Radius.SM})
-				row.MarkNeedsPaint()
+				if c.searchHover != rowKey {
+					c.searchHover = rowKey
+					ctx.RefreshSlot()
+				}
 			},
 			Leave: func(*input.PointerEvent) {
-				if hover {
-					hover = false
-					row.SetBox(scene.BoxSpec{})
-					row.MarkNeedsPaint()
+				if c.searchHover == rowKey {
+					c.searchHover = ""
+					ctx.RefreshSlot()
 				}
 			},
 		})
@@ -1321,6 +1349,7 @@ func (c *Cascader) clearSearchText() {
 	c.search = ""
 	if c.searchInput != nil {
 		c.searchInput.Value = ""
+		c.searchInput.MarkDirty()
 	}
 }
 
@@ -1454,10 +1483,7 @@ func (c *Cascader) selectPath(ctx *ui.BuildContext, path []*CascaderOption) {
 		return
 	}
 	c.Value = values
-	c.search = ""
-	if c.searchInput != nil {
-		c.searchInput.Value = ""
-	}
+	c.clearSearchText()
 	c.MarkDirty()
 	if ctx != nil && ctx.Overlay != nil && c.handle != 0 {
 		ctx.Overlay.Close(c.handle)

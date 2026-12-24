@@ -84,9 +84,9 @@ var demoMeta = doc.Meta{
 				w = 760
 			}
 			col := scene.Flex(scene.Vertical, 10)
-			col.Add(widgets.Label{Text: "点击文本框后输入；组合串、选区高亮、插入符均为引擎自绘", Size: 12}.Build(ctx))
+			col.Add(ctx.Build(widgets.Label{Text: "点击文本框后输入；组合串、选区高亮、插入符均为引擎自绘", Size: 12}))
 			taSmall.Width, taSmall.Height = w, 140
-			col.Add(taSmall.Build(ctx))
+			col.Add(ctx.Build(taSmall))
 			return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 		}},
 		{Title: "长行文档：千万字符级虚拟化滚动", Note: "3000 行 × 每行约 4500 字（≈1350 万字符）；滚轮/滚动条/光标导航只排版可视前缀", Build: func(ctx *ui.BuildContext) ui.Widget {
@@ -97,9 +97,9 @@ var demoMeta = doc.Meta{
 				h = 160 + 28
 			}
 			col := scene.Flex(scene.Vertical, 8)
-			col.Add(widgets.Label{Text: "3000 行 × 每行约 4500 字：滚动只排版可视前缀（§6A 探针另含 10000 行短行场景）", Size: 12}.Build(ctx))
+			col.Add(ctx.Build(widgets.Label{Text: "3000 行 × 每行约 4500 字：滚动只排版可视前缀（§6A 探针另含 10000 行短行场景）", Size: 12}))
 			taBig.Width, taBig.Height = w, h-28
-			col.Add(taBig.Build(ctx))
+			col.Add(ctx.Build(taBig))
 			return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 		}},
 	},

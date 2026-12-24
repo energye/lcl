@@ -30,7 +30,7 @@ var (
 // stressFillChain 构造深 fillWidth 链：横向行 / 纵向列 / 带内距盒 / 值行
 // 四类容器循环交替，每层 SetFillWidth；叶子为 Label 文本。
 func stressFillChain(ctx *ui.BuildContext) *scene.Node {
-	cur := (&widgets.Label{Text: "31"}).Build(ctx)
+	cur := ctx.Build((&widgets.Label{Text: "31"}))
 	const depth = 12
 	for i := 0; i < depth; i++ {
 		var n *scene.Node
@@ -76,7 +76,7 @@ func (s *stressDemo) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	col.Add(row)
 	btnWrap := scene.Flex(scene.Horizontal, 0)
-	btnWrap.Add(stressBtn.Build(ctx))
+	btnWrap.Add(ctx.Build(stressBtn))
 	btnWrap.SetHit(scene.HitSpec{Label: "layout-stress-btn"})
 	col.Add(btnWrap)
 	return col

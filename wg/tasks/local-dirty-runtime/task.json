@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "id": "local-dirty-runtime",
+  "title": "组件级局部重建与场景局部渲染基座（消除根重建/整屏重绘）",
+  "component": "Engine",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "场景层补齐局部布局与结构伤害：LayoutBoundary 局部重排、Add/Remove/Replace 旧新子树伤害、布局移动/尺寸变化旧新伤害、多矩形 damage 传播；needLayout/结构变化不得直接 InvalidateAll",
+    "组件运行时新增 Element/Slot 稳定槽位：MarkDirty 仅重建脏组件槽，帧首不重建根组件；Focus/Input/AfterLayout/Ticker/overlay 锚点按槽位作用域清理与重绑",
+    "全部 wg/widgets 组合与状态更新迁移到通用 Slot 通道，移除对根重建和逐组件特例通道的运行时依赖；图形/文字/阴影/滤镜/变换/滚动均复用局部伤害与缓存",
+    "重页回归：多组件 hover/点击/输入/弹层只局部重绘且根 Build 次数不变；圆角/投影/滤镜/浮层像素不变；现有 §6A 探针门槛不回退",
+    "文档台账同步并分批全量门禁；最终 verify→wg-gate run PASS（审计110/110+暗色15/15+全部探针）后 close 等提交授权"
+  ],
+  "specs": [
+    "wg/examples/layout/spec.json",
+    "wg/examples/collapse/spec.json",
+    "wg/examples/drawer/spec.json",
+    "wg/examples/tag/spec.json",
+    "wg/examples/datepicker/spec.json",
+    "wg/examples/timepicker/spec.json",
+    "wg/examples/dropdown/spec.json",
+    "wg/examples/colorpicker/spec.json",
+    "wg/examples/cascader/spec.json",
+    "wg/examples/select/spec.json",
+    "wg/examples/calendar/spec.json",
+    "wg/examples/table/spec.json",
+    "wg/examples/tree/spec.json"
+  ],
+  "probes": [
+    "local-dirty-runtime"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/local-dirty-runtime/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-8dd129922872f6fe3ac8d73d8732b1e68f1c76a8.json",
+    "verifiedTree": "06829eaae8f541c84c9bd41d38438b8658687f06"
+  },
+  "createdAt": "2026-12-23T09:12:38.2888458+08:00",
+  "updatedAt": "2026-12-24T05:15:45.7469001+08:00",
+  "closedAt": "2026-12-24T05:15:45.7469001+08:00"
+}

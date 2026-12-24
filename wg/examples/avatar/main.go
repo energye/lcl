@@ -72,7 +72,7 @@ func meta() doc.Meta {
 							{Icon: "user", Size: 14},
 						} {
 							a.Shape = shape
-							row.Add(a.Build(c))
+							row.Add(c.Build(a))
 						}
 						col.Add(row)
 					}
@@ -91,7 +91,7 @@ func meta() doc.Meta {
 						{Text: "U", Color: geom.RGBA(253, 227, 207), TextColor: geom.RGBA(245, 106, 0)},
 						{Icon: "user", Color: geom.RGBA(135, 208, 104)},
 					} {
-						row.Add(a.Build(c))
+						row.Add(c.Build(a))
 					}
 					return row
 				})
@@ -105,21 +105,29 @@ func meta() doc.Meta {
 						Color:      dyn.colors[dyn.user],
 						Gap:        dyn.gaps[dyn.gap],
 					}
-					row.Add(av.Build(c))
-					row.Add((&widgets.Button{Text: "ChangeUser", Size: ui.SizeSmall, OnClick: func() {
+					row.Add(c.Build(av))
+					sync := func() {
+						av.Text = dyn.users[dyn.user]
+						av.Color = dyn.colors[dyn.user]
+						av.Gap = dyn.gaps[dyn.gap]
+						av.MarkDirty()
+					}
+					row.Add(c.Build(&widgets.Button{Text: "ChangeUser", Size: ui.SizeSmall, OnClick: func() {
 						dyn.user = (dyn.user + 1) % len(dyn.users)
-					}}).Build(c))
-					row.Add((&widgets.Button{Text: "changeGap", Size: ui.SizeSmall, OnClick: func() {
+						sync()
+					}}))
+					row.Add(c.Build(&widgets.Button{Text: "changeGap", Size: ui.SizeSmall, OnClick: func() {
 						dyn.gap = (dyn.gap + 1) % len(dyn.gaps)
-					}}).Build(c))
+						sync()
+					}}))
 					return row
 				})
 			}},
 			{Title: "带徽标的头像", Note: "官方 badge：Badge 数字/圆点包裹方形图标头像（角标右上角出血）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				return doc.Node(func(c *ui.BuildContext) *scene.Node {
 					row := scene.Flex(scene.Horizontal, 24)
-					row.Add((&widgets.Badge{Count: 1, Child: &widgets.Avatar{Icon: "user", Shape: widgets.AvatarShapeSquare}}).Build(c))
-					row.Add((&widgets.Badge{Dot: true, Child: &widgets.Avatar{Icon: "user", Shape: widgets.AvatarShapeSquare}}).Build(c))
+					row.Add(c.Build(&widgets.Badge{Count: 1, Child: &widgets.Avatar{Icon: "user", Shape: widgets.AvatarShapeSquare}}))
+					row.Add(c.Build(&widgets.Badge{Dot: true, Child: &widgets.Avatar{Icon: "user", Shape: widgets.AvatarShapeSquare}}))
 					return row
 				})
 			}},
@@ -137,29 +145,29 @@ func meta() doc.Meta {
 						}
 					}
 					col := scene.Flex(scene.Vertical, 24)
-					col.Add((&widgets.AvatarGroup{Children: items()}).Build(c))
-					col.Add((&widgets.AvatarGroup{
+					col.Add(c.Build(&widgets.AvatarGroup{Children: items()}))
+					col.Add(c.Build(&widgets.AvatarGroup{
 						Children:     items(),
 						Max:          2,
 						MaxColor:     geom.RGBA(253, 227, 207),
 						MaxTextColor: geom.RGBA(245, 106, 0),
-					}).Build(c))
-					col.Add((&widgets.AvatarGroup{
+					}))
+					col.Add(c.Build(&widgets.AvatarGroup{
 						Children:     items(),
 						SizePreset:   widgets.AvatarSizeLarge,
 						Max:          2,
 						MaxColor:     geom.RGBA(253, 227, 207),
 						MaxTextColor: geom.RGBA(245, 106, 0),
-					}).Build(c))
-					col.Add((&widgets.AvatarGroup{
+					}))
+					col.Add(c.Build(&widgets.AvatarGroup{
 						Children:          items(),
 						SizePreset:        widgets.AvatarSizeLarge,
 						Max:               2,
 						MaxColor:          geom.RGBA(253, 227, 207),
 						MaxTextColor:      geom.RGBA(245, 106, 0),
 						MaxPopoverTrigger: widgets.AvatarPopoverClick,
-					}).Build(c))
-					col.Add((&widgets.AvatarGroup{
+					}))
+					col.Add(c.Build(&widgets.AvatarGroup{
 						Shape: widgets.AvatarShapeSquare,
 						Children: []ui.Widget{
 							&widgets.Avatar{Text: "A", Color: geom.RGBA(253, 227, 207), TextColor: geom.RGBA(245, 106, 0)},
@@ -167,7 +175,7 @@ func meta() doc.Meta {
 							&widgets.Avatar{Icon: "user", Color: geom.RGBA(135, 208, 104)},
 							&widgets.Avatar{Icon: "team", Color: geom.RGBA(22, 119, 255)},
 						},
-					}).Build(c))
+					}))
 					return col
 				})
 			}},

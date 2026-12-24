@@ -65,8 +65,45 @@ func (s *Scroll) settleFixed() {
 	}
 	vpNode := s.scrollViewport()
 	layer := s.fixedLayer
+	if layer == nil {
+		// 子槽位局部重建后首次出现固定内容：按需建层并挂到滚动栈。
+		for i := range s.fixedItems {
+			if s.fixedItems[i].Content != nil {
+				if l := s.buildFixedLayer(); l != nil {
+					if s.stackNode != nil {
+						s.stackNode.Add(l)
+					}
+					layer = l
+				}
+				break
+			}
+		}
+	}
 	if vpNode == nil || layer == nil {
 		return
+	}
+	// 同步固定内容节点（局部重建后 Content 会换新节点；旧节点摘除）。
+	active := make(map[*scene.Node]bool, len(s.fixedItems))
+	for i := range s.fixedItems {
+		c := s.fixedItems[i].Content
+		if c == nil {
+			continue
+		}
+		active[c] = true
+		if c.Parent() != layer {
+			c.SetPositionKeepSize(true)
+			c.SetStackPosition(geom.Pt(0, 0))
+			c.SetVisible(false)
+			layer.Add(c)
+			if s.fixedItems[i].Key != nil {
+				delete(s.fixedPos, s.fixedItems[i].Key)
+			}
+		}
+	}
+	for _, ch := range append([]*scene.Node(nil), layer.Children()...) {
+		if !active[ch] {
+			layer.Remove(ch)
+		}
 	}
 	vp := vpNode.BoundsInRoot()
 	// 层原点用 AbsOrigin：新建层首帧尺寸还是 0，BoundsInRoot 会返回空矩形

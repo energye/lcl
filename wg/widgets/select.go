@@ -37,11 +37,11 @@ type SelectOption struct {
 // 用 Items + Multiple + ShowSearch。Selected=-1 表示未选。
 type Select struct {
 	controlBase
-	Options     []string
-	Items       []SelectOption // 设置后优先于 Options
-	Selected    int            // 单选语义
-	Values      []string       // 多选语义（Multiple=true）
-	Multiple    bool
+	Options  []string
+	Items    []SelectOption // 设置后优先于 Options
+	Selected int            // 单选语义
+	Values   []string       // 多选语义（Multiple=true）
+	Multiple bool
 	// MaxTagCount 触发框最多显示的 tag 数，超出折叠 "+N"（0=不限制；
 	// antd maxTagCount——TreeSelect 同款语义）。
 	MaxTagCount int
@@ -61,7 +61,10 @@ type Select struct {
 	// triggerHover 触发框悬停态（antd Select 悬停边框 colorPrimaryHover；
 	// 展开时边框 colorPrimary，优先级高于悬停）。
 	triggerHover bool
-	listScroll   *Scroll
+	// optionHover 选项行悬停下标（-1=无）；hover 视觉由 Build 状态驱动，
+	// 指针进出只刷新浮层 Slot（ctx.RefreshSlot），不重建根组件。
+	optionHover int
+	listScroll  *Scroll
 }
 
 // NewSelect 创建下拉框。
@@ -189,8 +192,14 @@ func (s *Select) caption() (string, bool) {
 // Build 实现 ui.Widget。
 func (s *Select) Build(ctx *ui.BuildContext) *scene.Node {
 	th := ctx.ThemeOr()
+	border := th.Color.Border
+	if s.handle != 0 {
+		border = th.Color.Primary
+	} else if s.triggerHover {
+		border = th.Color.PrimaryHover
+	}
 	n := scene.Box(scene.BoxSpec{
-		Fill: scene.Solid(th.Color.Surface), Border: scene.Stroke(th.Color.Border, 1),
+		Fill: scene.Solid(th.Color.Surface), Border: scene.Stroke(border, 1),
 		Radius: th.Radius.Base,
 	})
 	arrow := "▾"
@@ -233,7 +242,7 @@ func (s *Select) Build(ctx *ui.BuildContext) *scene.Node {
 			tv.SetMargin(geom.InLTRB(tagPad, (tagH-lv.Size.H)/2, 0, 0))
 			tag.Add(tv)
 			// × 删除（可点击的独立命中区）。
-			xx := (&Icon{Name: "close", Size: 10, Color: th.Color.TextFaint}).Build(ctx)
+			xx := ctx.Build((&Icon{Name: "close", Size: 10, Color: th.Color.TextFaint}))
 			xx.SetPositionKeepSize(true).SetStackPosition(geom.Pt(tagW-14, (tagH-10)/2))
 			xx.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "select-tag-x", Cursor: scene.CursorPointer})
 			removed := v
@@ -311,7 +320,7 @@ func (s *Select) Build(ctx *ui.BuildContext) *scene.Node {
 	tv.SetMargin(geom.InLTRB(12, (h-l.Size.H)/2, 0, 0))
 	n.Add(tv)
 	// 箭头 chevron-down（antd anticon-down 12px，colorTextQuaternary #BFBFBF）。
-	ic := (&Icon{Name: "down", Size: 12, Color: th.Color.TextPlaceholder}).Build(ctx)
+	ic := ctx.Build((&Icon{Name: "down", Size: 12, Color: th.Color.TextPlaceholder}))
 	ic.SetPositionKeepSize(true).SetStackPosition(geom.Pt(s.Width-23, (h-12)/2))
 	n.Add(ic)
 
@@ -323,44 +332,26 @@ func (s *Select) Build(ctx *ui.BuildContext) *scene.Node {
 	}}
 	s.taps = append(s.taps[:0], g)
 	s.attach(ctx, n, g.Handler(), false)
-	// 悬停/展开边框（antd：hover=colorPrimaryHover、开=colorPrimary）。
+	// 悬停/展开边框（antd：hover=colorPrimaryHover、开=colorPrimary）：
+	// 状态驱动，指针进出只重建本组件 Slot。
 	if ctx.Input != nil && !s.Disabled {
 		h0, _ := ctx.Input.Handler(n)
 		h0.Enter = func(*input.PointerEvent) {
 			if !s.triggerHover {
 				s.triggerHover = true
-				s.styleTrigger(th)
+				ctx.RefreshSlot()
 			}
 		}
 		h0.Leave = func(*input.PointerEvent) {
 			if s.triggerHover {
 				s.triggerHover = false
-				s.styleTrigger(th)
+				ctx.RefreshSlot()
 			}
 		}
 		ctx.Input.Set(n, h0)
 	}
 	s.node = n
 	return n
-}
-
-// styleTrigger 原地刷新触发框边框（本地编辑不重建）。
-func (s *Select) styleTrigger(th *theme.Data) {
-	if s.node == nil || th == nil {
-		return
-	}
-	border := th.Color.Border
-	if s.handle != 0 {
-		border = th.Color.Primary
-	} else if s.triggerHover {
-		border = th.Color.PrimaryHover
-	}
-	s.node.SetBox(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Border: scene.Stroke(border, 1),
-		Radius: th.Radius.Base,
-	})
-	s.node.MarkNeedsPaint()
 }
 
 // visibleIndexes 过滤后的可见项下标（ShowSearch 时 contains 匹配）。
@@ -443,7 +434,6 @@ func (s *Select) show(ctx *ui.BuildContext, anchor *scene.Node) {
 	s.listScroll = &Scroll{Axis: scene.Vertical, Width: innerW, Height: s.listViewport, Offset: initOffset,
 		Child: nodeFn(func(ctx *ui.BuildContext) *scene.Node { return s.optionsColumn(ctx, rowH) })}
 	s.filter = ""
-	th := ctx.ThemeOr()
 	s.handle = ctx.Overlay.Show(overlay.Entry{
 		Band:      theme.BandPopup,
 		Anchor:    overlay.NodeAnchor(anchor),
@@ -453,13 +443,15 @@ func (s *Select) show(ctx *ui.BuildContext, anchor *scene.Node) {
 		Tag:       "select",
 		OnClose: func() {
 			s.handle = 0
-			s.styleTrigger(th)
+			s.optionHover = -1
+			ctx.RefreshSlot()
 		},
-		Build: func() *scene.Node {
-			return s.popupContent(ctx, rowH)
+		BuildCtx: func(oc any) *scene.Node {
+			sc := ui.OverlayCtx(oc, ctx)
+			return s.popupContent(sc, rowH)
 		},
 	})
-	s.styleTrigger(th)
+	ctx.RefreshSlot()
 }
 
 // popupContent 构建弹层内容（固定搜索行 + 可滚动选项列表）。
@@ -487,7 +479,7 @@ func (s *Select) popupContent(ctx *ui.BuildContext, rowH float32) *scene.Node {
 		search := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface), Border: scene.Stroke(th.Color.Border, 1), Radius: th.Radius.SM}).
 			SetWidth(s.Width - 16).SetHeight(28)
 		search.SetMargin(geom.InLTRB(0, 0, 0, 4))
-		icon := (&Icon{Name: "search", Size: 13, Color: th.Color.TextFaint}).Build(ctx)
+		icon := ctx.Build((&Icon{Name: "search", Size: 13, Color: th.Color.TextFaint}))
 		icon.SetPositionKeepSize(true).SetStackPosition(geom.Pt(8, 7))
 		search.Add(icon)
 		ph := "搜索…"
@@ -512,7 +504,7 @@ func (s *Select) popupContent(ctx *ui.BuildContext, rowH float32) *scene.Node {
 
 	// 选项列表可滚动（搜索行固定；显示滚动条）。
 	if s.listScroll != nil {
-		col.Add(s.listScroll.Build(ctx))
+		col.Add(ctx.Build(s.listScroll))
 	} else {
 		col.Add(s.optionsColumn(ctx, rowH))
 	}
@@ -541,6 +533,7 @@ func (s *Select) optionsColumn(ctx *ui.BuildContext, rowH float32) *scene.Node {
 			}
 		}
 		item := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface), Radius: th.Radius.SM}).SetWidth(innerW).SetHeight(rowH)
+		item.SetKey(fmt.Sprintf("%s|opt|%d", s.instanceKey(), i))
 		fg := th.Color.Text
 		font := ui.FontOf(th, th.Font.SizeBase)
 		selected := false
@@ -558,13 +551,16 @@ func (s *Select) optionsColumn(ctx *ui.BuildContext, rowH float32) *scene.Node {
 			// 加粗 600（非主色字）。
 			item.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.InfoBg), Radius: th.Radius.SM})
 			font = font.WithWeight(text.SemiBold)
+		} else if i == s.optionHover {
+			// 悬停高亮（antd optionActiveBg 浅灰底）：选中项不叠 hover。
+			item.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover), Radius: th.Radius.SM})
 		}
 		indent := float32(12)
 		if len(s.Items) > 0 && s.Items[i].Group != "" {
 			indent = 24
 		}
 		if s.Multiple {
-			cb := (&Icon{Name: "check", Size: 13, Color: th.Color.Primary}).Build(ctx)
+			cb := ctx.Build((&Icon{Name: "check", Size: 13, Color: th.Color.Primary}))
 			cb.SetPositionKeepSize(true)
 			vis := geom.Point{X: -20, Y: 0} // 未选中不显示
 			if selected {
@@ -611,18 +607,18 @@ func (s *Select) optionsColumn(ctx *ui.BuildContext, rowH float32) *scene.Node {
 		s.taps = append(s.taps, og)
 		if ctx.Input != nil {
 			h := og.Handler()
-			// 悬停高亮（antd optionActiveBg 浅灰底）：原地刷不重建；选中项
-			// 保持 Selection 底不叠 hover（与 antd 一致）。
 			if !selected {
-				base := scene.BoxSpec{Fill: scene.Solid(th.Color.Surface), Radius: th.Radius.SM}
-				item.SetBox(base)
 				h.Enter = func(*input.PointerEvent) {
-					item.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover), Radius: th.Radius.SM})
-					item.MarkNeedsPaint()
+					if s.optionHover != idx {
+						s.optionHover = idx
+						ctx.RefreshSlot()
+					}
 				}
 				h.Leave = func(*input.PointerEvent) {
-					item.SetBox(base)
-					item.MarkNeedsPaint()
+					if s.optionHover == idx {
+						s.optionHover = -1
+						ctx.RefreshSlot()
+					}
 				}
 			}
 			ctx.Input.Set(item, h)

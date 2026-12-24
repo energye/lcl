@@ -21,14 +21,14 @@ type SliderMarks map[float32]string
 // Slider 是滑块。Range=true 时在 [Value, Value2] 双端取值。
 type Slider struct {
 	controlBase
-	Min, Max  float32
-	Value     float32
-	Value2    float32 // range 模式的第二端
-	Range     bool
-	Step      float32 // 0 = 连续
-	Marks     SliderMarks
-	Width     float32
-	Disabled  bool
+	Min, Max float32
+	Value    float32
+	Value2   float32 // range 模式的第二端
+	Range    bool
+	Step     float32 // 0 = 连续
+	Marks    SliderMarks
+	Width    float32
+	Disabled bool
 	// HitLabel 自定义命中标签（空 = "slider"）。工具条类复合入口用专属
 	// 标签（如 zoom-slider）避免被审计启发式当作普通滑块拖动。
 	HitLabel  string
@@ -177,7 +177,7 @@ func (b *Slider) Build(ctx *ui.BuildContext) *scene.Node {
 			if inSelected(mv) {
 				txtColor = th.Color.Primary
 			}
-			lbl := (&Label{Text: label, Size: th.Font.SizeXS, Color: txtColor}).Build(ctx)
+			lbl := ctx.Build((&Label{Text: label, Size: th.Font.SizeXS, Color: txtColor}))
 			lbl.SetPositionKeepSize(true)
 			lbl.SetStackPosition(geom.Pt(lx, bodyH/2+8))
 			body.Add(lbl)

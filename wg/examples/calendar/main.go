@@ -31,14 +31,18 @@ func day(y int, m time.Month, d int) time.Time {
 
 var basicLog = ""
 
+var basicStatus = doc.NewStatusLabel("calendar-basic-log", basicLog)
+
 var calBasic = func() *widgets.Calendar {
 	c := widgets.NewCalendar()
 	c.Now = fixedNow
 	c.OnSelect = func(date time.Time, source string) {
 		basicLog = fmt.Sprintf("select %s %04d-%02d-%02d", source, date.Year(), date.Month(), date.Day())
+		basicStatus.SetText(basicLog)
 	}
 	c.OnPanelChange = func(date time.Time, mode string) {
 		basicLog = fmt.Sprintf("panelChange %s %04d-%02d-%02d", mode, date.Year(), date.Month(), date.Day())
+		basicStatus.SetText(basicLog)
 	}
 	return c
 }()
@@ -75,7 +79,7 @@ var calNotice = func() *widgets.Calendar {
 				default:
 					b.Status = widgets.BadgeStatusError
 				}
-				col.Add(b.Build(ctx))
+				col.Add(ctx.Build(b))
 			}
 			return col
 		})
@@ -86,8 +90,8 @@ var calNotice = func() *widgets.Calendar {
 		}
 		return doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 			col := scene.Flex(scene.Vertical, 2)
-			col.Add((&widgets.Label{Text: "1394", Size: 20}).Build(ctx))
-			col.Add((&widgets.Label{Text: "Backlog number", Size: 12, Color: geom.RGBA(140, 140, 140)}).Build(ctx))
+			col.Add(ctx.Build((&widgets.Label{Text: "1394", Size: 20})))
+			col.Add(ctx.Build((&widgets.Label{Text: "Backlog number", Size: 12, Color: geom.RGBA(140, 140, 140)})))
 			return col
 		})
 	}
@@ -98,11 +102,19 @@ var calNotice = func() *widgets.Calendar {
 
 var selDate = "2026-11-21"
 
+var selAlert = &widgets.Alert{
+	Type:     widgets.AlertSuccess,
+	Message:  "已选日期：" + selDate,
+	ShowIcon: boolPtr(true),
+}
+
 var calSelect = func() *widgets.Calendar {
 	c := widgets.NewCalendar()
 	c.Now = fixedNow
 	c.OnSelect = func(date time.Time, source string) {
 		selDate = fmt.Sprintf("%04d-%02d-%02d", date.Year(), date.Month(), date.Day())
+		selAlert.Message = "已选日期：" + selDate
+		selAlert.MarkDirty()
 	}
 	return c
 }()
@@ -150,6 +162,16 @@ var calLunar = func() *widgets.Calendar {
 	return c
 }()
 
+var lunarStatus = doc.NewStatusLabel("calendar-lunar-status", "农历："+lunarYearLabel(fixedNow()))
+
+func init() {
+	// OnSelect 依赖 lunarStatus（其初值又依赖 calLunar.Value），放到 init
+	// 打破包级初始化环。
+	calLunar.OnSelect = func(date time.Time, source string) {
+		lunarStatus.SetText("农历：" + lunarYearLabel(date))
+	}
+}
+
 // ── 有效范围（validRange 能力演示）─────────────────────────────────
 
 var calRange = func() *widgets.Calendar {
@@ -163,9 +185,14 @@ var calRange = func() *widgets.Calendar {
 	return c
 }()
 
+var (
+	noticeStatus = doc.NewStatusLabel("calendar-notice-log", "事件：8/10/15 日（Badge 列表）；年面板 9 月 Backlog 1394")
+	rangeStatus  = doc.NewStatusLabel("calendar-range-log", "有效范围：2026-11-05 ~ 2026-11-25")
+)
+
 // demoStack 组合 [状态行 + 日历]（状态行展示回调结果，供真窗/审计读取）。
 // 多日历同页：给子树命中标签加 demo 前缀，审计按前缀隔离定位。
-func demoStack(label, status string, prefix string, cal *widgets.Calendar) ui.Widget {
+func demoStack(status *doc.StatusLabel, prefix string, cal *widgets.Calendar) ui.Widget {
 	return doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 		// 块级组件定宽路径：取演示舞台内容宽（与 antd 日历撑满容器等效，
 		// 同时让内部布局走定宽单遍路径——填充路径在深嵌套页面下重排昂贵）。
@@ -173,27 +200,10 @@ func demoStack(label, status string, prefix string, cal *widgets.Calendar) ui.Wi
 		cal.Width = w
 		col := scene.Flex(scene.Vertical, 12)
 		col.SetWidth(w)
-		st := (&widgets.Label{Text: status}).Build(ctx)
-		st.SetHit(scene.HitSpec{Label: label})
-		col.Add(st)
-		col.Add(scopeLabels(cal.Build(ctx), prefix))
+		col.Add(ctx.Build(status))
+		col.Add(ctx.Build(doc.Scoped(prefix, cal)))
 		return col
 	})
-}
-
-// scopeLabels 给子树内全部命中标签加前缀（返回同一根节点）。
-func scopeLabels(n *scene.Node, prefix string) *scene.Node {
-	var walk func(*scene.Node)
-	walk = func(nd *scene.Node) {
-		if l := nd.HitSpec().Label; l != "" {
-			nd.SetHitLabel(prefix + l)
-		}
-		for _, ch := range nd.Children() {
-			walk(ch)
-		}
-	}
-	walk(n)
-	return n
 }
 
 // calendarMeta 构建示例页元数据（main 与性能测量共用）。
@@ -210,44 +220,37 @@ func calendarMeta() doc.Meta {
 		},
 		Demos: []doc.Demo{
 			{Title: "基础日历", Note: "官方 basic：默认月历；点击日期选中；月/年切换在页头模式组；回调结果实时显示。", Build: func(ctx *ui.BuildContext) ui.Widget {
-				return demoStack("calendar-basic-log", basicLog, "basic-", calBasic)
+				return demoStack(basicStatus, "basic-", calBasic)
 			}},
 			{Title: "事件日历", Note: "官方 notice-calendar：8/10/15 日挂 Badge 事件列表（DateCellRender）；切到年面板 9 月显示 Backlog 1394（MonthCellRender）。", Build: func(ctx *ui.BuildContext) ui.Widget {
-				return demoStack("calendar-notice-log", "事件：8/10/15 日（Badge 列表）；年面板 9 月 Backlog 1394", "notice-", calNotice)
+				return demoStack(noticeStatus, "notice-", calNotice)
 			}},
 			{Title: "受控值", Note: "官方 select：Alert 展示选中日期（OnSelect 同步）；可通过页头 Select/模式组切换视图。", Build: func(ctx *ui.BuildContext) ui.Widget {
-				return doc.Node(func(ctx *ui.BuildContext) *scene.Node {
-					w := doc.StageWidth(ctx)
+				return doc.Node(func(c *ui.BuildContext) *scene.Node {
+					w := doc.StageWidth(c)
 					calSelect.Width = w
 					col := scene.Flex(scene.Vertical, 12)
 					col.SetWidth(w)
-					al := (&widgets.Alert{
-						Type:     widgets.AlertSuccess,
-						Message:  "已选日期：" + selDate,
-						ShowIcon: boolPtr(true),
-					}).Build(ctx)
+					al := c.Build(selAlert)
 					al.SetHit(scene.HitSpec{Label: "calendar-select-alert"})
 					col.Add(al)
-					col.Add(scopeLabels(calSelect.Build(ctx), "sel-"))
+					col.Add(c.Build(doc.Scoped("sel-", calSelect)))
 					return col
 				})
 			}},
 			{Title: "农历", Note: "官方 lunar demo 内容对齐：日期格显示 法定节假日当日名 > 节气 > 农历日名；月格显示农历月名；状态行标注农历年（干支+生肖）。迷你卡/周末红字/整格替换样式不支持（见对齐卡）。", Build: func(ctx *ui.BuildContext) ui.Widget {
-				return doc.Node(func(ctx *ui.BuildContext) *scene.Node {
-					w := doc.StageWidth(ctx)
+				return doc.Node(func(c *ui.BuildContext) *scene.Node {
+					w := doc.StageWidth(c)
 					calLunar.Width = w
 					col := scene.Flex(scene.Vertical, 12)
 					col.SetWidth(w)
-					calNode := scopeLabels(calLunar.Build(ctx), "lunar-")
-					status := (&widgets.Label{Text: "农历：" + lunarYearLabel(calLunar.Value)}).Build(ctx)
-					status.SetHit(scene.HitSpec{Label: "calendar-lunar-status"})
-					col.Add(status)
-					col.Add(calNode)
+					col.Add(c.Build(lunarStatus))
+					col.Add(c.Build(doc.Scoped("lunar-", calLunar)))
 					return col
 				})
 			}},
 			{Title: "有效范围", Note: "ValidRange=[2026-11-05, 2026-11-25]：范围外禁用（not-allowed），年/月选项钳制。", Build: func(ctx *ui.BuildContext) ui.Widget {
-				return demoStack("calendar-range-log", "有效范围：2026-11-05 ~ 2026-11-25", "range-", calRange)
+				return demoStack(rangeStatus, "range-", calRange)
 			}},
 		},
 		API: []doc.APIRow{

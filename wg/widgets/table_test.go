@@ -5,7 +5,6 @@ import (
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/scene"
-	"github.com/energye/lcl/wg/text"
 	"github.com/energye/lcl/wg/theme"
 	"github.com/energye/lcl/wg/ui"
 )
@@ -436,15 +435,6 @@ func TestUploadDragger(t *testing.T) {
 // 确认插入、无高亮 Enter 不消费。
 func TestMentionsKeyboard(t *testing.T) {
 	m := NewMentions([]string{"afc", "antd", "uikit"})
-	m.curTh = theme.Default()
-	// 造行节点（moveHighlight 原地迁移需要）。
-	for _, opt := range m.Options {
-		l := text.LayoutText(opt, text.DefaultFont(12), text.Options{})
-		txt := scene.Text(scene.TextSpec{Src: opt, Layout: l, Color: m.curTh.Color.Text})
-		row := scene.Box(scene.BoxSpec{})
-		row.Add(txt)
-		m.rows = append(m.rows, mentionsRow{node: row, txt: txt, src: opt, layout: l})
-	}
 	// 无高亮 ↓ → 首项；↓ → 第二项。
 	m.moveHighlight(-1)
 	if m.activeIdx != -1 {

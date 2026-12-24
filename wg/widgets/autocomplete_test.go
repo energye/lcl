@@ -519,6 +519,7 @@ func TestAutoCompleteVisualGeometry(t *testing.T) {
 	}
 	// 高亮底 = FillHover；无选中态（无 ✓/无选中底色）。
 	acKey(r, input.CodeDown)
+	rows = acRowNodes(host)
 	if got := rows[0].Box().Fill; !acPaintEq(got, th.Color.FillHover) {
 		t.Fatalf("高亮行底应为 FillHover，实际 %+v", got)
 	}

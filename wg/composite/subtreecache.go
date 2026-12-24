@@ -25,6 +25,10 @@ type SubtreeCache struct {
 	memCmds int
 	maxCmds int
 
+	// infos 是预遍历摘要表的跨帧复用存储（按 epoch 失效）：大页（数万节点）
+	// 每帧新建 map 的分配/清零/GC 扫描是动画与局部重建帧的显著成本。
+	infos map[*scene.Node]nodeInfo
+
 	// 本次构建的统计（每帧重置）。
 	hits, reusedCmds, stores int
 }
@@ -48,6 +52,7 @@ type nodeInfo struct {
 	// MinReuseNodes）。这类父级**不可缓存**：子级命中会在父级录制流里
 	// 插入 Picture 分段，父级的单段快照无法表示跨段子树。
 	hasReuseChild bool
+	epoch         uint64 // 最近一次预遍历的帧代号（复用表失效判定）
 }
 
 // MinReuseNodes 是参与缓存的子树规模下限（叶子不值得切快照）。
@@ -80,13 +85,20 @@ func (c *SubtreeCache) begin() {
 
 // end 淘汰本帧未被触达的旧条目（跨树残留/结构变化后的死条目）。
 func (c *SubtreeCache) end() {
-	if len(c.entries) == 0 {
-		return
+	if len(c.entries) > 0 {
+		for id, e := range c.entries {
+			if e.epoch != c.epoch {
+				c.memCmds -= e.cmds
+				delete(c.entries, id)
+			}
+		}
 	}
-	for id, e := range c.entries {
-		if e.epoch != c.epoch {
-			c.memCmds -= e.cmds
-			delete(c.entries, id)
+	if len(c.infos) > 0 {
+		ep := uint64(c.epoch)
+		for n, info := range c.infos {
+			if info.epoch != ep {
+				delete(c.infos, n)
+			}
 		}
 	}
 }
@@ -145,11 +157,15 @@ func (c *SubtreeCache) put(id uint64, hash uint64, m geom.Matrix, clip geom.Rect
 // 重放时整段文字丢失（doc 页头 Segmented 选中项阴影在节点树第 8 层
 // 即此形态；2026-12-13 真窗复现"开日期面板后页头消失"）。
 func gather(n *scene.Node, layerDepth int, maxDepth int, out map[*scene.Node]nodeInfo) nodeInfo {
+	return gatherEpoch(n, layerDepth, maxDepth, out, 0)
+}
+
+func gatherEpoch(n *scene.Node, layerDepth int, maxDepth int, out map[*scene.Node]nodeInfo, epoch uint64) nodeInfo {
 	if n == nil {
 		return nodeInfo{}
 	}
 	h := hashNode(n)
-	info := nodeInfo{count: 1}
+	info := nodeInfo{count: 1, epoch: epoch}
 	reason := gatherReason(n)
 	opened := reason != ReasonNone && layerDepth < maxDepth
 	if opened {
@@ -160,7 +176,7 @@ func gather(n *scene.Node, layerDepth int, maxDepth int, out map[*scene.Node]nod
 		childDepth++
 	}
 	for _, ch := range n.Children() {
-		ci := gather(ch, childDepth, maxDepth, out)
+		ci := gatherEpoch(ch, childDepth, maxDepth, out, epoch)
 		h = mix64(h, ci.hash)
 		info.count += ci.count
 		info.hasLayer = info.hasLayer || ci.hasLayer

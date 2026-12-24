@@ -153,7 +153,7 @@ func (t *Timeline) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 		// 节点：Dot Widget 非空时原样渲染（自定义 dot），否则默认圆点。
 		if it.Dot != nil {
-			dn := it.Dot.Build(ctx)
+			dn := ctx.Build(it.Dot)
 			dn.SetPositionKeepSize(true)
 			dn.SetStackPosition(geom.Pt(ax-10, dotY-1))
 			dn.SetHit(scene.HitSpec{Label: "timeline-dot"})
@@ -186,7 +186,7 @@ func (t *Timeline) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 		if it.Widget != nil {
 			// Widget 主内容（antd content 任意节点——深化轮）。
-			if wn := it.Widget.Build(ctx); wn != nil {
+			if wn := ctx.Build(it.Widget); wn != nil {
 				wn.SetMargin(geom.InLTRB(8, 0, 0, 0))
 				wn.SetHit(scene.HitSpec{Label: "timeline-item"})
 				ccol.Add(wn)

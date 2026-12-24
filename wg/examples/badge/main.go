@@ -24,29 +24,29 @@ func main() {
 		Demos: []doc.Demo{
 			{Title: "三态角标", Note: "计数 3 / 文本 NEW / 圆点；溢出 150 显示 99+", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 18)
-				row.Add((&widgets.Badge{Count: 3}).Build(ctx))
-				row.Add((&widgets.Badge{Text: "NEW"}).Build(ctx))
-				row.Add((&widgets.Badge{Dot: true}).Build(ctx))
-				row.Add((&widgets.Badge{Count: 150}).Build(ctx))
+				row.Add(ctx.Build((&widgets.Badge{Count: 3})))
+				row.Add(ctx.Build((&widgets.Badge{Text: "NEW"})))
+				row.Add(ctx.Build((&widgets.Badge{Dot: true})))
+				row.Add(ctx.Build((&widgets.Badge{Count: 150})))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "status 语义色", Note: "Success 绿 / Processing 主色 / Error 红（antd status）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 18)
 				for _, st := range []widgets.BadgeStatus{widgets.BadgeStatusSuccess, widgets.BadgeStatusProcessing, widgets.BadgeStatusError} {
-					row.Add((&widgets.Badge{Text: "status", Status: st}).Build(ctx))
+					row.Add(ctx.Build((&widgets.Badge{Text: "status", Status: st})))
 				}
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "角标集成", Note: "Badge.Child 包裹 Avatar/Button，角标右上角出血", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 24)
-				row.Add((&widgets.Badge{Count: 5, Child: &widgets.Avatar{Icon: "user", Size: 40}}).Build(ctx))
-				row.Add((&widgets.Badge{Dot: true, Child: badgeMsgBtn}).Build(ctx))
+				row.Add(ctx.Build((&widgets.Badge{Count: 5, Child: &widgets.Avatar{Icon: "user", Size: 40}})))
+				row.Add(ctx.Build((&widgets.Badge{Dot: true, Child: badgeMsgBtn})))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "OverflowCount", Note: "上限 10：Count=15 显示 10+（默认 99→99+）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 18)
-				row.Add((&widgets.Badge{Count: 15, OverflowCount: 10}).Build(ctx))
-				row.Add((&widgets.Badge{Count: 150}).Build(ctx))
+				row.Add(ctx.Build((&widgets.Badge{Count: 15, OverflowCount: 10})))
+				row.Add(ctx.Build((&widgets.Badge{Count: 150})))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 		},

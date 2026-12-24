@@ -11,7 +11,7 @@ import (
 // TestThreeDirtyFlagsAreSeparate 是 M2 最容易写错的一条：
 // 三档脏标记必须独立，否则"改个 hover 颜色"会触发整棵树重排。
 func TestThreeDirtyFlagsAreSeparate(t *testing.T) {
-	leaf := Box(BoxSpec{Fill: render.Fill(geom.RGBA(1, 2, 3))}).SetSize2(10, 10)
+	leaf := Box(BoxSpec{Fill: render.Fill(geom.RGBA(1, 2, 3))})
 	root := Flex(Vertical, 0, leaf)
 	root.Layout(Unbounded())
 	root.ClearDirtyTree()
@@ -42,7 +42,8 @@ func TestThreeDirtyFlagsAreSeparate(t *testing.T) {
 
 // TestLayoutBoundaryStopsBubbling 验证布局边界：脏标记在边界处停住。
 func TestLayoutBoundaryStopsBubbling(t *testing.T) {
-	inner := Box(BoxSpec{}).SetSize2(10, 10)
+	inner := Box(BoxSpec{})
+	inner.Add(Box(BoxSpec{}).SetSize2(10, 10))
 	boundary := Box(BoxSpec{}).SetLayoutBoundary(true)
 	boundary.Add(inner)
 	root := Flex(Vertical, 0, boundary)
@@ -58,9 +59,36 @@ func TestLayoutBoundaryStopsBubbling(t *testing.T) {
 	}
 }
 
+// TestEffectiveLayoutBoundaryStopsBubbling 验证"自身固定宽高/双轴紧约束"
+// 也是有效布局边界：内容变化不向父冒泡，但改自身外部布局属性仍向上传播。
+func TestEffectiveLayoutBoundaryStopsBubbling(t *testing.T) {
+	leaf := Box(BoxSpec{})
+	branch := Box(BoxSpec{}).SetSize2(40, 30)
+	branch.Add(leaf)
+	root := Flex(Vertical, 0, branch)
+	root.Layout(TightConstraints(geom.Sz(100, 100)))
+	root.ClearDirtyTree()
+
+	leaf.MarkNeedsLayout()
+	if !branch.NeedsLayout() {
+		t.Fatal("固定尺寸边界自身应变脏")
+	}
+	if root.NeedsLayout() {
+		t.Fatal("内容变化不应越过固定尺寸边界")
+	}
+	root.ClearDirtyTree()
+
+	branch.SetMargin(geom.In(4))
+	if !root.NeedsLayout() {
+		t.Fatal("改外边距影响父级摆放，应向上传播到父节点")
+	}
+}
+
 // TestLayoutCacheHits 验证"约束不变则不重排"。
 func TestLayoutCacheHits(t *testing.T) {
-	n := Flex(Vertical, 4, Box(BoxSpec{}).SetSize2(10, 10))
+	child := Box(BoxSpec{})
+	child.Add(Box(BoxSpec{}).SetSize2(10, 10))
+	n := Flex(Vertical, 4, child)
 	c := LooseConstraints(geom.Sz(100, 100))
 	n.Layout(c)
 	first := n.Children()[0].Offset()

@@ -74,23 +74,57 @@ var (
 		widgets.AnchorItem{Href: "#c-2", Title: "Part 2"},
 		widgets.AnchorItem{Href: "#c-3", Title: "Part 3"},
 	)
-	cForce bool
-	cLast  string
+	cForce    bool
+	cLast     string
+	cComputed string
 )
+
+var (
+	basicStatusLabel = doc.NewStatusLabel("anchor-basic-status", "")
+	hStatusLabel     = doc.NewStatusLabel("anchor-h-status", "")
+	nStatusLabel     = doc.NewStatusLabel("anchor-n-status", "")
+	cStatusLabel     = doc.NewStatusLabel("anchor-c-status", "")
+)
+
+func updateBasicStatus() {
+	basicStatusLabel.SetText(fmt.Sprintf("显示：%s · onChange：%s",
+		orNone(basicAnchor.ActiveHref()), orNone(basicLast)))
+}
+
+func updateHStatus() {
+	hStatusLabel.SetText(fmt.Sprintf("显示：%s · 容器 offset = %.0f",
+		orNone(hAnchor.ActiveHref()), hScroll.Offset))
+}
+
+func updateNStatus() {
+	nStatusLabel.SetText("显示：" + orNone(nAnchor.ActiveHref()))
+}
+
+func cDisplayHref() string {
+	if cForce {
+		return "#c-3"
+	}
+	return cComputed
+}
+
+func updateCStatus() {
+	cStatusLabel.SetText(fmt.Sprintf("显示：%s · onChange：%s · 容器 offset = %.0f",
+		orNone(cDisplayHref()), orNone(cLast), cScroll.Offset))
+}
 
 // section 构建一个带标签的固定高区块（几何断言锚点）。
 func section(ctx *ui.BuildContext, label, text string, w, h float32, col theme.ColorTokens) *scene.Node {
 	b := scene.Box(scene.BoxSpec{Fill: scene.Solid(col.SurfaceSunken)})
 	b.SetSize2(w, h)
 	b.SetHit(scene.HitSpec{Label: label})
-	lb := (&widgets.Label{Text: text, Color: col.TextMuted}).Build(ctx)
+	lb := ctx.Build((&widgets.Label{Text: text, Color: col.TextMuted}))
 	lb.SetMargin(geom.InLTRB(10, 8, 0, 0))
 	b.Add(lb)
 	return b
 }
 
 func status(ctx *ui.BuildContext, label, text string) *scene.Node {
-	n := (&widgets.Label{Text: text}).Build(ctx)
+	n := ctx.Build((&widgets.Label{Text: text}))
 	n.SetHit(scene.HitSpec{Label: label})
 	return n
 }
@@ -114,7 +148,7 @@ func splitCol(ctx *ui.BuildContext, leftW, rightW float32,
 	}
 	right := scene.Flex(scene.Vertical, 0)
 	right.SetWidth(rightW)
-	right.Add(anchor.Build(ctx))
+	right.Add(ctx.Build(anchor))
 	row := scene.Flex(scene.Horizontal, 0)
 	row.Add(left)
 	row.Add(right)
@@ -134,7 +168,7 @@ func basicContent(ctx *ui.BuildContext) *scene.Node {
 	}
 	right := scene.Flex(scene.Vertical, 0)
 	right.SetWidth(180)
-	right.Add(basicAnchor.Build(ctx))
+	right.Add(ctx.Build(basicAnchor))
 	row := scene.Flex(scene.Horizontal, 0)
 	row.Add(left)
 	row.Add(right)
@@ -169,7 +203,10 @@ func init() {
 		return n.BoundsInRoot().Min.Y, true
 	}
 	basicAnchor.Label = "anchor-basic"
-	basicAnchor.OnChange = func(href string) { basicLast = href }
+	basicAnchor.OnChange = func(href string) {
+		basicLast = href
+		updateBasicStatus()
+	}
 	basicScroll.Child = buildFunc(basicContent)
 
 	hAnchor.Direction = widgets.AnchorHorizontal
@@ -181,6 +218,7 @@ func init() {
 		}
 		return n.BoundsInRoot().Min.Y, true
 	}
+	hAnchor.OnChange = func(href string) { updateHStatus() }
 	hScroll.Child = buildFunc(hContent)
 
 	// 静态嵌套：页面级锚点，href 指向真实页面节点（demo 卡 / API 表）。
@@ -204,6 +242,7 @@ func init() {
 	cAnchor.Label = "anchor-c"
 	cAnchor.TargetOffset = floatPtr(cTargetOffset)
 	cAnchor.GetCurrentAnchor = func(active string) string {
+		cComputed = active
 		if cForce {
 			return "#c-3"
 		}
@@ -216,8 +255,16 @@ func init() {
 		}
 		return n.BoundsInRoot().Min.Y, true
 	}
-	cAnchor.OnChange = func(href string) { cLast = href }
+	cAnchor.OnChange = func(href string) {
+		cLast = href
+		updateCStatus()
+	}
 	cScroll.Child = buildFunc(cContent)
+	nAnchor.OnChange = func(href string) { updateNStatus() }
+	updateBasicStatus()
+	updateHStatus()
+	updateNStatus()
+	updateCStatus()
 }
 
 func boolPtr(v bool) *bool        { return &v }
@@ -230,11 +277,13 @@ func newOffsetBtn(text string, sc *widgets.Scroll, to float32) *offsetBtn {
 	return &offsetBtn{b: &widgets.Button{Text: text, Size: ui.SizeSmall, OnClick: func() {
 		sc.Offset = to
 		sc.MarkDirty()
+		updateHStatus()
+		updateCStatus()
 	}}}
 }
 
 func (o *offsetBtn) node(ctx *ui.BuildContext) *scene.Node {
-	n := o.b.Build(ctx)
+	n := ctx.Build(o.b)
 	n.SetHitLabel("button") // 保留 Button 的 HitOpaque/处理器
 	return n
 }
@@ -246,6 +295,7 @@ var (
 	forceBtn = &widgets.Button{Text: "强制高亮 Part 3", Size: ui.SizeSmall, OnClick: func() {
 		cForce = !cForce
 		cAnchor.MarkDirty()
+		updateCStatus()
 	}}
 )
 
@@ -259,23 +309,26 @@ func btnRow(ctx *ui.BuildContext, btns ...*offsetBtn) *scene.Node {
 
 // basicDemo：状态 + demo 内自滚动区（点击/滚轮只动 demo，不动文档页）。
 func basicDemo(ctx *ui.BuildContext) *scene.Node {
-	sc := basicScroll.Build(ctx)
+	// 状态文案由实时状态派生（高亮/偏移变化后刷新；文本未变时 SetText 早退）。
+	if ctx.AfterLayout != nil {
+		ctx.AfterLayout(basicStatusLabel, updateBasicStatus)
+	}
+	sc := ctx.Build(basicScroll)
 	sc.SetHitLabel("anchor-basic-scroll")
-	st := status(ctx, "anchor-basic-status",
-		fmt.Sprintf("显示：%s · onChange：%s", orNone(basicAnchor.ActiveHref()), orNone(basicLast)))
 	col := scene.Flex(scene.Vertical, 8)
-	col.Add(st)
+	col.Add(ctx.Build(basicStatusLabel))
 	col.Add(sc)
 	return col
 }
 
 func hDemo(ctx *ui.BuildContext) *scene.Node {
-	sc := hScroll.Build(ctx)
+	if ctx.AfterLayout != nil {
+		ctx.AfterLayout(hStatusLabel, updateHStatus)
+	}
+	sc := ctx.Build(hScroll)
 	sc.SetHitLabel("anchor-h-scroll")
-	st := status(ctx, "anchor-h-status",
-		fmt.Sprintf("显示：%s · 容器 offset = %.0f", orNone(hAnchor.ActiveHref()), hScroll.Offset))
 	col := scene.Flex(scene.Vertical, 8)
-	col.Add(st)
+	col.Add(ctx.Build(hStatusLabel))
 	col.Add(btnRow(ctx, hBtn200, hBtn0))
 	col.Add(sc)
 	return col
@@ -283,24 +336,26 @@ func hDemo(ctx *ui.BuildContext) *scene.Node {
 
 // nDemo：页面级锚点（affix=false），链接指向本页 demo 卡与 API 表。
 func nDemo(ctx *ui.BuildContext) *scene.Node {
-	an := nAnchor.Build(ctx)
-	st := status(ctx, "anchor-n-status", "显示："+orNone(nAnchor.ActiveHref()))
+	if ctx.AfterLayout != nil {
+		ctx.AfterLayout(nStatusLabel, updateNStatus)
+	}
+	an := ctx.Build(nAnchor)
 	col := scene.Flex(scene.Vertical, 8)
-	col.Add(st)
+	col.Add(ctx.Build(nStatusLabel))
 	col.Add(an)
 	return col
 }
 
 func cDemo(ctx *ui.BuildContext) *scene.Node {
-	sc := cScroll.Build(ctx)
+	if ctx.AfterLayout != nil {
+		ctx.AfterLayout(cStatusLabel, updateCStatus)
+	}
+	sc := ctx.Build(cScroll)
 	sc.SetHitLabel("anchor-c-scroll")
-	st := status(ctx, "anchor-c-status",
-		fmt.Sprintf("显示：%s · onChange：%s · 容器 offset = %.0f",
-			orNone(cAnchor.ActiveHref()), orNone(cLast), cScroll.Offset))
 	col := scene.Flex(scene.Vertical, 8)
-	col.Add(st)
+	col.Add(ctx.Build(cStatusLabel))
 	row := scene.Flex(scene.Horizontal, 8)
-	row.Add(forceBtn.Build(ctx))
+	row.Add(ctx.Build(forceBtn))
 	col.Add(row)
 	col.Add(sc)
 	return col

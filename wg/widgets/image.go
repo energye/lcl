@@ -43,13 +43,15 @@ type Image struct {
 	panelOpen bool
 
 	// 预览变换状态（antd TransformType 的 scale/rotate 子集）。
-	previewScale  float32          // 1 = 原始
-	previewRotate int              // 90° 步数（0..3）
-	bodyNode      *scene.Node      // 预览图像节点（变换后原地重绘）
-	showCtx       *ui.BuildContext // 预览期 ctx（程序化 Close 用）
-	ref           *render.ImageRef // 位图解码缓存（避免每次打开预览重解码）
-	previewW      float32
-	previewH      float32
+	previewScale     float32          // 1 = 原始
+	previewRotate    int              // 90° 步数（0..3）
+	previewToolHover string           // 悬停的工具栏按钮标签（状态驱动）
+	panelCtx         *ui.BuildContext // 浮层槽位上下文
+	bodyNode         *scene.Node      // 无槽位宿主的 CustomPaint 重绘回退
+	showCtx          *ui.BuildContext // 预览期 ctx（程序化 Close 用）
+	ref              *render.ImageRef // 位图解码缓存（避免每次打开预览重解码）
+	previewW         float32
+	previewH         float32
 }
 
 // NewImage 创建图片组件。
@@ -101,7 +103,8 @@ func (im *Image) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	node.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "image", Cursor: scene.CursorPointer})
 
-	if ctx.Input != nil && im.Preview {
+	hd := input.Handler{}
+	if im.Preview {
 		anchor := node
 		g := &ui.GestureDetector{OnTap: func(geom.Point) {
 			if im.panelOpen {
@@ -110,8 +113,9 @@ func (im *Image) Build(ctx *ui.BuildContext) *scene.Node {
 			}
 			im.openPreview(ctx, anchor, th)
 		}}
-		ctx.Input.Set(node, g.Handler())
+		hd = g.Handler()
 	}
+	im.attach(ctx, node, hd, false)
 	im.childNode = node
 	return node
 }
@@ -121,26 +125,54 @@ func (im *Image) openPreview(ctx *ui.BuildContext, anchor *scene.Node, th *theme
 	if im.handle != 0 || im.Src == nil || ctx == nil || ctx.Overlay == nil {
 		return
 	}
-	th2 := th
-	if th2 == nil {
-		th2 = ctx.ThemeOr()
-	}
+	_ = anchor
+	_ = th
 	im.panelOpen = true
 	im.showCtx = ctx
 	im.previewScale = 1
 	im.previewRotate = 0
+	im.previewToolHover = ""
+	im.panelCtx = nil
 	pw := im.Width * 2.5
 	if pw > 640 {
 		pw = 640
 	}
 	ph := pw * im.Height / im.Width
 	im.previewW, im.previewH = pw, ph
-
 	if im.ref == nil {
 		im.ref = render.ImageFrom(im.Src)
 	}
+	im.handle = ctx.Overlay.Show(overlay.Entry{
+		Band:      theme.BandModal,
+		Anchor:    overlay.Anchor{Kind: overlay.AnchorNone},
+		Placement: overlay.PlacementCenter,
+		Size:      geom.Size{W: pw, H: ph},
+		Modal:     true,
+		TrapFocus: true,
+		Dismiss:   overlay.DismissEsc,
+		Tag:       "image-preview",
+		OnClose: func() {
+			im.handle = 0
+			im.panelOpen = false
+			im.panelCtx = nil
+			im.previewToolHover = ""
+		},
+		BuildCtx: func(oc any) *scene.Node {
+			sc := ui.OverlayCtx(oc, ctx)
+			im.panelCtx = sc
+			return im.buildPreview(sc, sc.ThemeOr(), pw, ph)
+		},
+	})
+	if im.handle == 0 {
+		im.panelOpen = false
+		im.panelCtx = nil
+	}
+}
+
+// buildPreview 构建预览体：缩放/旋转与工具栏悬停均由状态渲染（槽位重建）。
+func (im *Image) buildPreview(ctx *ui.BuildContext, th *theme.Data, pw, ph float32) *scene.Node {
+	_ = th
 	ref := im.ref
-	// 预览图像按当前变换绘制（缩放+旋转，以画布中心为原点）。
 	body := scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
 		sc := im.previewScale
 		if sc <= 0 {
@@ -149,11 +181,13 @@ func (im *Image) openPreview(ctx *ui.BuildContext, anchor *scene.Node, th *theme
 		cv.Save()
 		cv.Translate(sz.W/2, sz.H/2)
 		if im.previewRotate != 0 {
-			cv.Rotate(float32(im.previewRotate) * 1.5707963) // 90° × n
+			cv.Rotate(float32(im.previewRotate) * 1.5707963)
 		}
 		cv.Scale(sc, sc)
 		cv.Translate(-sz.W/2, -sz.H/2)
-		cv.DrawImage(ref, geom.RectXYWH(0, 0, sz.W, sz.H), render.ImageBilinear)
+		if ref != nil {
+			cv.DrawImage(ref, geom.RectXYWH(0, 0, sz.W, sz.H), render.ImageBilinear)
+		}
 		cv.Restore()
 	}).SetSize2(pw, ph)
 	im.bodyNode = body
@@ -162,7 +196,7 @@ func (im *Image) openPreview(ctx *ui.BuildContext, anchor *scene.Node, th *theme
 	box.SetSize2(pw, ph)
 	box.Add(body)
 	// 右上关闭钮。
-	closeIcon := (&Icon{Name: "close", Size: 18, Color: geom.RGBA(255, 255, 255)}).Build(ctx)
+	closeIcon := ctx.Build((&Icon{Name: "close", Size: 18, Color: geom.RGBA(255, 255, 255)}))
 	closeIcon.SetPositionKeepSize(true)
 	closeIcon.SetStackPosition(geom.Pt(pw-30, 10))
 	closeIcon.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "image-close", Cursor: scene.CursorPointer})
@@ -179,7 +213,6 @@ func (im *Image) openPreview(ctx *ui.BuildContext, anchor *scene.Node, th *theme
 	box.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "image-preview"})
 
 	// 底部工具条（antd preview toolbar）：放大/缩小/左转/右转/复位。
-	// 按钮为半透明白色图标，居中一排。
 	tools := []struct {
 		icon  string
 		label string
@@ -196,10 +229,13 @@ func (im *Image) openPreview(ctx *ui.BuildContext, anchor *scene.Node, th *theme
 	tx := (pw - toolW) / 2
 	ty := ph - 40
 	for _, t := range tools {
-		// 工具按钮：圆角热区盒（hover 时浅白底反馈，antd 图片预览工具栏形态）。
-		// 此前只是裸图标，无 hover/按下视觉（实测"预览按钮没有鼠标互动效果"）。
-		btn := scene.Box(scene.BoxSpec{Radius: 4}).SetSize2(toolSize, toolSize)
-		ic := (&Icon{Name: t.icon, Size: 16, Color: geom.RGBA(255, 255, 255)}).Build(ctx)
+		spec := scene.BoxSpec{Radius: 4}
+		if im.previewToolHover == t.label {
+			spec.Fill = scene.Solid(geom.RGBAa(255, 255, 255, 40))
+		}
+		btn := scene.Box(spec).SetSize2(toolSize, toolSize)
+		btn.SetKey(im.instanceKey() + "|img-tool|" + t.label)
+		ic := ctx.Build((&Icon{Name: t.icon, Size: 16, Color: geom.RGBA(255, 255, 255)}))
 		ic.SetPositionKeepSize(true)
 		ic.SetStackPosition(geom.Pt((toolSize-16)/2, (toolSize-16)/2))
 		btn.Add(ic)
@@ -207,7 +243,7 @@ func (im *Image) openPreview(ctx *ui.BuildContext, anchor *scene.Node, th *theme
 		btn.SetStackPosition(geom.Pt(tx, ty))
 		btn.SetPositionKeepSize(true)
 		if ctx.Input != nil {
-			act := t.act
+			act, label := t.act, t.label
 			ctx.Input.Set(btn, input.Handler{
 				Pointer: func(ev *input.PointerEvent) bool {
 					if !ev.Down() {
@@ -217,37 +253,37 @@ func (im *Image) openPreview(ctx *ui.BuildContext, anchor *scene.Node, th *theme
 					return true
 				},
 				Enter: func(*input.PointerEvent) {
-					btn.SetBox(scene.BoxSpec{Fill: scene.Solid(geom.RGBAa(255, 255, 255, 40)), Radius: 4})
-					btn.MarkNeedsPaint()
+					if im.previewToolHover != label {
+						im.previewToolHover = label
+						im.refreshPreview()
+					}
 				},
 				Leave: func(*input.PointerEvent) {
-					btn.SetBox(scene.BoxSpec{Radius: 4})
-					btn.MarkNeedsPaint()
+					if im.previewToolHover == label {
+						im.previewToolHover = ""
+						im.refreshPreview()
+					}
 				},
 			})
 		}
 		box.Add(btn)
 		tx += toolSize + gap
 	}
-
-	im.handle = ctx.Overlay.Show(overlay.Entry{
-		Band:      theme.BandModal,
-		Anchor:    overlay.Anchor{Kind: overlay.AnchorNone},
-		Placement: overlay.PlacementCenter,
-		Size:      geom.Size{W: pw, H: ph},
-		Modal:     true,
-		TrapFocus: true,
-		Dismiss:   overlay.DismissEsc,
-		Tag:       "image-preview",
-		OnClose: func() {
-			im.handle = 0
-			im.panelOpen = false
-		},
-		Build: func() *scene.Node { return box },
-	})
+	return box
 }
 
-// applyZoom 按倍数缩放预览（钳制 [1, 50]），原地重绘图像。
+// refreshPreview 预览状态变化：槽位宿主走浮层 Slot 重建，独立单测退回节点重绘。
+func (im *Image) refreshPreview() {
+	if im.panelCtx != nil && im.panelCtx.InSlot() {
+		im.panelCtx.RefreshSlot()
+		return
+	}
+	if im.bodyNode != nil {
+		im.bodyNode.MarkNeedsPaint()
+	}
+}
+
+// applyZoom 按倍数缩放预览（钳制 [1, 50]）。
 func (im *Image) applyZoom(factor float32) {
 	if im.previewScale <= 0 {
 		im.previewScale = 1
@@ -260,20 +296,13 @@ func (im *Image) applyZoom(factor float32) {
 		s = 50
 	}
 	im.previewScale = s
-	im.repaintPreview()
+	im.refreshPreview()
 }
 
 // applyRotate 旋转预览（dir=±1，90° 步进，0..3 循环）。
 func (im *Image) applyRotate(dir int) {
 	im.previewRotate = (im.previewRotate + dir + 4) % 4
-	im.repaintPreview()
-}
-
-// repaintPreview 原地重绘预览图像节点（变换状态变化后调用）。
-func (im *Image) repaintPreview() {
-	if im.bodyNode != nil {
-		im.bodyNode.MarkNeedsPaint()
-	}
+	im.refreshPreview()
 }
 
 // Show 程序化打开预览（锚=最近构建的图像节点；测试/自动化用）。
@@ -299,4 +328,5 @@ func (im *Image) closePreview(ctx *ui.BuildContext) {
 	}
 	im.handle = 0
 	im.panelOpen = false
+	im.panelCtx = nil
 }

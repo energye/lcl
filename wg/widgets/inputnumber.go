@@ -172,7 +172,7 @@ func (w *InputNumber) Build(ctx *ui.BuildContext) *scene.Node {
 
 	// 右侧步进器：上/下两个半区。
 	for i, name := range []string{"up", "down"} {
-		ic := (&Icon{Name: name, Size: 10, Color: iconColor}).Build(ctx)
+		ic := ctx.Build((&Icon{Name: name, Size: 10, Color: iconColor}))
 		ic.SetPositionKeepSize(true)
 		ic.SetStackPosition(geom.Pt(width-stepWc+3, float32(i)*(height/2)+(height/2-10)/2))
 		ic.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: label + "-" + name, Cursor: scene.CursorPointer})

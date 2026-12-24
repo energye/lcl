@@ -22,8 +22,8 @@ func main() {
 		Demos: []doc.Demo{
 			{Title: "Tooltip + Select", Note: "两种层带的浮层并存；Esc/点外关闭", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 16)
-				row.Add(tip.Build(ctx))
-				row.Add(sel.Build(ctx))
+				row.Add(ctx.Build(tip))
+				row.Add(ctx.Build(sel))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 		},

@@ -26,8 +26,8 @@ const (
 
 // FloatButton 是圆形悬浮按钮（56/40 两档，组合复用 Icon）。
 type FloatButton struct {
-	Icon    string
-	Type    FloatButtonType
+	Icon string
+	Type FloatButtonType
 	// Tooltip 悬停提示文案（内部组合 Tooltip 组件挂自身）。
 	Tooltip string
 	// Size 直径（默认 56；小档 40）。
@@ -71,7 +71,7 @@ func (f *FloatButton) Build(ctx *ui.BuildContext) *scene.Node {
 			return nil
 		}(),
 	}).SetSize2(s, s)
-	ic := (&Icon{Name: f.Icon, Size: s * 0.4, Color: icColor}).Build(ctx)
+	ic := ctx.Build((&Icon{Name: f.Icon, Size: s * 0.4, Color: icColor}))
 	ic.SetMargin(geom.InLTRB((s-s*0.4)/2, (s-s*0.4)/2, 0, 0))
 	n.Add(ic)
 	n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "float-button", Cursor: scene.CursorPointer})
@@ -102,7 +102,7 @@ func (g *FloatButtonGroup) Build(ctx *ui.BuildContext) *scene.Node {
 		col = scene.Flex(scene.Vertical, 12)
 	}
 	for _, b := range g.Buttons {
-		col.Add(b.Build(ctx))
+		col.Add(ctx.Build(b))
 	}
 	if g.ShapeGroup {
 		// 组底色：浅主色圆角容器（antd shape="square" 组）。

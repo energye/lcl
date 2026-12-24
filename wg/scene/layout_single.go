@@ -19,26 +19,26 @@ import (
 
 // widthDefinite 报告宽度是否布局前确定（D2）。
 func widthDefinite(c Constraints, n *Node) bool {
-	return c.IsTightWidth() || isSet(n.fixedW)
+	return c.IsTightWidth() || isSet(n.boxFixedW())
 }
 
 // heightDefinite 报告高度是否布局前确定（无 fillHeight）。
 func heightDefinite(c Constraints, n *Node) bool {
-	return c.IsTightHeight() || isSet(n.fixedH)
+	return c.IsTightHeight() || isSet(n.boxFixedH())
 }
 
 // definiteWidth 在确定轴上复算最终尺寸（与 finishBox+Constrain 同序：
 // fixed → min → max → 父约束收口）。
 func (n *Node) definiteWidth(c Constraints) float32 {
 	w := c.MinW
-	if isSet(n.fixedW) {
-		w = n.fixedW
+	if fw := n.boxFixedW(); isSet(fw) {
+		w = fw
 	}
-	if isSet(n.minW) {
-		w = maxf(w, n.minW)
+	if mw := n.boxMinW(); isSet(mw) {
+		w = maxf(w, mw)
 	}
-	if isSet(n.maxW) {
-		w = minf(w, n.maxW)
+	if mw := n.boxMaxW(); isSet(mw) {
+		w = minf(w, mw)
 	}
 	return clampf(w, c.MinW, c.MaxW)
 }
@@ -46,14 +46,14 @@ func (n *Node) definiteWidth(c Constraints) float32 {
 // definiteHeight 同上（高度轴）。
 func (n *Node) definiteHeight(c Constraints) float32 {
 	h := c.MinH
-	if isSet(n.fixedH) {
-		h = n.fixedH
+	if fh := n.boxFixedH(); isSet(fh) {
+		h = fh
 	}
-	if isSet(n.minH) {
-		h = maxf(h, n.minH)
+	if mh := n.boxMinH(); isSet(mh) {
+		h = maxf(h, mh)
 	}
-	if isSet(n.maxH) {
-		h = minf(h, n.maxH)
+	if mh := n.boxMaxH(); isSet(mh) {
+		h = minf(h, mh)
 	}
 	return clampf(h, c.MinH, c.MaxH)
 }
@@ -94,6 +94,8 @@ func (n *Node) layoutNode(c Constraints) {
 	case KindTransform, KindOpacity, KindEffect:
 		n.size = c.Constrain(n.finishBox(c, n.desiredSingle(c)))
 		n.placeSingle()
+	case KindSlot:
+		n.size = c.Constrain(n.layoutSlot(c))
 	default: // KindEmpty / KindCustomPaint
 		n.size = c.Constrain(n.finishBox(c, c.MinSize()))
 	}
@@ -117,7 +119,7 @@ func (n *Node) predictBoxSize(c Constraints) {
 	skipPositioned := n.kind == KindStack
 	var content geom.Size
 	for _, ch := range n.children {
-		if !ch.visible {
+		if !ch.visibleInLayout() {
 			continue
 		}
 		if skipPositioned && ch.positioned {
@@ -173,7 +175,7 @@ func (n *Node) predictFlexSize(c Constraints) {
 	visible := 0
 	totalFlex := float32(0)
 	for _, ch := range n.children {
-		if !ch.visible {
+		if !ch.visibleInLayout() {
 			continue
 		}
 		visible++
@@ -204,7 +206,7 @@ func (n *Node) predictFlexSize(c Constraints) {
 	//（缩放工具条 body 787≠2880 实证：app 内容区半宽、交互全偏）。
 	var mainSum, crossMax float32
 	for _, ch := range n.children {
-		if !ch.visible || ch.flex <= 0 {
+		if !ch.visibleInLayout() || ch.flex <= 0 {
 			continue
 		}
 		share := maxf(0, unit*ch.flex-marginMain(n.axis, ch))
@@ -229,7 +231,7 @@ func (n *Node) predictFlexSize(c Constraints) {
 		crossMax = maxf(crossMax, crossOf(n.axis, s))
 	}
 	for _, ch := range n.children {
-		if !ch.visible || ch.flex > 0 {
+		if !ch.visibleInLayout() || ch.flex > 0 {
 			continue
 		}
 		s := addMargin(ch, ch.Size())

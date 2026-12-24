@@ -46,14 +46,14 @@ func main() {
 		Demos: []doc.Demo{
 			{Title: "成功与错误", Note: "大图标+标题+副标题+操作区", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 16)
-				col.Add(resultOK.Build(ctx))
-				col.Add(resultBad.Build(ctx))
+				col.Add(ctx.Build(resultOK))
+				col.Add(ctx.Build(resultBad))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "警告与信息", Note: "无操作区的精简形态", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 16)
-				col.Add(resultWarn.Build(ctx))
-				col.Add(resultInfo.Build(ctx))
+				col.Add(ctx.Build(resultWarn))
+				col.Add(ctx.Build(resultInfo))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 		},

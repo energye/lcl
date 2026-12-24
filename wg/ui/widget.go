@@ -137,6 +137,12 @@ type BuildContext struct {
 	// 捕获旧 BuildContext 的闭包（浮层内容在主题变更后重建）也能读到
 	// 当前主题，而不是打开浮层那一刻的快照。
 	ThemeLive func() *theme.Data
+
+	// SlotRuntime 是宿主注入的槽位运行时原始能力（可能为 nil：独立单测）。
+	SlotRuntime *SlotRuntime
+
+	// slot 是当前构建所属槽位（nil = 未接槽位运行时的独立构建）。
+	slot *Slot
 }
 
 // ViewportSize 返回视口尺寸（DIP）并登记"本组件依赖视口"。
@@ -186,6 +192,45 @@ type Base struct {
 	// invalidate 在 SetState 后请求一帧（由宿主注入）。
 	invalidate func()
 	builds     int
+	// slots 是持有本组件实例的槽位集合：同一实例多槽复用时，状态变化
+	// 必须让每一处槽位都重建（单槽场景也走此表，避免后构建覆盖前槽位）。
+	slots map[*Slot]bool
+}
+
+// attachSlot 登记持有本组件实例的槽位（Slot 构建期调用）。
+func (b *Base) attachSlot(s *Slot) {
+	if s == nil {
+		return
+	}
+	if b.slots == nil {
+		b.slots = make(map[*Slot]bool, 1)
+	}
+	b.slots[s] = true
+}
+
+// detachSlot 注销槽位（槽位释放/组件替换时调用）。
+func (b *Base) detachSlot(s *Slot) {
+	if b.slots == nil {
+		return
+	}
+	delete(b.slots, s)
+	if len(b.slots) == 0 {
+		b.slots = nil
+	}
+}
+
+func (b *Base) markHostDirty() {
+	if len(b.slots) > 0 {
+		for s := range b.slots {
+			if s != nil && s.Alive() {
+				s.markDirty()
+			}
+		}
+		return
+	}
+	if b.invalidate != nil {
+		b.invalidate()
+	}
 }
 
 // SetKey 设置复用标识。
@@ -229,17 +274,13 @@ func (b *Base) SetState(fn func()) {
 		fn()
 	}
 	b.dirty = true
-	if b.invalidate != nil {
-		b.invalidate()
-	}
+	b.markHostDirty()
 }
 
 // MarkDirty 只标脏不执行（用于异步回调里改完字段后）。
 func (b *Base) MarkDirty() {
 	b.dirty = true
-	if b.invalidate != nil {
-		b.invalidate()
-	}
+	b.markHostDirty()
 }
 
 // Rebuild 在一次重建后记账。

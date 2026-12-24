@@ -32,7 +32,7 @@ func main() {
 			{Title: "三个输入框", Note: "Tab / Shift+Tab 切换；焦点框高亮", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
 				for _, in := range inputs {
-					col.Add(in.Build(ctx))
+					col.Add(ctx.Build(in))
 				}
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},

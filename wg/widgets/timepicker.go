@@ -12,9 +12,9 @@ package widgets
 // 面板**（onChange 已触发、高亮迁移），"确定"/Esc/外部点击才关闭——
 // 与 DatePicker 单选（选完即关）的核心行为差异，spec 专断言。
 //
-// 浮层面板的动态刷新不走根重建（Entry.Build 只在 Show 时调一次，
-// 面板子树不在重建链上）：选中/hover 一律 **SetBox/SetTextPaint
-// 原地 mutation**（O(1)，零重建——§6A 极致要求）。
+// 浮层面板的动态刷新由槽位运行时承担：选中/hover 状态写入字段后只
+// 重建浮层 Slot（Build 按状态渲染选中/悬停底），不触发页面根组件重建；
+// 触发框文本随本组件 Slot 局部重建。
 //
 // 组合复用：Icon（clock）、Scroll（三列滚动视口，Select 选项列表
 // 同款）、BandPopup+PlacementBottomStart（Select/DatePicker 同通道）、
@@ -56,7 +56,7 @@ type DisabledTimeSpec struct {
 	DisabledSeconds func(hour, minute int) []int
 }
 
-// timeCellInfo 一格的节点与排版（原地改色所需）。
+// timeCellInfo 一格的节点与排版（保留给面板样式辅助）。
 type timeCellInfo struct {
 	cell   *scene.Node
 	txt    *scene.Node
@@ -94,10 +94,12 @@ type TimePicker struct {
 	panelOpen bool
 	curTh     *theme.Data
 
-	// 面板打开期间的 cell 表与选中下标（选中/hover 原地改，零重建）。
-	// 12h 模式 4 列：0=小时(0..11 映射)、1..2=分/秒、3=上午/下午。
-	cellsByCol [4][]*timeCellInfo
-	selIdx     [4]int // -1 = 该列未选中；3 列模式第 4 列恒 -1
+	// 面板打开期间的选中下标（-1 = 该列未选中；12h 模式 4 列）。
+	selIdx [4]int
+	// hoverCol/hoverIdx 当前悬停格（-1=无）；hover 视觉由 Build 状态驱动。
+	hoverCol, hoverIdx int
+	// panelCtx 面板槽位上下文（pick/highlightAll 只刷新浮层 Slot）。
+	panelCtx *ui.BuildContext
 
 	// OnValueChange 内部值变化钩子（区间选择器监听每端变化切端用；
 	// 不影响公开 OnChange 语义）。
@@ -106,7 +108,7 @@ type TimePicker struct {
 
 // NewTimePicker 创建时间选择器（默认无值——显示占位）。
 func NewTimePicker() *TimePicker {
-	return &TimePicker{Placeholder: "请选择时间"}
+	return &TimePicker{Placeholder: "请选择时间", hoverCol: -1, hoverIdx: -1}
 }
 
 // Build 实现 ui.Widget：触发框（Input 形态）。
@@ -135,11 +137,12 @@ func (t *TimePicker) Build(ctx *ui.BuildContext) *scene.Node {
 	label := scene.Text(scene.TextSpec{Src: display, Layout: layout, Color: txtColor})
 	label.SetMargin(geom.InLTRB(11, (h-layout.Size.H)/2, 0, 0))
 	n.Add(label)
-	ic := (&Icon{Name: "clock", Size: 14, Color: th.Color.TextFaint}).Build(ctx)
+	ic := ctx.Build((&Icon{Name: "clock", Size: 14, Color: th.Color.TextFaint}))
 	ic.SetPositionKeepSize(true)
 	ic.SetStackPosition(geom.Pt(w-11-14, (h-14)/2))
 	n.Add(ic)
 	n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "time-picker", Cursor: scene.CursorPointer})
+	n.SetKey(t.instanceKey())
 
 	if ctx.Input != nil {
 		anchor := n
@@ -285,12 +288,16 @@ func (t *TimePicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *the
 		OnClose: func() {
 			t.handle = 0
 			t.panelOpen = false
+			t.hoverCol, t.hoverIdx = -1, -1
+			t.panelCtx = nil
+			ctx.RefreshSlot()
 		},
 		// 活读主题：宿主 SetTheme 广播时重建面板（滚到选中列）。
-		Build: func() *scene.Node {
-			th := ctx.ThemeOr()
+		BuildCtx: func(oc any) *scene.Node {
+			sc := ui.OverlayCtx(oc, ctx)
+			th := sc.ThemeOr()
 			t.curTh = th
-			return t.buildPanel(ctx, th)
+			return t.buildPanel(sc, th)
 		},
 	})
 }
@@ -323,6 +330,7 @@ func (t *TimePicker) columnsWidth() (cols int, width float32) {
 // buildColumns 构建列组（时/分/秒+可选 AP，含列间分隔），返回节点与总宽。
 // 单面板与区间双面板共用；sel 为当前选中时/分/秒（-1 表示无）。
 func (t *TimePicker) buildColumns(ctx *ui.BuildContext, th *theme.Data) (*scene.Node, float32) {
+	t.panelCtx = ctx
 	cols := scene.Flex(scene.Horizontal, 0)
 	type colSpec struct {
 		colIdx int
@@ -360,7 +368,7 @@ func (t *TimePicker) buildColumns(ctx *ui.BuildContext, th *theme.Data) (*scene.
 			scroll.Offset = off
 		}
 		wrap := scene.Flex(scene.Vertical, 0)
-		wrap.Add(scroll.Build(ctx))
+		wrap.Add(ctx.Build(scroll))
 		wrap.SetHit(scene.HitSpec{Label: fmt.Sprintf("time-col-%d", i)})
 		cols.Add(wrap)
 		if k < colN-1 {
@@ -405,7 +413,7 @@ func (t *TimePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 	// footer 按钮包被动锚：Button 自带 hit label（"button"）会撞全页
 	// 按钮——审计锚唯一化（DatePicker 锚撞车同款处置）。
 	nowWrap := scene.Flex(scene.Horizontal, 0)
-	nowWrap.Add(btnNow.Build(ctx))
+	nowWrap.Add(ctx.Build(btnNow))
 	nowWrap.SetHit(scene.HitSpec{Label: "time-now"})
 	footer.Add(nowWrap)
 	btnOk := &Button{Text: "确定", Type: TypeLink, Size: ui.SizeSmall, OnClick: func() {
@@ -417,7 +425,7 @@ func (t *TimePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 		t.panelOpen = false
 	}}
 	okWrap := scene.Flex(scene.Horizontal, 0)
-	okWrap.Add(btnOk.Build(ctx))
+	okWrap.Add(ctx.Build(btnOk))
 	okWrap.SetHit(scene.HitSpec{Label: "time-ok"})
 	footer.Add(okWrap)
 	panel.Add(footer)
@@ -479,7 +487,6 @@ func (t *TimePicker) nowValue() time.Time {
 func (t *TimePicker) buildColumn(ctx *ui.BuildContext, th *theme.Data, colIdx int, vals []int, cellLabel string) *scene.Node {
 	sel := t.selectedParts()
 	col := scene.Flex(scene.Vertical, 0)
-	t.cellsByCol[colIdx] = make([]*timeCellInfo, 0, len(vals))
 	isHour12 := colIdx == 0 && t.Use12Hours
 	isAP := colIdx == 3
 	disabled := t.disabledSet(colIdx)
@@ -503,18 +510,16 @@ func (t *TimePicker) buildColumn(ctx *ui.BuildContext, th *theme.Data, colIdx in
 			}
 		}
 		cellDisabled := disabled != nil && disabled[disVal]
+		cellKey := fmt.Sprintf("%s|time|%d|%d", t.instanceKey(), colIdx, idx)
 		l := text.LayoutText(src, ui.FontOf(th, th.Font.SizeBase), text.Options{})
-		info := &timeCellInfo{src: src, value: v, layout: l}
 		txtColor := th.Color.Text
 		if cellDisabled {
 			txtColor = th.Color.TextFaint
-		}
-		info.txt = scene.Text(scene.TextSpec{Src: src, Layout: l, Color: txtColor})
-		info.txt.SetMargin(geom.InLTRB((timeColW-l.Size.W)/2, (timeCellH-l.Size.H)/2, 0, 0))
-		cell := scene.Box(scene.BoxSpec{})
-		cell.SetSize2(timeColW, timeCellH)
-		cell.Add(info.txt)
-		if cellDisabled {
+			txt := scene.Text(scene.TextSpec{Src: src, Layout: l, Color: txtColor})
+			txt.SetMargin(geom.InLTRB((timeColW-l.Size.W)/2, (timeCellH-l.Size.H)/2, 0, 0))
+			cell := scene.Box(scene.BoxSpec{}).SetSize2(timeColW, timeCellH)
+			cell.SetKey(cellKey)
+			cell.Add(txt)
 			// 禁用格：独立锚（审计断言用）+ 吞掉点击（不选中、也不让
 			// down 冒泡触发浮层 OutsideClick 关闭——antd 禁用格点击无效）。
 			// Disabled 让分发器统一给 not-allowed 光标。
@@ -524,14 +529,9 @@ func (t *TimePicker) buildColumn(ctx *ui.BuildContext, th *theme.Data, colIdx in
 					return ev.Down()
 				}})
 			}
-			info.cell = cell
-			t.cellsByCol[colIdx] = append(t.cellsByCol[colIdx], info)
 			col.Add(cell)
 			continue
 		}
-		cell.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: cellLabel, Cursor: scene.CursorPointer})
-		info.cell = cell
-		t.cellsByCol[colIdx] = append(t.cellsByCol[colIdx], info)
 		// 选中判定：时列 24h 直等；12h 换算（12→0 点、1..11→13..23 侧依
 		// AM/PM）；上午/下午列按 selIdx[3]（buildPanel 已填）。
 		selected := false
@@ -550,20 +550,33 @@ func (t *TimePicker) buildColumn(ctx *ui.BuildContext, th *theme.Data, colIdx in
 		}
 		if selected {
 			t.selIdx[colIdx] = idx
-			t.paintSelected(info, true)
+			txtColor = th.Color.OnPrimary
 		}
+		cellSpec := scene.BoxSpec{}
+		if selected {
+			cellSpec.Fill = scene.Solid(th.Color.Primary)
+		} else if t.hoverCol == colIdx && t.hoverIdx == idx {
+			// 悬停底（选中项不叠 hover）；状态驱动，重建本浮层 Slot。
+			cellSpec.Fill = scene.Solid(th.Color.FillHover)
+		}
+		txt := scene.Text(scene.TextSpec{Src: src, Layout: l, Color: txtColor})
+		txt.SetMargin(geom.InLTRB((timeColW-l.Size.W)/2, (timeCellH-l.Size.H)/2, 0, 0))
+		cell := scene.Box(cellSpec).SetSize2(timeColW, timeCellH)
+		cell.SetKey(cellKey)
+		cell.Add(txt)
+		cell.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: cellLabel, Cursor: scene.CursorPointer})
 		if ctx.Input != nil {
 			ctx.Input.Set(cell, input.Handler{
 				Enter: func(*input.PointerEvent) {
-					if t.selIdx[colIdx] != idx { // 选中项不叠加 hover 底
-						info.cell.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover)})
-						info.cell.MarkNeedsPaint()
+					if t.selIdx[colIdx] != idx && (t.hoverCol != colIdx || t.hoverIdx != idx) {
+						t.hoverCol, t.hoverIdx = colIdx, idx
+						ctx.RefreshSlot()
 					}
 				},
 				Leave: func(*input.PointerEvent) {
-					if t.selIdx[colIdx] != idx {
-						info.cell.SetBox(scene.BoxSpec{})
-						info.cell.MarkNeedsPaint()
+					if t.hoverCol == colIdx && t.hoverIdx == idx {
+						t.hoverCol, t.hoverIdx = -1, -1
+						ctx.RefreshSlot()
 					}
 				},
 				Pointer: func(ev *input.PointerEvent) bool {
@@ -589,16 +602,11 @@ func hourToAP(h int) int {
 	return 0
 }
 
-// pick 选中某列某值：高亮原地迁移 + 合成完整时刻。12h 模式：小时列值
-// （12,1..11）+上午/下午列还原 24h；分/秒列原值。
+// pick 选中某列某值：高亮迁移（刷新浮层 Slot）+ 合成完整时刻。12h 模式：
+// 小时列值（12,1..11）+上午/下午列还原 24h；分/秒列原值。
 func (t *TimePicker) pick(colIdx, idx int) {
-	if t.selIdx[colIdx] >= 0 {
-		t.paintSelected(t.cellsByCol[colIdx][t.selIdx[colIdx]], false)
-	}
 	t.selIdx[colIdx] = idx
-	info := t.cellsByCol[colIdx][idx]
-	v := info.value
-	t.paintSelected(info, true)
+	v := t.cellValueAt(colIdx, idx)
 	// 合成完整时刻：未选列保持原值（无值列取 0）。
 	parts := t.selectedParts()
 	if t.Value.IsZero() {
@@ -629,6 +637,9 @@ func (t *TimePicker) pick(colIdx, idx int) {
 	}
 	nv := time.Date(0, 1, 1, parts[0], parts[1], parts[2], 0, time.Local)
 	t.Value = nv
+	if t.panelCtx != nil {
+		t.panelCtx.RefreshSlot()
+	}
 	t.MarkDirty() // 触发框文本随根重建刷新
 	if t.OnChange != nil {
 		t.OnChange(nv)
@@ -636,6 +647,25 @@ func (t *TimePicker) pick(colIdx, idx int) {
 	if t.OnValueChange != nil {
 		t.OnValueChange()
 	}
+}
+
+// cellValueAt 返回某列第 idx 格的值（列值集合由步长与 12h 规则决定）。
+func (t *TimePicker) cellValueAt(colIdx, idx int) int {
+	var vals []int
+	switch colIdx {
+	case 0:
+		vals = t.hourValues()
+	case 1:
+		vals = stepValues(60, t.MinuteStep)
+	case 2:
+		vals = stepValues(60, t.SecondStep)
+	case 3:
+		vals = []int{0, 1}
+	}
+	if idx < 0 || idx >= len(vals) {
+		return 0
+	}
+	return vals[idx]
 }
 
 // ap12To24 12h 值（12,1..11）+上午/下午侧 → 24h 小时。
@@ -653,27 +683,10 @@ func ap12To24(h12, ap int) int {
 	return h12
 }
 
-// paintSelected 原地切换一格的选中样式（主色实底+白字 / 常态）。
-func (t *TimePicker) paintSelected(info *timeCellInfo, sel bool) {
-	th := t.curTh
-	spec := scene.BoxSpec{}
-	color := th.Color.Text
-	if sel {
-		spec = scene.BoxSpec{Fill: scene.Solid(th.Color.Primary)}
-		color = th.Color.OnPrimary
-	}
-	info.cell.SetBox(spec)
-	info.txt.SetTextPaint(scene.TextSpec{Src: info.src, Layout: info.layout, Color: color})
-	info.cell.MarkNeedsPaint()
-}
-
-// highlightAll "现在"：列高亮整体迁移到当前时刻（原地，零重建）。
+// highlightAll "现在"：列高亮整体迁移到当前时刻（刷新浮层 Slot）。
 func (t *TimePicker) highlightAll(h, m, s int) {
 	vals := [3]int{h, m, s}
 	for i := 0; i < 3; i++ {
-		if t.selIdx[i] >= 0 {
-			t.paintSelected(t.cellsByCol[i][t.selIdx[i]], false)
-		}
 		target := vals[i]
 		if t.Use12Hours && i == 0 {
 			target = h % 12
@@ -681,25 +694,31 @@ func (t *TimePicker) highlightAll(h, m, s int) {
 				target = 12
 			}
 		}
+		var colVals []int
+		switch i {
+		case 0:
+			colVals = t.hourValues()
+		case 1:
+			colVals = stepValues(60, t.MinuteStep)
+		default:
+			colVals = stepValues(60, t.SecondStep)
+		}
 		idx := -1
-		for j, info := range t.cellsByCol[i] {
-			if info.value == target {
+		for j, cv := range colVals {
+			if cv == target {
 				idx = j
 				break
 			}
 		}
 		if idx < 0 {
-			idx = len(t.cellsByCol[i]) - 1
+			idx = len(colVals) - 1
 		}
 		t.selIdx[i] = idx
-		t.paintSelected(t.cellsByCol[i][idx], true)
 	}
 	if t.Use12Hours {
-		if t.selIdx[3] >= 0 {
-			t.paintSelected(t.cellsByCol[3][t.selIdx[3]], false)
-		}
-		ap := hourToAP(h)
-		t.selIdx[3] = ap
-		t.paintSelected(t.cellsByCol[3][ap], true)
+		t.selIdx[3] = hourToAP(h)
+	}
+	if t.panelCtx != nil {
+		t.panelCtx.RefreshSlot()
 	}
 }

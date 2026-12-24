@@ -110,6 +110,46 @@ func TestPointerCaptureRoutesOutside(t *testing.T) {
 	}
 }
 
+// TestCaptureSnapshotSurvivesHandlerReplace 覆盖"按下后同一节点被重建刷新
+// 处理器"的捕获语义：Slot 节点跨重建身份稳定，重建会在同一节点 id 上覆盖
+// 新处理器（新 GestureDetector 未 arm），抬起必须沿按下时快照分发给旧处理器。
+func TestCaptureSnapshotSurvivesHandlerReplace(t *testing.T) {
+	root, child := tree()
+	d := NewDispatcher(root)
+	var got []string
+	armed := false
+	d.Set(child, Handler{Pointer: func(e *PointerEvent) bool {
+		switch e.Kind {
+		case PointerDown:
+			armed = true
+			got = append(got, "down")
+		case PointerUp:
+			if armed {
+				got = append(got, "tap")
+			} else {
+				got = append(got, "up-unarmed")
+			}
+		}
+		return true
+	}})
+	d.Pointer(ev(PointerDown, 5, 5))
+	// 按下后重建：同一节点上覆盖新处理器（模拟 Slot 重建刷新 GestureDetector）
+	d.Set(child, Handler{Pointer: func(e *PointerEvent) bool {
+		got = append(got, "new")
+		return true
+	}})
+	d.Pointer(ev(PointerUp, 5, 5))
+	if len(got) != 2 || got[0] != "down" || got[1] != "tap" {
+		t.Fatalf("捕获应按按下快照分发: %v", got)
+	}
+	// 手势结束后新处理器接管下一次按下
+	got = nil
+	d.Pointer(ev(PointerDown, 5, 5))
+	if len(got) != 1 || got[0] != "new" {
+		t.Fatalf("抬起后应使用新处理器: %v", got)
+	}
+}
+
 func TestHoverDiffOncePerTransition(t *testing.T) {
 	root, child := tree()
 	d := NewDispatcher(root)

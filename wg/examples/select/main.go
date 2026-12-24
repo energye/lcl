@@ -14,9 +14,9 @@ var (
 	sel    = widgets.NewSelect([]string{"软件光栅化", "GDI 混合", "自动选择"})
 	status = widgets.NewButton("尚未选择")
 
-	grouped = widgets.NewSelect(nil)
-	multi   = widgets.NewSelect(nil)
-	mStat   = widgets.NewButton("多选：[]")
+	grouped  = widgets.NewSelect(nil)
+	multi    = widgets.NewSelect(nil)
+	mStat    = widgets.NewButton("多选：[]")
 	multiMax = widgets.NewSelect(nil)
 	mMaxStat = widgets.NewButton("折叠多选：[]")
 )
@@ -88,14 +88,14 @@ func main() {
 		Demos: []doc.Demo{
 			{Title: "label/value 分离", Note: "显示 Go/Python/Rust，提交 go/py/rust（SelectOption.Value）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
-				col.Add(lvSel.Build(ctx))
-				col.Add(lvStat.Build(ctx))
+				col.Add(ctx.Build(lvSel))
+				col.Add(ctx.Build(lvStat))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "基本单选", Note: "点开下拉选择；选中回显", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
-				col.Add(sel.Build(ctx))
-				col.Add(status.Build(ctx))
+				col.Add(ctx.Build(sel))
+				col.Add(ctx.Build(status))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "分组 + 搜索", Note: "ShowSearch 过滤 contains；Group 标题行置灰", Build: func(ctx *ui.BuildContext) ui.Widget {
@@ -103,14 +103,14 @@ func main() {
 			}},
 			{Title: "多选", Note: "tag 形态触发框（灰底圆角+× 删除、换行高度自适应）；选中行显示对勾、选中不收起", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
-				col.Add(multi.Build(ctx))
-				col.Add(mStat.Build(ctx))
+				col.Add(ctx.Build(multi))
+				col.Add(ctx.Build(mStat))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "多选折叠", Note: "MaxTagCount=2：初值 3 个折叠 +1；点选第 4 项 +2；tag × 仍可删", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
-				col.Add(multiMax.Build(ctx))
-				col.Add(mMaxStat.Build(ctx))
+				col.Add(ctx.Build(multiMax))
+				col.Add(ctx.Build(mMaxStat))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 		},

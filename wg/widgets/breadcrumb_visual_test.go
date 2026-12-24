@@ -53,13 +53,21 @@ func bcHover(t *testing.T, c *wg.Container, p geom.Point) {
 // TestBreadcrumbVisualHover 悬停：盒底 colorBgTextHover（白底实色
 // #F0F0F0 = 0.06 黑，非 FillHover 的 #F5F5F5）、4px 圆角外透底、
 // 前景 colorText、离出还原。
+func bcFirstItemNode(bc *Breadcrumb) *scene.Node {
+	n := bc.Node().Children()[0]
+	for n.Kind() == scene.KindSlot && len(n.Children()) == 1 {
+		n = n.Children()[0]
+	}
+	return n
+}
+
 func TestBreadcrumbVisualHover(t *testing.T) {
 	th := theme.Default()
 	bc := &Breadcrumb{Items: []string{"首页", "资源管理", "渲染引擎"}, OnClick: func(int) {}}
 	c := bcSnapshot(t, nil, bc)
 	img := c.Snapshot()
 
-	boxNode := bc.Node().Children()[0]
+	boxNode := bcFirstItemNode(bc)
 	box := boxNode.BoundsInRoot()
 	// 未悬停：盒区为页面底（主题 colorBgLayout #F5F5F5），无底色。
 	if got := avPix(img, int(box.Min.X)+2, int(box.Min.Y)+3); got != avColor(th.Color.Background) {
@@ -72,7 +80,7 @@ func TestBreadcrumbVisualHover(t *testing.T) {
 		t.Fatal("悬停后 hover 未置位")
 	}
 	img = c.Snapshot()
-	boxNode = bc.Node().Children()[0]
+	boxNode = bcFirstItemNode(bc)
 	// antd colorBgTextHover = rgba(0,0,0,.06) 叠页面底 245 合成 = #E6E6E6。
 	// 精确面积覆盖率下单像素量化可为 254/255，颜色身份按 ±1 级断言。
 	nearGray := func(got uint32, want uint8) bool {
@@ -106,7 +114,7 @@ func TestBreadcrumbVisualHover(t *testing.T) {
 	if bc.items[0].hover {
 		t.Fatal("移出后 hover 未清除")
 	}
-	if got := bc.Node().Children()[0].Children()[0].Children()[0].Text().Color; got != th.Color.TextDescription {
+	if got := bcFirstItemNode(bc).Children()[0].Children()[0].Text().Color; got != th.Color.TextDescription {
 		t.Fatalf("还原前景 = %v，应 TextDescription", got)
 	}
 }
@@ -117,13 +125,13 @@ func TestBreadcrumbVisualDark(t *testing.T) {
 	dark := theme.Dark()
 	bc := &Breadcrumb{Items: []string{"首页", "资源管理", "渲染引擎"}, OnClick: func(int) {}}
 	c := bcSnapshot(t, dark, bc)
-	boxNode := bc.Node().Children()[0]
+	boxNode := bcFirstItemNode(bc)
 	box := boxNode.BoundsInRoot()
 	img := c.Snapshot()
 	bg := avPix(img, 390, 90) // 页面底采样（避免假设具体底色）
 	bcHover(t, c, geom.Pt((box.Min.X+box.Max.X)/2, (box.Min.Y+box.Max.Y)/2))
 	img = c.Snapshot()
-	boxNode = bc.Node().Children()[0]
+	boxNode = bcFirstItemNode(bc)
 	got := avPix(img, int(box.Min.X)+2, int(box.Min.Y)+3)
 	// 合成：src(255,255,255,31/255) over bg。
 	a := float64(dark.Color.BgTextHover.A) / 255
@@ -158,10 +166,10 @@ func TestBreadcrumbVisualMenuHover(t *testing.T) {
 		Menus: [][]string{{"General", "Layout"}, nil, nil},
 	}
 	c := bcSnapshot(t, nil, bc)
-	wrap := bc.Node().Children()[0]
+	wrap := bcFirstItemNode(bc)
 	p := geom.Pt(wrap.BoundsInRoot().Min.X+4, wrap.BoundsInRoot().Min.Y+11)
 	bcHover(t, c, p)
-	wrap = bc.Node().Children()[0]
+	wrap = bcFirstItemNode(bc)
 	img := c.Snapshot()
 	box := wrap.BoundsInRoot()
 	// 盒内非文字/图标区采样（padX 左侧 2px）。

@@ -54,6 +54,12 @@ func (h Handler) empty() bool {
 type capture struct {
 	target *scene.Node
 	path   []*scene.Node
+	// handlers 是按下那一刻路径上各节点的处理器快照：捕获期间沿快照分发。
+	//
+	// 不能抬起时按节点重新查表：Slot 节点跨重建身份稳定，重建会在同一个
+	// 节点 id 上覆盖新处理器（如行悬停重建刷新 GestureDetector），新处理器
+	// 没有按下时的竞技场状态，tap/drag 会静默丢失（表展开图标点击实证）。
+	handlers []Handler
 }
 
 // DispStats 是分发统计（门禁与诊断用）。
@@ -86,6 +92,7 @@ type Dispatcher struct {
 	mu           sync.Mutex
 	root         *scene.Node
 	handlers     map[uint64]Handler
+	nodes        map[uint64]*scene.Node // handler 对应的节点（清扫按挂树判定，避免整树扫描）
 	caps         map[PointerID]capture
 	hover        []*scene.Node
 	focus        *scene.Node
@@ -103,6 +110,7 @@ func NewDispatcher(root *scene.Node) *Dispatcher {
 	return &Dispatcher{
 		root:     root,
 		handlers: make(map[uint64]Handler, 32),
+		nodes:    make(map[uint64]*scene.Node, 32),
 		caps:     make(map[PointerID]capture, 4),
 	}
 }
@@ -137,6 +145,13 @@ func (d *Dispatcher) ForgetTree(root *scene.Node) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	// 子树根仍挂在场景根内：旧内容节点被新树复用或搬移（如 Affix 固定层
+	// wrap 接管子槽位节点、Scroll 固定层重挂内容），其 handler 属于活节点
+	// 登记，不得清理——清理会让活节点点击静默丢失（anchor 横向锚项实证）。
+	// 真正卸载的子树在 ReplaceChild/swapContent 后根已脱离场景根。
+	if d.root != nil && nodeAttachedTo(root, d.root) {
+		return
+	}
 	keep := make(map[uint64]bool, 8)
 	for _, c := range d.caps {
 		for _, n := range c.path {
@@ -150,6 +165,7 @@ func (d *Dispatcher) ForgetTree(root *scene.Node) {
 	walk = func(n *scene.Node) {
 		if !keep[n.ID()] {
 			delete(d.handlers, n.ID())
+			delete(d.nodes, n.ID())
 		}
 		for _, ch := range n.Children() {
 			walk(ch)
@@ -178,7 +194,7 @@ func (d *Dispatcher) RetainRoot(root *scene.Node) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	keep := make(map[uint64]bool, 64)
+	keep := make(map[uint64]bool, 16)
 	for _, c := range d.caps {
 		for _, n := range c.path {
 			keep[n.ID()] = true
@@ -187,19 +203,27 @@ func (d *Dispatcher) RetainRoot(root *scene.Node) {
 	for _, n := range d.hover {
 		keep[n.ID()] = true
 	}
-	var walk func(*scene.Node)
-	walk = func(n *scene.Node) {
-		keep[n.ID()] = true
-		for _, ch := range n.Children() {
-			walk(ch)
-		}
-	}
-	walk(root)
 	for id := range d.handlers {
-		if !keep[id] {
-			delete(d.handlers, id)
+		if keep[id] {
+			continue
+		}
+		n := d.nodes[id]
+		if n != nil && nodeAttachedTo(n, root) {
+			continue
+		}
+		delete(d.handlers, id)
+		delete(d.nodes, id)
+	}
+}
+
+// nodeAttachedTo 报告 n 是否仍在 root 子树内（沿父链判定，O(深度)）。
+func nodeAttachedTo(n, root *scene.Node) bool {
+	for x := n; x != nil; x = x.Parent() {
+		if x == root {
+			return true
 		}
 	}
+	return false
 }
 
 // Set 挂处理器；零值 Handler 等价于移除。
@@ -210,8 +234,10 @@ func (d *Dispatcher) Set(n *scene.Node, h Handler) {
 	d.mu.Lock()
 	if h.empty() {
 		delete(d.handlers, n.ID())
+		delete(d.nodes, n.ID())
 	} else {
 		d.handlers[n.ID()] = h
+		d.nodes[n.ID()] = n
 	}
 	d.mu.Unlock()
 }
@@ -272,8 +298,10 @@ func (d *Dispatcher) Merge(n *scene.Node, add Handler) {
 	}
 	if h.empty() {
 		delete(d.handlers, n.ID())
+		delete(d.nodes, n.ID())
 	} else {
 		d.handlers[n.ID()] = h
+		d.nodes[n.ID()] = n
 	}
 }
 
@@ -338,6 +366,16 @@ func (d *Dispatcher) OnCursorChanged(fn func(scene.Cursor)) { d.onCursor = fn }
 
 // Stats 返回统计快照。
 func (d *Dispatcher) Stats() DispStats { return d.stats }
+
+// HandlerCount 返回当前登记的处理器数量（诊断/泄漏门禁用）。
+func (d *Dispatcher) HandlerCount() int {
+	if d == nil {
+		return 0
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.handlers)
+}
 
 // Captured 返回某指针当前捕获的目标（nil 表示未捕获）。
 func (d *Dispatcher) Captured(id PointerID) *scene.Node {
@@ -588,11 +626,11 @@ func (d *Dispatcher) Pointer(ev *PointerEvent) bool {
 			d.fireCursor(cur, curChanged)
 			return false
 		}
-		d.caps[ev.Pointer] = capture{target: path.Target(), path: path.Nodes()}
 		d.stats.Captures++
 		enters, leaves := d.stageHoverLocked(path.nodes)
 		cur, curChanged := d.stageCursorLocked(path)
 		snap := d.snapshotLocked(path.nodes)
+		d.caps[ev.Pointer] = capture{target: path.Target(), path: path.Nodes(), handlers: snap}
 		d.mu.Unlock()
 		d.applyHover(enters, leaves, ev)
 		d.fireCursor(cur, curChanged)
@@ -611,7 +649,10 @@ func (d *Dispatcher) Pointer(ev *PointerEvent) bool {
 		if c, ok := d.caps[ev.Pointer]; ok {
 			// 捕获：直接路由，**不重新命中**（否则拖动会中途换响应者）
 			nodes, locals = c.path, mapDown(ev.PosRoot, c.path)
-			snap = d.snapshotLocked(nodes)
+			snap = c.handlers
+			if len(snap) != len(nodes) {
+				snap = d.snapshotLocked(nodes)
+			}
 		} else {
 			path := HitTest(d.root, ev.PosRoot)
 			nodes, locals = path.nodes, path.locals
@@ -669,11 +710,15 @@ func (d *Dispatcher) finish(ev *PointerEvent) bool {
 	c, hasCap := d.caps[ev.Pointer]
 	if hasCap {
 		nodes, locals = c.path, mapDown(ev.PosRoot, c.path)
+		snap = c.handlers
+		if len(snap) != len(nodes) {
+			snap = d.snapshotLocked(nodes)
+		}
 	} else {
 		path := HitTest(d.root, ev.PosRoot)
 		nodes, locals = path.nodes, path.locals
+		snap = d.snapshotLocked(nodes)
 	}
-	snap = d.snapshotLocked(nodes)
 	d.mu.Unlock()
 
 	handled := d.fire(snap, nodes, locals, ev)
@@ -706,7 +751,10 @@ func (d *Dispatcher) Cancel(id PointerID, ev *PointerEvent) bool {
 		ev = &PointerEvent{Kind: PointerCancel, Pointer: id, Device: DeviceMouse}
 	}
 	ev.Kind = PointerCancel
-	snap := d.snapshotLocked(c.path)
+	snap := c.handlers
+	if len(snap) != len(c.path) {
+		snap = d.snapshotLocked(c.path)
+	}
 	d.mu.Unlock()
 
 	handled := d.fire(snap, c.path, mapDown(ev.PosRoot, c.path), ev)
@@ -838,14 +886,35 @@ func (d *Dispatcher) fire(snap []Handler, nodes []*scene.Node, locals []geom.Poi
 	}
 
 	ti := len(nodes) - 1
+	handled := false
 	if h := snap[ti]; h.Pointer != nil {
 		if ti < len(locals) {
 			ev.Pos = locals[ti]
 		}
 		if h.Pointer(ev) {
-			d.stats.Handled++
-			return true
+			handled = true
 		}
+	}
+	// 透明 Slot 祖先：挂在 Slot 上的 Pointer 处理器按旧“合并到目标节点”
+	// 语义逐个调用（目标处理后仍调用；最近 Slot 先于更外层包装）。
+	for i := ti - 1; i >= 0; i-- {
+		if nodes[i].Kind() != scene.KindSlot {
+			continue
+		}
+		h := snap[i]
+		if h.Pointer == nil {
+			continue
+		}
+		if i < len(locals) {
+			ev.Pos = locals[i]
+		}
+		if h.Pointer(ev) {
+			handled = true
+		}
+	}
+	if handled {
+		d.stats.Handled++
+		return true
 	}
 
 	for i := ti - 1; i >= 0; i-- {

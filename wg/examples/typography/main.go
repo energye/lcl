@@ -17,9 +17,11 @@ var (
 func init() {
 	copyText.OnCopy = func(t string) {
 		copyLog.Body = "已复制：" + t
+		copyLog.MarkDirty()
 	}
 	editText.OnChange = func(t string) {
 		copyLog.Body = "已编辑：" + t
+		copyLog.MarkDirty()
 	}
 	ellText.Rows = 2
 	ellText.MaxWidth = 480
@@ -30,6 +32,7 @@ func init() {
 		} else {
 			copyLog.Body = "已收起"
 		}
+		copyLog.MarkDirty()
 	}
 }
 

@@ -40,10 +40,10 @@ var demoMeta = doc.Meta{
 	Demos: []doc.Demo{
 		{Title: "组合串替换选区", Note: "点「模拟」看 headless 模拟结果；真窗里直接切输入法", Build: func(ctx *ui.BuildContext) ui.Widget {
 			col := scene.Flex(scene.Vertical, 10)
-			col.Add(inp.Build(ctx))
+			col.Add(ctx.Build(inp))
 			row := scene.Flex(scene.Horizontal, 8)
-			row.Add(composeBtn.Build(ctx))
-			row.Add(status.Build(ctx))
+			row.Add(ctx.Build(composeBtn))
+			row.Add(ctx.Build(status))
 			col.Add(row)
 			return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 		}},

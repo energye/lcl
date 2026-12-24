@@ -111,7 +111,6 @@ type ColorPicker struct {
 	childNode    *scene.Node
 	triggerNode  *scene.Node
 	panelOpen    bool
-	panelNode    *scene.Node
 	showCtx      *ui.BuildContext
 	triggerHover bool
 
@@ -129,6 +128,11 @@ type ColorPicker struct {
 	vecInputs     [3]*InputNumber
 	syncing       bool
 	refreshQueued bool
+	// panelCtx 面板槽位上下文（SV 拖拽/预设展开/悬停只重建浮层 Slot）。
+	panelCtx *ui.BuildContext
+	// clearHover / presetHover 面板内悬停态（状态驱动，重建浮层 Slot）。
+	clearHover  bool
+	presetHover string
 }
 
 // NewColorPicker 创建颜色选择器（默认 #1677FF，alpha 不透明）。
@@ -459,6 +463,7 @@ func (c *ColorPicker) buildTrigger(ctx *ui.BuildContext, th *theme.Data) *scene.
 	}
 	h := m.block + 8 // padding 3×2 + border 1×2
 	row := scene.Flex(scene.Horizontal, 0)
+	row.SetBox(c.triggerBoxSpec(th))
 	row.SetSize2(w, h)
 	row.SetCrossAlign(scene.CrossCenter)
 	row.SetMainAlign(scene.MainCenter)
@@ -502,23 +507,18 @@ func (c *ColorPicker) buildTrigger(ctx *ui.BuildContext, th *theme.Data) *scene.
 			}
 			return true
 		},
-		Enter: func(*input.PointerEvent) { c.setTriggerHover(true, th) },
-		Leave: func(*input.PointerEvent) { c.setTriggerHover(false, th) },
+		Enter: func(*input.PointerEvent) { c.setTriggerHover(ctx, true) },
+		Leave: func(*input.PointerEvent) { c.setTriggerHover(ctx, false) },
 	}
 	c.attach(ctx, row, handler, false)
 	c.triggerNode = row
 	c.childNode = row
-	c.styleTrigger(th)
 	return row
 }
 
-// styleTrigger 触发框外观（antd：hover #4096FF、开态主色+2px 环、
+// triggerBoxSpec 触发框外观（antd：hover #4096FF、开态主色+2px 环、
 // disabled 底 rgba(0,0,0,.04)）。
-func (c *ColorPicker) styleTrigger(th *theme.Data) {
-	n := c.triggerNode
-	if n == nil || th == nil {
-		return
-	}
+func (c *ColorPicker) triggerBoxSpec(th *theme.Data) scene.BoxSpec {
 	m := cpMetricsOf(th, c.Size)
 	border := th.Color.Border
 	fill := th.Color.Surface
@@ -531,22 +531,21 @@ func (c *ColorPicker) styleTrigger(th *theme.Data) {
 	} else if c.triggerHover {
 		border = th.Color.PrimaryHover
 	}
-	n.SetBox(scene.BoxSpec{
+	return scene.BoxSpec{
 		Fill:   scene.Solid(fill),
 		Border: scene.Stroke(border, 1),
 		Radius: m.radius,
 		Shadow: shadow,
-	})
-	n.MarkNeedsPaint()
+	}
 }
 
-// setTriggerHover 悬停态切换（paint-only）。
-func (c *ColorPicker) setTriggerHover(hover bool, th *theme.Data) {
+// setTriggerHover 悬停态切换：状态驱动，重建本组件 Slot。
+func (c *ColorPicker) setTriggerHover(ctx *ui.BuildContext, hover bool) {
 	if c.Disabled || c.triggerHover == hover {
 		return
 	}
 	c.triggerHover = hover
-	c.styleTrigger(th)
+	ctx.RefreshSlot()
 }
 
 // cpColorBlock antd color-block：棋盘底 + 内层色块（1px colorFillSecondary
@@ -651,27 +650,7 @@ func (c *ColorPicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *th
 	if c.cleared {
 		c.alpha = 0
 	}
-
-	panel := scene.Box(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Radius: th.Radius.LG,
-		Shadow: func() *scene.ShadowSpec {
-			if len(th.Elevation) > 1 {
-				e := th.Elevation[1]
-				return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
-			}
-			return nil
-		}(),
-	})
-	panel.SetPadding(geom.InLTRB(cpPopoverPad, cpPopoverPad, cpPopoverPad, cpPopoverPad))
-	panel.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-panel"})
-	content := scene.Flex(scene.Vertical, 0)
-	content.SetWidth(cpWidth)
-	panel.Add(content)
-	c.panelNode = content
-	c.syncing = true
-	c.fillPanel(ctx, th, content)
-	c.syncing = false
+	c.clearHover, c.presetHover = false, ""
 
 	c.handle = ctx.Overlay.Show(overlay.Entry{
 		Band:      theme.BandPopup,
@@ -681,16 +660,42 @@ func (c *ColorPicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *th
 		Size:      geom.Size{W: cpWidth + cpPopoverPad*2, H: 0},
 		Dismiss:   overlay.DismissOutsideClick | overlay.DismissOutsideKeepAnchor | overlay.DismissEsc | overlay.DismissAnchorGone,
 		Tag:       "colorpicker",
-		OnTheme:   c.refreshPanel, // 主题变更就地重建面板（保留 SV 拖拽态）
 		OnClose: func() {
 			c.handle = 0
 			c.panelOpen = false
+			c.panelCtx = nil
+			c.clearHover, c.presetHover = false, ""
 			c.closeFormatMenu()
 			c.MarkDirty()
 		},
-		Build: func() *scene.Node { return panel },
+		// 槽位上下文：面板内容/悬停/主题变更只重建浮层 Slot。
+		BuildCtx: func(oc any) *scene.Node {
+			sc := ui.OverlayCtx(oc, ctx)
+			c.panelCtx = sc
+			th := sc.ThemeOr()
+			panel := scene.Box(scene.BoxSpec{
+				Fill:   scene.Solid(th.Color.Surface),
+				Radius: th.Radius.LG,
+				Shadow: func() *scene.ShadowSpec {
+					if len(th.Elevation) > 1 {
+						e := th.Elevation[1]
+						return &scene.ShadowSpec{Dx: e.Dx, Dy: e.Dy, Blur: e.Blur, Color: e.Color}
+					}
+					return nil
+				}(),
+			})
+			panel.SetPadding(geom.InLTRB(cpPopoverPad, cpPopoverPad, cpPopoverPad, cpPopoverPad))
+			panel.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-panel"})
+			content := scene.Flex(scene.Vertical, 0)
+			content.SetWidth(cpWidth)
+			panel.Add(content)
+			c.syncing = true
+			c.fillPanel(sc, th, content)
+			c.syncing = false
+			return panel
+		},
 	})
-	c.MarkDirty() // 开态环
+	ctx.RefreshSlot() // 开态环
 }
 
 // closePanel 关闭面板（经宿主，OnClose 复位状态）。
@@ -700,19 +705,11 @@ func (c *ColorPicker) closePanel() {
 	}
 }
 
-// refreshPanel 原地重建面板内容（浮层子树不随根重建）。
+// refreshPanel 重建面板内容（浮层 Slot 路径；保留 SV 拖拽态/输入焦点）。
 func (c *ColorPicker) refreshPanel() {
-	ctx := c.showCtx
-	if ctx == nil || ctx.Overlay == nil || c.panelNode == nil {
-		return
+	if c.panelCtx != nil && c.panelCtx.InSlot() {
+		c.panelCtx.RefreshSlot()
 	}
-	th := ctx.ThemeOr()
-	c.panelNode.RemoveAll()
-	c.syncing = true
-	c.fillPanel(ctx, th, c.panelNode)
-	c.syncing = false
-	c.panelNode.MarkNeedsLayout()
-	ctx.Overlay.Relayout()
 }
 
 // requestRefresh 合并调度一次面板内容重建（事件分发内不直接换树）。
@@ -753,7 +750,11 @@ func (c *ColorPicker) buildOperation(ctx *ui.BuildContext, th *theme.Data) *scen
 
 	box := scene.Stack()
 	box.SetSize2(cpRowH, cpRowH)
-	bm := scene.Box(scene.BoxSpec{Fill: scene.Solid(geom.Color{}), Border: scene.Stroke(th.Color.Split, 1), Radius: th.Radius.SM})
+	bmBox := scene.BoxSpec{Fill: scene.Solid(geom.Color{}), Border: scene.Stroke(th.Color.Split, 1), Radius: th.Radius.SM}
+	if c.clearHover {
+		bmBox.Border = scene.Stroke(th.Color.Border, 1)
+	}
+	bm := scene.Box(bmBox)
 	bm.SetSize2(cpRowH, cpRowH)
 	box.Add(bm)
 	line := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Danger)}).SetSize2(34, 2)
@@ -765,6 +766,7 @@ func (c *ColorPicker) buildOperation(ctx *ui.BuildContext, th *theme.Data) *scen
 	clip := scene.Clip(scene.ClipSpec{Radius: th.Radius.SM, AA: true}, box)
 	clip.SetSize2(cpRowH, cpRowH)
 	clip.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-clear", Cursor: scene.CursorPointer})
+	clip.SetKey(c.instanceKey() + "|clear")
 	if ctx.Input != nil {
 		ctx.Input.Set(clip, input.Handler{
 			Pointer: func(ev *input.PointerEvent) bool {
@@ -775,12 +777,16 @@ func (c *ColorPicker) buildOperation(ctx *ui.BuildContext, th *theme.Data) *scen
 				return true
 			},
 			Enter: func(*input.PointerEvent) {
-				bm.SetBox(scene.BoxSpec{Border: scene.Stroke(th.Color.Border, 1), Radius: th.Radius.SM})
-				bm.MarkNeedsPaint()
+				if !c.clearHover {
+					c.clearHover = true
+					ctx.RefreshSlot()
+				}
 			},
 			Leave: func(*input.PointerEvent) {
-				bm.SetBox(scene.BoxSpec{Border: scene.Stroke(th.Color.Split, 1), Radius: th.Radius.SM})
-				bm.MarkNeedsPaint()
+				if c.clearHover {
+					c.clearHover = false
+					ctx.RefreshSlot()
+				}
 			},
 		})
 	}
@@ -985,7 +991,7 @@ func (c *ColorPicker) buildInputRow(ctx *ui.BuildContext, th *theme.Data) *scene
 	ft := scene.Text(scene.TextSpec{Src: fmtLabel, Layout: fl, Color: th.Color.Text})
 	ft.SetMargin(geom.InLTRB(0, (cpRowH-fl.Size.H)/2, 0, 0))
 	fmtNode.Add(ft)
-	arrow := (&Icon{Name: "down", Size: 12, Color: th.Color.TextPlaceholder}).Build(ctx)
+	arrow := ctx.Build((&Icon{Name: "down", Size: 12, Color: th.Color.TextPlaceholder}))
 	arrow.SetPositionKeepSize(true)
 	arrow.SetStackPosition(geom.Pt(fmtW-12, (cpRowH-12)/2))
 	fmtNode.Add(arrow)
@@ -1046,7 +1052,9 @@ func (c *ColorPicker) buildInputRow(ctx *ui.BuildContext, th *theme.Data) *scene
 				c.setFromRGB(r2, g2, b2)
 				c.commitValue()
 			}
-			area.Add(in.Build(ctx))
+			// 池化子组件 props 已变（Value/HitLabel/Width）：标脏确保重建。
+			in.MarkDirty()
+			area.Add(ctx.Build(in))
 		}
 	case "hsb":
 		vals := [3]float32{float32(cpRound(c.h)), float32(cpRound(c.s * 100)), float32(cpRound(c.v * 100))}
@@ -1083,7 +1091,9 @@ func (c *ColorPicker) buildInputRow(ctx *ui.BuildContext, th *theme.Data) *scene
 				}
 				c.commitValue()
 			}
-			area.Add(in.Build(ctx))
+			// 池化子组件 props 已变（Value/HitLabel/Min/Max）：标脏确保重建。
+			in.MarkDirty()
+			area.Add(ctx.Build(in))
 		}
 	default:
 		if c.hexInput == nil {
@@ -1113,7 +1123,8 @@ func (c *ColorPicker) buildInputRow(ctx *ui.BuildContext, th *theme.Data) *scene
 			c.alpha = a
 			c.commitValue()
 		}
-		area.Add(in.Build(ctx))
+		in.MarkDirty()
+		area.Add(ctx.Build(in))
 	}
 	row.Add(area)
 
@@ -1134,7 +1145,8 @@ func (c *ColorPicker) buildInputRow(ctx *ui.BuildContext, th *theme.Data) *scene
 			c.alpha = clamp01(v / 100)
 			c.commitValue()
 		}
-		node := ai.Build(ctx)
+		ai.MarkDirty()
+		node := ctx.Build(ai)
 		node.SetMargin(geom.InLTRB(4, 0, 0, 0))
 		row.Add(node)
 	}
@@ -1156,7 +1168,8 @@ func (c *ColorPicker) openFormatMenu(ctx *ui.BuildContext, anchor *scene.Node, _
 		return
 	}
 	opts := []string{"hex", "hsb", "rgb"}
-	build := func() *scene.Node {
+	build := func(oc any) *scene.Node {
+		ctx := ui.OverlayCtx(oc, ctx)
 		th := ctx.ThemeOr()
 		col := scene.Flex(scene.Vertical, 0)
 		col.SetWidth(68)
@@ -1211,7 +1224,7 @@ func (c *ColorPicker) openFormatMenu(ctx *ui.BuildContext, anchor *scene.Node, _
 		Dismiss:   overlay.DismissOutsideClick | overlay.DismissOutsideKeepAnchor | overlay.DismissEsc | overlay.DismissAnchorGone,
 		Tag:       "colorpicker-format",
 		OnClose:   func() { c.fmtHandle = 0 },
-		Build:     build,
+		BuildCtx:  build,
 	})
 }
 
@@ -1275,7 +1288,7 @@ func (c *ColorPicker) buildPresets(ctx *ui.BuildContext, th *theme.Data) *scene.
 		header := scene.Flex(scene.Horizontal, 4)
 		header.SetSize2(cpWidth, 20)
 		header.SetCrossAlign(scene.CrossCenter)
-		icon := (&Icon{Name: "right", Size: 12, Color: th.Color.TextPlaceholder}).Build(ctx)
+		icon := ctx.Build((&Icon{Name: "right", Size: 12, Color: th.Color.TextPlaceholder}))
 		if open {
 			tf := scene.Transform(geom.Rotate(math.Pi/2), icon)
 			tf.SetTransformOrigin(scene.Center)
@@ -1372,10 +1385,15 @@ func (c *ColorPicker) buildPresetColor(ctx *ui.BuildContext, th *theme.Data, hex
 	}
 	st := scene.Stack()
 	st.SetSize2(cpPresetSize, cpPresetSize)
+	st.SetKey(c.instanceKey() + "|preset|" + hex)
 	st.SetMargin(geom.InLTRB(0, 0, 0, 0))
 
+	ringBorder := scene.Stroke(geom.Color{}, 1)
+	if c.presetHover == hex {
+		ringBorder = scene.Stroke(th.Color.FillActive, 1)
+	}
 	ring := scene.Box(scene.BoxSpec{
-		Border: scene.Stroke(geom.Color{}, 1),
+		Border: ringBorder,
 		Radius: th.Radius.Base,
 	}).SetSize2(cpPresetSize+4, cpPresetSize+4)
 	ring.SetPositionKeepSize(true)
@@ -1394,7 +1412,7 @@ func (c *ColorPicker) buildPresetColor(ctx *ui.BuildContext, th *theme.Data, hex
 		if cpIsBright(hex) {
 			checkColor = geom.RGBAa(0, 0, 0, 115) // rgba(0,0,0,.45)
 		}
-		ck := (&Icon{Name: "check", Size: 14, Color: checkColor}).Build(ctx)
+		ck := ctx.Build((&Icon{Name: "check", Size: 14, Color: checkColor}))
 		ck.SetPositionKeepSize(true)
 		ck.SetStackPosition(geom.Pt(5, 4))
 		ck.SetHit(scene.HitSpec{Label: "color-preset-check"})
@@ -1418,12 +1436,16 @@ func (c *ColorPicker) buildPresetColor(ctx *ui.BuildContext, th *theme.Data, hex
 				return true
 			},
 			Enter: func(*input.PointerEvent) {
-				ring.SetBox(scene.BoxSpec{Border: scene.Stroke(th.Color.FillActive, 1), Radius: th.Radius.Base})
-				ring.MarkNeedsPaint()
+				if c.presetHover != hex {
+					c.presetHover = hex
+					ctx.RefreshSlot()
+				}
 			},
 			Leave: func(*input.PointerEvent) {
-				ring.SetBox(scene.BoxSpec{Border: scene.Stroke(geom.Color{}, 1), Radius: th.Radius.Base})
-				ring.MarkNeedsPaint()
+				if c.presetHover == hex {
+					c.presetHover = ""
+					ctx.RefreshSlot()
+				}
 			},
 		})
 	}

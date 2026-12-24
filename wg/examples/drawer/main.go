@@ -19,7 +19,7 @@ var (
 // ── 基础抽屉 ───────────────────────────────────────────────────────
 var (
 	basicBtn   = widgets.NewButton("打开基础抽屉")
-	basicState = "未打开"
+	basicState = doc.NewStatusLabel("drawer-basic-state", "状态：未打开")
 )
 
 func init() {
@@ -27,18 +27,17 @@ func init() {
 		if ctxRef == nil || ctxRef.Overlay == nil {
 			return
 		}
-		basicState = "已打开"
+		basicState.SetText("状态：已打开")
 		d := widgets.NewDrawer("基础抽屉", doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 			col := scene.Flex(scene.Vertical, 8)
-			l := (&widgets.Label{Text: "Some contents...", MaxWidth: 320}).Build(ctx)
+			l := ctx.Build((&widgets.Label{Text: "Some contents...", MaxWidth: 320}))
 			l.SetHit(scene.HitSpec{Label: "drawer-demo-content"})
 			col.Add(l)
-			col.Add((&widgets.Label{Text: "Drawer 从边缘滑入，锚定视口一侧", MaxWidth: 320}).Build(ctx))
+			col.Add(ctx.Build((&widgets.Label{Text: "Drawer 从边缘滑入，锚定视口一侧", MaxWidth: 320})))
 			return col
 		}))
 		d.OnClose = func() {
-			basicState = "已关闭"
-			basicBtn.MarkDirty()
+			basicState.SetText("状态：已关闭")
 		}
 		d.Show(ctxRef)
 	}
@@ -66,8 +65,8 @@ func init() {
 		p := placementLabels[placementSel]
 		d := widgets.NewDrawer("Basic Drawer", doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 			col := scene.Flex(scene.Vertical, 8)
-			col.Add((&widgets.Label{Text: "Some contents...", MaxWidth: 320}).Build(ctx))
-			col.Add((&widgets.Label{Text: "Some contents...", MaxWidth: 320}).Build(ctx))
+			col.Add(ctx.Build((&widgets.Label{Text: "Some contents...", MaxWidth: 320})))
+			col.Add(ctx.Build((&widgets.Label{Text: "Some contents...", MaxWidth: 320})))
 			return col
 		}))
 		d.Placement = p
@@ -121,8 +120,8 @@ func init() {
 		if loadingDrawer == nil {
 			loadingDrawer = widgets.NewDrawer("Loading Drawer", doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 				col := scene.Flex(scene.Vertical, 8)
-				col.Add(loadingReloadBtn.Build(ctx))
-				l := (&widgets.Label{Text: "加载完成内容", MaxWidth: 320}).Build(ctx)
+				col.Add(ctx.Build(loadingReloadBtn))
+				l := ctx.Build((&widgets.Label{Text: "加载完成内容", MaxWidth: 320}))
 				l.SetHit(scene.HitSpec{Label: "drawer-demo-loading-content"})
 				col.Add(l)
 				return col
@@ -151,7 +150,7 @@ func init() {
 		}
 		d := widgets.NewDrawer("Drawer with extra actions", doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 			col := scene.Flex(scene.Vertical, 8)
-			col.Add((&widgets.Label{Text: "Some contents...", MaxWidth: 420}).Build(ctx))
+			col.Add(ctx.Build((&widgets.Label{Text: "Some contents...", MaxWidth: 420})))
 			return col
 		}))
 		d.Width = 500
@@ -161,7 +160,7 @@ func init() {
 		ok.OnClick = func() { d.Close() }
 		d.Extra = widgets.Row{Gap: 8, CrossAlign: scene.CrossCenter, Children: []ui.Widget{cancel, ok}}
 		d.Footer = doc.Node(func(ctx *ui.BuildContext) *scene.Node {
-			n := (&widgets.Label{Text: "Footer"}).Build(ctx)
+			n := ctx.Build((&widgets.Label{Text: "Footer"}))
 			n.SetHit(scene.HitSpec{Label: "drawer-demo-footer"})
 			return n
 		})
@@ -172,7 +171,7 @@ func init() {
 // ── 抽屉表单（官方 form-in-drawer：720 宽 + extra 提交）─────────────
 var (
 	formBtn    = widgets.NewButton("新建账户")
-	formStatus = "未提交"
+	formStatus = doc.NewStatusLabel("drawer-form-state", "表单状态：未提交")
 	formName   *widgets.Input
 )
 
@@ -185,7 +184,7 @@ func init() {
 		urlIn := &widgets.Input{Placeholder: "Please enter url", Width: 320}
 		ownerIn := &widgets.Input{Placeholder: "Please enter an owner", Width: 320}
 		formName = nameIn
-		formStatus = "未提交"
+		formStatus.SetText("表单状态：未提交")
 		d := widgets.NewDrawer("Create a new account", doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 			col := scene.Flex(scene.Vertical, 16)
 			for _, f := range []struct {
@@ -194,8 +193,8 @@ func init() {
 			}{
 				{"Name", nameIn}, {"Url", urlIn}, {"Owner", ownerIn},
 			} {
-				col.Add((&widgets.Label{Text: f.label}).Build(ctx))
-				col.Add(f.in.Build(ctx))
+				col.Add(ctx.Build((&widgets.Label{Text: f.label})))
+				col.Add(ctx.Build(f.in))
 			}
 			return col
 		}))
@@ -204,11 +203,8 @@ func init() {
 		submit := widgets.NewButton("Submit")
 		cancel.OnClick = func() { d.Close() }
 		submit.OnClick = func() {
-			formStatus = "已提交：" + nameIn.Value
+			formStatus.SetText("表单状态：已提交：" + nameIn.Value)
 			d.Close()
-			if ctxRef != nil && ctxRef.InvalidateRoot != nil {
-				ctxRef.InvalidateRoot()
-			}
 		}
 		d.Extra = widgets.Row{Gap: 8, CrossAlign: scene.CrossCenter, Children: []ui.Widget{cancel, submit}}
 		d.Show(ctxRef)
@@ -227,12 +223,12 @@ func init() {
 		}
 		d := widgets.NewDrawer("", doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 			col := scene.Flex(scene.Vertical, 12)
-			col.Add((&widgets.Label{Text: "User Profile", Size: 16, Weight: 700}).Build(ctx))
-			col.Add((&widgets.Label{Text: "Personal"}).Build(ctx))
-			col.Add((&widgets.Label{Text: "Full Name: Lily"}).Build(ctx))
-			col.Add((&widgets.Label{Text: "Account: AntDesign@example.com"}).Build(ctx))
-			col.Add((&widgets.Label{Text: "City: HangZhou"}).Build(ctx))
-			col.Add((&widgets.Label{Text: "Country: China"}).Build(ctx))
+			col.Add(ctx.Build((&widgets.Label{Text: "User Profile", Size: 16, Weight: 700})))
+			col.Add(ctx.Build((&widgets.Label{Text: "Personal"})))
+			col.Add(ctx.Build((&widgets.Label{Text: "Full Name: Lily"})))
+			col.Add(ctx.Build((&widgets.Label{Text: "Account: AntDesign@example.com"})))
+			col.Add(ctx.Build((&widgets.Label{Text: "City: HangZhou"})))
+			col.Add(ctx.Build((&widgets.Label{Text: "Country: China"})))
 			return col
 		}))
 		d.Width = 640
@@ -257,7 +253,7 @@ func init() {
 			return
 		}
 		cd := widgets.NewDrawer("Two-level Drawer", doc.Node(func(ctx *ui.BuildContext) *scene.Node {
-			return (&widgets.Label{Text: "This is two-level drawer", MaxWidth: 260}).Build(ctx)
+			return ctx.Build((&widgets.Label{Text: "This is two-level drawer", MaxWidth: 260}))
 		}))
 		cd.Width = 320
 		cd.Closable = &drawerOff
@@ -270,7 +266,7 @@ func init() {
 		}
 		pd := widgets.NewDrawer("Multi-level drawer", doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 			col := scene.Flex(scene.Vertical, 12)
-			col.Add(multiChildBtn.Build(ctx))
+			col.Add(ctx.Build(multiChildBtn))
 			return col
 		}))
 		pd.Width = 520
@@ -291,7 +287,7 @@ func openSizeDrawer(size widgets.DrawerSize, title string) {
 	}
 	d := widgets.NewDrawer(title, doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 		col := scene.Flex(scene.Vertical, 8)
-		col.Add((&widgets.Label{Text: "Some contents...", MaxWidth: 300}).Build(ctx))
+		col.Add(ctx.Build((&widgets.Label{Text: "Some contents...", MaxWidth: 300})))
 		return col
 	}))
 	d.Size = size
@@ -320,7 +316,7 @@ func init() {
 		}
 		d := widgets.NewDrawer("Drawer Closable Placement", doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 			col := scene.Flex(scene.Vertical, 8)
-			col.Add((&widgets.Label{Text: "Take a look at the top-right corner...", MaxWidth: 300}).Build(ctx))
+			col.Add(ctx.Build((&widgets.Label{Text: "Take a look at the top-right corner...", MaxWidth: 300})))
 			return col
 		}))
 		d.ClosePlacement = widgets.DrawerCloseEnd
@@ -344,7 +340,7 @@ func init() {
 		}
 		d := widgets.NewDrawer("Drawer without mask", doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 			col := scene.Flex(scene.Vertical, 8)
-			col.Add((&widgets.Label{Text: "Some contents...", MaxWidth: 300}).Build(ctx))
+			col.Add(ctx.Build((&widgets.Label{Text: "Some contents...", MaxWidth: 300})))
 			return col
 		}))
 		d.Mask = &drawerOff
@@ -366,7 +362,7 @@ func init() {
 		d := widgets.NewDrawer("长内容滚动", doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 			col := scene.Flex(scene.Vertical, 8).SetWidth(320)
 			for i := 1; i <= 40; i++ {
-				col.Add((&widgets.Label{Text: "长内容行 " + itoa(i) + "：用于验证 body 纵向滚动。", MaxWidth: 320}).Build(ctx))
+				col.Add(ctx.Build((&widgets.Label{Text: "长内容行 " + itoa(i) + "：用于验证 body 纵向滚动。", MaxWidth: 320})))
 			}
 			return col
 		}))
@@ -402,10 +398,10 @@ func init() {
 			return
 		}
 		d := widgets.NewDrawer("组件 Token", doc.Node(func(ctx *ui.BuildContext) *scene.Node {
-			return (&widgets.Label{Text: "Hello Content", MaxWidth: 320}).Build(ctx)
+			return ctx.Build((&widgets.Label{Text: "Hello Content", MaxWidth: 320}))
 		}))
 		d.Footer = doc.Node(func(ctx *ui.BuildContext) *scene.Node {
-			n := (&widgets.Label{Text: "Footer!"}).Build(ctx)
+			n := ctx.Build((&widgets.Label{Text: "Footer!"}))
 			n.SetHit(scene.HitSpec{Label: "drawer-demo-token-footer"})
 			return n
 		})
@@ -432,11 +428,7 @@ func main() {
 				doc.CaptureCtx(&ctxRef, ctx)
 				return widgets.Column{Gap: 8, Children: []ui.Widget{
 					basicBtn,
-					doc.Node(func(ctx *ui.BuildContext) *scene.Node {
-						n := (&widgets.Label{Text: "状态：" + basicState}).Build(ctx)
-						n.SetHit(scene.HitSpec{Label: "drawer-basic-state"})
-						return n
-					}),
+					basicState,
 				}}
 			}},
 			{Title: "自定义位置", Note: "Radio 选择 top/right/bottom/left + closable=false（官方 placement）", Build: func(ctx *ui.BuildContext) ui.Widget {
@@ -457,11 +449,7 @@ func main() {
 				doc.CaptureCtx(&ctxRef, ctx)
 				return widgets.Column{Gap: 8, Children: []ui.Widget{
 					formBtn,
-					doc.Node(func(ctx *ui.BuildContext) *scene.Node {
-						n := (&widgets.Label{Text: "表单状态：" + formStatus}).Build(ctx)
-						n.SetHit(scene.HitSpec{Label: "drawer-form-state"})
-						return n
-					}),
+					formStatus,
 				}}
 			}},
 			{Title: "信息预览", Note: "640 宽、closable=false、无 title 无 header，body 贴顶（官方 user-profile）", Build: func(ctx *ui.BuildContext) ui.Widget {

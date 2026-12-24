@@ -12,38 +12,64 @@ var alertShowIcon = true
 
 // ── 操作 demo 状态（包级持有，跨重建保留；每个树位独立实例） ───────
 var (
-	actionStatus = "操作状态：待操作"
-	actionUndo   = &widgets.Button{Text: "撤销", Type: widgets.TypeText}
-	actionDetail = &widgets.Button{Text: "详情", Type: widgets.TypeDefault, Danger: true}
-	actionAck    = &widgets.Button{Text: "知道了", Type: widgets.TypeText}
+	actionStatus      = "操作状态：待操作"
+	actionStatusLabel = doc.NewStatusLabel("", actionStatus)
+	actionUndo        = &widgets.Button{Text: "撤销", Type: widgets.TypeText}
+	actionDetail      = &widgets.Button{Text: "详情", Type: widgets.TypeDefault, Danger: true}
+	actionAck         = &widgets.Button{Text: "知道了", Type: widgets.TypeText}
 )
 
 // ── 平滑地卸载 demo 状态 ───────────────────────────────────────────
 var (
-	smoothAlert   *widgets.Alert
-	smoothVisible = true
-	smoothState   = "点击关闭按钮查看平滑卸载效果"
-	smoothBack    = widgets.NewButton("重新显示")
+	smoothVisible  = true
+	smoothState    = "点击关闭按钮查看平滑卸载效果"
+	smoothBack     = widgets.NewButton("重新显示")
+	smoothDemoInst = &smoothDemo{}
 )
+
+type smoothDemo struct {
+	ui.Base
+	alert *widgets.Alert
+}
+
+func (s *smoothDemo) Build(ctx *ui.BuildContext) *scene.Node {
+	ctx.BindState(s)
+	col := scene.Flex(scene.Vertical, 10)
+	if smoothVisible {
+		if s.alert == nil {
+			s.alert = newSmoothAlert()
+		}
+		col.Add(ctx.Build(s.alert))
+		col.Add(ctx.Build(&widgets.Label{Text: smoothState, Size: ctx.ThemeOr().Font.SizeSM,
+			Color: ctx.ThemeOr().Color.TextFaint}))
+	} else {
+		col.Add(ctx.Build(&widgets.Label{Text: smoothState}))
+		col.Add(ctx.Build(smoothBack))
+	}
+	return col
+}
 
 func init() {
 	actionUndo.OnClick = func() {
 		actionStatus = "操作状态：已撤销"
+		actionStatusLabel.SetText(actionStatus)
 		actionUndo.MarkDirty()
 	}
 	actionDetail.OnClick = func() {
 		actionStatus = "操作状态：已查看详情"
+		actionStatusLabel.SetText(actionStatus)
 		actionDetail.MarkDirty()
 	}
 	actionAck.OnClick = func() {
 		actionStatus = "操作状态：已确认"
+		actionStatusLabel.SetText(actionStatus)
 		actionAck.MarkDirty()
 	}
 	smoothBack.OnClick = func() {
 		smoothVisible = true
-		smoothAlert = nil
+		smoothDemoInst.alert = nil
 		smoothState = "点击关闭按钮查看平滑卸载效果"
-		smoothBack.MarkDirty()
+		smoothDemoInst.MarkDirty()
 	}
 }
 
@@ -60,7 +86,8 @@ func newSmoothAlert() *widgets.Alert {
 		smoothState = "提示已平滑卸载"
 		// afterClose 可能晚于 finishClose 的标脏重建落帧，再标一次保证
 		// 演示页切换到“已卸载 + 重新显示”。
-		a.MarkDirty()
+		smoothDemoInst.alert = nil
+		smoothDemoInst.MarkDirty()
 	}
 	return a
 }
@@ -78,11 +105,11 @@ func main() {
 		Demos: []doc.Demo{
 			{Title: "基本", Note: "最简单的用法，适用于简短的警告提示", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
-				col.Add((&widgets.Alert{
+				col.Add(ctx.Build((&widgets.Alert{
 					Type:    widgets.AlertSuccess,
 					Message: "操作成功",
 					Width:   420,
-				}).Build(ctx))
+				})))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "四种样式", Note: "info/success/warning/error 四种语义样式", Build: func(ctx *ui.BuildContext) ui.Widget {
@@ -96,7 +123,7 @@ func main() {
 					{widgets.AlertWarning, "警告样式"},
 					{widgets.AlertError, "错误样式"},
 				} {
-					col.Add((&widgets.Alert{Type: a.t, Message: a.m, Width: 420}).Build(ctx))
+					col.Add(ctx.Build((&widgets.Alert{Type: a.t, Message: a.m, Width: 420})))
 				}
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
@@ -113,9 +140,9 @@ func main() {
 					{widgets.AlertError, "错误提示", "错误描述：请求失败，请检查网络连接后重试。"},
 				}
 				for _, r := range rows {
-					col.Add((&widgets.Alert{
+					col.Add(ctx.Build((&widgets.Alert{
 						Type: r.t, Message: r.m, Description: r.d, Width: 420,
-					}).Build(ctx))
+					})))
 				}
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
@@ -130,72 +157,60 @@ func main() {
 					{widgets.AlertWarning, "图标-警告"},
 					{widgets.AlertError, "图标-错误"},
 				} {
-					col.Add((&widgets.Alert{
+					col.Add(ctx.Build((&widgets.Alert{
 						Type: a.t, Message: a.m, ShowIcon: &alertShowIcon, Width: 420,
-					}).Build(ctx))
+					})))
 				}
-				col.Add((&widgets.Alert{
+				col.Add(ctx.Build((&widgets.Alert{
 					Type:        widgets.AlertSuccess,
 					Message:     "图标与描述",
 					Description: "带描述时图标 24px、内距 20×24，关闭按钮顶对齐。",
 					ShowIcon:    &alertShowIcon,
 					Closable:    true,
 					Width:       420,
-				}).Build(ctx))
-				col.Add((&widgets.Alert{
+				})))
+				col.Add(ctx.Build((&widgets.Alert{
 					Type:     widgets.AlertInfo,
 					Message:  "自定义图标",
 					ShowIcon: &alertShowIcon,
 					Icon:     "smile",
 					Width:    420,
-				}).Build(ctx))
+				})))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "顶部公告", Note: "banner 无边框/圆角；默认 warning 且默认显示图标", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
-				col.Add((&widgets.Alert{Message: "顶部公告：系统将于今晚 23:00 维护", Banner: true, Width: 640}).Build(ctx))
-				col.Add((&widgets.Alert{
+				col.Add(ctx.Build((&widgets.Alert{Message: "顶部公告：系统将于今晚 23:00 维护", Banner: true, Width: 640})))
+				col.Add(ctx.Build((&widgets.Alert{
 					Message: "超长公告：本次维护将升级数据存储与检索引擎，期间写入请求可能短暂排队，请提前保存工作内容。",
 					Banner:  true, Closable: true, Width: 640,
-				}).Build(ctx))
-				col.Add((&widgets.Alert{
+				})))
+				col.Add(ctx.Build((&widgets.Alert{
 					Message: "无图标公告", Banner: true, ShowIcon: alertBool(false), Width: 640,
-				}).Build(ctx))
-				col.Add((&widgets.Alert{Type: widgets.AlertError, Message: "错误公告", Banner: true, Width: 640}).Build(ctx))
+				})))
+				col.Add(ctx.Build((&widgets.Alert{Type: widgets.AlertError, Message: "错误公告", Banner: true, Width: 640})))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "操作", Note: "action 自定义操作项，位于内容之后、关闭之前", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
-				col.Add((&widgets.Alert{
+				col.Add(ctx.Build((&widgets.Alert{
 					Type: widgets.AlertSuccess, Message: "操作提示", ShowIcon: &alertShowIcon,
 					Action: actionUndo, Closable: true, Width: 520,
-				}).Build(ctx))
-				col.Add((&widgets.Alert{
+				})))
+				col.Add(ctx.Build((&widgets.Alert{
 					Type: widgets.AlertError, Message: "错误详情", ShowIcon: &alertShowIcon,
 					Description: "请求处理失败：上游服务暂不可用，请稍后重试。",
 					Action:      actionDetail, Width: 520,
-				}).Build(ctx))
-				col.Add((&widgets.Alert{
+				})))
+				col.Add(ctx.Build((&widgets.Alert{
 					Type: widgets.AlertWarning, Message: "警告操作", Action: actionAck,
 					Closable: true, Width: 520,
-				}).Build(ctx))
-				col.Add((&widgets.Label{Text: actionStatus}).Build(ctx))
+				})))
+				col.Add(ctx.Build(actionStatusLabel))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "平滑地卸载", Note: "关闭时 300ms 高度折叠+渐隐，动画结束触发 afterClose", Build: func(ctx *ui.BuildContext) ui.Widget {
-				col := scene.Flex(scene.Vertical, 10)
-				if smoothVisible {
-					if smoothAlert == nil {
-						smoothAlert = newSmoothAlert()
-					}
-					col.Add(smoothAlert.Build(ctx))
-					col.Add((&widgets.Label{Text: smoothState, Size: ctx.ThemeOr().Font.SizeSM,
-						Color: ctx.ThemeOr().Color.TextFaint}).Build(ctx))
-				} else {
-					col.Add((&widgets.Label{Text: smoothState}).Build(ctx))
-					col.Add(smoothBack.Build(ctx))
-				}
-				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
+				return smoothDemoInst
 			}},
 		},
 		API: []doc.APIRow{

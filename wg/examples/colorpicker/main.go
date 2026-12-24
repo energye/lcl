@@ -102,21 +102,6 @@ func vcol(gap float32, kids ...*scene.Node) *scene.Node {
 	return n
 }
 
-// scopeLabels 给子树命中标签加卡前缀（多卡同组件定位隔离；浮层不在子树内）。
-func scopeLabels(n *scene.Node, prefix string) *scene.Node {
-	var walk func(*scene.Node)
-	walk = func(x *scene.Node) {
-		if l := x.HitSpec().Label; l != "" {
-			x.SetHitLabel(prefix + l)
-		}
-		for _, ch := range x.Children() {
-			walk(ch)
-		}
-	}
-	walk(n)
-	return n
-}
-
 func main() {
 	launcher.Main(doc.Meta{
 		ID: "colorpicker", Title: "ColorPicker 颜色选择", Group: doc.GroupControl,
@@ -127,45 +112,45 @@ func main() {
 		},
 		Demos: []doc.Demo{
 			{Title: "基础使用", Note: "默认仅色块；点击开面板，在 SV 面板/色相条/透明度条上点击或拖拽取色；OnChange 回显", Build: func(ctx *ui.BuildContext) ui.Widget {
-				return doc.Node(func(*ui.BuildContext) *scene.Node {
-					return scopeLabels(vcol(8, cpBase.Build(ctx), cpEcho.Build(ctx)), "base-")
+				return doc.Node(func(c *ui.BuildContext) *scene.Node {
+					return vcol(8, c.Build(doc.Scoped("base-", cpBase)), c.Build(doc.Scoped("base-", cpEcho)))
 				})
 			}},
 			{Title: "触发器尺寸大小", Note: "small/middle/large 三档色块（16/24/32）与盒子（24/32/40）；右列为 showText 文本档", Build: func(ctx *ui.BuildContext) ui.Widget {
-				return doc.Node(func(*ui.BuildContext) *scene.Node {
+				return doc.Node(func(c *ui.BuildContext) *scene.Node {
 					return hrow(24,
 						vcol(8,
-							scopeLabels(cpSm.Build(ctx), "sz-sm-"),
-							scopeLabels(cpMd.Build(ctx), "sz-md-"),
-							scopeLabels(cpLg.Build(ctx), "sz-lg-")),
+							c.Build(doc.Scoped("sz-sm-", cpSm)),
+							c.Build(doc.Scoped("sz-md-", cpMd)),
+							c.Build(doc.Scoped("sz-lg-", cpLg))),
 						vcol(8,
-							scopeLabels(cpSmText.Build(ctx), "szt-sm-"),
-							scopeLabels(cpMdText.Build(ctx), "szt-md-"),
-							scopeLabels(cpLgText.Build(ctx), "szt-lg-")))
+							c.Build(doc.Scoped("szt-sm-", cpSmText)),
+							c.Build(doc.Scoped("szt-md-", cpMdText)),
+							c.Build(doc.Scoped("szt-lg-", cpLgText))))
 				})
 			}},
 			{Title: "禁用", Note: "disabled：底色 rgba(0,0,0,.04)、文字 .25、光标 not-allowed，点击不弹面板", Build: func(ctx *ui.BuildContext) ui.Widget {
-				return doc.Node(func(*ui.BuildContext) *scene.Node { return scopeLabels(cpDisabled.Build(ctx), "dis-") })
+				return doc.Node(func(c *ui.BuildContext) *scene.Node { return c.Build(doc.Scoped("dis-", cpDisabled)) })
 			}},
 			{Title: "清除颜色", Note: "allowClear：面板右上清除钮；清除后触发区变清除块（红斜线），再取色恢复", Build: func(ctx *ui.BuildContext) ui.Widget {
-				return doc.Node(func(*ui.BuildContext) *scene.Node { return scopeLabels(cpClear.Build(ctx), "clear-") })
+				return doc.Node(func(c *ui.BuildContext) *scene.Node { return c.Build(doc.Scoped("clear-", cpClear)) })
 			}},
 			{Title: "颜色编码", Note: "format=hex/hsb/rgb：触发文本与输入区随编码切换（hex 输入、HSB/RGB 三组步进）", Build: func(ctx *ui.BuildContext) ui.Widget {
-				return doc.Node(func(*ui.BuildContext) *scene.Node {
+				return doc.Node(func(c *ui.BuildContext) *scene.Node {
 					return vcol(12,
-						hrow(12, scopeLabels(cpFmtHex.Build(ctx), "fmt-hex-"), scopeLabels(cpFmtEchoHex.Build(ctx), "fmt-hex-")),
-						hrow(12, scopeLabels(cpFmtHsb.Build(ctx), "fmt-hsb-"), scopeLabels(cpFmtEchoHsb.Build(ctx), "fmt-hsb-")),
-						hrow(12, scopeLabels(cpFmtRgb.Build(ctx), "fmt-rgb-"), scopeLabels(cpFmtEchoRgb.Build(ctx), "fmt-rgb-")))
+						hrow(12, c.Build(doc.Scoped("fmt-hex-", cpFmtHex)), c.Build(doc.Scoped("fmt-hex-", cpFmtEchoHex))),
+						hrow(12, c.Build(doc.Scoped("fmt-hsb-", cpFmtHsb)), c.Build(doc.Scoped("fmt-hsb-", cpFmtEchoHsb))),
+						hrow(12, c.Build(doc.Scoped("fmt-rgb-", cpFmtRgb)), c.Build(doc.Scoped("fmt-rgb-", cpFmtEchoRgb))))
 				})
 			}},
 			{Title: "预设颜色", Note: "presets 分组（常用展开 / 推荐默认收起，点表头切换）；24 网格 gap 6，选中项白勾（亮色转深勾）", Build: func(ctx *ui.BuildContext) ui.Widget {
-				return doc.Node(func(*ui.BuildContext) *scene.Node { return scopeLabels(cpPresets.Build(ctx), "pre-") })
+				return doc.Node(func(c *ui.BuildContext) *scene.Node { return c.Build(doc.Scoped("pre-", cpPresets)) })
 			}},
 			{Title: "渲染触发器文本", Note: "showText：显示格式化文本；showText+allowClear 可清除为“透明”", Build: func(ctx *ui.BuildContext) ui.Widget {
-				return doc.Node(func(*ui.BuildContext) *scene.Node {
+				return doc.Node(func(c *ui.BuildContext) *scene.Node {
 					return vcol(12,
-						scopeLabels(cpText.Build(ctx), "text-"),
-						scopeLabels(cpTextClear.Build(ctx), "textclear-"))
+						c.Build(doc.Scoped("text-", cpText)),
+						c.Build(doc.Scoped("textclear-", cpTextClear)))
 				})
 			}},
 		},

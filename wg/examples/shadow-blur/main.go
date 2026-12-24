@@ -28,7 +28,7 @@ func main() {
 						Fill:   scene.Solid(th.Color.Surface),
 						Radius: 10,
 						Shadow: &scene.ShadowSpec{Dx: 0, Dy: 6, Blur: blur, Color: geom.RGBAa(10, 20, 45, 190)},
-					}, (&widgets.Label{Text: fmt.Sprintf("Blur=%.0f", blur)}).Build(ctx)).SetSize2(150, 110)
+					}, ctx.Build((&widgets.Label{Text: fmt.Sprintf("Blur=%.0f", blur)}))).SetSize2(150, 110)
 					card.SetMargin(geom.InLTRB(0, 24, 0, 0))
 					row.Add(card)
 				}
@@ -48,11 +48,12 @@ func main() {
 							Dx: 0, Dy: float32(4 + i*2), Blur: float32(6 + i*3),
 							Color: geom.RGBAa(10, 20, 45, 170),
 						},
-					}, (&widgets.Label{
+					}, ctx.Build((&widgets.Label{
 						Text:  fmt.Sprintf("层 %d · blur=%.0f", i+1, float32(6+i*3)),
 						Size:  th.Font.SizeBase,
 						Color: th.Color.Text,
-					}).Build(ctx)).SetSize2(300, 70)
+					})),
+					).SetSize2(300, 70)
 					card.SetStackPosition(geom.Pt(float32(20+i*32), float32(20+i*34)))
 					stack.Add(card)
 				}
@@ -70,7 +71,7 @@ func main() {
 						Fill:   scene.Solid(th.Color.Surface),
 						Radius: 10,
 						Shadow: &scene.ShadowSpec{Dx: sp.Dx, Dy: sp.Dy, Blur: sp.Blur, Color: sp.Color},
-					}, (&widgets.Label{Text: fmt.Sprintf("Elevation %d", i), Size: th.Font.SizeSM}).Build(ctx)).SetSize2(190, 90)
+					}, ctx.Build((&widgets.Label{Text: fmt.Sprintf("Elevation %d", i), Size: th.Font.SizeSM}))).SetSize2(190, 90)
 					grid.Add(card)
 				}
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return grid })

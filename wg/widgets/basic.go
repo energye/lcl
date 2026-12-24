@@ -19,7 +19,7 @@ func buildChild(ctx *ui.BuildContext, w ui.Widget) *scene.Node {
 	if w == nil {
 		return nil
 	}
-	return w.Build(ctx)
+	return ctx.Build(w)
 }
 
 func buildChildren(ctx *ui.BuildContext, ws []ui.Widget) []*scene.Node {
@@ -554,6 +554,10 @@ type Scroll struct {
 	fixedItems []ui.FixedItem
 	// fixedLayer 是固定项的绘制层（内容之上、滚动条之下）；无固定内容时为 nil。
 	fixedLayer *scene.Node
+	// scopedChild/stackNode 记录最近构建的子内容根与滚动栈（子槽位局部
+	// 重建后按需把固定内容同步进固定层）。
+	scopedChild *scene.Node
+	stackNode   *scene.Node
 	// fixedX/fixedPos 保存固定项的锚点与上次落位（跨重建以 Key 绑定）：
 	// 官方 fixed 无 left（水平不跟随）；落位不变时不重复搬移，保住滚动 blit。
 	fixedX   map[any]float32
@@ -694,6 +698,7 @@ func (s *Scroll) Build(ctx *ui.BuildContext) *scene.Node {
 	if w > 0 && h > 0 {
 		stack.SetSize2(w, h)
 	}
+	s.stackNode = stack
 	view.SetPositionKeepSize(true)
 	view.SetStackPosition(geom.Pt(0, 0))
 	stack.Add(view)
@@ -701,7 +706,7 @@ func (s *Scroll) Build(ctx *ui.BuildContext) *scene.Node {
 		stack.Add(layer)
 	}
 
-	barNode := bar.Build(ctx)
+	barNode := ctx.Build(bar)
 	barNode.SetPositionKeepSize(true)
 	barNode.SetScrollBar(true) // 纯滚动帧判定：滑块移动不算"其它脏源"
 	if vertical {
@@ -874,6 +879,7 @@ func (s *Scroll) buildBoth(ctx *ui.BuildContext) *scene.Node {
 	if w > 0 && h > 0 {
 		stack.SetSize2(w, h)
 	}
+	s.stackNode = stack
 	viewH.SetPositionKeepSize(true)
 	viewH.SetStackPosition(geom.Pt(0, 0))
 	stack.Add(viewH)
@@ -886,7 +892,7 @@ func (s *Scroll) buildBoth(ctx *ui.BuildContext) *scene.Node {
 		if !showBar(s.ShowScrollbar, max) || length <= 0 {
 			return
 		}
-		node := bar.Build(ctx)
+		node := ctx.Build(bar)
 		node.SetPositionKeepSize(true)
 		node.SetScrollBar(true) // 纯滚动帧判定：滑块移动不算"其它脏源"
 		node.SetStackPosition(pos)

@@ -35,8 +35,11 @@ type ImageGroup struct {
 	handle    overlay.Handle
 	fb        feedbackHost
 	showCtx   *ui.BuildContext
+	panelCtx  *ui.BuildContext
 	current   int // 预览当前索引
 	panelOpen bool
+	previewW  float32
+	previewH  float32
 	bodyNode  *scene.Node
 	countNode *scene.Node
 	refs      []*render.ImageRef // 解码缓存（与 Thumbs 一一对应）
@@ -65,7 +68,7 @@ func (g *ImageGroup) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 		// 缩略图强制关闭自身预览（点击统一走组预览）。
 		t.Preview = false
-		n := t.Build(ctx)
+		n := ctx.Build(t)
 		if n == nil {
 			continue
 		}
@@ -91,9 +94,12 @@ func (g *ImageGroup) open(ctx *ui.BuildContext, anchor *scene.Node, th *theme.Da
 	if g.handle != 0 || ctx == nil || ctx.Overlay == nil || len(g.Thumbs) == 0 {
 		return
 	}
+	_ = anchor
+	_ = th
 	g.showCtx = ctx
 	g.panelOpen = true
 	g.current = idx
+	g.panelCtx = nil
 	// 预览尺寸按当前图（封顶 640 宽）。
 	t := g.Thumbs[g.current]
 	pw := t.Width * 2.5
@@ -107,8 +113,8 @@ func (g *ImageGroup) open(ctx *ui.BuildContext, anchor *scene.Node, th *theme.Da
 	if t.Width <= 0 {
 		ph = pw * 0.75
 	}
+	g.previewW, g.previewH = pw, ph
 
-	box := g.buildPreview(ctx, th, pw, ph)
 	g.handle = ctx.Overlay.Show(overlay.Entry{
 		Band:      theme.BandModal,
 		Anchor:    overlay.Anchor{Kind: overlay.AnchorNone},
@@ -121,9 +127,18 @@ func (g *ImageGroup) open(ctx *ui.BuildContext, anchor *scene.Node, th *theme.Da
 		OnClose: func() {
 			g.handle = 0
 			g.panelOpen = false
+			g.panelCtx = nil
 		},
-		Build: func() *scene.Node { return box },
+		BuildCtx: func(oc any) *scene.Node {
+			sc := ui.OverlayCtx(oc, ctx)
+			g.panelCtx = sc
+			return g.buildPreview(sc, sc.ThemeOr(), pw, ph)
+		},
 	})
+	if g.handle == 0 {
+		g.panelOpen = false
+		g.panelCtx = nil
+	}
 }
 
 // buildPreview 构建预览体（当前图 + 左右切换 + 计数 + 关闭）。
@@ -142,7 +157,7 @@ func (g *ImageGroup) buildPreview(ctx *ui.BuildContext, th *theme.Data, pw, ph f
 	box.Add(body)
 
 	// 右上关闭钮。
-	closeIcon := (&Icon{Name: "close", Size: 18, Color: geom.RGBA(255, 255, 255)}).Build(ctx)
+	closeIcon := ctx.Build((&Icon{Name: "close", Size: 18, Color: geom.RGBA(255, 255, 255)}))
 	closeIcon.SetPositionKeepSize(true)
 	closeIcon.SetStackPosition(geom.Pt(pw-30, 10))
 	closeIcon.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "image-close", Cursor: scene.CursorPointer})
@@ -159,7 +174,7 @@ func (g *ImageGroup) buildPreview(ctx *ui.BuildContext, th *theme.Data, pw, ph f
 
 	// 左右切换按钮（antd preview prev/next）。
 	mkArrow := func(icon, label string, delta int) *scene.Node {
-		ic := (&Icon{Name: icon, Size: 20, Color: geom.RGBA(255, 255, 255)}).Build(ctx)
+		ic := ctx.Build((&Icon{Name: icon, Size: 20, Color: geom.RGBA(255, 255, 255)}))
 		ic.SetPositionKeepSize(true)
 		ic.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: label, Cursor: scene.CursorPointer})
 		if ctx.Input != nil {
@@ -210,22 +225,25 @@ func (g *ImageGroup) refOf(i int) *render.ImageRef {
 	return g.refs[i]
 }
 
-// step 循环切图（delta=±1），原地重绘预览体。
+// step 循环切图（delta=±1），刷新预览槽位。
 func (g *ImageGroup) step(ctx *ui.BuildContext, delta int) {
 	if len(g.Thumbs) == 0 {
 		return
 	}
 	prev := g.current
 	g.current = (g.current + delta + len(g.Thumbs)) % len(g.Thumbs)
-	g.repaint(ctx)
+	g.refreshPreview()
 	if g.OnChange != nil {
 		g.OnChange(g.current, prev)
 	}
 }
 
-// repaint 原地换当前图：位图节点重绘（闭包读 g.current）+ 计数文字
-// 重设 + 整页重建刷触发框（MarkDirty 让根重建同步计数显示）。
-func (g *ImageGroup) repaint(ctx *ui.BuildContext) {
+// refreshPreview 预览状态变化：槽位宿主重建浮层 Slot，无槽位退回节点重绘。
+func (g *ImageGroup) refreshPreview() {
+	if g.panelCtx != nil && g.panelCtx.InSlot() {
+		g.panelCtx.RefreshSlot()
+		return
+	}
 	if g.bodyNode != nil {
 		g.bodyNode.MarkNeedsPaint()
 	}
@@ -244,6 +262,7 @@ func (g *ImageGroup) close(ctx *ui.BuildContext) {
 	}
 	g.handle = 0
 	g.panelOpen = false
+	g.panelCtx = nil
 }
 
 // Close 程序化关闭。

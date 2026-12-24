@@ -94,6 +94,15 @@ func (a Anchor) Resolve() geom.Rect {
 	return geom.ZeroRect
 }
 
+// ContentSlot 是浮层内容的槽位运行时接口（由 ui.Slot 实现，避免 overlay
+// 反向依赖 ui）。非 nil 时条目内容由槽位托管：内部状态变化只重建该槽位，
+// Refresh/SetTheme 也走槽位重建而不触发页面根组件。
+type ContentSlot interface {
+	Node() *scene.Node
+	RebuildNow() bool
+	Dispose()
+}
+
 // Entry 是一个浮层的描述。
 type Entry struct {
 	// Band 决定 z 序（theme.BandPopup/Tooltip/Modal/Toast）。
@@ -124,6 +133,11 @@ type Entry struct {
 	Duration time.Duration
 	// Build 构造内容节点。调用方在更高层构造，overlay 不依赖 ui。
 	Build func() *scene.Node
+	// BuildCtx 可选：带宿主上下文（ui.BuildContext，经 any 传递避免
+	// overlay 反向依赖 ui）的内容构建，浮层内子组件据此绑定浮层槽位。
+	BuildCtx func(ctx any) *scene.Node
+	// ContentSlot 非 nil 时由槽位托管内容（Build 可留空）。
+	ContentSlot ContentSlot
 	// Tag 是诊断标签。
 	Tag string
 	// OnClose 在浮层被任何路径关闭后调用一次（组件自关 / Esc / 外部点击 /
@@ -150,6 +164,8 @@ type Entry struct {
 	scope *input.FocusScope
 	// placed 是最近一次定位结果。
 	placed Placed
+	// positioned 表示 content 已写入定位（首次/换内容后需重写）。
+	positioned bool
 	// anchorRect/anchorSynced 记录上次对齐时的锚点根矩形（SyncAnchors 用）。
 	anchorRect   geom.Rect
 	anchorSynced bool
@@ -180,6 +196,10 @@ type Options struct {
 	Focus *input.FocusManager
 	// OnChange 在浮层集合变化时调用（宿主据此请求重排/重绘）。
 	OnChange func()
+	// Slotize 可选：把条目内容包装成槽位内容（ui.Slot 实现）。
+	// 容器注入后所有浮层内容统一走 Slot 生命周期（Refresh/SetTheme/Close
+	// 作用域回收与局部重建）；nil（独立 overlay 单测）保持旧路径。
+	Slotize func(e *Entry) ContentSlot
 	// Now 注入时钟（门禁用固定时钟）。
 	Now func() time.Time
 }
@@ -221,27 +241,20 @@ func New(opts Options) *Host {
 	return h
 }
 
+// nodeDamageRect 返回单个浮层节点子树的绘制包围盒（含阴影外扩，根坐标）。
+func nodeDamageRect(n *scene.Node) geom.Rect {
+	if n == nil || !n.Visible() || !n.LaidOut() || n.Size().W <= 0 || n.Size().H <= 0 {
+		return geom.ZeroRect
+	}
+	return n.SubtreePaintBoundsInRoot()
+}
+
 // entryDamageRect 返回条目当前内容的绘制包围盒（含阴影外扩，根坐标）。
 func entryDamageRect(e *Entry) geom.Rect {
 	if e == nil {
 		return geom.ZeroRect
 	}
-	var out geom.Rect
-	for _, n := range []*scene.Node{e.mask, e.content} {
-		if n == nil || !n.Visible() || !n.LaidOut() || n.Size().W <= 0 || n.Size().H <= 0 {
-			continue
-		}
-		r := n.SubtreePaintBoundsInRoot()
-		if r.IsEmpty() {
-			continue
-		}
-		if out.IsEmpty() {
-			out = r
-		} else {
-			out = out.Union(r)
-		}
-	}
-	return out
+	return nodeDamageRect(e.mask).Union(nodeDamageRect(e.content))
 }
 
 func (h *Host) allDamageRect() geom.Rect {
@@ -300,10 +313,24 @@ func (h *Host) Entries() []*Entry {
 // Build 在 Show 内立即调用：浮层内容必须先建出来才能量尺寸定位。
 // 若 Build 返回 nil，则不登记（调用方逻辑错误，但不要让引擎崩）。
 func (h *Host) Show(e Entry) Handle {
-	if e.Build == nil {
+	if e.Build == nil && e.BuildCtx == nil && e.ContentSlot == nil {
 		return 0
 	}
-	content := e.Build()
+	if e.ContentSlot == nil && h.opts.Slotize != nil {
+		if s := h.opts.Slotize(&e); s != nil {
+			e.ContentSlot = s
+			e.Build = nil
+			e.BuildCtx = nil
+		}
+	}
+	var content *scene.Node
+	if e.ContentSlot != nil {
+		content = e.ContentSlot.Node()
+	} else if e.BuildCtx != nil {
+		content = e.BuildCtx(nil)
+	} else {
+		content = e.Build()
+	}
 	if content == nil {
 		return 0
 	}
@@ -351,6 +378,7 @@ func (h *Host) replaceContent(e *Entry, content *scene.Node) {
 		h.opts.Focus.UnbindSceneScope(e.content)
 	}
 	e.content = content
+	e.positioned = false
 	if e.scope != nil && h.opts.Focus != nil {
 		h.opts.Focus.BindSceneScope(content, e.scope)
 	}
@@ -360,19 +388,36 @@ func (h *Host) replaceContent(e *Entry, content *scene.Node) {
 // 内容/尺寸随组件当前字段刷新）。返回是否找到并替换成功。
 func (h *Host) Refresh(id Handle) bool {
 	e, ok := h.entries[id]
-	if !ok || e.Build == nil {
+	if !ok || (e.Build == nil && e.BuildCtx == nil && e.ContentSlot == nil) {
 		return false
 	}
-	content := e.Build()
+	var content *scene.Node
+	if e.ContentSlot != nil {
+		if !e.ContentSlot.RebuildNow() {
+			return false
+		}
+		content = e.ContentSlot.Node()
+	} else if e.BuildCtx != nil {
+		content = e.BuildCtx(nil)
+	} else {
+		content = e.Build()
+	}
 	if content == nil {
 		return false
 	}
-	old := entryDamageRect(e)
+	oldMask, oldContent := nodeDamageRect(e.mask), nodeDamageRect(e.content)
 	content.SetPositionKeepSize(true)
 	h.replaceContent(e, content)
 	h.rebuild()
 	h.relayout()
-	h.recordDamage(old.Union(entryDamageRect(e)))
+	var d geom.Rect
+	if nm := nodeDamageRect(e.mask); nm != oldMask {
+		d = d.Union(oldMask).Union(nm)
+	}
+	if nc := nodeDamageRect(e.content); nc != oldContent {
+		d = d.Union(oldContent).Union(nc)
+	}
+	h.recordDamage(d)
 	h.changed()
 	return true
 }
@@ -477,10 +522,23 @@ func (h *Host) SetTheme(th *theme.Data) int {
 			e.OnTheme()
 			continue
 		}
-		if e.Build == nil {
+		if e.ContentSlot != nil {
+			if rt, ok := e.ContentSlot.(interface{ RebuildTreeNow() bool }); ok {
+				rt.RebuildTreeNow()
+			} else {
+				e.ContentSlot.RebuildNow()
+			}
 			continue
 		}
-		content := e.Build()
+		if e.Build == nil && e.BuildCtx == nil {
+			continue
+		}
+		var content *scene.Node
+		if e.BuildCtx != nil {
+			content = e.BuildCtx(nil)
+		} else {
+			content = e.Build()
+		}
 		if content == nil || content == e.content {
 			continue
 		}
@@ -540,6 +598,9 @@ func (h *Host) closeEntry(e *Entry) {
 	}
 	h.stats.Closed++
 	h.rebuild()
+	if e.ContentSlot != nil {
+		e.ContentSlot.Dispose()
+	}
 	h.recordDamage(old)
 	h.changed()
 }
@@ -566,7 +627,7 @@ func (h *Host) rebuild() {
 		}
 		children = append(children, e.content)
 	}
-	h.root.ReplaceChildrenPaint(children...)
+	h.root.ReplaceChildren(children...)
 }
 
 // relayout 重新定位全部浮层（viewport/anchor 变化时调用）。
@@ -620,51 +681,125 @@ func (h *Host) relayout() {
 		if p.Shifted {
 			h.stats.Shifts++
 		}
+		oldPlaced := e.placed
 		e.placed = p
 		e.anchorRect, e.anchorSynced = anchor, true
 		if e.mask != nil {
-			e.mask.SetFixedSizePaint(vp.W(), vp.H())
-			e.mask.SetStackPositionPaintFresh(geom.Pt(0, 0))
-			e.mask.Layout(scene.TightConstraints(geom.Sz(vp.W(), vp.H())))
+			want := geom.Sz(vp.W(), vp.H())
+			if e.mask.Size() != want {
+				e.mask.SetFixedSizePaint(want.W, want.H)
+				e.mask.SetStackPositionPaintFresh(geom.Pt(0, 0))
+				e.mask.Layout(scene.TightConstraints(want))
+			} else if !e.mask.LaidOut() || e.mask.NeedsLayout() {
+				e.mask.Layout(scene.TightConstraints(want))
+			}
 		}
 		// 浮层由定位决定位置、由内容决定尺寸，不能按 Stack 默认的紧约束拉满。
 		if !e.content.KeepSize() {
 			e.content.SetPositionKeepSize(true)
 		}
-		// SetStackPositionPaint **同步**写 offset（含 parent.ContentOrigin），
-		// 定位当帧坐标即刻正确且不冒泡布局脏（弹层只脏覆盖区域）。
-		e.content.SetStackPositionPaintFresh(p.Rect.Min)
-		// content 子树的 positioned 节点（modal 关闭钮等 Stack 内绝对
-		// 定位）offset 仍依赖一次布局折算：强制重排整子树让折算与新原点一致。
-		e.content.Relayout(scene.LooseConstraints(geom.Sz(size.W, size.H)))
+		// 只有位置/尺寸或内容本身需要布局时才重排：无关的页面布局变化
+		// （局部 Slot 重建等）不得触发全部浮层重排/整屏伤害。
+		moved := !e.positioned || p.Rect.Min != oldPlaced.Rect.Min
+		resized := p.Rect.W() != oldPlaced.Rect.W() || p.Rect.H() != oldPlaced.Rect.H()
+		if moved {
+			// SetStackPositionPaint **同步**写 offset（含 parent.ContentOrigin），
+			// 定位当帧坐标即刻正确且不冒泡布局脏（弹层只脏覆盖区域）。
+			e.content.SetStackPositionPaintFresh(p.Rect.Min)
+			e.positioned = true
+		}
+		if moved || resized || !e.content.LaidOut() || e.content.NeedsLayout() {
+			// content 子树的 positioned 节点（modal 关闭钮等 Stack 内绝对
+			// 定位）offset 仍依赖一次布局折算：强制重排整子树让折算与新原点一致。
+			e.content.Relayout(scene.LooseConstraints(geom.Sz(size.W, size.H)))
+		}
 	}
 }
 
-// Relayout 供宿主在 resize/滚动后调用。
+// Relayout 供宿主在 resize/滚动后调用：只记录实际变化节点的旧/新伤害
+// （未变化的遮罩/内容不纳入，局部布局变化不得整屏重绘）。
 func (h *Host) Relayout() {
-	old := h.allDamageRect()
+	ents := h.Entries()
+	oldMask := make([]geom.Rect, len(ents))
+	oldContent := make([]geom.Rect, len(ents))
+	for i, e := range ents {
+		oldMask[i] = nodeDamageRect(e.mask)
+		oldContent[i] = nodeDamageRect(e.content)
+	}
 	h.relayout()
-	h.recordDamage(old.Union(h.allDamageRect()))
+	var d geom.Rect
+	for i, e := range ents {
+		if nm := nodeDamageRect(e.mask); nm != oldMask[i] {
+			d = d.Union(oldMask[i]).Union(nm)
+		}
+		if nc := nodeDamageRect(e.content); nc != oldContent[i] {
+			d = d.Union(oldContent[i]).Union(nc)
+		}
+	}
+	h.recordDamage(d)
 	h.changed()
 }
 
-// RetargetAnchors 把锚定在 old 节点上的浮层改锚到 new。
-// 控件重建会用新节点替换旧节点（controlBase.attach 在渲染期调用本方法），
-// 浮层借此在重建后继续跟随触发框（rc-trigger 的 trigger 跟随语义）；
-// 返回改锚的浮层数，位置在下一帧 SyncAnchors 中按新锚点重算。
+// RetargetAnchors 把锚定在 old（或其子树内节点）上的浮层改锚到 new 子树
+// 的对应节点：根节点直接映射；子树内节点按稳定 Key 在新子树中查找。
+// 控件/槽位重建会用新节点替换旧子树，浮层借此在重建后继续跟随锚点
+// （rc-trigger 的 trigger 跟随语义）；返回改锚的浮层数，位置在下一帧
+// SyncAnchors 中按新锚点重算。
 func (h *Host) RetargetAnchors(old, new *scene.Node) int {
 	if old == nil || new == nil || old == new {
 		return 0
 	}
+	var index map[string]*scene.Node
 	n := 0
 	for _, e := range h.Entries() {
-		if e.Anchor.Kind == AnchorNode && e.Anchor.Node == old {
+		if e.Anchor.Kind != AnchorNode {
+			continue
+		}
+		cur := e.Anchor.Node
+		if cur == nil {
+			continue
+		}
+		if cur == old {
 			e.Anchor.Node = new
+			e.anchorSynced = false
+			n++
+			continue
+		}
+		if !nodeWithin(cur, old) {
+			continue
+		}
+		key := cur.Key()
+		if key == "" {
+			continue
+		}
+		if index == nil {
+			index = map[string]*scene.Node{}
+			new.Walk(func(x *scene.Node) bool {
+				if k := x.Key(); k != "" {
+					if _, dup := index[k]; !dup {
+						index[k] = x
+					}
+				}
+				return true
+			})
+		}
+		if repl := index[key]; repl != nil {
+			e.Anchor.Node = repl
 			e.anchorSynced = false
 			n++
 		}
 	}
 	return n
+}
+
+// nodeWithin 报告 n 是否为 anc 自身或其子树内节点。
+func nodeWithin(n, anc *scene.Node) bool {
+	for x := n; x != nil; x = x.Parent() {
+		if x == anc {
+			return true
+		}
+	}
+	return false
 }
 
 // SyncAnchors 在帧内（布局之后）把锚在场景节点上的浮层重新对齐到锚点

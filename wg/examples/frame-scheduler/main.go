@@ -38,8 +38,8 @@ func main() {
 					frameStatus.MarkDirty()
 				}
 				row := scene.Flex(scene.Horizontal, 8)
-				row.Add(req.Build(ctx))
-				row.Add(frameStatus.Build(ctx))
+				row.Add(ctx.Build(req))
+				row.Add(ctx.Build(frameStatus))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "耗时分布", Note: "帧耗时样本的柱状分布，超 50ms 标红（中位/P90 算法与 --bench 一致）", Build: func(ctx *ui.BuildContext) ui.Widget {

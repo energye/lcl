@@ -18,7 +18,7 @@ var (
 	// 各 demo 的交互控件实例在包级持有：demo 闭包在每次页面重建时都会
 	// 重新执行（产出全新节点），实例一换，焦点/文本/勾选态就跟着丢——
 	// "点击聚焦→重建→焦点丢失"就是实例不持有导致的。闭包内只做
-	// instance.Build(ctx)（模式与 scroll 示例一致）。
+	// ctx.Build(instance)（模式与 scroll 示例一致）。
 	variants = [3]*widgets.Input{
 		widgets.NewInput("outlined"),
 		widgets.NewInput("filled"),
@@ -93,7 +93,7 @@ func init() {
 	menuIn.HitLabel = "input-menu"
 	addoned.Width = 300
 	addoned.AddonAfter = doc.Node(func(ctx *ui.BuildContext) *scene.Node {
-		return (&widgets.Label{Text: ".com", Size: 13, Color: ctx.ThemeOr().Color.TextMuted}).Build(ctx)
+		return ctx.Build((&widgets.Label{Text: ".com", Size: 13, Color: ctx.ThemeOr().Color.TextMuted}))
 	})
 	counted.Width, counted.Count = 300, true
 }
@@ -110,10 +110,10 @@ func main() {
 		Demos: []doc.Demo{
 			{Title: "受控输入与 IME", Note: "真窗里点输入框并切换中文输入法；OnChanged 实时回显", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
-				col.Add(inp.Build(ctx))
+				col.Add(ctx.Build(inp))
 				row := scene.Flex(scene.Horizontal, 8)
-				row.Add(status.Build(ctx))
-				row.Add(clear.Build(ctx))
+				row.Add(ctx.Build(status))
+				row.Add(ctx.Build(clear))
 				col.Add(row)
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},

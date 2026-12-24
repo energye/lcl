@@ -76,7 +76,7 @@ func (t *Tour) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 	}
 	btnWrap := scene.Flex(scene.Horizontal, 0)
-	btnWrap.Add(t.trigger.Build(ctx))
+	btnWrap.Add(ctx.Build(t.trigger))
 	btnWrap.SetHit(scene.HitSpec{Label: "tour-open"})
 	t.childNode = btnWrap
 	return btnWrap
@@ -135,7 +135,7 @@ func (t *Tour) buildCard(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
 	nav := func(label string, anchor string, fn func()) {
 		b := &Button{Text: label, Size: ui.SizeSmall, OnClick: fn}
 		wrap := scene.Flex(scene.Horizontal, 0)
-		wrap.Add(b.Build(ctx))
+		wrap.Add(ctx.Build(b))
 		wrap.SetHit(scene.HitSpec{Label: anchor})
 		foot.Add(wrap)
 	}
@@ -187,7 +187,10 @@ func (t *Tour) showCard(ctx *ui.BuildContext) {
 				t.panelOpen = false
 			},
 			// 活读主题：宿主 SetTheme 广播时重建卡片。
-			Build: func() *scene.Node { return t.buildCard(ctx, ctx.ThemeOr()) },
+			BuildCtx: func(oc any) *scene.Node {
+				ctx := ui.OverlayCtx(oc, ctx)
+				return t.buildCard(ctx, ctx.ThemeOr())
+			},
 		})
 		return
 	}
@@ -215,7 +218,8 @@ func (t *Tour) showCard(ctx *ui.BuildContext) {
 	}
 
 	// build 活读主题：宿主 SetTheme 广播时重建遮罩+卡片（几何沿用实测值）。
-	build := func() *scene.Node {
+	build := func(oc any) *scene.Node {
+		ctx := ui.OverlayCtx(oc, ctx)
 		card := t.buildCard(ctx, ctx.ThemeOr())
 		mask := geom.RGBAa(0, 0, 0, 115) // antd 遮罩 rgba(0,0,0,0.45)
 		content := scene.Stack().SetSize2(vp.W, vp.H)
@@ -250,7 +254,7 @@ func (t *Tour) showCard(ctx *ui.BuildContext) {
 			t.handle = 0
 			t.panelOpen = false
 		},
-		Build: build,
+		BuildCtx: build,
 	})
 }
 

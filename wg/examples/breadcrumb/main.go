@@ -88,32 +88,32 @@ func main() {
 		Demos: []doc.Demo{
 			{Title: "基本路径", Note: "点击非末项回显（默认分隔符 /）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
-				col.Add(crumb.Build(ctx))
-				col.Add(status.Build(ctx))
+				col.Add(ctx.Build(crumb))
+				col.Add(ctx.Build(status))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "自定义分隔符", Note: `separator=">"（官方 separator demo）`, Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
-				col.Add(sepCrumb.Build(ctx))
-				col.Add(sepStatus.Build(ctx))
+				col.Add(ctx.Build(sepCrumb))
+				col.Add(ctx.Build(sepStatus))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "下拉菜单", Note: "悬停或点击带菜单项（控制台/路由管理）弹出下拉，子项点击回显", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
-				col.Add(crumbMenu.Build(ctx))
-				col.Add(menuStatus.Build(ctx))
+				col.Add(ctx.Build(crumbMenu))
+				col.Add(ctx.Build(menuStatus))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "带图标", Note: "图标在文字前（官方 withIcon demo），纯图标链接可点击", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
-				col.Add(iconCrumb.Build(ctx))
-				col.Add(iconStatus.Build(ctx))
+				col.Add(ctx.Build(iconCrumb))
+				col.Add(ctx.Build(iconStatus))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "换行", Note: "240 宽容器内自动换行（flex-wrap）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				box := scene.Box(scene.BoxSpec{})
 				box.SetWidth(240)
-				box.Add(wrapCrumb.Build(ctx))
+				box.Add(ctx.Build(wrapCrumb))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return box })
 			}},
 		},

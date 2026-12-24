@@ -598,20 +598,13 @@ func (m *FocusManager) PruneDetached(root *scene.Node) {
 	if m.root == nil || root == nil {
 		return
 	}
-	alive := make(map[uint64]bool, 256)
-	var walk func(*scene.Node)
-	walk = func(n *scene.Node) {
-		alive[n.ID()] = true
-		for _, ch := range n.Children() {
-			walk(ch)
-		}
-	}
-	walk(root)
-	// kept 递归：自身仍有效（当前焦点或目标节点在新树）或任一后代仍有效。
+	// kept 递归：自身仍有效（当前焦点或目标节点仍挂在场景树上）或任一后代仍有效。
+	// 逐 FocusNode 沿父链判挂树（焦点树很小），避免为整棵场景树建 ID 表
+	//（大页每次槽位重建都分配数万项 map，GC 扫描成本显著）。
 	var prune func(fn *FocusNode) bool
 	prune = func(fn *FocusNode) bool {
 		kept := fn == m.cur || fn == m.saved ||
-			(fn.Node != nil && alive[fn.Node.ID()])
+			(fn.Node != nil && nodeAttachedTo(fn.Node, root))
 		kids := fn.children[:0]
 		for _, c := range fn.children {
 			if prune(c) {

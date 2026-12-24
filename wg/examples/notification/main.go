@@ -62,8 +62,8 @@ func main() {
 				doc.CaptureCtx(&ctxRef, ctx)
 				return doc.Node(func(c *ui.BuildContext) *scene.Node {
 					row := scene.Flex(scene.Horizontal, 12)
-					row.Add(okBtn.Build(c))
-					row.Add(warnBtn.Build(c))
+					row.Add(c.Build(okBtn))
+					row.Add(c.Build(warnBtn))
 					return row
 				})
 			}},

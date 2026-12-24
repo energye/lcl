@@ -143,7 +143,7 @@ func (p Progress) buildRing(ctx *ui.BuildContext) *scene.Node {
 	stack := scene.Stack().SetSize2(size, size)
 	stack.Add(ring)
 	row := scene.Flex(scene.Horizontal, 0).SetMainAlign(scene.MainCenter)
-	pct := (&Label{Text: pctText(v), Size: th.Font.SizeBase, Color: fillColor}).Build(ctx)
+	pct := ctx.Build((&Label{Text: pctText(v), Size: th.Font.SizeBase, Color: fillColor}))
 	pct.SetHit(scene.HitSpec{Label: "progress-text"})
 	row.Add(pct)
 	row.SetPositionKeepSize(true)
@@ -214,7 +214,7 @@ func (p Progress) buildLine(ctx *ui.BuildContext) *scene.Node {
 	row := scene.Flex(scene.Horizontal, 8).SetCrossAlign(scene.CrossCenter)
 	row.Add(track)
 	// antd Progress 文字继承 fontSize(14)；只有 small 档才降到 fontSizeSM。
-	txt := (&Label{Text: pctText(v), Size: th.Font.SizeBase, Color: fillColor}).Build(ctx)
+	txt := ctx.Build((&Label{Text: pctText(v), Size: th.Font.SizeBase, Color: fillColor}))
 	txt.SetHit(scene.HitSpec{Label: "progress-text"}) // 被动锚：文字色断言
 	row.Add(txt)
 	row.SetHit(scene.HitSpec{Label: "progress"})

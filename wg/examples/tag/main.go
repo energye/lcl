@@ -35,9 +35,7 @@ func newClosableDemo() *closableDemo {
 var closableDemoInst = newClosableDemo()
 
 func (d *closableDemo) Build(ctx *ui.BuildContext) *scene.Node {
-	if ctx.InvalidateRoot != nil {
-		d.Attach(ctx.InvalidateRoot)
-	}
+	ctx.BindState(d)
 	row := scene.Flex(scene.Horizontal, 8)
 	for _, t := range d.alive {
 		tt := t
@@ -51,9 +49,9 @@ func (d *closableDemo) Build(ctx *ui.BuildContext) *scene.Node {
 				}
 			})
 		}
-		row.Add(tt.Build(ctx))
+		row.Add(ctx.Build(tt))
 	}
-	note := (&widgets.Label{Text: fmt.Sprintf("存活 %d 个", len(d.alive))}).Build(ctx)
+	note := ctx.Build((&widgets.Label{Text: fmt.Sprintf("存活 %d 个", len(d.alive))}))
 	note.SetMargin(geom.InLTRB(0, 8, 0, 0))
 	row.Add(note)
 	return row
@@ -82,16 +80,16 @@ func main() {
 			{Title: "标签组", Note: "宽度随文本自适应", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 8)
 				for _, t := range []string{"Go", "LCL", "无句柄画布", "渲染引擎"} {
-					row.Add((&widgets.Tag{Text: t}).Build(ctx))
+					row.Add(ctx.Build((&widgets.Tag{Text: t})))
 				}
-				row.Add((&widgets.Tag{Text: "可配置色", Color: geom.RGBA(22, 119, 255)}).Build(ctx))
+				row.Add(ctx.Build((&widgets.Tag{Text: "可配置色", Color: geom.RGBA(22, 119, 255)})))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "preset 预设色", Note: "success/error/warning/processing 语义色", Build: func(ctx *ui.BuildContext) ui.Widget {
 				return doc.Node(func(c *ui.BuildContext) *scene.Node {
 					row := scene.Flex(scene.Horizontal, 8)
 					for _, p := range []string{"success", "error", "warning", "processing"} {
-						row.Add((&widgets.Tag{Text: p, Preset: p}).Build(c))
+						row.Add(c.Build(&widgets.Tag{Text: p, Preset: p}))
 					}
 					return row
 				})
@@ -103,7 +101,7 @@ func main() {
 				return doc.Node(func(c *ui.BuildContext) *scene.Node {
 					row := scene.Flex(scene.Horizontal, 8)
 					for _, t := range checkableTags {
-						row.Add(t.Build(c))
+						row.Add(c.Build(t))
 					}
 					return row
 				})

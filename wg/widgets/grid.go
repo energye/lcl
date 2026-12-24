@@ -122,7 +122,7 @@ func (g *Grid) Build(ctx *ui.BuildContext) *scene.Node {
 		cell := scene.Box(scene.BoxSpec{})
 		cell.SetWidth(w)
 		if c.Child != nil {
-			if n := c.Child.Build(ctx); n != nil {
+			if n := ctx.Build(c.Child); n != nil {
 				cell.Add(n)
 			}
 		}

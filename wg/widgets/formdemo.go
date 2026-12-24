@@ -103,7 +103,7 @@ func (f *DemoForm) Build(ctx *ui.BuildContext) *scene.Node {
 	if status == "" {
 		status = "填写表单后点击提交"
 	}
-	return Column{Gap: 12, Children: []ui.Widget{
+	return ctx.Build(Column{Gap: 12, Children: []ui.Widget{
 		Padding{Insets: geom.InLTRB(16, 16, 16, 0), Child: Label{Text: "账号设置", Size: 22}},
 		&SizedBox{Width: 320, Child: &Divider{}},
 		f.Tabs,
@@ -113,7 +113,8 @@ func (f *DemoForm) Build(ctx *ui.BuildContext) *scene.Node {
 			Spacer{Width: 8, Height: 1},
 			Label{Text: status},
 		}},
-	}}.Build(ctx)
+	}})
+
 }
 
 // prefPage 构造偏好页（滑块值每帧可能变，进度条按当前值重建）。

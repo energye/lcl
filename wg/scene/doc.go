@@ -1,8 +1,8 @@
 // Package scene 是渲染树与布局：RenderNode、Constraints、measure/arrange。
 //
 // 它只描述"多大、放哪、谁在上"，**不持有像素**，也不碰 lcl。
-// 15 种封闭节点（Box/Text/Path/Image/Flex/Stack/Wrap/Grid/Scroll/Clip/
-// Transform/Opacity/Effect/Surface/CustomPaint）在 M2 落地。
+// 16 种封闭节点（Box/Text/Path/Image/Flex/Stack/Wrap/Grid/Scroll/Clip/
+// Transform/Opacity/Effect/Surface/CustomPaint/Slot）在 M2 落地。
 //
 // 依赖：geom / render / text / theme。
 //

@@ -86,7 +86,7 @@ func (z *zoomBarApp) Build(ctx *ui.BuildContext) *scene.Node {
 	bar.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface)})
 	bar.SetPadding(geom.InLTRB(16, 6, 16, 6))
 	bar.SetFillWidth(true)
-	bar.Add((&widgets.Label{Text: "DPI 缩放", Size: th.Font.SizeBase, Color: th.Color.TextMuted}).Build(ctx))
+	bar.Add(ctx.Build((&widgets.Label{Text: "DPI 缩放", Size: th.Font.SizeBase, Color: th.Color.TextMuted})))
 	for _, p := range zoomPresets {
 		pct := p
 		btn := &widgets.Button{
@@ -96,7 +96,7 @@ func (z *zoomBarApp) Build(ctx *ui.BuildContext) *scene.Node {
 		if pct == cur {
 			btn.Type = widgets.TypePrimary
 		}
-		bar.Add(btn.Build(ctx))
+		bar.Add(ctx.Build(btn))
 	}
 	if z.slider == nil {
 		z.slider = widgets.NewSlider(100, 200, float32(cur))
@@ -107,8 +107,8 @@ func (z *zoomBarApp) Build(ctx *ui.BuildContext) *scene.Node {
 	} else {
 		z.slider.Value = float32(cur)
 	}
-	bar.Add(z.slider.Build(ctx))
-	pctNode := (&widgets.Label{Text: fmt.Sprintf("%d%%", cur), Color: th.Color.TextMuted}).Build(ctx)
+	bar.Add(ctx.Build(z.slider))
+	pctNode := ctx.Build((&widgets.Label{Text: fmt.Sprintf("%d%%", cur), Color: th.Color.TextMuted}))
 	pctNode.SetHit(scene.HitSpec{Label: "zoom-percent"})
 	bar.Add(pctNode)
 
@@ -129,7 +129,7 @@ func (z *zoomBarApp) Build(ctx *ui.BuildContext) *scene.Node {
 		z.c.SetTheme(theme.FromSeed(appThemeSeed, i == 1))
 		z.MarkDirty()
 	}
-	bar.Add(seg.Build(ctx))
+	bar.Add(ctx.Build(seg))
 	col.Add(bar)
 
 	// 内容直接作为列的权重子项：flex=1 给**紧主高**、fillWidth 给紧宽
@@ -142,7 +142,7 @@ func (z *zoomBarApp) Build(ctx *ui.BuildContext) *scene.Node {
 	} else if sub.Viewport.H > 0 {
 		sub.Viewport.H = 0
 	}
-	if n := z.child.Build(&sub); n != nil {
+	if n := sub.Build(z.child); n != nil {
 		n.SetFillWidth(true)
 		n.SetFlex(1, scene.FlexTight)
 		col.Add(n)

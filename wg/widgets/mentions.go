@@ -44,17 +44,14 @@ type Mentions struct {
 	panelOpen bool
 	// activeIdx 键盘高亮项下标（↑↓ 移动、Enter 确认；-1=无高亮）。
 	activeIdx int
-	// rows 面板打开期间的行节点与文案（高亮原地迁移——Select 选项
-	// 同款 SetBox/SetTextPaint 手法）。
-	rows []mentionsRow
-	// curTh 面板主题快照（高亮迁移用——openPanel 时记）。
-	curTh *theme.Data
+	// panelCtx 面板槽位上下文（高亮迁移只刷新浮层 Slot）。
+	panelCtx *ui.BuildContext
 	// inserting 程序化插入标志：插入后的重建会再次走 OnChanged 路径
 	// 前 Input.Value 已是新值，无需去重——保留字段供后续多前缀扩展。
 	inserting bool
 }
 
-// mentionsRow 一行的节点与排版（高亮迁移用）。
+// mentionsRow 一行的节点与排版（诊断用）。
 type mentionsRow struct {
 	node   *scene.Node
 	txt    *scene.Node
@@ -73,11 +70,19 @@ func (m *Mentions) Build(ctx *ui.BuildContext) *scene.Node {
 	if m.input == nil {
 		m.input = &Input{HitLabel: "mentions-input"}
 	}
-	// 字段同步（持久实例跨 Build 复用）。
-	m.input.Placeholder = m.Placeholder
-	m.input.Value = m.Value
-	if m.Width > 0 {
+	// 字段同步（持久实例跨 Build 复用）。子组件是独立槽位：属性变化需
+	// 标脏才会重建（否则程序化赋值/清空后显示不更新）。
+	if m.input.Placeholder != m.Placeholder {
+		m.input.Placeholder = m.Placeholder
+		m.input.MarkDirty()
+	}
+	if m.input.Value != m.Value {
+		m.input.Value = m.Value
+		m.input.MarkDirty()
+	}
+	if m.Width > 0 && m.input.Width != m.Width {
 		m.input.Width = m.Width
+		m.input.MarkDirty()
 	}
 	var inputNode *scene.Node
 	m.input.OnChanged = func(s string) {
@@ -126,45 +131,35 @@ func (m *Mentions) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 		return false
 	}
-	n := m.input.Build(ctx)
+	n := ctx.Build(m.input)
 	m.anchor = n
 	inputNode = n
 	return n
 }
 
-// moveHighlight 高亮项迁移（原地——Select 选项 SetBox/SetTextPaint 同款；
+// moveHighlight 高亮项迁移（状态驱动：刷新浮层 Slot 由 Build 渲染高亮底；
 // 越界钳制：无行时保持 -1）。
 func (m *Mentions) moveHighlight(idx int) {
-	if len(m.rows) == 0 {
+	n := len(m.Options)
+	if n == 0 {
 		m.activeIdx = -1
 		return
 	}
 	if idx < 0 {
 		idx = -1
 	}
-	if idx > len(m.rows)-1 {
-		idx = len(m.rows) - 1
+	if idx > n-1 {
+		idx = n - 1
 	}
-	if old := m.activeIdx; old >= 0 && old < len(m.rows) {
-		m.paintRow(m.rows[old], false)
+	if m.activeIdx == idx {
+		return
 	}
 	m.activeIdx = idx
-	if idx >= 0 && idx < len(m.rows) {
-		m.paintRow(m.rows[idx], true)
+	if m.panelCtx != nil && m.panelCtx.InSlot() {
+		m.panelCtx.RefreshSlot()
+	} else if m.fb.host != nil && m.handle != 0 {
+		m.fb.host.Refresh(m.handle)
 	}
-}
-
-// paintRow 原地刷行高亮（InfoBg 浅底——antd mentions 高亮视觉）。
-func (m *Mentions) paintRow(r mentionsRow, on bool) {
-	spec := scene.BoxSpec{}
-	color := m.curTh.Color.Text
-	if on {
-		spec = scene.BoxSpec{Fill: scene.Solid(m.curTh.Color.InfoBg)}
-		color = m.curTh.Color.Primary
-	}
-	r.node.SetBox(spec)
-	r.txt.SetTextPaint(scene.TextSpec{Src: r.src, Layout: r.layout, Color: color})
-	r.node.MarkNeedsPaint()
 }
 
 // Show 程序化弹出选项面板（测试/自动化用）。
@@ -196,56 +191,13 @@ func (m *Mentions) openPanel(ctx *ui.BuildContext, anchor *scene.Node) {
 		m.handle = 0
 	}
 	th := ctx.ThemeOr()
-	m.curTh = th
+	_ = th
 	if m.activeIdx < 0 {
 		m.activeIdx = -1
 	}
 	w := m.Width
 	if w <= 0 {
 		w = 260
-	}
-	// build 活读主题：宿主 SetTheme 广播时重建面板并刷新 m.rows 指针。
-	build := func() *scene.Node {
-		th := ctx.ThemeOr()
-		m.curTh = th
-		m.rows = m.rows[:0]
-		panel := scene.Flex(scene.Vertical, 0)
-		panel.SetBox(scene.BoxSpec{
-			Fill:   scene.Solid(th.Color.Surface),
-			Border: scene.Stroke(th.Color.Border, 1),
-			Radius: th.Radius.Base,
-		})
-		panel.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "mentions-panel"})
-		for _, opt := range m.Options {
-			opt := opt
-			row := scene.Box(scene.BoxSpec{})
-			row.SetWidth(w)
-			row.SetHeight(30)
-			l := text.LayoutText(opt, ui.FontOf(th, th.Font.SizeBase), text.Options{})
-			txt := scene.Text(scene.TextSpec{Src: opt, Layout: l, Color: th.Color.Text})
-			txt.SetMargin(geom.InLTRB(12, (30-l.Size.H)/2, 0, 0))
-			row.Add(txt)
-			row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "mentions-option", Cursor: scene.CursorPointer})
-			if ctx.Input != nil {
-				ctx.Input.Set(row, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-					if !ev.Down() {
-						return false
-					}
-					// down 即执行（浮层内 tap 配对不可靠结论复用）。
-					m.pick(opt, ctx)
-					return true
-				}})
-			}
-			panel.Add(row)
-			m.rows = append(m.rows, mentionsRow{node: row, txt: txt, src: opt, layout: l})
-		}
-		// 主题重建时保留活动项高亮（节点已换，按新节点重画）。
-		if m.activeIdx >= 0 && m.activeIdx < len(m.rows) {
-			r := m.rows[m.activeIdx]
-			r.node.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.InfoBg)})
-			r.txt.SetTextPaint(scene.TextSpec{Src: r.src, Layout: r.layout, Color: th.Color.Primary})
-		}
-		return panel
 	}
 	h := ctx.Overlay.Show(overlay.Entry{
 		Band:      theme.BandPopup,
@@ -257,8 +209,50 @@ func (m *Mentions) openPanel(ctx *ui.BuildContext, anchor *scene.Node) {
 		OnClose: func() {
 			m.handle = 0
 			m.panelOpen = false
+			m.panelCtx = nil
 		},
-		Build: build,
+		// 槽位上下文：高亮迁移/主题变更只重建浮层 Slot。
+		BuildCtx: func(oc any) *scene.Node {
+			sc := ui.OverlayCtx(oc, ctx)
+			m.panelCtx = sc
+			th := sc.ThemeOr()
+			panel := scene.Flex(scene.Vertical, 0)
+			panel.SetBox(scene.BoxSpec{
+				Fill:   scene.Solid(th.Color.Surface),
+				Border: scene.Stroke(th.Color.Border, 1),
+				Radius: th.Radius.Base,
+			})
+			panel.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "mentions-panel"})
+			for i, opt := range m.Options {
+				i, opt := i, opt
+				rowBox := scene.BoxSpec{}
+				txtColor := th.Color.Text
+				if i == m.activeIdx {
+					rowBox = scene.BoxSpec{Fill: scene.Solid(th.Color.InfoBg)}
+					txtColor = th.Color.Primary
+				}
+				row := scene.Box(rowBox)
+				row.SetWidth(w)
+				row.SetHeight(30)
+				l := text.LayoutText(opt, ui.FontOf(th, th.Font.SizeBase), text.Options{})
+				txt := scene.Text(scene.TextSpec{Src: opt, Layout: l, Color: txtColor})
+				txt.SetMargin(geom.InLTRB(12, (30-l.Size.H)/2, 0, 0))
+				row.Add(txt)
+				row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "mentions-option", Cursor: scene.CursorPointer})
+				if sc.Input != nil {
+					sc.Input.Set(row, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
+						if !ev.Down() {
+							return false
+						}
+						// down 即执行（浮层内 tap 配对不可靠结论复用）。
+						m.pick(opt, sc)
+						return true
+					}})
+				}
+				panel.Add(row)
+			}
+			return panel
+		},
 	})
 	// panelOpen 只在真正登记成功后置位：Show 返回 0（逻辑错误/无宿主）
 	// 时保持关闭态，下一次 @ 仍能重试。
@@ -275,6 +269,7 @@ func (m *Mentions) pick(opt string, ctx *ui.BuildContext) {
 	m.Value = base + "@" + opt + " "
 	if m.input != nil {
 		m.input.Value = m.Value
+		m.input.MarkDirty()
 	}
 	m.MarkDirty() // Input 重建同步 editor 文本 + 触发框刷新
 	if ctx != nil && ctx.Overlay != nil && m.handle != 0 {

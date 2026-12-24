@@ -1,6 +1,8 @@
 package widgets
 
 import (
+	"fmt"
+
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/overlay"
@@ -24,16 +26,17 @@ type TextMenuItem struct {
 // 再在根坐标处弹出面板；项启用态由可编辑/选区/剪贴板事实决定
 // （剪切/粘贴看可编辑，剪切/复制看选区，粘贴另看剪贴板）。
 type textContextMenu struct {
-	handle overlay.Handle
-	rows   []*textMenuRow
+	handle   overlay.Handle
+	rows     []*textMenuRow
+	hover    int
+	ctx      *ui.BuildContext
+	panelCtx *ui.BuildContext
 }
 
 type textMenuRow struct {
 	label   string
 	enabled bool
 	action  func()
-	hover   bool
-	node    *scene.Node
 }
 
 // Open 在根坐标 p 处打开菜单（已打开时先关旧的）。
@@ -49,6 +52,9 @@ func (m *textContextMenu) Open(ctx *ui.BuildContext, p geom.Point, items []TextM
 	for _, it := range items {
 		m.rows = append(m.rows, &textMenuRow{label: it.Label, enabled: it.Enabled, action: it.Action})
 	}
+	m.hover = -1
+	m.ctx = ctx
+	m.panelCtx = nil
 	m.handle = ctx.Overlay.Show(overlay.Entry{
 		Band:      theme.BandPopup,
 		Anchor:    overlay.PointAnchor(p),
@@ -56,9 +62,20 @@ func (m *textContextMenu) Open(ctx *ui.BuildContext, p geom.Point, items []TextM
 		Size:      geom.Size{W: textMenuWidth, H: 0},
 		Dismiss:   overlay.DismissOutsideClick | overlay.DismissEsc,
 		Tag:       "text-menu",
-		OnClose:   func() { m.handle = 0 },
-		Build:     func() *scene.Node { return m.build(ctx) },
+		OnClose: func() {
+			m.handle = 0
+			m.hover = -1
+			m.panelCtx = nil
+		},
+		BuildCtx: func(oc any) *scene.Node {
+			sc := ui.OverlayCtx(oc, ctx)
+			m.panelCtx = sc
+			return m.build(sc)
+		},
 	})
+	if m.handle == 0 {
+		m.panelCtx = nil
+	}
 }
 
 // Close 关闭菜单（未打开时 no-op）。
@@ -68,6 +85,8 @@ func (m *textContextMenu) Close(ctx *ui.BuildContext) {
 	}
 	ctx.Overlay.Close(m.handle)
 	m.handle = 0
+	m.panelCtx = nil
+	m.hover = -1
 }
 
 const textMenuWidth = 132
@@ -79,8 +98,14 @@ func (m *textContextMenu) build(ctx *ui.BuildContext) *scene.Node {
 	col := scene.Flex(scene.Vertical, 0)
 	col.SetPadding(geom.InLTRB(4, 4, 4, 4))
 	for i := range m.rows {
+		i := i
 		r := m.rows[i]
-		n := scene.Box(scene.BoxSpec{Radius: 4})
+		rowBox := scene.BoxSpec{Radius: 4}
+		if i == m.hover && r.enabled {
+			rowBox.Fill = scene.Solid(th.Color.SurfaceActive)
+		}
+		n := scene.Box(rowBox)
+		n.SetKey(fmt.Sprintf("textmenu|%p|%d", m, i))
 		n.SetPadding(geom.InLTRB(8, 5, 8, 5))
 		color := th.Color.Text
 		if !r.enabled {
@@ -93,11 +118,22 @@ func (m *textContextMenu) build(ctx *ui.BuildContext) *scene.Node {
 		}))
 		n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "text-menu-item",
 			Cursor: scene.CursorPointer, Disabled: !r.enabled})
-		r.node = n
 		if ctx.Input != nil {
 			ctx.Input.Set(n, input.Handler{
-				Enter: func(*input.PointerEvent) { m.setHover(r, th, true) },
-				Leave: func(*input.PointerEvent) { m.setHover(r, th, false) },
+				Enter: func(*input.PointerEvent) {
+					if m.hover == i {
+						return
+					}
+					m.hover = i
+					m.refreshSlot()
+				},
+				Leave: func(*input.PointerEvent) {
+					if m.hover != i {
+						return
+					}
+					m.hover = -1
+					m.refreshSlot()
+				},
 				Pointer: func(ev *input.PointerEvent) bool {
 					if !ev.Down() || !r.enabled {
 						return false
@@ -122,18 +158,15 @@ func (m *textContextMenu) build(ctx *ui.BuildContext) *scene.Node {
 	return panel
 }
 
-// setHover 只刷行底色（不重建菜单）。
-func (m *textContextMenu) setHover(r *textMenuRow, th *theme.Data, on bool) {
-	if r.hover == on || r.node == nil {
+// refreshSlot 悬停态变化：槽位宿主只重建浮层 Slot，独立单测退回 Refresh。
+func (m *textContextMenu) refreshSlot() {
+	if m.panelCtx != nil && m.panelCtx.InSlot() {
+		m.panelCtx.RefreshSlot()
 		return
 	}
-	r.hover = on
-	spec := scene.BoxSpec{Radius: 4}
-	if on && r.enabled {
-		spec.Fill = scene.Solid(th.Color.SurfaceActive)
+	if m.ctx != nil && m.ctx.Overlay != nil && m.handle != 0 {
+		m.ctx.Overlay.Refresh(m.handle)
 	}
-	r.node.SetBox(spec)
-	r.node.MarkNeedsPaint()
 }
 
 // textMenuItems 由编辑事实生成标准四项（剪切/复制/粘贴/全选）。

@@ -33,8 +33,8 @@ func main() {
 		Demos: []doc.Demo{
 			{Title: "五星评分", Note: "悬停预览、点击定格；真窗里移动鼠标看预览", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Vertical, 8)
-				row.Add(rate.Build(ctx))
-				row.Add(rateStat.Build(ctx))
+				row.Add(ctx.Build(rate))
+				row.Add(ctx.Build(rateStat))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "三星只读", Note: "Disabled 后悬停与点击无效", Build: func(ctx *ui.BuildContext) ui.Widget {

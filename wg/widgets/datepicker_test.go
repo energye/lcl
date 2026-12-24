@@ -342,9 +342,15 @@ func TestDatePickerCustomCellNoDefaultPaint(t *testing.T) {
 	d2.DateCellRender = circle(3)
 	d2.buildPanelContainer(dataCtx(), th)
 	if rec := findRec(d2.dateCells, 3); rec != nil {
-		d2.hoverCell(rec, th, true)
-		if !emptyPaint(rec.inner.Box()) {
-			t.Fatalf("hover 自定义格不应绘制方底，got %+v", *rec.inner.Box())
+		d2.hoverDayKey = rec.key
+		d2.hoverDay = rec.date
+		d2.buildPanelContainer(dataCtx(), th)
+		rec2 := findRec(d2.dateCells, 3)
+		if rec2 == nil {
+			t.Fatal("场景 2 重建后未找到 3 日记录")
+		}
+		if !emptyPaint(rec2.inner.Box()) {
+			t.Fatalf("hover 自定义格不应绘制方底，got %+v", *rec2.inner.Box())
 		}
 	} else {
 		t.Fatal("场景 2 未找到 3 日记录")
@@ -389,6 +395,7 @@ func TestDatePickerHoverInputGray(t *testing.T) {
 	}
 	hv := time.Date(2026, 11, 15, 9, 30, 5, 0, time.Local)
 	d.setHoverInput(th, hv)
+	d.buildSingleTrigger(dataCtx(), th)
 	if got := dpTestText(d.triggerText); got != "2026-11-15 09:30:05" {
 		t.Fatalf("悬停文本=%q", got)
 	}
@@ -396,6 +403,7 @@ func TestDatePickerHoverInputGray(t *testing.T) {
 		t.Fatalf("悬停文本应占位灰，got %v", c)
 	}
 	d.clearHoverInput(th)
+	d.buildSingleTrigger(dataCtx(), th)
 	if got := dpTestText(d.triggerText); got != "2026-11-18 09:30:05" {
 		t.Fatalf("还原文本=%q", got)
 	}
@@ -411,6 +419,7 @@ func TestDatePickerHoverInputGray(t *testing.T) {
 	d2.activeEnd = 1
 	d2.buildRangeTrigger(dataCtx(), th)
 	d2.setHoverInput(th, time.Date(2026, 11, 13, 0, 0, 0, 0, time.Local))
+	d2.buildRangeTrigger(dataCtx(), th)
 	if got := dpTestText(d2.segText[1]); got != "2026-11-13" {
 		t.Fatalf("活动端悬停文本=%q", got)
 	}
@@ -421,6 +430,7 @@ func TestDatePickerHoverInputGray(t *testing.T) {
 		t.Fatalf("活动端悬停应占位灰")
 	}
 	d2.clearHoverInput(th)
+	d2.buildRangeTrigger(dataCtx(), th)
 	if got := dpTestText(d2.segText[1]); got != "2026-11-15" {
 		t.Fatalf("活动端还原=%q", got)
 	}

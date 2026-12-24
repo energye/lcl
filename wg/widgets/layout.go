@@ -65,7 +65,7 @@ func (l *Layout) Build(ctx *ui.BuildContext) *scene.Node {
 
 	if l.Header != nil {
 		header := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.SurfaceSunken)}).SetWidth(l.Width).SetHeight(hh)
-		if inner := l.Header.Build(ctx); inner != nil {
+		if inner := ctx.Build(l.Header); inner != nil {
 			inner.SetMargin(geom.InLTRB(16, 0, 16, 0))
 			header.Add(inner)
 		}
@@ -82,7 +82,7 @@ func (l *Layout) Build(ctx *ui.BuildContext) *scene.Node {
 		if l.Height > 0 {
 			sider.SetHeight(l.Height - hh - fh)
 		}
-		if inner := l.Sider.Build(ctx); inner != nil {
+		if inner := ctx.Build(l.Sider); inner != nil {
 			inner.SetMargin(geom.InLTRB(8, 8, 8, 8))
 			sider.Add(inner)
 		}
@@ -97,7 +97,7 @@ func (l *Layout) Build(ctx *ui.BuildContext) *scene.Node {
 		if l.Height > 0 {
 			content.SetHeight(l.Height - hh - fh)
 		}
-		if inner := l.Content.Build(ctx); inner != nil {
+		if inner := ctx.Build(l.Content); inner != nil {
 			inner.SetMargin(geom.InLTRB(16, 16, 16, 16))
 			content.Add(inner)
 		}
@@ -108,7 +108,7 @@ func (l *Layout) Build(ctx *ui.BuildContext) *scene.Node {
 
 	if l.Footer != nil {
 		footer := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.SurfaceSunken)}).SetWidth(l.Width).SetHeight(fh)
-		if inner := l.Footer.Build(ctx); inner != nil {
+		if inner := ctx.Build(l.Footer); inner != nil {
 			inner.SetMargin(geom.InLTRB(16, 0, 16, 0))
 			footer.Add(inner)
 		}

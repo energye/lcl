@@ -114,9 +114,7 @@ func (d *motionTokenDemo) Build(ctx *ui.BuildContext) ui.Widget {
 		if ctx.Ticker != nil {
 			ctx.Ticker(d, nil)
 		}
-		if ctx.InvalidateRoot != nil {
-			ctx.InvalidateRoot() // 重画静止终态
-		}
+		ctx.RefreshSlot() // 重画静止终态（本演示 Slot 局部重建）
 	}
 	bars := doc.CustomPaint(func(cv render.Canvas, sz geom.Size) {
 		cs := []*ui.Controller{d.fast, d.mid, d.slow}
@@ -153,8 +151,8 @@ func (d *motionTokenDemo) Build(ctx *ui.BuildContext) ui.Widget {
 	curves.SetHit(scene.HitSpec{Label: "motion-curve-board"})
 
 	row := scene.Flex(scene.Horizontal, 8)
-	row.Add(d.play.Build(ctx))
-	row.Add(d.stop.Build(ctx))
+	row.Add(ctx.Build(d.play))
+	row.Add(ctx.Build(d.stop))
 	col := scene.Flex(scene.Vertical, 8)
 	col.Add(bars)
 	col.Add(row)
@@ -223,9 +221,9 @@ func (d *interruptDemo) Build(ctx *ui.BuildContext) ui.Widget {
 	bar.SetHit(scene.HitSpec{Label: "interrupt-bar"})
 	d.barNode = bar
 	row := scene.Flex(scene.Horizontal, 8)
-	row.Add(d.forward.Build(ctx))
-	row.Add(d.reverse.Build(ctx))
-	row.Add(d.to30.Build(ctx))
+	row.Add(ctx.Build(d.forward))
+	row.Add(ctx.Build(d.reverse))
+	row.Add(ctx.Build(d.to30))
 	col := scene.Flex(scene.Vertical, 8)
 	col.Add(bar)
 	col.Add(row)
@@ -282,9 +280,7 @@ func (d *implicitDemo) Build(ctx *ui.BuildContext) ui.Widget {
 		if ctx.RequestFrame != nil {
 			ctx.RequestFrame()
 		}
-		if ctx.InvalidateRoot != nil {
-			ctx.InvalidateRoot() // 同步 Target 文案
-		}
+		ctx.RefreshSlot() // 同步 Target 文案
 	}
 	tween := ui.Tween{From: 40, To: 200, Curve: th.Motion.EaseInOut}
 	canvas := doc.CustomPaint(func(cv render.Canvas, sz geom.Size) {
@@ -297,7 +293,7 @@ func (d *implicitDemo) Build(ctx *ui.BuildContext) ui.Widget {
 	d.node = canvas
 	col := scene.Flex(scene.Vertical, 8)
 	col.Add(canvas)
-	col.Add(d.toggle.Build(ctx))
+	col.Add(ctx.Build(d.toggle))
 	col.Add(doc.Note(ctx, fmt.Sprintf("Tween(0.5)=%.1f Implicit.Target=%.1f（隐式动画：目标变化后按 token 时长渐近）", tween.At(0.5), d.im.Target())))
 	if d.im.Controller().Animating() && ctx.Ticker != nil {
 		ctx.Ticker(d, tick)
@@ -355,7 +351,7 @@ func (d *reduceDemo) Build(ctx *ui.BuildContext) ui.Widget {
 	d.node = bar
 	col := scene.Flex(scene.Vertical, 8)
 	col.Add(bar)
-	col.Add(d.play.Build(ctx))
+	col.Add(ctx.Build(d.play))
 	col.Add(doc.Note(ctx, fmt.Sprintf("ReduceMotion=%v；ctx.Motion(Slow)=%v（antd motion:false ≡ 三档时长归零，状态变更照走）", ctx.Media.ReduceMotion, dur)))
 	col.Add(doc.Note(ctx, "WG_REDUCE_MOTION=1/0 可强制开关；系统“显示动画”关闭时自动生效"))
 	if d.c.Animating() && ctx.Ticker != nil {

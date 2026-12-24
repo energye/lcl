@@ -20,23 +20,23 @@ func main() {
 			{Title: "四档进度", Note: "0 / 25% / 60% / 100%（满进度自动转 success 绿）；末行用默认尺寸（高 8）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10).SetWidth(480)
 				for _, v := range []float32{0, 0.25, 0.6, 1} {
-					col.Add((&widgets.Progress{Value: v, Width: 400, Height: 10}).Build(ctx))
+					col.Add(ctx.Build((&widgets.Progress{Value: v, Width: 400, Height: 10})))
 				}
-				col.Add((&widgets.Progress{Value: 0.3}).Build(ctx))
+				col.Add(ctx.Build((&widgets.Progress{Value: 0.3})))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "status 与百分比", Note: "showInfo 显示右侧百分比；exception 红", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10).SetWidth(480)
 				ok := widgets.Progress{Value: 0.7, Width: 400, Height: 10, ShowInfo: true}
 				bad := widgets.Progress{Value: 0.4, Width: 400, Height: 10, ShowInfo: true, Status: widgets.ProgressException}
-				col.Add(ok.Build(ctx))
-				col.Add(bad.Build(ctx))
+				col.Add(ctx.Build(ok))
+				col.Add(ctx.Build(bad))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "circle 圆环", Note: "Shape=ProgressCircle：灰轨+主色进度弧+中心百分比（CustomPaint 弧线）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 24)
-				row.Add((&widgets.Progress{Value: 0.75, Shape: widgets.ProgressCircle, ShowInfo: true}).Build(ctx))
-				row.Add((&widgets.Progress{Value: 1, Shape: widgets.ProgressCircle, ShowInfo: true}).Build(ctx))
+				row.Add(ctx.Build((&widgets.Progress{Value: 0.75, Shape: widgets.ProgressCircle, ShowInfo: true})))
+				row.Add(ctx.Build((&widgets.Progress{Value: 1, Shape: widgets.ProgressCircle, ShowInfo: true})))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "轨道色自定义", Note: "RailColor：未填充轨道色（antd railColor，原 trailColor）——线形与圆环共用", Build: func(ctx *ui.BuildContext) ui.Widget {
@@ -48,7 +48,7 @@ func main() {
 			}},
 			{Title: "dashboard 仪表盘", Note: "Shape=ProgressDashboard：270° 缺口朝下（antd dashboard）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				return doc.Node(func(c *ui.BuildContext) *scene.Node {
-					return (&widgets.Progress{Value: 0.6, Shape: widgets.ProgressDashboard, ShowInfo: true}).Build(c)
+					return c.Build(&widgets.Progress{Value: 0.6, Shape: widgets.ProgressDashboard, ShowInfo: true})
 				})
 			}},
 		},

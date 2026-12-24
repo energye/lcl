@@ -26,8 +26,8 @@ func main() {
 		Demos: []doc.Demo{
 			{Title: "双型", Note: "primary 主色实底 / default 白底描边，直径 56/40", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 18)
-				row.Add(fbPrimary.Build(ctx))
-				row.Add(fbDefault.Build(ctx))
+				row.Add(ctx.Build(fbPrimary))
+				row.Add(ctx.Build(fbDefault))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "按钮组", Note: "ShapeGroup=true 组底色：三个悬浮按钮纵排", Build: func(ctx *ui.BuildContext) ui.Widget {

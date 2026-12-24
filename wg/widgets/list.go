@@ -44,7 +44,7 @@ func (l *List) Build(ctx *ui.BuildContext) *scene.Node {
 	ctx.BindState(l)
 	// 空态：Items 空且配置了 EmptyText——Empty 组件组合复用。
 	if len(l.Items) == 0 && l.EmptyText != "" {
-		return (&Empty{Text: l.EmptyText, Width: 300}).Build(ctx)
+		return ctx.Build((&Empty{Text: l.EmptyText, Width: 300}))
 	}
 	items := l.Items
 	// 分页切片：只渲染当前页项（KeyedList 键控复用照常生效）。
@@ -73,7 +73,7 @@ func (l *List) Build(ctx *ui.BuildContext) *scene.Node {
 			if it.Widget == nil {
 				return scene.Empty()
 			}
-			return it.Widget.Build(ctx)
+			return ctx.Build(it.Widget)
 		})
 	l.nodes, l.keys = nodes, keys
 	n := scene.Flex(scene.Vertical, l.Gap, nodes...)
@@ -90,7 +90,7 @@ func (l *List) Build(ctx *ui.BuildContext) *scene.Node {
 			l.pageNo = pg
 			l.MarkDirty()
 		}
-		pager := l.pagePager.Build(ctx)
+		pager := ctx.Build(l.pagePager)
 		pagerRow := scene.Flex(scene.Horizontal, 0).SetMainAlign(scene.MainEnd)
 		pagerRow.Add(pager)
 		wrap := scene.Flex(scene.Vertical, l.Gap, n)

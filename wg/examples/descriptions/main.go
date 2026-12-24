@@ -114,10 +114,12 @@ var (
 	descSizeVal = "default"
 	// noteSize 展示当前档位（官方 Radio.Group 切换 size 的等价形态）。
 	noteSize      = "当前档位：default"
+	noteSizeLabel = doc.NewStatusLabel("", noteSize)
 	descSizeGroup = &widgets.RadioGroup{
 		Options: []string{"default", "middle", "small"},
 		Value:   "default",
 	}
+	descExtDemoInst = &extDemoState{}
 
 	descBlock = func() *widgets.Descriptions {
 		d := widgets.NewDescriptions([]widgets.DescriptionItem{
@@ -271,12 +273,21 @@ var (
 type extEditor struct{}
 
 func (extEditor) Build(ctx *ui.BuildContext) *scene.Node {
-	n := descExtArea.Build(ctx)
+	n := ctx.Build(descExtArea)
 	n.SetMargin(geom.InLTRB(0, -4, 0, 0))
 	return n
 }
 
-func extDemo(ctx *ui.BuildContext) ui.Widget {
+type extDemoState struct {
+	ui.Base
+}
+
+func (e *extDemoState) Build(ctx *ui.BuildContext) *scene.Node {
+	ctx.BindState(e)
+	return ctx.Build(e.buildDescriptions())
+}
+
+func (e *extDemoState) buildDescriptions() *widgets.Descriptions {
 	note := widgets.DescriptionItem{Label: "备注", Content: descExtNote, Extra: descExtEditBtn}
 	if descExtEditing {
 		note = widgets.DescriptionItem{Label: "备注", Widget: extEditor{}, Extra: descExtSaveBtn}
@@ -293,6 +304,10 @@ func extDemo(ctx *ui.BuildContext) ui.Widget {
 	return d
 }
 
+func extDemo(ctx *ui.BuildContext) ui.Widget {
+	return descExtDemoInst
+}
+
 func tokenDemo(ctx *ui.BuildContext) ui.Widget {
 	return widgets.Column{Gap: 16, Children: []ui.Widget{descTokenBorder, descTokenPlain}}
 }
@@ -304,17 +319,18 @@ func init() {
 		descExtArea.Editor().SetValue(input.EditingValue{
 			Text: descExtNote, Selection: input.RangeAt(int32(len(text))),
 		})
-		descExtEditBtn.MarkDirty()
+		descExtDemoInst.MarkDirty()
 	}
 	descExtSaveBtn.OnClick = func() {
 		descExtNote = descExtArea.Value
 		descExtEditing = false
-		descExtSaveBtn.MarkDirty()
+		descExtDemoInst.MarkDirty()
 	}
 	descSizeGroup.OnChange = func(s string) {
 		descSizeVal = s
 		descSizeGroup.Value = s
 		noteSize = "当前档位：" + s
+		noteSizeLabel.SetText(noteSize)
 		applySize := func(d *widgets.Descriptions) {
 			switch s {
 			case "middle":
@@ -324,6 +340,7 @@ func init() {
 			default:
 				d.Size = widgets.DescSizeDefault
 			}
+			d.MarkDirty()
 		}
 		applySize(descSizeBordered)
 		applySize(descSizePlain)
@@ -334,7 +351,7 @@ func sizeDemo(ctx *ui.BuildContext) ui.Widget {
 	return widgets.Column{Gap: 16, Children: []ui.Widget{
 		widgets.Row{Gap: 12, Children: []ui.Widget{
 			descSizeGroup,
-			widgets.Label{Text: noteSize, Size: 14, Color: geom.RGBA(89, 89, 89)},
+			noteSizeLabel,
 		}},
 		descSizeBordered,
 		descSizePlain,

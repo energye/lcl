@@ -42,9 +42,9 @@ func main() {
 			}},
 			{Title: "0..100 步进 1", Note: "点右侧上下箭头或聚焦后按 ↑/↓；直接输入非数字会回退", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 10).SetCrossAlign(scene.CrossCenter)
-				row.Add(num.Build(ctx))
-				row.Add(numDis.Build(ctx))
-				row.Add(numStat.Build(ctx))
+				row.Add(ctx.Build(num))
+				row.Add(ctx.Build(numDis))
+				row.Add(ctx.Build(numStat))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 		},

@@ -29,7 +29,7 @@ func (p *calendarBatchPage) Build(ctx *ui.BuildContext) *scene.Node {
 	for i := 0; i < len(p.cals); i += perRow {
 		row := scene.Flex(scene.Horizontal, 8)
 		for j := i; j < i+perRow && j < len(p.cals); j++ {
-			row.Add(p.cals[j].Build(ctx))
+			row.Add(ctx.Build(p.cals[j]))
 		}
 		col.Add(row)
 	}

@@ -68,8 +68,8 @@ func main() {
 			{Title: "倒计时", Note: "Now 注入固定基准：距开售恒 02:30:00、大促 1 天 02:00:05（跨天确定性）；秒级 tick 自排程", Build: func(ctx *ui.BuildContext) ui.Widget {
 				return doc.Node(func(c *ui.BuildContext) *scene.Node {
 					row := scene.Flex(scene.Horizontal, 24)
-					row.Add(cdNow.Build(c))
-					row.Add(cdDay.Build(c))
+					row.Add(c.Build(cdNow))
+					row.Add(c.Build(cdDay))
 					return row
 				})
 			}},

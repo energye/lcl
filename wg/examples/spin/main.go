@@ -21,18 +21,18 @@ func main() {
 			{Title: "四个相位", Note: "Phase 0 / 0.25 / 0.5 / 0.75 的弧线起点", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 24)
 				for _, p := range []float32{0, 0.25, 0.5, 0.75} {
-					row.Add((&widgets.Spin{Size: 28, Phase: p}).Build(ctx))
+					row.Add(ctx.Build((&widgets.Spin{Size: 28, Phase: p})))
 				}
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "自动旋转", Note: "Spin=true：墙钟相位 800ms/圈，静止窗持续重录", Build: func(ctx *ui.BuildContext) ui.Widget {
 				return doc.Node(func(*ui.BuildContext) *scene.Node {
-					return (&widgets.Spin{Size: 28, Spin: true}).Build(ctx)
+					return ctx.Build((&widgets.Spin{Size: 28, Spin: true}))
 				})
 			}},
 			{Title: "tip 文案", Note: "Tip 非空：容器包裹形态（指示器+文案纵排）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				return doc.Node(func(*ui.BuildContext) *scene.Node {
-					return (&widgets.Spin{Size: 28, Spin: true, Tip: "数据加载中…"}).Build(ctx)
+					return ctx.Build((&widgets.Spin{Size: 28, Spin: true, Tip: "数据加载中…"}))
 				})
 			}},
 		},

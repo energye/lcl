@@ -239,8 +239,11 @@ func Build(root *scene.Node, opts BuildOptions) *Tree {
 	if opts.Subtree != nil {
 		b.cache = opts.Subtree
 		b.cache.begin()
-		b.infos = make(map[*scene.Node]nodeInfo, 1024)
-		gather(root, 0, opts.MaxDepth, b.infos)
+		if b.cache.infos == nil {
+			b.cache.infos = make(map[*scene.Node]nodeInfo, 1024)
+		}
+		b.infos = b.cache.infos
+		gatherEpoch(root, 0, opts.MaxDepth, b.infos, uint64(b.cache.epoch))
 	}
 	b.push(&bctx{
 		rec: rec, out: &top.children, group: top, depth: 0,

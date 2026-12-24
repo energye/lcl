@@ -86,7 +86,8 @@ func (p *Popover) show(ctx *ui.BuildContext, anchor *scene.Node) {
 		w = 260
 	}
 	// build 活读主题：宿主 SetTheme 广播时重产出全新内容。
-	build := func() *scene.Node {
+	build := func(oc any) *scene.Node {
+		ctx := ui.OverlayCtx(oc, ctx)
 		th := ctx.ThemeOr()
 		col := scene.Flex(scene.Vertical, th.Space.SM)
 		col.SetBox(scene.BoxSpec{
@@ -125,7 +126,7 @@ func (p *Popover) show(ctx *ui.BuildContext, anchor *scene.Node) {
 			p.handle = 0
 			p.open = false
 		},
-		Build: build,
+		BuildCtx: build,
 	})
 }
 

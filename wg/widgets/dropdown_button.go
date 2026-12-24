@@ -147,6 +147,10 @@ func (db *DropdownButton) Build(ctx *ui.BuildContext) *scene.Node {
 	} else {
 		r.HitLabel = "dropdown-trigger"
 	}
+	l.cornerLeft, l.cornerRight = true, false
+	r.cornerLeft, r.cornerRight = false, true
+	l.SetDirtyOnly()
+	r.SetDirtyOnly()
 
 	drop := db.drop
 	drop.Child = r
@@ -176,32 +180,10 @@ func (db *DropdownButton) Build(ctx *ui.BuildContext) *scene.Node {
 	drop.DefaultSelectedKeys = db.DefaultSelectedKeys
 	drop.OnSelect = db.OnSelect
 
-	right := drop.Build(ctx)
-	left := l.Build(ctx)
-	applyCompactCorners(left, true)
-	applyCompactCorners(right, false)
+	right := ctx.Build(drop)
+	left := ctx.Build(l)
 	left.SetMargin(geom.InLTRB(0, 0, -1, 0))
 	row := scene.Flex(scene.Horizontal, 0, left, right)
 	row.SetHit(scene.HitSpec{Label: "dropdown-button"})
 	return row
-}
-
-// applyCompactCorners 设置组合按钮分角圆角：左钮保留左上/左下，右钮保留
-// 右上/右下（中缝直角；antd Space.Compact）。
-func applyCompactCorners(n *scene.Node, left bool) {
-	if n == nil {
-		return
-	}
-	b := n.Box()
-	if b == nil {
-		return
-	}
-	spec := *b
-	r := spec.Radius
-	if left {
-		spec.Corners = &scene.Corners{TL: r, BL: r}
-	} else {
-		spec.Corners = &scene.Corners{TR: r, BR: r}
-	}
-	n.SetBox(spec)
 }

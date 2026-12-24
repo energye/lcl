@@ -120,7 +120,7 @@ func (l *FormList) Build(ctx *ui.BuildContext) *scene.Node {
 				lb := text.LayoutText(l.RowLabels[k], ui.FontOf(th, th.Font.SizeBase), text.Options{})
 				rowNode.Add(scene.Text(scene.TextSpec{Src: l.RowLabels[k], Layout: lb, Color: th.Color.TextMuted}))
 			}
-			rowNode.Add(in.Build(ctx))
+			rowNode.Add(ctx.Build(in))
 		}
 		// 行删除按钮（文本按钮）。
 		del := scene.Text(scene.TextSpec{

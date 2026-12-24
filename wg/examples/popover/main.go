@@ -15,8 +15,8 @@ var popTip = &widgets.Popover{
 	Title: "卡片标题",
 	Content: doc.Node(func(c *ui.BuildContext) *scene.Node {
 		col := scene.Flex(scene.Vertical, 6)
-		col.Add((&widgets.Label{Text: "这里是富内容区域："}).Build(c))
-		col.Add((&widgets.Label{Text: "支持任意 Widget 组合排版。"}).Build(c))
+		col.Add(c.Build(&widgets.Label{Text: "这里是富内容区域："}))
+		col.Add(c.Build(&widgets.Label{Text: "支持任意 Widget 组合排版。"}))
 		return col
 	}),
 	Width: 260,

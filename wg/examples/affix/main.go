@@ -60,15 +60,69 @@ var (
 			innerHeight = 120
 		}
 		innerScroll.Height = innerHeight
+		innerScroll.MarkDirty()
 		innerAffix.MarkDirty()
 	}}
+
+	topStatusLabel   = doc.NewStatusLabel("affix-status-top", "")
+	botStatusLabel   = doc.NewStatusLabel("affix-status-bottom", "")
+	innerStatusLabel = doc.NewStatusLabel("affix-inner-status", "")
 )
+
+func updateTopStatus() {
+	topStatusLabel.SetText(fmt.Sprintf("offsetTop = %.0f · 状态：%s", topVal, topStatus))
+}
+
+func updateBottomStatus() {
+	botStatusLabel.SetText(fmt.Sprintf("offsetBottom = %.0f · 状态：%s", bottomVal, botStatus))
+}
+
+func updateInnerStatus() {
+	innerStatusLabel.SetText(fmt.Sprintf("容器 offset = %.0f · 状态：%s", innerOffset, innerStatus))
+}
+
+func init() {
+	topBtn.OnClick = func() {
+		topVal += 10
+		topAffix.MarkDirty()
+		updateTopStatus()
+	}
+	botBtn.OnClick = func() {
+		bottomVal += 10
+		botAffix.MarkDirty()
+		updateBottomStatus()
+	}
+	inner300Btn.OnClick = func() {
+		innerOffset = 300
+		innerScroll.Offset = innerOffset
+		innerScroll.MarkDirty()
+		innerAffix.MarkDirty()
+		updateInnerStatus()
+	}
+	inner400Btn.OnClick = func() {
+		innerOffset = 400
+		innerScroll.Offset = innerOffset
+		innerScroll.MarkDirty()
+		innerAffix.MarkDirty()
+		updateInnerStatus()
+	}
+	innerTopBtn.OnClick = func() {
+		innerOffset = 0
+		innerScroll.Offset = innerOffset
+		innerScroll.MarkDirty()
+		innerAffix.MarkDirty()
+		updateInnerStatus()
+	}
+	updateTopStatus()
+	updateBottomStatus()
+	updateInnerStatus()
+}
 
 // fixedBox 是固定高度 24 的内容块（spec 垂直锚定断言需要稳定高度）。
 func fixedBox(label, text string) ui.Widget {
 	return doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 		b := scene.Box(scene.BoxSpec{}).SetSize2(300, 24)
-		lb := widgets.Label{Text: text}.Build(ctx)
+		lb := ctx.Build(widgets.Label{Text: text})
 		lb.SetMargin(geom.InLTRB(8, 2, 0, 0))
 		b.Add(lb)
 		b.SetHit(scene.HitSpec{Label: label})
@@ -78,16 +132,25 @@ func fixedBox(label, text string) ui.Widget {
 
 func init() {
 	topAffix.OffsetTop = &topVal
-	topAffix.OnAffixChange = func(v bool) { topStatus = statusText(v) }
+	topAffix.OnAffixChange = func(v bool) {
+		topStatus = statusText(v)
+		updateTopStatus()
+	}
 	botAffix.OffsetBottom = &bottomVal
-	botAffix.OnAffixChange = func(v bool) { botStatus = statusText(v) }
+	botAffix.OnAffixChange = func(v bool) {
+		botStatus = statusText(v)
+		updateBottomStatus()
+	}
 
 	innerAffix.OffsetTop = &innerVal
-	innerAffix.OnAffixChange = func(v bool) { innerStatus = statusText(v) }
+	innerAffix.OnAffixChange = func(v bool) {
+		innerStatus = statusText(v)
+		updateInnerStatus()
+	}
 	innerScroll.Child = doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 		col := scene.Flex(scene.Vertical, 0)
 		col.Add(scene.Box(scene.BoxSpec{}).SetSize2(200, 200))
-		col.Add(innerAffix.Build(ctx))
+		col.Add(ctx.Build(innerAffix))
 		col.Add(scene.Box(scene.BoxSpec{}).SetSize2(200, 600))
 		return col
 	})
@@ -103,19 +166,19 @@ func statusText(v bool) string {
 // basicPage 是页面滚动演示：长页 + 上下两个固钉（官方 basic 形态）。
 func basicPage(ctx *ui.BuildContext) *scene.Node {
 	col := scene.Flex(scene.Vertical, 8)
-	col.Add(statusLabel(ctx, "affix-status-top", fmt.Sprintf("offsetTop = %.0f · 状态：%s", topVal, topStatus)))
+	col.Add(ctx.Build(topStatusLabel))
 	row := scene.Flex(scene.Horizontal, 8)
-	row.Add(topBtn.Build(ctx))
+	row.Add(ctx.Build(topBtn))
 	col.Add(row)
 	col.Add(scene.Box(scene.BoxSpec{}).SetSize2(10, 520)) // 让 Affix top 初始在首屏内、阈值外
-	topNode := topAffix.Build(ctx)
+	topNode := ctx.Build(topAffix)
 	col.Add(topNode)
 	col.Add(scene.Box(scene.BoxSpec{}).SetSize2(10, 420))
 
-	col.Add(statusLabel(ctx, "affix-status-bottom", fmt.Sprintf("offsetBottom = %.0f · 状态：%s", bottomVal, botStatus)))
-	col.Add(botBtn.Build(ctx))
+	col.Add(ctx.Build(botStatusLabel))
+	col.Add(ctx.Build(botBtn))
 	col.Add(scene.Box(scene.BoxSpec{}).SetSize2(10, 360))
-	col.Add(botAffix.Build(ctx))
+	col.Add(ctx.Build(botAffix))
 	col.Add(scene.Box(scene.BoxSpec{}).SetSize2(10, 600))
 	return col
 }
@@ -123,25 +186,18 @@ func basicPage(ctx *ui.BuildContext) *scene.Node {
 // targetPage 是滚动容器演示：内层 Scroll 承载 800px 内容（官方 target 形态）。
 func targetPage(ctx *ui.BuildContext) *scene.Node {
 	col := scene.Flex(scene.Vertical, 8)
-	col.Add(statusLabel(ctx, "affix-inner-status",
-		fmt.Sprintf("容器 offset = %.0f · 状态：%s", innerOffset, innerStatus)))
+	col.Add(ctx.Build(innerStatusLabel))
 	row := scene.Flex(scene.Horizontal, 8)
-	row.Add(inner300Btn.Build(ctx))
-	row.Add(inner400Btn.Build(ctx))
-	row.Add(innerTopBtn.Build(ctx))
-	row.Add(innerSizeBtn.Build(ctx))
+	row.Add(ctx.Build(inner300Btn))
+	row.Add(ctx.Build(inner400Btn))
+	row.Add(ctx.Build(innerTopBtn))
+	row.Add(ctx.Build(innerSizeBtn))
 	col.Add(row)
-	scroll := innerScroll.Build(ctx)
+	scroll := ctx.Build(innerScroll)
 	scroll.SetHit(scene.HitSpec{Label: "affix-inner-scroll"})
 	col.Add(scroll)
 	col.Add(scene.Box(scene.BoxSpec{}).SetSize2(10, 80))
 	return col
-}
-
-func statusLabel(ctx *ui.BuildContext, label, text string) *scene.Node {
-	n := (&widgets.Label{Text: text}).Build(ctx)
-	n.SetHit(scene.HitSpec{Label: label})
-	return n
 }
 
 func main() {

@@ -52,9 +52,9 @@ func panelCard(title, note string) ui.Widget {
 		box.SetFlex(1, scene.FlexTight)
 		inner := scene.Flex(scene.Vertical, 4)
 		lb := &widgets.Label{Text: title}
-		inner.Add(lb.Build(c))
+		inner.Add(c.Build(lb))
 		if note != "" {
-			inner.Add((&widgets.Label{Text: note}).Build(c))
+			inner.Add(c.Build(&widgets.Label{Text: note}))
 		}
 		box.Add(inner)
 		box.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "split-card"})
@@ -67,19 +67,44 @@ func init() {
 		sz := spProg.Sizes()
 		spProg.SetSizes([]float32{sz[1], sz[0]})
 		resizeLog = fmt.Sprintf("对调后: [%.0f %.0f]", sz[1], sz[0])
+		splitterDemoInst.MarkDirty()
 	}
 	resizeBtn.OnClick = func() {
 		spProg.SetSizes([]float32{120, 0}) // A 钳 Min 120，B 吃余差
 		resizeLog = "B 吃满余差: [120 478]"
+		splitterDemoInst.MarkDirty()
 	}
 	spProg.OnResize = func(sz []float32) {
 		resizeLog = fmt.Sprintf("OnResize: [%.0f %.0f]", sz[0], sz[1])
+		splitterDemoInst.MarkDirty()
 	}
 }
 
+type splitterDemo struct {
+	ui.Base
+}
+
+func (s *splitterDemo) Build(ctx *ui.BuildContext) *scene.Node {
+	ctx.BindState(s)
+	col := scene.Flex(scene.Vertical, 12)
+	col.Add(ctx.Build(spProg))
+	row := scene.Flex(scene.Horizontal, 8)
+	row.Add(ctx.Build(swapBtn))
+	row.Add(ctx.Build(resizeBtn))
+	col.Add(row)
+	if resizeLog != "" {
+		n := ctx.Build(&widgets.Label{Text: resizeLog})
+		n.SetHitLabel("splitter-log")
+		col.Add(n)
+	}
+	return col
+}
+
+var splitterDemoInst = &splitterDemo{}
+
 // buildChildLog 日志文本行。
 func buildChildLog(s string, c *ui.BuildContext) *scene.Node {
-	n := (&widgets.Label{Text: s}).Build(c)
+	n := c.Build(&widgets.Label{Text: s})
 	n.SetHit(scene.HitSpec{Label: "splitter-log"})
 	return n
 }
@@ -100,18 +125,7 @@ func main() {
 				return spV
 			}},
 			{Title: "编程驱动", Note: "SetSizes 受控：按钮左右对调/右吃满——OnResize 回调同步（真拖拽 Move 注入 headless 不稳的务实通道）", Build: func(ctx *ui.BuildContext) ui.Widget {
-				return doc.Node(func(c *ui.BuildContext) *scene.Node {
-					col := scene.Flex(scene.Vertical, 12)
-					col.Add(spProg.Build(c))
-					row := scene.Flex(scene.Horizontal, 8)
-					row.Add(swapBtn.Build(c))
-					row.Add(resizeBtn.Build(c))
-					col.Add(row)
-					if resizeLog != "" {
-						col.Add(buildChildLog(resizeLog, c))
-					}
-					return col
-				})
+				return splitterDemoInst
 			}},
 		},
 		API: []doc.APIRow{

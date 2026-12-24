@@ -633,7 +633,7 @@ func TestDrawerFocusAndAutoFocus(t *testing.T) {
 	}
 }
 
-// TestDrawerCloseHover 验证关闭钮 hover 变色/换底（原地刷新，不重建）。
+// TestDrawerCloseHover 验证关闭钮 hover 变色/换底（状态驱动浮层重建）。
 func TestDrawerCloseHover(t *testing.T) {
 	r := newDrawerRig(800, 600)
 	d := NewDrawer("T", Label{Text: "c"})
@@ -650,12 +650,14 @@ func TestDrawerCloseHover(t *testing.T) {
 	if icon == nil {
 		t.Fatal("缺少 close icon")
 	}
+	closeNode = drawerFind(r.root, "drawer-close")
 	if b := closeNode.Box(); b == nil || b.Fill.Color.A == 0 {
 		t.Fatalf("hover 后关闭钮应有底色: %+v", b)
 	}
 	// 移出（移到面板外）→ 底色清除。
 	r.hoverAt(geom.Pt(10, 10))
 	r.settle()
+	closeNode = drawerFind(r.root, "drawer-close")
 	if b := closeNode.Box(); b != nil && b.Fill.Color.A != 0 {
 		t.Fatalf("移出后关闭钮底色应清空: %+v", b)
 	}

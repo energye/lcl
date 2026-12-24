@@ -94,11 +94,7 @@ func (w *canvasEditor) ensure() *input.TextEditor {
 
 // Build 实现自绘编辑器。
 func (w *canvasEditor) Build(ctx *ui.BuildContext) *scene.Node {
-	if ctx.InvalidateRoot != nil {
-		w.Attach(ctx.InvalidateRoot)
-	} else if ctx.RequestFrame != nil {
-		w.Attach(ctx.RequestFrame)
-	}
+	ctx.BindState(w)
 	th := ctx.ThemeOr()
 	e := w.ensure()
 	w.refresh = nil
@@ -297,21 +293,21 @@ var demoMeta = doc.Meta{
 	Demos: []doc.Demo{
 		{Title: "自绘编辑器：聚焦与键入", Note: "真窗可直接用系统输入法；两个编辑器的焦点互斥切换", Build: func(ctx *ui.BuildContext) ui.Widget {
 			col := scene.Flex(scene.Vertical, 10)
-			col.Add(widgets.Label{Text: "点击编辑器后键入；组合串由输入法后端经公开 Client 驱动", Size: 12}.Build(ctx))
-			col.Add(ed1.Build(ctx))
-			col.Add(ed2.Build(ctx))
+			col.Add(ctx.Build(widgets.Label{Text: "点击编辑器后键入；组合串由输入法后端经公开 Client 驱动", Size: 12}))
+			col.Add(ctx.Build(ed1))
+			col.Add(ctx.Build(ed2))
 			return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 		}},
 		{Title: "密码输入：IME 禁用直通", Note: "密码框 Focus 时后端不聚焦文档；按键走引擎直通，掩码显示", Build: func(ctx *ui.BuildContext) ui.Widget {
 			col := scene.Flex(scene.Vertical, 10)
-			col.Add(widgets.Label{Text: "点密码框后键入：无输入法组合，字符以 • 掩码显示", Size: 12}.Build(ctx))
-			col.Add(edPwd.Build(ctx))
+			col.Add(ctx.Build(widgets.Label{Text: "点密码框后键入：无输入法组合，字符以 • 掩码显示", Size: 12}))
+			col.Add(ctx.Build(edPwd))
 			return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 		}},
 		{Title: "模拟组合提交替换选区", Note: "按钮演示：hello 选区被 ni hao 组合串替换后提交为 你好", Build: func(ctx *ui.BuildContext) ui.Widget {
 			row := scene.Flex(scene.Horizontal, 10)
-			row.Add(simBtn.Build(ctx))
-			row.Add(widgets.Label{Text: "结果见上方编辑器二", Size: 12}.Build(ctx))
+			row.Add(ctx.Build(simBtn))
+			row.Add(ctx.Build(widgets.Label{Text: "结果见上方编辑器二", Size: 12}))
 			return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 		}},
 	},

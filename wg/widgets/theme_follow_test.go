@@ -3,6 +3,7 @@ package widgets
 import (
 	"testing"
 
+	"github.com/energye/lcl/wg"
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/overlay"
 	"github.com/energye/lcl/wg/scene"
@@ -117,30 +118,51 @@ func TestOverlayFollowInPlace(t *testing.T) {
 	}
 }
 
-// TestDatePickerPanelFollowsTheme：日期面板开着切主题立即换色（就地路径）。
-func TestDatePickerPanelFollowsTheme(t *testing.T) {
-	h := overlay.New(overlay.Options{})
-	light, dark := theme.Light(), theme.Dark()
-	cur := light
-	h.SetTheme(light)
-	ctx := liveThemeCtx(func() *theme.Data { return cur }, h)
+// themeFollowPage 捕获容器槽位上下文（浮层内容由 Slot 托管）。
+type themeFollowPage struct {
+	ui.Base
+	child ui.Widget
+	ctx   *ui.BuildContext
+}
 
+func (p *themeFollowPage) Build(ctx *ui.BuildContext) *scene.Node {
+	p.ctx = ctx
+	return ctx.Build(p.child)
+}
+
+// TestDatePickerPanelFollowsTheme：日期面板开着切主题立即换色（浮层 Slot 路径）。
+func TestDatePickerPanelFollowsTheme(t *testing.T) {
+	light, dark := theme.Light(), theme.Dark()
+	c := wg.NewHeadless(wg.DefaultOptions())
+	t.Cleanup(c.Close)
+	c.Resize(600, 500)
+	c.SetTheme(light)
 	d := NewDatePicker()
+	page := &themeFollowPage{child: d}
+	c.MountWidget(page)
+	frame(t, c)
+	frame(t, c)
+	if page.ctx == nil {
+		t.Fatal("未捕获构建上下文")
+	}
+	ctx := page.ctx
 	d.openPanel(ctx, scene.Empty(), ctx.ThemeOr(), 0)
-	if h.Count() != 1 {
-		t.Fatalf("日期面板未打开: count=%d", h.Count())
+	h := ctx.Overlay
+	if h == nil || h.Count() != 1 {
+		t.Fatalf("日期面板未打开: %v", h)
 	}
 	content := h.Entries()[0].Content()
 	if !hasTextColor(content, light.Color.Text) {
 		t.Fatal("浅色日期面板缺少正文色文本")
 	}
 
-	cur = dark
-	if n := h.SetTheme(dark); n != 1 {
-		t.Fatalf("SetTheme 条目数 = %d，期望 1", n)
+	c.SetTheme(dark)
+	frame(t, c)
+	if h.Count() != 1 {
+		t.Fatalf("SetTheme 后条目数 = %d，期望 1", h.Count())
 	}
 	if h.Entries()[0].Content() != content {
-		t.Fatal("日期面板应就地刷新（内容节点不变）")
+		t.Fatal("日期面板应槽位局部刷新（内容槽位节点不变）")
 	}
 	if hasTextColor(content, light.Color.Text) {
 		t.Fatal("日期面板仍含浅色正文（未跟随主题）")

@@ -32,6 +32,8 @@ type Stats struct {
 	// 与 Damage（外包矩形）区分：滚动 blit 后脏区是"边条 + 条带"几个小矩形，
 	// 外包常等于整视口，但真实绘制面积远小——看这个才能确认 blit 生效。
 	DamageArea float32
+	// DamageRects 是本帧提交的伤害矩形数（多矩形局部重绘诊断）。
+	DamageRects int
 	// Dirty 表示本帧是否有实际绘制内容。静止帧为 false，此时不提交。
 	Dirty bool
 	// Presented 表示本帧是否真的走到提交（有脏区且完成光栅）。

@@ -34,7 +34,7 @@ func init() {
 			return
 		}
 		widgets.NewModal("示例模态框", doc.Node(func(ctx *ui.BuildContext) *scene.Node {
-			return (&widgets.Label{Text: "模态遮罩 + 焦点域；Esc / 点遮罩关闭"}).Build(ctx)
+			return ctx.Build((&widgets.Label{Text: "模态遮罩 + 焦点域；Esc / 点遮罩关闭"}))
 		})).Show(ctxRef)
 	}
 	// 预设构造器：图标圆底（语义色）+标题+内容+单"知道了"按钮。
@@ -44,7 +44,7 @@ func init() {
 				return
 			}
 			widgets.NewModalPreset(kind, title, doc.Node(func(ctx *ui.BuildContext) *scene.Node {
-				return (&widgets.Label{Text: "这是一段预设提示内容"}).Build(ctx)
+				return ctx.Build((&widgets.Label{Text: "这是一段预设提示内容"}))
 			}), nil).Show(ctxRef)
 		}
 	}
@@ -60,15 +60,15 @@ func init() {
 			return
 		}
 		m := widgets.NewModal("自定义 footer", doc.Node(func(c *ui.BuildContext) *scene.Node {
-			return (&widgets.Label{Text: "底部按钮组由 Footer 属性替换"}).Build(c)
+			return c.Build(&widgets.Label{Text: "底部按钮组由 Footer 属性替换"})
 		}))
 		submitB.OnClick = func() { m.Close() }
 		m.Footer = doc.Node(func(c *ui.BuildContext) *scene.Node {
 			row := scene.Flex(scene.Horizontal, 8)
 			row.SetMainAlign(scene.MainEnd)
-			row.Add(resetB.Build(c))
-			row.Add(helpB.Build(c))
-			row.Add(submitB.Build(c))
+			row.Add(c.Build(resetB))
+			row.Add(c.Build(helpB))
+			row.Add(c.Build(submitB))
 			return row
 		})
 		m.Show(ctxRef)
@@ -79,7 +79,7 @@ func init() {
 			return
 		}
 		m := widgets.NewModal("无 footer", doc.Node(func(c *ui.BuildContext) *scene.Node {
-			return (&widgets.Label{Text: "FooterNull=true：底部按钮组整体隐藏（Esc 关闭）"}).Build(c)
+			return c.Build(&widgets.Label{Text: "FooterNull=true：底部按钮组整体隐藏（Esc 关闭）"})
 		}))
 		m.FooterNull = true
 		m.Show(ctxRef)
@@ -91,7 +91,7 @@ func init() {
 			return
 		}
 		m := widgets.NewModal("加载中", doc.Node(func(c *ui.BuildContext) *scene.Node {
-			return (&widgets.Label{Text: "内容加载中，请稍候…"}).Build(c)
+			return c.Build(&widgets.Label{Text: "内容加载中，请稍候…"})
 		}))
 		m.Loading = true
 		m.Show(ctxRef)
@@ -115,10 +115,10 @@ func main() {
 				doc.CaptureCtx(&ctxRef, ctx)
 				return doc.Node(func(c *ui.BuildContext) *scene.Node {
 					row := scene.Flex(scene.Horizontal, 12)
-					row.Add(infoBtn.Build(c))
-					row.Add(successBtn.Build(c))
-					row.Add(warningBtn.Build(c))
-					row.Add(errorBtn.Build(c))
+					row.Add(c.Build(infoBtn))
+					row.Add(c.Build(successBtn))
+					row.Add(c.Build(warningBtn))
+					row.Add(c.Build(errorBtn))
 					return row
 				})
 			}},

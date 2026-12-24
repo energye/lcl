@@ -153,7 +153,7 @@ func (u *Upload) Build(ctx *ui.BuildContext) *scene.Node {
 			}
 		}
 		btnWrap := scene.Flex(scene.Horizontal, 0)
-		btnWrap.Add(u.trigger.Build(ctx))
+		btnWrap.Add(ctx.Build(u.trigger))
 		// 被动锚：Button 自带 hit label 会撞全页 button（锚唯一化）。
 		btnWrap.SetHit(scene.HitSpec{Label: "upload-trigger"})
 		row.Add(btnWrap)
@@ -187,7 +187,7 @@ func (u *Upload) buildDragger(ctx *ui.BuildContext, th *theme.Data, w float32) *
 		Radius: th.Radius.Base,
 	}).SetSize2(w, 104)
 	iconCol := scene.Flex(scene.Vertical, 4).SetCrossAlign(scene.CrossCenter)
-	ic := (&Icon{Name: "upload", Size: 28, Color: th.Color.TextFaint}).Build(ctx)
+	ic := ctx.Build((&Icon{Name: "upload", Size: 28, Color: th.Color.TextFaint}))
 	iconCol.Add(ic)
 	ml := text.LayoutText(main, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	mt := scene.Text(scene.TextSpec{Src: main, Layout: ml, Color: th.Color.Text})
@@ -236,10 +236,10 @@ func (u *Upload) buildItem(ctx *ui.BuildContext, th *theme.Data, f UploadFile, w
 
 	switch f.Status {
 	case UploadDone:
-		ic := (&Icon{Name: "check-circle", Size: 14, Color: th.Color.Success}).Build(ctx)
+		ic := ctx.Build((&Icon{Name: "check-circle", Size: 14, Color: th.Color.Success}))
 		row.Add(ic)
 	case UploadError:
-		ic := (&Icon{Name: "close-circle", Size: 14, Color: th.Color.Danger}).Build(ctx)
+		ic := ctx.Build((&Icon{Name: "close-circle", Size: 14, Color: th.Color.Danger}))
 		row.Add(ic)
 	case UploadUploading:
 		pl := text.LayoutText(fmt.Sprintf("%d%%", f.Percent), ui.FontOf(th, th.Font.SizeBase), text.Options{})
@@ -248,7 +248,7 @@ func (u *Upload) buildItem(ctx *ui.BuildContext, th *theme.Data, f UploadFile, w
 
 	// 删除 X（down 即执行——本组件列表在内容树，tap 配对可靠，但统一
 	// down 语义与浮层项一致；此处用 GestureDetector 与 Button 同款）。
-	del := (&Icon{Name: "delete", Size: 13, Color: th.Color.TextFaint}).Build(ctx)
+	del := ctx.Build((&Icon{Name: "delete", Size: 13, Color: th.Color.TextFaint}))
 	del.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "upload-remove", Cursor: scene.CursorPointer})
 	g := &ui.GestureDetector{OnTap: func(geom.Point) {
 		u.Remove(f.UID)
@@ -261,7 +261,7 @@ func (u *Upload) buildItem(ctx *ui.BuildContext, th *theme.Data, f UploadFile, w
 
 	if f.Status == UploadUploading {
 		pb := Progress{Value: float32(f.Percent) / 100, Width: w - 24, Height: 4, ShowInfo: false}
-		itemCol.Add(pb.Build(ctx))
+		itemCol.Add(ctx.Build(pb))
 	}
 	itemCol.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "upload-item"})
 	return itemCol

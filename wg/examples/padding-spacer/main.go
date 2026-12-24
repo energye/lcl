@@ -25,7 +25,7 @@ func main() {
 				}}
 			}},
 			{Title: "SizedBox 固定尺寸", Note: "把子内容约束进 260×60", Build: func(ctx *ui.BuildContext) ui.Widget {
-				box := (&widgets.SizedBox{Width: 260, Height: 60, Child: &widgets.Label{Text: "固定 260×60"}}).Build(ctx)
+				box := ctx.Build((&widgets.SizedBox{Width: 260, Height: 60, Child: &widgets.Label{Text: "固定 260×60"}}))
 				box.SetBox(scene.BoxSpec{Fill: scene.Solid(ctx.ThemeOr().Color.Surface)})
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return box })
 			}},

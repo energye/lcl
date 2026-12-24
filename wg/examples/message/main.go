@@ -51,7 +51,7 @@ func main() {
 							m.Show(ctxRef)
 						}
 					}
-					col.Add(btn.Build(ctx))
+					col.Add(ctx.Build(btn))
 				}
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},

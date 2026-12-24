@@ -24,7 +24,13 @@ import (
 // 约束与上次相同且不脏时直接返回缓存——这是"改一个 hover 颜色不重排整棵树"
 // 的兜底（真正的保护是 MarkNeedsPaint 不冒泡 MarkNeedsLayout）。
 func (n *Node) Layout(c Constraints) geom.Size {
-	hit := n.laidOut && n.lastConstraints == c && !n.needsLayout
+	var act slotBoxOverrides
+	hasAct := n.activeSlotBox != nil
+	if hasAct {
+		act = *n.activeSlotBox
+	}
+	hit := n.laidOut && n.lastConstraints == c && !n.needsLayout &&
+		n.hasSlotBox == hasAct && (!hasAct || n.lastSlotBox == act)
 	if layoutCountOn.Load() {
 		if hit {
 			layoutCacheHits.Add(1)
@@ -39,6 +45,12 @@ func (n *Node) Layout(c Constraints) geom.Size {
 	oldSize := n.size
 	n.lastConstraints = c
 	n.constraints = c
+	n.hasSlotBox = hasAct
+	if hasAct {
+		n.lastSlotBox = act
+	} else {
+		n.lastSlotBox = slotBoxOverrides{}
+	}
 	n.layoutNode(c)
 	n.laidOut = true
 	n.trackResize(oldSize)
@@ -71,30 +83,30 @@ func (n *Node) invalidateLayoutTree() {
 // 让子节点撑破父节点的顺序。
 func (n *Node) finishBox(c Constraints, desired geom.Size) geom.Size {
 	w, h := desired.W, desired.H
-	if isSet(n.fixedW) {
-		w = n.fixedW
+	if fw := n.boxFixedW(); isSet(fw) {
+		w = fw
 	}
-	if isSet(n.fixedH) {
-		h = n.fixedH
+	if fh := n.boxFixedH(); isSet(fh) {
+		h = fh
 	}
-	if isSet(n.minW) {
-		w = maxf(w, n.minW)
+	if mw := n.boxMinW(); isSet(mw) {
+		w = maxf(w, mw)
 	}
-	if isSet(n.maxW) {
-		w = minf(w, n.maxW)
+	if mw := n.boxMaxW(); isSet(mw) {
+		w = minf(w, mw)
 	}
-	if isSet(n.minH) {
-		h = maxf(h, n.minH)
+	if mh := n.boxMinH(); isSet(mh) {
+		h = maxf(h, mh)
 	}
-	if isSet(n.maxH) {
-		h = minf(h, n.maxH)
+	if mh := n.boxMaxH(); isSet(mh) {
+		h = minf(h, mh)
 	}
-	if n.ratio > 0 {
+	if r := n.boxRatio(); r > 0 {
 		// 宽已定（固定或紧约束）→ 由宽推高；否则由高推宽。
-		if isSet(n.fixedW) || c.IsTightWidth() {
-			h = w / n.ratio
+		if isSet(n.boxFixedW()) || c.IsTightWidth() {
+			h = w / r
 		} else {
-			w = h * n.ratio
+			w = h * r
 		}
 	}
 	return geom.Sz(maxf(0, w), maxf(0, h))
@@ -167,13 +179,14 @@ func (n *Node) desiredImage(c Constraints) geom.Size {
 		return geom.Sz(0, 0)
 	}
 	src := geom.Sz(float32(n.image.Image.W), float32(n.image.Image.H))
+	fw, fh := n.boxFixedW(), n.boxFixedH()
 	switch {
-	case isSet(n.fixedW) && isSet(n.fixedH):
-		return geom.Sz(n.fixedW, n.fixedH)
-	case isSet(n.fixedW):
-		return geom.Sz(n.fixedW, n.fixedW*src.H/maxf(1, src.W))
-	case isSet(n.fixedH):
-		return geom.Sz(n.fixedH*src.W/maxf(1, src.H), n.fixedH)
+	case isSet(fw) && isSet(fh):
+		return geom.Sz(fw, fh)
+	case isSet(fw):
+		return geom.Sz(fw, fw*src.H/maxf(1, src.W))
+	case isSet(fh):
+		return geom.Sz(fh*src.W/maxf(1, src.H), fh)
 	}
 	return src
 }
@@ -270,15 +283,15 @@ func (n *Node) desiredWrap(inner Constraints) geom.Size {
 	}
 	// 节点显式主轴尺寸（SetWidth/SetHeight）优先于父级可用空间：
 	// CSS 里 width 固定时按自身宽换行（否则先按父宽算行数，高度差）。
-	if n.axis == Horizontal && isSet(n.fixedW) {
-		maxMain = maxf(0, n.fixedW-n.padding.Horizontal())
-	} else if n.axis == Vertical && isSet(n.fixedH) {
-		maxMain = maxf(0, n.fixedH-n.padding.Vertical())
+	if n.axis == Horizontal && isSet(n.boxFixedW()) {
+		maxMain = maxf(0, n.boxFixedW()-n.padding.Horizontal())
+	} else if n.axis == Vertical && isSet(n.boxFixedH()) {
+		maxMain = maxf(0, n.boxFixedH()-n.padding.Vertical())
 	}
 	var runMain, runCross, maxRunMain, totalCross float32
 	runs := 1
 	for _, ch := range n.children {
-		if !ch.visible {
+		if !ch.visibleInLayout() {
 			continue
 		}
 		s := ch.Layout(Unbounded())
@@ -358,7 +371,7 @@ func (n *Node) placeFlex() {
 	visible := 0
 	totalFlex := float32(0)
 	for _, ch := range n.children {
-		if !ch.visible {
+		if !ch.visibleInLayout() {
 			continue
 		}
 		visible++
@@ -389,7 +402,7 @@ func (n *Node) placeFlex() {
 	shareMax := make([]float32, len(n.children))
 	for i, ch := range n.children {
 		shareMax[i] = Inf
-		if !ch.visible || ch.flex <= 0 {
+		if !ch.visibleInLayout() || ch.flex <= 0 {
 			continue
 		}
 		share := maxf(0, unit*ch.flex-marginMain(n.axis, ch))
@@ -416,7 +429,7 @@ func (n *Node) placeFlex() {
 	// ④ 重算实际占用（flex 子节点的真实尺寸由它们自己决定）
 	used = 0
 	for _, ch := range n.children {
-		if !ch.visible {
+		if !ch.visibleInLayout() {
 			continue
 		}
 		used += mainOf(n.axis, addMargin(ch, ch.Size()))
@@ -458,7 +471,7 @@ func (n *Node) placeFlex() {
 
 	first := true
 	for i, ch := range n.children {
-		if !ch.visible {
+		if !ch.visibleInLayout() {
 			continue
 		}
 		if !first {
@@ -517,7 +530,7 @@ func (n *Node) placeWrap() {
 	var cur []item
 	var runMain float32
 	for _, ch := range n.children {
-		if !ch.visible {
+		if !ch.visibleInLayout() {
 			continue
 		}
 		// 自然尺寸测量（同 desiredWrap：max-content 语义）；fillWidth 子项
@@ -597,10 +610,7 @@ func addMargin(ch *Node, s geom.Size) geom.Size {
 
 // fixedCross 返回子节点交叉轴上的显式尺寸（用于判断能否拉伸）。
 func (n *Node) fixedCross(ch *Node) float32 {
-	if n.axis == Horizontal {
-		return ch.fixedH
-	}
-	return ch.fixedW
+	return childFixedCross(ch, n.axis)
 }
 
 // ── Grid ────────────────────────────────────────────────────────────
@@ -615,7 +625,7 @@ func (n *Node) desiredGrid(c Constraints) geom.Size {
 	var col, row float32
 	var rowH float32
 	for _, ch := range n.children {
-		if !ch.visible {
+		if !ch.visibleInLayout() {
 			continue
 		}
 		span := maxi(1, mini(ch.span, cols))
@@ -660,7 +670,7 @@ func (n *Node) placeGrid() {
 	row := 0
 	col := 0
 	for _, ch := range n.children {
-		if !ch.visible {
+		if !ch.visibleInLayout() {
 			continue
 		}
 		span := maxi(1, mini(ch.span, cols))

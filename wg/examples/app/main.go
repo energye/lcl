@@ -134,6 +134,8 @@ func (a *appRoot) initOnce(ctx *ui.BuildContext) {
 		a.menu.OnClick = func(key string) {
 			a.page = key
 			a.pane.Offset = 0 // 切页回到顶部
+			a.pane.MarkDirty()
+			a.MarkDirty()
 		}
 	}
 	if a.search == nil {
@@ -159,7 +161,7 @@ func (a *appRoot) initOnce(ctx *ui.BuildContext) {
 	if a.orderTabs == nil {
 		a.orderTabs = widgets.NewTabs(
 			widgets.Tab{Key: "all", Label: "全部订单", Content: nodeWidget(func(ctx *ui.BuildContext) *scene.Node {
-				return a.orderTable.Build(ctx)
+				return ctx.Build(a.orderTable)
 			})},
 			widgets.Tab{Key: "pending", Label: "待处理", Content: widgets.NewTimeline([]widgets.TimelineItem{
 				{Time: "09:12", Text: "NO202610001 待支付，已提醒客户", Color: widgets.TimelineBlue},
@@ -358,23 +360,23 @@ func (a *appRoot) Build(ctx *ui.BuildContext) *scene.Node {
 	header := scene.Flex(scene.Horizontal, 16).SetCrossAlign(scene.CrossCenter)
 	header.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface)})
 	header.SetPadding(geom.InLTRB(20, 12, 20, 12))
-	header.Add((&widgets.Icon{Name: "apartment", Size: 22, Color: th.Color.Primary}).Build(ctx))
-	header.Add(widgets.Title{Text: "云巢运营台", Level: 4}.Build(ctx))
-	header.Add((&widgets.Divider{Vertical: true}).Build(ctx))
-	header.Add((&widgets.Label{Text: "工作台 / " + pageTitle(page), Color: th.Color.TextMuted}).Build(ctx))
+	header.Add(ctx.Build((&widgets.Icon{Name: "apartment", Size: 22, Color: th.Color.Primary})))
+	header.Add(ctx.Build(widgets.Title{Text: "云巢运营台", Level: 4}))
+	header.Add(ctx.Build((&widgets.Divider{Vertical: true})))
+	header.Add(ctx.Build((&widgets.Label{Text: "工作台 / " + pageTitle(page), Color: th.Color.TextMuted})))
 	spacer := scene.Box(scene.BoxSpec{})
 	spacer.SetFlex(1, scene.FlexTight)
 	header.Add(spacer)
-	header.Add(a.search.Build(ctx))
-	header.Add((&widgets.Badge{Count: 5}).Build(ctx))
-	header.Add((&widgets.Avatar{Text: "运", Size: 32, Color: th.Color.Primary}).Build(ctx))
-	header.Add((&widgets.Label{Text: "运营专员", Color: th.Color.Text}).Build(ctx))
+	header.Add(ctx.Build(a.search))
+	header.Add(ctx.Build((&widgets.Badge{Count: 5})))
+	header.Add(ctx.Build((&widgets.Avatar{Text: "运", Size: 32, Color: th.Color.Primary})))
+	header.Add(ctx.Build((&widgets.Label{Text: "运营专员", Color: th.Color.Text})))
 
 	// ── 侧栏（纵向菜单，固定 200 宽，铺满高）─────────────────
 	sider := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface)})
 	sider.SetWidth(200)
 	sider.SetPadding(geom.InLTRB(0, 12, 0, 12))
-	sider.Add(a.menu.Build(ctx))
+	sider.Add(ctx.Build(a.menu))
 
 	// ── 主内容（当前页，纵向滚动）────────────────────────────
 	content := scene.Flex(scene.Vertical, 16)
@@ -411,7 +413,7 @@ func (a *appRoot) Build(ctx *ui.BuildContext) *scene.Node {
 		a.pane.Height = 300
 	}
 	a.pane.Child = nodeWidget(func(*ui.BuildContext) *scene.Node { return content })
-	scrollNode := a.pane.Build(ctx)
+	scrollNode := ctx.Build(a.pane)
 
 	// 主体：横向 [侧栏 | 滚动内容]，滚动区 flex 占满剩余宽。
 	body := scene.Flex(scene.Horizontal, 0).SetCrossAlign(scene.CrossStretch)
@@ -434,13 +436,13 @@ func (a *appRoot) Build(ctx *ui.BuildContext) *scene.Node {
 // pageHeader 是每页顶部的标题行（页面名 + 右侧操作按钮）。
 func (a *appRoot) pageHeader(ctx *ui.BuildContext, page string) *scene.Node {
 	row := scene.Flex(scene.Horizontal, 12).SetCrossAlign(scene.CrossCenter)
-	row.Add(widgets.Title{Text: pageTitle(page), Level: 4}.Build(ctx))
-	row.Add((&widgets.Tag{Text: "实时", Preset: "processing"}).Build(ctx))
+	row.Add(ctx.Build(widgets.Title{Text: pageTitle(page), Level: 4}))
+	row.Add(ctx.Build((&widgets.Tag{Text: "实时", Preset: "processing"})))
 	sp := scene.Box(scene.BoxSpec{})
 	sp.SetFlex(1, scene.FlexTight)
 	row.Add(sp)
-	row.Add(a.btnRefresh.Build(ctx))
-	row.Add(a.btnExport.Build(ctx))
+	row.Add(ctx.Build(a.btnRefresh))
+	row.Add(ctx.Build(a.btnExport))
 	return row
 }
 
@@ -460,23 +462,24 @@ func (a *appRoot) buildOverview(ctx *ui.BuildContext, content *scene.Node) {
 		statData{"客单价(元)", 268, true},
 		statData{"复购率(%)", 41.7, true},
 	))
-	content.Add((&widgets.Alert{Type: widgets.AlertWarning, Message: "库存预警",
-		Description: "有 6 个 SKU 库存低于安全线，建议尽快补货。", ShowIcon: alertShowIcon}).Build(ctx))
+	content.Add(ctx.Build((&widgets.Alert{Type: widgets.AlertWarning, Message: "库存预警",
+		Description: "有 6 个 SKU 库存低于安全线，建议尽快补货。", ShowIcon: alertShowIcon})))
 	content.Add(chartRow(ctx))
 	content.Add(sectionCard(ctx, "近 7 天订单趋势", nodeWidget(func(ctx *ui.BuildContext) *scene.Node {
-		return (&chart.LineChart{
+		return ctx.Build((&chart.LineChart{
 			Series: [][]float64{{320, 412, 380, 520, 610, 540, 720}},
 			Labels: []string{"一", "二", "三", "四", "五", "六", "日"},
 			Width:  1000, Height: 220, FillArea: true, ShowDots: true,
-		}).Build(ctx)
+		}))
+
 	})))
-	content.Add((&widgets.Label{Text: "最近动态", Size: th.Font.SizeLG, Color: th.Color.Text}).Build(ctx))
-	content.Add(recentLog().Build(ctx))
+	content.Add(ctx.Build((&widgets.Label{Text: "最近动态", Size: th.Font.SizeLG, Color: th.Color.Text})))
+	content.Add(ctx.Build(recentLog()))
 	// 流程与分页各占一行（此前挤在同一横向 Flex 里同行，观感错乱）。
-	content.Add(sectionCard(ctx, "订单流程", nodeW{(&widgets.Steps{Labels: []string{"下单", "支付", "发货", "签收", "完成"}, Current: 2}).Build(ctx)}))
+	content.Add(sectionCard(ctx, "订单流程", nodeW{ctx.Build((&widgets.Steps{Labels: []string{"下单", "支付", "发货", "签收", "完成"}, Current: 2}))}))
 	pagerRow := scene.Flex(scene.Horizontal, 0)
 	pagerRow.SetCrossAlign(scene.CrossCenter)
-	pagerRow.Add(a.ovPager.Build(ctx))
+	pagerRow.Add(ctx.Build(a.ovPager))
 	content.Add(pagerRow)
 }
 
@@ -485,15 +488,15 @@ func (a *appRoot) buildOverview(ctx *ui.BuildContext, content *scene.Node) {
 func (a *appRoot) buildOrders(ctx *ui.BuildContext, content *scene.Node) {
 	th := ctx.ThemeOr()
 	filters := scene.Flex(scene.Horizontal, 12).SetCrossAlign(scene.CrossCenter)
-	filters.Add((&widgets.Label{Text: "状态筛选", Color: th.Color.TextMuted}).Build(ctx))
-	filters.Add(a.orderFilter.Build(ctx))
-	filters.Add(a.chkToday.Build(ctx))
+	filters.Add(ctx.Build((&widgets.Label{Text: "状态筛选", Color: th.Color.TextMuted})))
+	filters.Add(ctx.Build(a.orderFilter))
+	filters.Add(ctx.Build(a.chkToday))
 	sp := scene.Box(scene.BoxSpec{})
 	sp.SetFlex(1, scene.FlexTight)
 	filters.Add(sp)
-	filters.Add(a.batchShipBtn.Build(ctx))
+	filters.Add(ctx.Build(a.batchShipBtn))
 	content.Add(filters)
-	content.Add(a.orderTabs.Build(ctx))
+	content.Add(ctx.Build(a.orderTabs))
 	content.Add(sectionCard(ctx, "订单流程", a.orderSteps))
 }
 
@@ -502,13 +505,13 @@ func (a *appRoot) buildOrders(ctx *ui.BuildContext, content *scene.Node) {
 func (a *appRoot) buildCustomers(ctx *ui.BuildContext, content *scene.Node) {
 	th := ctx.ThemeOr()
 	bar := scene.Flex(scene.Horizontal, 12).SetCrossAlign(scene.CrossCenter)
-	bar.Add(a.custSeg.Build(ctx))
-	bar.Add(a.custSearch.Build(ctx))
+	bar.Add(ctx.Build(a.custSeg))
+	bar.Add(ctx.Build(a.custSearch))
 	sp := scene.Box(scene.BoxSpec{})
 	sp.SetFlex(1, scene.FlexTight)
 	bar.Add(sp)
-	bar.Add((&widgets.Label{Text: "整体满意度", Color: th.Color.TextMuted}).Build(ctx))
-	bar.Add(a.custRate.Build(ctx))
+	bar.Add(ctx.Build((&widgets.Label{Text: "整体满意度", Color: th.Color.TextMuted})))
+	bar.Add(ctx.Build(a.custRate))
 	content.Add(bar)
 
 	content.Add(statRow(ctx,
@@ -533,10 +536,10 @@ func (a *appRoot) buildCustomers(ctx *ui.BuildContext, content *scene.Node) {
 		row := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface), Border: scene.Stroke(th.Color.Border, 1), Radius: th.Radius.Base})
 		row.SetPadding(geom.InLTRB(16, 12, 16, 12))
 		line := scene.Flex(scene.Horizontal, 16).SetCrossAlign(scene.CrossCenter)
-		line.Add((&widgets.Avatar{Text: string([]rune(c.name)[0]), Size: 36, Color: th.Color.Primary}).Build(ctx))
+		line.Add(ctx.Build((&widgets.Avatar{Text: string([]rune(c.name)[0]), Size: 36, Color: th.Color.Primary})))
 		nameCol := scene.Flex(scene.Vertical, 2)
-		nameCol.Add((&widgets.Label{Text: c.name, Color: th.Color.Text}).Build(ctx))
-		nameCol.Add((&widgets.Label{Text: c.phone + " · " + c.city, Size: th.Font.SizeSM, Color: th.Color.TextFaint}).Build(ctx))
+		nameCol.Add(ctx.Build((&widgets.Label{Text: c.name, Color: th.Color.Text})))
+		nameCol.Add(ctx.Build((&widgets.Label{Text: c.phone + " · " + c.city, Size: th.Font.SizeSM, Color: th.Color.TextFaint})))
 		line.Add(nameCol)
 		sp := scene.Box(scene.BoxSpec{})
 		sp.SetFlex(1, scene.FlexTight)
@@ -550,19 +553,20 @@ func (a *appRoot) buildCustomers(ctx *ui.BuildContext, content *scene.Node) {
 		case "白银":
 			preset = "success"
 		}
-		line.Add((&widgets.Tag{Text: c.level, Preset: preset}).Build(ctx))
-		line.Add((&widgets.Label{Text: fmt.Sprintf("累计 %d 单", c.orders), Color: th.Color.TextMuted}).Build(ctx))
-		line.Add(a.custDetailBtn[i].Build(ctx))
+		line.Add(ctx.Build((&widgets.Tag{Text: c.level, Preset: preset})))
+		line.Add(ctx.Build((&widgets.Label{Text: fmt.Sprintf("累计 %d 单", c.orders), Color: th.Color.TextMuted})))
+		line.Add(ctx.Build(a.custDetailBtn[i]))
 		row.Add(line)
 		col.Add(row)
 	}
 	content.Add(col)
-	content.Add((&widgets.Label{Text: "客户活跃度分布", Size: th.Font.SizeLG, Color: th.Color.Text}).Build(ctx))
+	content.Add(ctx.Build((&widgets.Label{Text: "客户活跃度分布", Size: th.Font.SizeLG, Color: th.Color.Text})))
 	content.Add(sectionCard(ctx, "", nodeWidget(func(ctx *ui.BuildContext) *scene.Node {
-		return (&chart.PieChart{
+		return ctx.Build((&chart.PieChart{
 			Values: []float64{3120, 4520, 980}, Labels: []string{"活跃", "普通", "沉睡"},
 			Width: 520, Height: 240, Donut: true,
-		}).Build(ctx)
+		}))
+
 	})))
 }
 
@@ -578,21 +582,21 @@ func (a *appRoot) buildGoods(ctx *ui.BuildContext, content *scene.Node) {
 	left.SetPadding(geom.InLTRB(12, 12, 12, 12))
 	left.SetWidth(280)
 	left.SetCrossAlign(scene.CrossStart)
-	left.Add((&widgets.Label{Text: "商品分类", Color: th.Color.TextMuted}).Build(ctx))
-	left.Add(a.goodsTree.Build(ctx))
+	left.Add(ctx.Build((&widgets.Label{Text: "商品分类", Color: th.Color.TextMuted})))
+	left.Add(ctx.Build(a.goodsTree))
 	row.Add(left)
 
 	right := scene.Flex(scene.Vertical, 14)
 	right.SetFlex(1, scene.FlexTight)
 	top := scene.Flex(scene.Horizontal, 12).SetCrossAlign(scene.CrossCenter)
-	top.Add((&widgets.Label{Text: "所属分类", Color: th.Color.TextMuted}).Build(ctx))
-	top.Add(a.goodsSel.Build(ctx))
+	top.Add(ctx.Build((&widgets.Label{Text: "所属分类", Color: th.Color.TextMuted})))
+	top.Add(ctx.Build(a.goodsSel))
 	right.Add(top)
 	right.Add(descCard(ctx))
-	right.Add((&widgets.Label{Text: "价格与库存", Size: th.Font.SizeLG, Color: th.Color.Text}).Build(ctx))
-	right.Add((&widgets.Progress{Value: 0.82, Width: 520, ShowInfo: true}).Build(ctx))
-	right.Add((&widgets.Progress{Value: 0.35, Width: 520, ShowInfo: true, Status: widgets.ProgressException}).Build(ctx))
-	right.Add(a.editGoodsBtn.Build(ctx))
+	right.Add(ctx.Build((&widgets.Label{Text: "价格与库存", Size: th.Font.SizeLG, Color: th.Color.Text})))
+	right.Add(ctx.Build((&widgets.Progress{Value: 0.82, Width: 520, ShowInfo: true})))
+	right.Add(ctx.Build((&widgets.Progress{Value: 0.35, Width: 520, ShowInfo: true, Status: widgets.ProgressException})))
+	right.Add(ctx.Build(a.editGoodsBtn))
 	row.Add(right)
 	content.Add(row)
 }
@@ -601,11 +605,11 @@ func (a *appRoot) buildGoods(ctx *ui.BuildContext, content *scene.Node) {
 
 func (a *appRoot) buildContent(ctx *ui.BuildContext, content *scene.Node) {
 	th := ctx.ThemeOr()
-	content.Add((&widgets.Alert{Type: widgets.AlertInfo, Message: "内容审核",
-		Description: "3 条草稿待审核，审核通过后将自动发布到首页。", ShowIcon: alertShowIcon, Closable: true}).Build(ctx))
-	content.Add(a.contentTabs.Build(ctx))
+	content.Add(ctx.Build((&widgets.Alert{Type: widgets.AlertInfo, Message: "内容审核",
+		Description: "3 条草稿待审核，审核通过后将自动发布到首页。", ShowIcon: alertShowIcon, Closable: true})))
+	content.Add(ctx.Build(a.contentTabs))
 	// 待办审核 = 内容审核队列（示例业务数据，演示 List + Tag 组合）。
-	content.Add((&widgets.Label{Text: "待办审核（内容审核队列）", Size: th.Font.SizeLG, Color: th.Color.Text}).Build(ctx))
+	content.Add(ctx.Build((&widgets.Label{Text: "待办审核（内容审核队列）", Size: th.Font.SizeLG, Color: th.Color.Text})))
 	content.Add(sectionCard(ctx, "", widgets.NewList(
 		widgets.ListItem{Key: "1", Widget: contentRow(ctx, "秋季新品海报", "设计部 · 2 小时前 · 待审核", "待审核", "warning")},
 		widgets.ListItem{Key: "2", Widget: contentRow(ctx, "会员权益文案", "运营部 · 昨天 · 已通过", "已通过", "success")},
@@ -618,13 +622,13 @@ func (a *appRoot) buildContent(ctx *ui.BuildContext, content *scene.Node) {
 func (a *appRoot) buildReports(ctx *ui.BuildContext, content *scene.Node) {
 	th := ctx.ThemeOr()
 	bar := scene.Flex(scene.Horizontal, 12).SetCrossAlign(scene.CrossCenter)
-	bar.Add(a.reportSeg.Build(ctx))
-	bar.Add(a.reportDate.Build(ctx))
-	bar.Add(a.reportCasc.Build(ctx))
+	bar.Add(ctx.Build(a.reportSeg))
+	bar.Add(ctx.Build(a.reportDate))
+	bar.Add(ctx.Build(a.reportCasc))
 	sp := scene.Box(scene.BoxSpec{})
 	sp.SetFlex(1, scene.FlexTight)
 	bar.Add(sp)
-	bar.Add(a.genReportBtn.Build(ctx))
+	bar.Add(ctx.Build(a.genReportBtn))
 	content.Add(bar)
 
 	content.Add(statRow(ctx,
@@ -637,22 +641,24 @@ func (a *appRoot) buildReports(ctx *ui.BuildContext, content *scene.Node) {
 	charts := scene.Flex(scene.Horizontal, 16)
 	charts.SetHeight(260)
 	charts.Add(flexCard(ctx, "各渠道销售占比", nodeWidget(func(ctx *ui.BuildContext) *scene.Node {
-		return (&chart.PieChart{Values: []float64{42, 31, 18, 9},
-			Labels: []string{"App", "网站", "小程序", "其它"}, Width: 380, Height: 200, Donut: true}).Build(ctx)
+		return ctx.Build((&chart.PieChart{Values: []float64{42, 31, 18, 9},
+			Labels: []string{"App", "网站", "小程序", "其它"}, Width: 380, Height: 200, Donut: true}))
+
 	})))
 	charts.Add(flexCard(ctx, "区域销售额", nodeWidget(func(ctx *ui.BuildContext) *scene.Node {
-		return (&chart.BarChart{Groups: [][]float64{{320, 260}, {210, 190}, {180, 150}, {120, 96}},
-			Labels: []string{"华东", "华北", "华南", "西南"}, Width: 460, Height: 200}).Build(ctx)
+		return ctx.Build((&chart.BarChart{Groups: [][]float64{{320, 260}, {210, 190}, {180, 150}, {120, 96}},
+			Labels: []string{"华东", "华北", "华南", "西南"}, Width: 460, Height: 200}))
+
 	})))
 	content.Add(charts)
 
-	content.Add((&widgets.Label{Text: "关键指标达成", Size: th.Font.SizeLG, Color: th.Color.Text}).Build(ctx))
+	content.Add(ctx.Build((&widgets.Label{Text: "关键指标达成", Size: th.Font.SizeLG, Color: th.Color.Text})))
 	gaugeRow := scene.Flex(scene.Horizontal, 24).SetCrossAlign(scene.CrossCenter)
 	for _, g := range []struct {
 		label string
 		v     float64
 	}{{"销售目标", 0.78}, {"新增客户", 0.62}, {"复购率", 0.41}} {
-		gaugeRow.Add((&chart.Gauge{Value: g.v, Label: g.label, Width: 180, Height: 180}).Build(ctx))
+		gaugeRow.Add(ctx.Build((&chart.Gauge{Value: g.v, Label: g.label, Width: 180, Height: 180})))
 	}
 	content.Add(gaugeRow)
 }
@@ -673,23 +679,23 @@ func (a *appRoot) buildSettings(ctx *ui.BuildContext, content *scene.Node) {
 	card.Add(col)
 	content.Add(card)
 
-	content.Add((&widgets.Label{Text: "本月目标完成度", Size: th.Font.SizeLG, Color: th.Color.Text}).Build(ctx))
-	content.Add((&widgets.Progress{Value: 0.68, ShowInfo: true, Width: 520}).Build(ctx))
-	content.Add((&widgets.Progress{Value: 0.42, ShowInfo: true, Width: 520, Status: widgets.ProgressException}).Build(ctx))
-	content.Add((&widgets.Alert{Type: widgets.AlertSuccess, Message: "配置已保存",
-		Description: "所有更改将在下次保存后生效。", ShowIcon: alertShowIcon}).Build(ctx))
+	content.Add(ctx.Build((&widgets.Label{Text: "本月目标完成度", Size: th.Font.SizeLG, Color: th.Color.Text})))
+	content.Add(ctx.Build((&widgets.Progress{Value: 0.68, ShowInfo: true, Width: 520})))
+	content.Add(ctx.Build((&widgets.Progress{Value: 0.42, ShowInfo: true, Width: 520, Status: widgets.ProgressException})))
+	content.Add(ctx.Build((&widgets.Alert{Type: widgets.AlertSuccess, Message: "配置已保存",
+		Description: "所有更改将在下次保存后生效。", ShowIcon: alertShowIcon})))
 }
 
 // ── 权限成员页 ───────────────────────────────────────────────────────
 
 func (a *appRoot) buildRoles(ctx *ui.BuildContext, content *scene.Node) {
 	th := ctx.ThemeOr()
-	content.Add((&widgets.Label{Text: "成员分配", Size: th.Font.SizeLG, Color: th.Color.Text}).Build(ctx))
-	content.Add(a.roleTrans.Build(ctx))
-	content.Add((&widgets.Label{Text: "角色说明", Size: th.Font.SizeLG, Color: th.Color.Text}).Build(ctx))
-	content.Add(a.roleColl.Build(ctx))
-	content.Add((&widgets.Label{Text: "批量导入", Size: th.Font.SizeLG, Color: th.Color.Text}).Build(ctx))
-	content.Add(a.roleUpload.Build(ctx))
+	content.Add(ctx.Build((&widgets.Label{Text: "成员分配", Size: th.Font.SizeLG, Color: th.Color.Text})))
+	content.Add(ctx.Build(a.roleTrans))
+	content.Add(ctx.Build((&widgets.Label{Text: "角色说明", Size: th.Font.SizeLG, Color: th.Color.Text})))
+	content.Add(ctx.Build(a.roleColl))
+	content.Add(ctx.Build((&widgets.Label{Text: "批量导入", Size: th.Font.SizeLG, Color: th.Color.Text})))
+	content.Add(ctx.Build(a.roleUpload))
 }
 
 // ── 统计卡 / 图表 / 卡片 ─────────────────────────────────────────────
@@ -727,10 +733,10 @@ func statCard(ctx *ui.BuildContext, d statData) *scene.Node {
 		trendText = "↓ 3.2%"
 	}
 	body := scene.Flex(scene.Vertical, 6)
-	body.Add(st.Build(ctx))
-	body.Add((&widgets.Tag{Text: trendText, Color: tagColor}).Build(ctx))
+	body.Add(ctx.Build(st))
+	body.Add(ctx.Build((&widgets.Tag{Text: trendText, Color: tagColor})))
 	card := &widgets.Card{Content: nodeWidget(func(*ui.BuildContext) *scene.Node { return body })}
-	node := card.Build(ctx)
+	node := ctx.Build(card)
 	node.SetFlex(1, scene.FlexTight)
 	return node
 }
@@ -739,14 +745,16 @@ func statCard(ctx *ui.BuildContext, d statData) *scene.Node {
 func chartRow(ctx *ui.BuildContext) *scene.Node {
 	th := ctx.ThemeOr()
 	bar := nodeWidget(func(ctx *ui.BuildContext) *scene.Node {
-		return (&chart.BarChart{Groups: [][]float64{
+		return ctx.Build((&chart.BarChart{Groups: [][]float64{
 			{120, 96}, {168, 132}, {150, 120}, {210, 168}, {188, 150}, {240, 196},
-		}, Labels: []string{"1月", "2月", "3月", "4月", "5月", "6月"}, Width: 460, Height: 200}).Build(ctx)
+		}, Labels: []string{"1月", "2月", "3月", "4月", "5月", "6月"}, Width: 460, Height: 200}))
+
 	})
 	line := nodeWidget(func(ctx *ui.BuildContext) *scene.Node {
-		return (&chart.LineChart{Series: [][]float64{
+		return ctx.Build((&chart.LineChart{Series: [][]float64{
 			{40, 62, 55, 80, 72, 96, 88, 110, 102, 130, 118, 140},
-		}, Width: 460, Height: 200, FillArea: true, ShowDots: true}).Build(ctx)
+		}, Width: 460, Height: 200, FillArea: true, ShowDots: true}))
+
 	})
 	barCard := &widgets.Card{
 		Title:   widgets.Label{Text: "近 6 个月订单量", Color: th.Color.Text},
@@ -756,9 +764,9 @@ func chartRow(ctx *ui.BuildContext) *scene.Node {
 		Title:   widgets.Label{Text: "近 24 小时访问趋势", Color: th.Color.Text},
 		Content: line,
 	}
-	barNode := barCard.Build(ctx)
+	barNode := ctx.Build(barCard)
 	barNode.SetFlex(1, scene.FlexTight)
-	lineNode := lineCard.Build(ctx)
+	lineNode := ctx.Build(lineCard)
 	lineNode.SetFlex(1, scene.FlexTight)
 	row := scene.Flex(scene.Horizontal, 16)
 	row.SetHeight(260)
@@ -776,7 +784,7 @@ func sectionCard(ctx *ui.BuildContext, title string, body ui.Widget) *scene.Node
 	} else {
 		card = &widgets.Card{Content: body}
 	}
-	return card.Build(ctx)
+	return ctx.Build(card)
 }
 
 // flexCard 等分宽度的卡片（图表行用）。
@@ -850,7 +858,7 @@ func descCard(ctx *ui.BuildContext) *scene.Node {
 	desc.Title = "商品详情"
 	desc.Bordered = true
 	desc.Columns = 2
-	return desc.Build(ctx)
+	return ctx.Build(desc)
 }
 
 func recentLog() ui.Widget {
@@ -870,7 +878,7 @@ func bannerSlide(ctx *ui.BuildContext, title, _ string) ui.Widget {
 	return nodeWidget(func(*ui.BuildContext) *scene.Node {
 		box := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.InfoBg), Radius: th.Radius.LG})
 		box.SetSize2(760, 220)
-		lbl := (&widgets.Label{Text: title, Size: th.Font.SizeXL, Color: th.Color.Primary}).Build(ctx)
+		lbl := ctx.Build((&widgets.Label{Text: title, Size: th.Font.SizeXL, Color: th.Color.Primary}))
 		lbl.SetMargin(geom.InLTRB(32, 96, 0, 0))
 		box.Add(lbl)
 		return box
@@ -881,15 +889,15 @@ func bannerSlide(ctx *ui.BuildContext, title, _ string) ui.Widget {
 func contentRow(ctx *ui.BuildContext, title, meta, status, preset string) ui.Widget {
 	th := ctx.ThemeOr()
 	row := scene.Flex(scene.Horizontal, 16).SetCrossAlign(scene.CrossCenter)
-	row.Add((&widgets.Icon{Name: "file-text", Size: 20, Color: th.Color.TextMuted}).Build(ctx))
+	row.Add(ctx.Build((&widgets.Icon{Name: "file-text", Size: 20, Color: th.Color.TextMuted})))
 	col := scene.Flex(scene.Vertical, 2)
-	col.Add((&widgets.Label{Text: title, Color: th.Color.Text}).Build(ctx))
-	col.Add((&widgets.Label{Text: meta, Size: th.Font.SizeSM, Color: th.Color.TextFaint}).Build(ctx))
+	col.Add(ctx.Build((&widgets.Label{Text: title, Color: th.Color.Text})))
+	col.Add(ctx.Build((&widgets.Label{Text: meta, Size: th.Font.SizeSM, Color: th.Color.TextFaint})))
 	row.Add(col)
 	sp := scene.Box(scene.BoxSpec{})
 	sp.SetFlex(1, scene.FlexTight)
 	row.Add(sp)
-	row.Add((&widgets.Tag{Text: status, Preset: preset}).Build(ctx))
+	row.Add(ctx.Build((&widgets.Tag{Text: status, Preset: preset})))
 	return nodeW{row}
 }
 
@@ -897,9 +905,9 @@ func formRow(ctx *ui.BuildContext, label string, w ui.Widget) *scene.Node {
 	row := scene.Flex(scene.Horizontal, 12).SetCrossAlign(scene.CrossCenter)
 	lbl := scene.Box(scene.BoxSpec{})
 	lbl.SetWidth(120)
-	lbl.Add((&widgets.Label{Text: label, Color: ctx.ThemeOr().Color.Text}).Build(ctx))
+	lbl.Add(ctx.Build((&widgets.Label{Text: label, Color: ctx.ThemeOr().Color.Text})))
 	row.Add(lbl)
-	row.Add(w.Build(ctx))
+	row.Add(ctx.Build(w))
 	return row
 }
 

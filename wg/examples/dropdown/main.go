@@ -13,7 +13,7 @@ import (
 
 func statusWidget(v *widgets.TextView, label string) ui.Widget {
 	return doc.Node(func(ctx *ui.BuildContext) *scene.Node {
-		n := v.Build(ctx)
+		n := ctx.Build(v)
 		n.SetHit(scene.HitSpec{Label: label})
 		return n
 	})
@@ -81,11 +81,11 @@ func twoRowNode(drops []*widgets.Dropdown) ui.Widget {
 		col := scene.Flex(scene.Vertical, 12)
 		r1 := scene.Flex(scene.Horizontal, 12)
 		for _, d := range drops[:3] {
-			r1.Add(d.Build(ctx))
+			r1.Add(ctx.Build(d))
 		}
 		r2 := scene.Flex(scene.Horizontal, 12)
 		for _, d := range drops[3:] {
-			r2.Add(d.Build(ctx))
+			r2.Add(ctx.Build(d))
 		}
 		col.Add(r1)
 		col.Add(r2)
@@ -147,10 +147,10 @@ var (
 // ── 触发方式（官方 trigger）─────────────────────────────────────────
 
 var (
-	triggerStatus  = widgets.NewTextView("触发状态：未操作")
-	hoverBtn       = widgets.NewButton("悬停触发按钮")
-	clickBtn       = widgets.NewButton("点击触发按钮")
-	hoverDrop      = func() *widgets.Dropdown {
+	triggerStatus = widgets.NewTextView("触发状态：未操作")
+	hoverBtn      = widgets.NewButton("悬停触发按钮")
+	clickBtn      = widgets.NewButton("点击触发按钮")
+	hoverDrop     = func() *widgets.Dropdown {
 		d := widgets.NewDropdown(hoverBtn,
 			&widgets.MenuItem{Key: "h1", Label: "悬停项一"},
 			&widgets.MenuItem{Key: "h2", Label: "悬停项二"},
@@ -180,7 +180,7 @@ var (
 			Fill:   scene.Solid(th.Color.FillHover),
 			Radius: th.Radius.Base,
 		})
-		lab := widgets.Label{Text: "右键点击此区域"}.Build(ctx)
+		lab := ctx.Build(widgets.Label{Text: "右键点击此区域"})
 		lab.SetMargin(geom.InLTRB(16, 30, 0, 0))
 		box.Add(lab)
 		box.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Cursor: scene.CursorPointer, Label: "dropdown-ctx-area"})
@@ -255,8 +255,8 @@ var (
 // ── 带下拉框的按钮（官方 dropdown-button）───────────────────────────
 
 var (
-	buttonStatus     = widgets.NewTextView("按钮状态：未操作")
-	dropBtnDefault   = func() *widgets.DropdownButton {
+	buttonStatus   = widgets.NewTextView("按钮状态：未操作")
+	dropBtnDefault = func() *widgets.DropdownButton {
 		db := widgets.NewDropdownButton("Dropdown",
 			&widgets.MenuItem{Key: "1", Label: "按钮菜单一", Icon: "user"},
 			&widgets.MenuItem{Key: "2", Label: "按钮菜单二", Icon: "user"},

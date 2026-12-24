@@ -31,13 +31,18 @@ type controlBase struct {
 	pressed bool
 	tap     *ui.GestureDetector
 	ctlKey  string // 跨重建稳定的实例身份（悬停差分认"换节点不换控件"用）
-	// onHoverVisual 悬停原地刷视觉回调（非 nil 时 tapHandler 的
-	// Enter/Leave 不 MarkDirty 整树重建——TimePicker SetBox 手法推广）。
-	onHoverVisual func(node *scene.Node, hover bool)
 }
 
 // Node 返回最近一次构建出的场景节点（诊断/自动化点击用）。
 func (b *controlBase) Node() *scene.Node { return b.node }
+
+// instanceKey 返回控件实例跨重建稳定的身份前缀（首调用即分配）。
+func (b *controlBase) instanceKey() string {
+	if b.ctlKey == "" {
+		b.ctlKey = fmt.Sprintf("ctl-%d", ctlSeq.Add(1))
+	}
+	return b.ctlKey
+}
 
 // focusNode 返回控件的持久焦点节点（跨重建存活；Dropdown 关闭时归还焦点用）。
 func (b *controlBase) focusNode() *input.FocusNode { return b.focus }
@@ -86,10 +91,7 @@ func (b *controlBase) attach(ctx *ui.BuildContext, node *scene.Node, h input.Han
 	// hover 差分按这个身份比较，"重建"不再被误判成"悬停迁移"
 	// ——否则每次鼠标移动都触发一次整树重建（hover 风暴），而且
 	// 重建落在 down/up 之间时指针捕获被破坏、tap 丢失。
-	if b.ctlKey == "" {
-		b.ctlKey = fmt.Sprintf("ctl-%d", ctlSeq.Add(1))
-	}
-	node.SetKey(b.ctlKey)
+	node.SetKey(b.instanceKey())
 	if ctx.Input != nil {
 		ctx.Input.Set(node, h)
 	}
@@ -130,23 +132,12 @@ func (b *controlBase) tapHandler(ctx *ui.BuildContext, disabled bool, onTap func
 		//（路径里同一控件出现两次等边角）不再触发重建。
 		if !disabled && !b.hover {
 			b.hover = true
-			// 原地通道：组件注册 onHoverVisual 时 Enter/Leave 不走
-			// 整树重建（TimePicker SetBox 手法推广——hover 是最高频
-			// 的重建源，§21.6），由组件对捕获节点 SetBox 刷视觉。
-			if b.onHoverVisual != nil {
-				b.onHoverVisual(b.node, true)
-				return
-			}
 			b.MarkDirty()
 		}
 	}
 	h.Leave = func(*input.PointerEvent) {
 		if b.hover || b.pressed {
 			b.hover, b.pressed = false, false
-			if b.onHoverVisual != nil && !b.pressed {
-				b.onHoverVisual(b.node, false)
-				return
-			}
 			b.MarkDirty()
 		}
 	}
@@ -156,10 +147,12 @@ func (b *controlBase) tapHandler(ctx *ui.BuildContext, disabled bool, onTap func
 	return h
 }
 
-// setHoverVisual 注册悬停原地刷视觉回调（非 nil 时 Enter/Leave 不再
-// MarkDirty 整树重建；node 为 attach 捕获的命中节点）。
-func (b *controlBase) setHoverVisual(fn func(node *scene.Node, hover bool)) {
-	b.onHoverVisual = fn
+// tapHandlerPassive 同 tapHandler，但不跟踪悬停状态/不因指针进出重建
+// （组件表头/头像等没有 hover 视觉的触发区用）。
+func (b *controlBase) tapHandlerPassive(ctx *ui.BuildContext, disabled bool, onTap func()) input.Handler {
+	h := b.tapHandler(ctx, disabled, onTap)
+	h.Enter, h.Leave = nil, nil
+	return h
 }
 
 // tapHandlerPressed 在 tapHandler 基础上追踪按下态（antd :active 视觉）。
@@ -296,7 +289,7 @@ func (b *Checkbox) Build(ctx *ui.BuildContext) *scene.Node {
 		if b.Disabled {
 			lc = th.Color.BorderStrong // antd colorTextDisabled #BFBFBF
 		}
-		root.Add((&Label{Text: b.Label, Size: th.Font.SizeBase, Color: lc}).Build(ctx))
+		root.Add(ctx.Build((&Label{Text: b.Label, Size: th.Font.SizeBase, Color: lc})))
 		if b.HitLabel == "" {
 			root.SetPadding(geom.InLTRB(0, 0, th.Space.MD, 0))
 		}
@@ -398,7 +391,7 @@ func (b *Radio) Build(ctx *ui.BuildContext) *scene.Node {
 		if b.Disabled {
 			lc = th.Color.BorderStrong // antd colorTextDisabled #BFBFBF
 		}
-		root.Add((&Label{Text: b.Label, Size: th.Font.SizeBase, Color: lc}).Build(ctx))
+		root.Add(ctx.Build((&Label{Text: b.Label, Size: th.Font.SizeBase, Color: lc})))
 	}
 	root.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "radio", Cursor: scene.CursorPointer, Disabled: b.Disabled})
 
@@ -626,7 +619,7 @@ func (b *Switch) Build(ctx *ui.BuildContext) *scene.Node {
 		knobX = trackW - knob - 2
 	}
 	if b.Loading {
-		ic := (&Icon{Name: "loading", Size: knob - 4, Color: th.Color.Primary, Spin: true}).Build(ctx)
+		ic := ctx.Build((&Icon{Name: "loading", Size: knob - 4, Color: th.Color.Primary, Spin: true}))
 		ic.SetPositionKeepSize(true).SetStackPosition(geom.Pt(knobX+2, 2))
 		track.Add(ic)
 		if ctx.Scheduler != nil {

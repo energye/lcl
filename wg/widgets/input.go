@@ -441,7 +441,7 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	textX := float32(11)
 	if w.Prefix != nil {
 		textX += 18
-		pn := w.Prefix.Build(ctx)
+		pn := ctx.Build(w.Prefix)
 		pn.SetPositionKeepSize(true)
 		pn.SetStackPosition(geom.Pt(11, (height-pn.Bounds().H())/2))
 		n.Add(pn)
@@ -456,14 +456,14 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 
 	sx := width - 11 - sideSuffix
 	if statusIcon != "" {
-		si := (&Icon{Name: statusIcon, Size: 14, Color: statusIconColor}).Build(ctx)
+		si := ctx.Build((&Icon{Name: statusIcon, Size: 14, Color: statusIconColor}))
 		si.SetPositionKeepSize(true)
 		si.SetStackPosition(geom.Pt(sx, (height-14)/2))
 		n.Add(si)
 		sx += 18
 	}
 	if w.Suffix != nil {
-		sn := w.Suffix.Build(ctx)
+		sn := ctx.Build(w.Suffix)
 		sn.SetPositionKeepSize(true)
 		sn.SetStackPosition(geom.Pt(sx, (height-sn.Bounds().H())/2))
 		n.Add(sn)
@@ -474,7 +474,7 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 		if !w.passwordVisible {
 			iconName = "eye-invisible"
 		}
-		eye := (&Icon{Name: iconName, Size: 14, Color: th.Color.TextFaint}).Build(ctx)
+		eye := ctx.Build((&Icon{Name: iconName, Size: 14, Color: th.Color.TextFaint}))
 		eye.SetPositionKeepSize(true)
 		eye.SetStackPosition(geom.Pt(sx, (height-14)/2))
 		eye.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "input-password-toggle", Cursor: scene.CursorPointer})
@@ -494,8 +494,9 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 		sx += 18
 	}
 	if showClear {
-		clear := (&Icon{Name: "close-circle", Size: 14,
-			Color: th.Color.TextFaint}).Build(ctx)
+		clear := ctx.Build((&Icon{Name: "close-circle", Size: 14,
+			Color: th.Color.TextFaint}))
+
 		clear.SetPositionKeepSize(true)
 		clear.SetStackPosition(geom.Pt(width-11-16, (height-14)/2))
 		// 清除图标自己吃点击：挂在同一 Box 上的独立命中区。
@@ -639,22 +640,12 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	selEnabled := !w.Multiline && w.AddonBefore == nil && w.AddonAfter == nil && !w.Count
 	h := input.Handler{
 		Enter: func(*input.PointerEvent) {
-			// 幂等：无条件置 hover 并刷视觉。不靠 w.hover 守卫——门禁串行/
-			// 失焦等场景 Leave 可能丢失，hover 卡 true 后守卫会让 Enter
-			// 不执行、边框不转色（--audit 偶发"hover 不生效"实证）。
+			// 幂等：无条件置 hover 并重建所属 Slot（防 Leave 丢失）。
 			w.hover = true
-			if w.onHoverVisual != nil {
-				w.onHoverVisual(w.node, true)
-				return
-			}
 			w.MarkDirty()
 		},
 		Leave: func(*input.PointerEvent) {
 			w.hover = false
-			if w.onHoverVisual != nil {
-				w.onHoverVisual(w.node, false)
-				return
-			}
 			w.MarkDirty()
 		},
 		Key: func(ev *input.KeyEvent) bool {
@@ -793,28 +784,6 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	// 最深节点，挂在 addon 的 row / count 的 col 上时点击输入框命中 n，
 	// row/col 的处理器不会被调用（--audit 实测：点击不聚焦、键盘无输入）。
 	// addon/字数行点击不聚焦，与 antd 一致。
-	// hover 原地化：Enter/Leave 不整树重建，直接重算边框/底色刷到本体 n。
-	// input 是最高频重建源（每帧鼠标移动都可能重建），且重建的异步落帧
-	// 与 hover 断言存在时序竞争（--audit 偶发"hover 边框不转色"）。
-	// 原地刷消除重建，hover 即时可见、无时序问题，也省重建开销。
-	// 焦点态同样参与边框色，闭包捕获本次构建的 focused/bw/radius。
-	radius := st2radius(w.Size, th)
-	w.setHoverVisual(func(node *scene.Node, hover bool) {
-		if node == nil {
-			return
-		}
-		b, g, bwidth := w.statusBorder(th, hover && !w.Disabled, focused)
-		spec := scene.BoxSpec{Fill: scene.Solid(g), Radius: radius}
-		if bwidth > 0 {
-			spec.Border = scene.Stroke(b, bwidth)
-		}
-		if focused && w.Variant == InputOutlined && w.Status == StatusOK {
-			// 同 Build：antd 0 0 0 2px 光晕 = spread 硬阴影（无滤镜层）。
-			spec.Shadow = &scene.ShadowSpec{Dx: 0, Dy: 0, Spread: 2, Color: geom.RGBAa(22, 119, 255, 26)}
-		}
-		node.SetBox(spec)
-		node.MarkNeedsPaint()
-	})
 	if w.Disabled {
 		e.HitTestACP = nil
 	} else {
@@ -842,7 +811,7 @@ func addonBox(ctx *ui.BuildContext, w ui.Widget, height float32) *scene.Node {
 	})
 	box.SetPadding(geom.InLTRB(11, 0, 11, 0))
 	box.SetHeight(height)
-	box.Add(w.Build(ctx))
+	box.Add(ctx.Build(w))
 	box.SetOpacity(1)
 	// addon 文字置灰
 	return box

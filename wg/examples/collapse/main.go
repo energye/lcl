@@ -18,7 +18,7 @@ import (
 type stageWidth struct{ child ui.Widget }
 
 func (s stageWidth) Build(ctx *ui.BuildContext) *scene.Node {
-	n := s.child.Build(ctx)
+	n := ctx.Build(s.child)
 	n.SetWidth(doc.StageWidth(ctx))
 	return n
 }
@@ -35,7 +35,7 @@ func (t *tapIcon) Build(ctx *ui.BuildContext) *scene.Node {
 	box := scene.Box(scene.BoxSpec{})
 	box.SetHeight(22)
 	box.SetAlign(scene.CenterLeft)
-	box.Add((&widgets.Icon{Name: t.name, Size: 14}).Build(ctx))
+	box.Add(ctx.Build((&widgets.Icon{Name: t.name, Size: 14})))
 	if t.tap == nil {
 		t.tap = &ui.GestureDetector{}
 	}
@@ -43,9 +43,6 @@ func (t *tapIcon) Build(ctx *ui.BuildContext) *scene.Node {
 	g.OnTap = func(geom.Point) {
 		if t.onTap != nil {
 			t.onTap()
-		}
-		if ctx.InvalidateRoot != nil {
-			ctx.InvalidateRoot()
 		}
 	}
 	h := g.Handler()
@@ -69,7 +66,7 @@ type collapseWidgets struct {
 	borderless, custom, noArrow, extra, ghost *widgets.Collapse
 	headerOnly, iconOnly, disabled            *widgets.Collapse
 	extraPosition                             *widgets.Select
-	extraStatus                               *widgets.Label
+	extraStatus                               *doc.StatusLabel
 }
 
 func newCollapseWidgets() *collapseWidgets {
@@ -121,7 +118,7 @@ func newCollapseWidgets() *collapseWidgets {
 		widgets.CollapsePanel{Title: "有箭头 · 面板", Content: &widgets.Label{Text: "有箭头 · 内容"}},
 		widgets.CollapsePanel{Title: "无箭头 · 面板", Content: &widgets.Label{Text: "无箭头 · 内容"}, ShowArrow: boolPtr(false)},
 	)
-	w.extraStatus = &widgets.Label{Text: "设置点击 0 次"}
+	w.extraStatus = doc.NewStatusLabel("", "设置点击 0 次")
 	w.extra = widgets.NewCollapse(
 		widgets.CollapsePanel{Title: "额外 · 第一节", Content: &widgets.Label{Text: "额外 · 第一节内容"}},
 		widgets.CollapsePanel{Title: "额外 · 第二节", Content: &widgets.Label{Text: "额外 · 第二节内容"}},
@@ -175,7 +172,7 @@ func newCollapseWidgets() *collapseWidgets {
 	clicks := 0
 	countExtraClick := func() {
 		clicks++
-		w.extraStatus.Text = fmt.Sprintf("设置点击 %d 次", clicks)
+		w.extraStatus.SetText(fmt.Sprintf("设置点击 %d 次", clicks))
 	}
 	w.extra.Panels[0].Extra = &tapIcon{name: "setting", onTap: countExtraClick}
 	w.extra.Panels[1].Extra = &tapIcon{name: "setting", onTap: countExtraClick}
@@ -289,7 +286,7 @@ type markIcon struct{ name string }
 
 func (m markIcon) Build(ctx *ui.BuildContext) *scene.Node {
 	box := scene.Box(scene.BoxSpec{})
-	ic := (&widgets.Icon{Name: m.name, Size: 14}).Build(ctx)
+	ic := ctx.Build((&widgets.Icon{Name: m.name, Size: 14}))
 	ic.SetHitLabel("custom-arrow-mark")
 	box.Add(ic)
 	return box

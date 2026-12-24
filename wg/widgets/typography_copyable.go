@@ -60,7 +60,7 @@ func (c *CopyableText) Build(ctx *ui.BuildContext) *scene.Node {
 		iconName = "check"
 		iconColor = th.Color.Success
 	}
-	ic := (&Icon{Name: iconName, Size: 14, Color: iconColor}).Build(ctx)
+	ic := ctx.Build((&Icon{Name: iconName, Size: 14, Color: iconColor}))
 	c.icon = ic
 	ic.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "typography-copy", Cursor: scene.CursorPointer})
 	if ctx.Input != nil {

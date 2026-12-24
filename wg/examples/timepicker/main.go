@@ -64,7 +64,7 @@ func main() {
 		ID: "timepicker", Title: "TimePicker 时间选择", Group: doc.GroupControl,
 		What: []string{
 			"触发框（Input 形态+clock 图标）→ 点击弹三列面板（时/分/秒，列 56px、cell 28px、Scroll 组合复用）",
-			"选择高亮：选中主色实底白字、hover 浅底（SetBox 原地迁移零重建）；底部「现在/确定」",
+			"选择高亮：选中主色实底白字、hover 浅底（状态驱动局部重建浮层 Slot）；底部「现在/确定」",
 			"antd needConfirm 默认形态：选择不关面板（onChange 已触发），「确定」/Esc/外部点击才关闭",
 			"**use12Hours** 12 小时制：上午/下午第 4 列+小时列 12 格（12,01..11），触发框 hh:mm:ss 上午/下午",
 			"hourStep/minuteStep/secondStep：列只渲染步长倍数（antd hourStep 等）",

@@ -58,7 +58,7 @@ func (w *Watermark) Build(ctx *ui.BuildContext) *scene.Node {
 	stack := scene.Stack().SetSize2(width, height)
 	stack.SetHit(scene.HitSpec{Label: "watermark"})
 	if w.Child != nil {
-		if child := w.Child.Build(ctx); child != nil {
+		if child := ctx.Build(w.Child); child != nil {
 			child.SetStackPosition(geom.Pt(0, 0)).SetPositionKeepSize(false)
 			stack.Add(child)
 		}

@@ -88,7 +88,7 @@ func (p *drawerPerfPage) Build(ctx *ui.BuildContext) *scene.Node {
 	for i := 0; i < len(p.buttons); i += 10 {
 		row := scene.Flex(scene.Horizontal, 8)
 		for j := i; j < i+10 && j < len(p.buttons); j++ {
-			row.Add(p.buttons[j].Build(ctx))
+			row.Add(ctx.Build(p.buttons[j]))
 		}
 		col.Add(row)
 	}
@@ -230,8 +230,9 @@ func TestProbeDrawerAntdParity100(t *testing.T) {
 	if refreshBest > 50*time.Millisecond {
 		t.Fatalf("Drawer Refresh+帧 best=%v，阈值 50ms", refreshBest)
 	}
-	// 页面失效重绘 best-of-3（深组件 InvalidateRoot 语义经 page.MarkDirty）。
+	// 深层子组件失效重绘 best-of-3：状态变化走局部 Slot 重建，不重建根页壳。
 	invalBest := time.Duration(1) << 62
+	beforeBuilds := page.builds
 	for i := 0; i < 3; i++ {
 		page.buttons[0].MarkDirty()
 		t0 := time.Now()
@@ -241,6 +242,9 @@ func TestProbeDrawerAntdParity100(t *testing.T) {
 		if d := time.Since(t0); d < invalBest {
 			invalBest = d
 		}
+	}
+	if page.builds != beforeBuilds {
+		t.Fatalf("子组件局部状态变化不应重建根页壳: builds=%d -> %d", beforeBuilds, page.builds)
 	}
 	if invalBest > 30*time.Millisecond {
 		t.Fatalf("100 触发页失效重绘 best=%v，阈值 30ms", invalBest)

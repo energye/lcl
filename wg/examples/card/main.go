@@ -18,7 +18,7 @@ func cardTitle(ctx *ui.BuildContext, s string) ui.Widget {
 // fixedW 复现官方 demo 的 style={{width}}：卡片定宽，分段按内容自适应。
 func fixedW(w float32, c ui.Widget) ui.Widget {
 	return doc.Node(func(ctx *ui.BuildContext) *scene.Node {
-		n := c.Build(ctx)
+		n := ctx.Build(c)
 		n.SetWidth(w)
 		return n
 	})
@@ -55,7 +55,7 @@ func main() {
 				card.Title = cardTitle(ctx, "cover 卡片")
 				card.Cover = doc.Node(func(c *ui.BuildContext) *scene.Node {
 					row := scene.Flex(scene.Horizontal, 0).SetHeight(120).SetCrossAlign(scene.CrossCenter).SetMainAlign(scene.MainCenter)
-					row.Add((&widgets.Avatar{Icon: "user", Size: 64}).Build(c))
+					row.Add(c.Build(&widgets.Avatar{Icon: "user", Size: 64}))
 					return row
 				})
 				return fixedW(240, card)
@@ -79,7 +79,7 @@ func main() {
 						card := widgets.NewCard(&widgets.Label{Text: "内容 · " + name})
 						card.Title = cardTitle(c, name)
 						card.Elevated = true
-						n := card.Build(c)
+						n := c.Build(card)
 						n.SetFlex(1, scene.FlexTight)
 						row.Add(n)
 					}

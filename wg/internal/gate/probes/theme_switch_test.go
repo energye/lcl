@@ -32,6 +32,23 @@ func (c *tsCapture) Build(ctx *ui.BuildContext) *scene.Node {
 	return c.child.Build(ctx)
 }
 
+// popoverContentRoot 返回内容根（槽位宿主下 Entry.Content() 是稳定槽位
+// 节点，真正的内容根是子树内 label=popover 的节点）。
+func popoverContentRoot(n *scene.Node) *scene.Node {
+	var out *scene.Node
+	if n == nil {
+		return nil
+	}
+	n.Walk(func(x *scene.Node) bool {
+		if x.HitSpec().Label == "popover" {
+			out = x
+			return false
+		}
+		return true
+	})
+	return out
+}
+
 func tsTextColors(n *scene.Node, out map[geom.Color]bool) {
 	if sp := n.Text(); sp != nil {
 		out[sp.Color] = true
@@ -111,9 +128,22 @@ func TestProbeThemeSwitch(t *testing.T) {
 		t.Fatalf("浮层数 = %d，期望 2（popover+modal）", len(entries))
 	}
 
-	popNode := entries[0].Content()
+	popIdx := -1
+	for i, e := range entries {
+		if e.Tag == "popover" {
+			popIdx = i
+		}
+	}
+	if popIdx < 0 {
+		t.Fatalf("未找到 popover 条目: %d", len(entries))
+	}
+	popNode := entries[popIdx].Content()
 	if popNode == nil {
 		t.Fatal("popover 内容缺失")
+	}
+	popRoot := popoverContentRoot(popNode)
+	if popRoot == nil {
+		t.Fatal("popover 内容根未找到")
 	}
 
 	// best-of-3：暗切换与亮切换各取最小帧耗时。
@@ -146,8 +176,9 @@ func TestProbeThemeSwitch(t *testing.T) {
 	if _, err := c.FrameOnce(); err != nil {
 		t.Fatal(err)
 	}
-	newPop := ctx.Overlay.Entries()[0].Content()
-	if newPop == popNode {
+	newPop := ctx.Overlay.Entries()[popIdx].Content()
+	newRoot := popoverContentRoot(newPop)
+	if newRoot == nil || newRoot == popRoot {
 		t.Fatal("popover 内容未随主题替换")
 	}
 	colors := map[geom.Color]bool{}
@@ -163,7 +194,7 @@ func TestProbeThemeSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	colors = map[geom.Color]bool{}
-	tsTextColors(ctx.Overlay.Entries()[0].Content(), colors)
+	tsTextColors(ctx.Overlay.Entries()[popIdx].Content(), colors)
 	if !colors[light.Color.Text] {
 		t.Fatal("切回亮色后 popover 缺亮色正文")
 	}

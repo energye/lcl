@@ -336,18 +336,15 @@ func (b *Binder) InvokeSync(fn func()) {
 		fn()
 		return
 	}
+	done := make(chan struct{})
 	b.invokeMu.Lock()
-	b.invokeQ = append(b.invokeQ, fn)
+	b.invokeQ = append(b.invokeQ, func() { fn(); close(done) })
 	b.invokeMu.Unlock()
 	if !postMessage(b.hwnd, wmRequestInvoke) {
-		b.invokeMu.Lock()
-		q := b.invokeQ
-		b.invokeQ = nil
-		b.invokeMu.Unlock()
-		for _, f := range q {
-			f()
-		}
+		// 窗口已销毁等极端情况：内联排空（不悬挂）。
+		b.drainInvoke()
 	}
+	<-done
 }
 
 // InvokeAsync 把回调异步投递到 UI 线程（窗口已销毁时丢弃）。

@@ -46,7 +46,7 @@ func init() {
 // lazyLabel 把 Label 的 Build 推迟到拿到 ctx 时。
 func lazyLabel(text string) ui.Widget {
 	return doc.Node(func(ctx *ui.BuildContext) *scene.Node {
-		return (&widgets.Label{Text: text}).Build(ctx)
+		return ctx.Build((&widgets.Label{Text: text}))
 	})
 }
 

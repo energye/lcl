@@ -2306,6 +2306,33 @@
         "-count=1"
       ],
       "timeout": 300000000000
+    },
+    {
+      "id": "local-dirty-runtime",
+      "covers": [
+        "wg/scene/doc.go",
+        "wg/scene/validate.go",
+        "wg/scene/damage.go",
+        "wg/scene/slot.go",
+        "wg/ui/slot.go",
+        "wg/widgets/app.go",
+        "wg/widgets/floatbutton.go",
+        "wg/widgets/layout.go",
+        "wg/widgets/list.go",
+        "wg/widgets/rate.go",
+        "wg/internal/gate/probes/local_dirty_runtime_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeLocalDirtyRuntime$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
     }
   ]
 }

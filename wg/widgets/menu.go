@@ -18,6 +18,7 @@ package widgets
 // （group）、内联折叠、多层嵌套子菜单（横向子面板只渲染一层）。
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/energye/lcl/wg/geom"
@@ -100,7 +101,6 @@ type menuItem struct {
 	label  string
 	icon   string
 	depth  int
-	hover  bool
 	parent *Menu
 	// 横向 Popup 子菜单：hasKids=有子项；kids 递归数据；hideTimer
 	// 延迟隐藏（Dropdown 同款）；subHandles 各级面板 handle。
@@ -110,6 +110,8 @@ type menuItem struct {
 	// subAnchor 子面板锚（最近构建的行节点）。
 	subAnchor  *scene.Node
 	subHandles map[int]overlay.Handle
+	// subHover 子面板悬停行 key（"level:key"）；hover 视觉由 Build 状态驱动。
+	subHover string
 }
 
 // menuKid 子菜单项数据（横向浮层渲染，**递归支持多层嵌套**）。
@@ -330,7 +332,7 @@ func (m *Menu) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	children := make([]*scene.Node, 0, len(m.items))
 	for _, mi := range m.items {
-		children = append(children, mi.Build(ctx))
+		children = append(children, ctx.Build(mi))
 	}
 	n := scene.Flex(scene.Horizontal, 0, children...)
 	n.SetHit(scene.HitSpec{Label: "menu"})
@@ -349,7 +351,7 @@ func (m *Menu) buildVerticalItems(ctx *ui.BuildContext, col *scene.Node, items [
 			continue
 		}
 		mi := &menuItem{key: it.Key, label: it.Label, icon: it.Icon, parent: m, index: len(m.items), depth: depth}
-		col.Add(mi.Build(ctx))
+		col.Add(ctx.Build(mi))
 		if len(it.Children) > 0 {
 			open := m.OpenKeys[it.Key]
 			// 展开箭头（▸/▾）替代 icon 位：父项渲染箭头提示。
@@ -424,12 +426,13 @@ func (mi *menuItem) Build(ctx *ui.BuildContext) *scene.Node {
 			row.Add(ind)
 		}
 		if mi.icon != "" {
-			ic := (&Icon{Name: mi.icon, Size: 16, Color: func() geom.Color {
+			ic := ctx.Build((&Icon{Name: mi.icon, Size: 16, Color: func() geom.Color {
 				if active {
 					return th.Color.Primary
 				}
 				return th.Color.Text
-			}()}).Build(ctx)
+			}()}))
+
 			row.Add(ic)
 		}
 		// 展开箭头（父项）：▾ 展开 / ▸ 收起。
@@ -455,21 +458,6 @@ func (mi *menuItem) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 		row.Add(scene.Text(scene.TextSpec{Src: mi.label, Layout: layout, Color: lc}))
 		row.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "menu-item", Cursor: scene.CursorPointer})
-		// hover 原地化（TimePicker SetBox 推广）：hover 只影响 bg 底
-		//（FillHover），active 底/indicator 不受 hover 干扰——选中项
-		// 不叠 hover 底。回调捕获的 row/active 是本次构建的闭包值，
-		// 选中态重建后新闭包自动跟上。
-		mi.setHoverVisual(func(node *scene.Node, hover bool) {
-			if active {
-				return
-			}
-			if hover {
-				node.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover)})
-			} else {
-				node.SetBox(scene.BoxSpec{})
-			}
-			node.MarkNeedsPaint()
-		})
 		// 点击跟随焦点（roving tabindex——antd 键盘鼠标焦点统一）+ 自请
 		// 焦点（键盘注入先 click 聚焦——Input 同款链路）。用 tapHandlerPressed
 		// 追踪按下态（antd 点击瞬间底色加深反馈）。
@@ -517,26 +505,13 @@ func (mi *menuItem) Build(ctx *ui.BuildContext) *scene.Node {
 	label := scene.Text(scene.TextSpec{Src: mi.label, Layout: layout, Color: lc})
 	label.SetMargin(geom.InLTRB(th.Space.SM, (40-layout.Size.H)/2, 0, 0))
 	n.Add(label)
-	// hover 原地化：文字色 Text↔PrimaryHover 原地刷（active 时文字恒
-	// 主色不参与 hover——与纵向选中项纪律一致）。
-	mi.setHoverVisual(func(node *scene.Node, hover bool) {
-		if active {
-			return
-		}
-		c := th.Color.Text
-		if hover {
-			c = th.Color.PrimaryHover
-		}
-		label.SetTextPaint(scene.TextSpec{Src: mi.label, Layout: layout, Color: c})
-		label.MarkNeedsPaint()
-	})
 	if mi.icon != "" {
-		ic := (&Icon{Name: mi.icon, Size: 16, Color: lc}).Build(ctx)
+		ic := ctx.Build((&Icon{Name: mi.icon, Size: 16, Color: lc}))
 		ic.SetMargin(geom.InLTRB(0, (40-16)/2, th.Space.XS, 0))
 		n.Add(ic)
 	}
 	if mi.hasKids {
-		ic := (&Icon{Name: "down", Size: 11, Color: lc}).Build(ctx)
+		ic := ctx.Build((&Icon{Name: "down", Size: 11, Color: lc}))
 		ic.SetPositionKeepSize(true)
 		ic.SetStackPosition(geom.Pt(w-12-4, (40-11)/2))
 		n.Add(ic)
@@ -620,10 +595,12 @@ func (mi *menuItem) showSubKids(ctx *ui.BuildContext, anchor *scene.Node, _ *the
 		Tag:       "menu-sub",
 		OnClose: func() {
 			mi.clearHandle(level)
+			mi.subHover = ""
 		},
-		// build 活读主题：宿主 SetTheme 广播时重产出全新面板。
-		Build: func() *scene.Node {
-			return mi.buildSubPanel(ctx, kids, level)
+		// 槽位上下文：悬停/主题变更只重建该级子面板 Slot。
+		BuildCtx: func(oc any) *scene.Node {
+			sc := ui.OverlayCtx(oc, ctx)
+			return mi.buildSubPanel(sc, kids, level)
 		},
 	}))
 }
@@ -650,7 +627,13 @@ func (mi *menuItem) buildSubPanel(ctx *ui.BuildContext, kids []menuKid, level in
 	for _, kid := range kids {
 		kid := kid
 		active := m.Selected == kid.key
-		row := scene.Box(scene.BoxSpec{})
+		hoverKey := fmt.Sprintf("%d:%s", level, kid.key)
+		rowBox := scene.BoxSpec{}
+		if mi.subHover == hoverKey {
+			rowBox.Fill = scene.Solid(th.Color.FillHover)
+		}
+		row := scene.Box(rowBox)
+		row.SetKey(mi.instanceKey() + "|sub|" + hoverKey)
 		row.SetWidth(160)
 		row.SetHeight(34)
 		lc := th.Color.Text
@@ -662,7 +645,7 @@ func (mi *menuItem) buildSubPanel(ctx *ui.BuildContext, kids []menuKid, level in
 		txt.SetMargin(geom.InLTRB(12, (34-l.Size.H)/2, 0, 0))
 		row.Add(txt)
 		if len(kid.kids) > 0 {
-			ic := (&Icon{Name: "right", Size: 10, Color: th.Color.TextFaint}).Build(ctx)
+			ic := ctx.Build((&Icon{Name: "right", Size: 10, Color: th.Color.TextFaint}))
 			ic.SetPositionKeepSize(true)
 			ic.SetStackPosition(geom.Pt(160-14, (34-10)/2))
 			row.Add(ic)
@@ -680,12 +663,16 @@ func (mi *menuItem) buildSubPanel(ctx *ui.BuildContext, kids []menuKid, level in
 					if len(kid.kids) > 0 {
 						mi.showSubKids(ctx, row, ctx.ThemeOr(), kid.kids, level+1)
 					}
-					row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover)})
-					row.MarkNeedsPaint()
+					if mi.subHover != hoverKey {
+						mi.subHover = hoverKey
+						ctx.RefreshSlot()
+					}
 				},
 				Leave: func(*input.PointerEvent) {
-					row.SetBox(scene.BoxSpec{})
-					row.MarkNeedsPaint()
+					if mi.subHover == hoverKey {
+						mi.subHover = ""
+						ctx.RefreshSlot()
+					}
 				},
 				Pointer: func(ev *input.PointerEvent) bool {
 					if !ev.Down() {

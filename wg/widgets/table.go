@@ -597,7 +597,7 @@ func (t *Table) Build(ctx *ui.BuildContext) *scene.Node {
 			t.pageNo = n
 			t.MarkDirty()
 		}
-		pager := t.pagePager.Build(ctx)
+		pager := ctx.Build(t.pagePager)
 		pagerRow := scene.Flex(scene.Horizontal, 0).SetMainAlign(scene.MainEnd)
 		pagerRow.Add(pager)
 		col.Add(pagerRow)
@@ -770,8 +770,9 @@ func (t *Table) buildInner(ctx *ui.BuildContext, th *theme.Data, idx []int) (*sc
 		if len(c.Filters) > 0 && ctx.Input != nil {
 			colIdx := ci
 			filters := c.Filters
-			funnel := (&Icon{Name: "search", Size: 13,
-				Color: map[bool]geom.Color{true: th.Color.Primary}[t.Filtered[ci] != ""]}).Build(ctx)
+			funnel := ctx.Build((&Icon{Name: "search", Size: 13,
+				Color: map[bool]geom.Color{true: th.Color.Primary}[t.Filtered[ci] != ""]}))
+
 			funnel.SetPositionKeepSize(true)
 			funnel.SetStackPosition(geom.Pt(w-18, (t.HeaderH-13)/2))
 			funnel.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "table-filter", Cursor: scene.CursorPointer})
@@ -901,9 +902,7 @@ func (t *Table) buildInner(ctx *ui.BuildContext, th *theme.Data, idx []int) (*sc
 		// 占用首列单元格左缘内边距区。
 		row := scene.Flex(scene.Horizontal, 0).SetWidth(t.Width).SetHeight(t.RowHeight)
 		// 行底三态：选中 Selection > hover FillHover > 斑马 SurfaceSunken。
-		// zebra 记录本行斑马底（hover 原地迁移时保留斑马底仍判选中）。
 		bg := geom.Color{}
-		zebra := false
 		if dataRow == t.Selected {
 			bg = th.Color.Selection
 		} else if dataRow == t.hoverRow {
@@ -911,7 +910,6 @@ func (t *Table) buildInner(ctx *ui.BuildContext, th *theme.Data, idx []int) (*sc
 			bg = th.Color.FillHover
 		} else if vi%2 == 1 {
 			bg = th.Color.SurfaceSunken
-			zebra = true
 		}
 		row.SetBox(scene.BoxSpec{Fill: scene.Solid(bg)})
 		for ci, w := range widths {
@@ -938,13 +936,14 @@ func (t *Table) buildInner(ctx *ui.BuildContext, th *theme.Data, idx []int) (*sc
 				spanH := float32(rs) * t.RowHeight
 				cell = scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface)}).SetWidth(cellW).SetHeight(spanH)
 			}
+			cell.SetKey(t.instanceKey() + "|cell|" + strconv.Itoa(dataRow) + "|" + strconv.Itoa(ci))
 			// 展开图标：首列且非行点击模式时渲染 caret（right=收起/down=展开）。
 			if ci == 0 && t.expandEnabled() && !t.Expandable.ExpandRowByClick {
 				name := "right"
 				if expanded {
 					name = "down"
 				}
-				ic := (&Icon{Name: name, Size: 12, Color: th.Color.TextFaint}).Build(ctx)
+				ic := ctx.Build((&Icon{Name: name, Size: 12, Color: th.Color.TextFaint}))
 				ic.SetPositionKeepSize(true)
 				ic.SetStackPosition(geom.Pt(8, (t.RowHeight-12)/2))
 				ic.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "table-expand", Cursor: scene.CursorPointer})
@@ -962,7 +961,7 @@ func (t *Table) buildInner(ctx *ui.BuildContext, th *theme.Data, idx []int) (*sc
 					val = t.Rows[dataRow][ci]
 				}
 				if wgt := c.Render(dataRow, val); wgt != nil {
-					rn := wgt.Build(ctx)
+					rn := ctx.Build(wgt)
 					padL := float32(6)
 					if ci == 0 && t.expandEnabled() && !t.Expandable.ExpandRowByClick {
 						padL = 24 // 首列给展开图标让位
@@ -995,30 +994,21 @@ func (t *Table) buildInner(ctx *ui.BuildContext, th *theme.Data, idx []int) (*sc
 					}
 				}}
 				h := g.Handler()
-				// 行悬停：Enter/Leave 原地迁移行底（TimePicker SetBox 推广
-				// ——不再 MarkDirty 整树重建）。hover 底 FillHover 只在非
-				// 选中行叠加（选中行底恒 Selection）；斑马行迁出时回
-				// SurfaceSunken。hoverRow 字段仍维护——选中/排序等真重建
-				// 场景消费同一状态。
+				// 行悬停：状态驱动（hoverRow），指针进出只刷新本组件 Slot；
+				// hover 底 FillHover 只在非选中行叠加（选中行底恒 Selection）。
 				h.Enter = func(*input.PointerEvent) {
-					if t.hoverRow != r && r != t.Selected {
+					if t.hoverRow != r {
 						t.hoverRow = r
-						row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover)})
-						row.MarkNeedsPaint()
-					} else if t.hoverRow != r {
-						t.hoverRow = r
+						if r != t.Selected {
+							ctx.RefreshSlot()
+						}
 					}
 				}
 				h.Leave = func(*input.PointerEvent) {
 					if t.hoverRow == r {
 						t.hoverRow = -1
 						if r != t.Selected {
-							base := geom.Color{}
-							if zebra {
-								base = th.Color.SurfaceSunken
-							}
-							row.SetBox(scene.BoxSpec{Fill: scene.Solid(base)})
-							row.MarkNeedsPaint()
+							ctx.RefreshSlot()
 						}
 					}
 				}
@@ -1053,7 +1043,7 @@ func (t *Table) buildInner(ctx *ui.BuildContext, th *theme.Data, idx []int) (*sc
 			eRow := scene.Flex(scene.Horizontal, 0).SetWidth(t.Width).SetHeight(t.expandH())
 			eRow.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover)})
 			if wgt := t.Expandable.ExpandedRowRender(dataRow); wgt != nil {
-				en := wgt.Build(ctx)
+				en := ctx.Build(wgt)
 				en.SetMargin(geom.InLTRB(24, 8, 12, 8))
 				eRow.Add(en)
 			}
@@ -1080,7 +1070,7 @@ func (t *Table) buildInner(ctx *ui.BuildContext, th *theme.Data, idx []int) (*sc
 						fval = t.Rows[dataRow][ci]
 					}
 					if wgt := c.Render(dataRow, fval); wgt != nil {
-						rn := wgt.Build(ctx)
+						rn := ctx.Build(wgt)
 						rn.SetMargin(geom.InLTRB(6, (t.RowHeight-rn.Size().H)/2, 0, 0))
 						fcell.Add(rn)
 					}
@@ -1126,7 +1116,7 @@ func (t *Table) buildInner(ctx *ui.BuildContext, th *theme.Data, idx []int) (*sc
 						fval = t.Rows[dataRow][ci]
 					}
 					if wgt := c.Render(dataRow, fval); wgt != nil {
-						rn := wgt.Build(ctx)
+						rn := ctx.Build(wgt)
 						rn.SetMargin(geom.InLTRB(6, (t.RowHeight-rn.Size().H)/2, 0, 0))
 						fcell.Add(rn)
 					}
@@ -1237,7 +1227,7 @@ func (t *Table) buildInner(ctx *ui.BuildContext, th *theme.Data, idx []int) (*sc
 	col.SetPositionKeepSize(true)
 	col.SetStackPosition(geom.Pt(0, 0))
 	stack.Add(col)
-	barNode := t.bar.Build(ctx)
+	barNode := ctx.Build(t.bar)
 	barNode.SetPositionKeepSize(true)
 	barNode.SetStackPosition(geom.Pt(t.Width-scrollbarThickness-scrollbarInset, scrollbarInset))
 	stack.Add(barNode)

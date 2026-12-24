@@ -47,13 +47,13 @@ func main() {
 				th := ctx.ThemeOr()
 				area := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.SurfaceActive)}).SetSize2(420, 160)
 				area.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "gesture-area", Cursor: scene.CursorPointer})
-				area.Add((&widgets.Label{Text: "单击 / 长按 / 拖动"}).Build(ctx))
+				area.Add(ctx.Build((&widgets.Label{Text: "单击 / 长按 / 拖动"})))
 				if ctx.Input != nil {
 					ctx.Input.Set(area, detector.Handler())
 				}
 				col := scene.Flex(scene.Vertical, 10)
 				col.Add(area)
-				col.Add(status.Build(ctx))
+				col.Add(ctx.Build(status))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 		},

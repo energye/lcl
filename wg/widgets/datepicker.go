@@ -165,26 +165,30 @@ type DatePicker struct {
 	panelOpen bool
 	// panelMode 面板模式："date"（默认）/ "month" / "year" / "decade"。
 	panelMode string
-	panelNode *scene.Node
 
-	// 触发框引用（hover/open 原地换肤 + 清除钮可见性）。
-	triggerBg    *scene.Node
-	triggerTheme *theme.Data
-	triggerHov   bool
-	triggerText  *scene.Node
-	segText      [2]*scene.Node
-	suffixNode   *scene.Node
-	clearNode    *scene.Node
-	barNode      *scene.Node
-	segNodes     [2]*scene.Node
-	segX         [2]float32
-	segW         [2]float32
-	sepArrow     *dpSwapArrowIcon
+	// 触发框悬停态（视觉由 Build 状态驱动）。
+	triggerHov bool
+	// triggerText/segText 是最近一次构建的文本节点（单测/诊断用）。
+	triggerText *scene.Node
+	segText     [2]*scene.Node
 
-	// 面板外壳（三叠阴影 + 固定尺寸）与内容盒。
-	panelRoot    *scene.Node
-	panelBox     *scene.Node
-	panelShadows []*scene.Node
+	// 面板槽位上下文（面板内容/悬停/主题变更只重建浮层 Slot）。
+	panelCtx *ui.BuildContext
+	// 面板悬停态：视觉全部由 Build 按状态渲染。
+	hoverDay     time.Time
+	hoverDayKey  string
+	hoverBigKey  string
+	hoverTimeKey string
+	hoverColKey  string
+	hoverNav     string
+	hoverView    string
+	// hoverInput 触发框悬停预览值（面板格悬停时显示为占位灰）。
+	hoverInput    time.Time
+	hoverInputSet bool
+	// 时间列滚动位（跨面板局部重建保留；选中值变化时重新居中）。
+	timeScrollOff  [3]float32
+	timeScrollSel  [3]int
+	timeScrollInit [3]bool
 
 	// 打开会话快照：确定/今天/清除提交时清空，其余关闭路径回滚（antd
 	// needConfirm 未提交即取消）。
@@ -192,20 +196,17 @@ type DatePicker struct {
 	sessV1    time.Time
 	sessV2    time.Time
 
-	// 日期格记录（hover 预览/原地换肤）。
+	// 日期格记录（单测/诊断用）。
 	dateCells     []*dpCellRec
-	hasHover      bool
-	hoverDay      time.Time
-	previewLo     time.Time
-	previewHi     time.Time
 	refreshQueued bool
 
 	okBtn *Button
 }
 
-// dpCellRec 是日期格的可变状态记录。
+// dpCellRec 是日期格的状态记录。
 type dpCellRec struct {
 	date      time.Time
+	key       string
 	disabled  bool
 	start     bool
 	end       bool
@@ -293,11 +294,63 @@ func (d *DatePicker) Build(ctx *ui.BuildContext) *scene.Node {
 	ctx.BindState(d)
 	d.showCtx = ctx
 	th := ctx.ThemeOr()
-	d.triggerTheme = th
 	if d.Range {
 		return d.buildRangeTrigger(ctx, th)
 	}
 	return d.buildSingleTrigger(ctx, th)
+}
+
+// triggerBoxSpec 触发框外观（hover #4096FF / 开态主色+2px controlOutline 环 /
+// disabled 底 .04）。视觉由 Build 按状态渲染。
+func (d *DatePicker) triggerBoxSpec(th *theme.Data) scene.BoxSpec {
+	border := th.Color.Border
+	fill := th.Color.Surface
+	var shadow *scene.ShadowSpec
+	if d.Disabled {
+		fill = th.Color.SurfaceDisabled
+	} else if d.panelOpen {
+		border = th.Color.Primary
+		shadow = &scene.ShadowSpec{Spread: 2, Color: th.Color.ControlOutline}
+	} else if d.triggerHov {
+		border = th.Color.PrimaryHover
+	}
+	return scene.BoxSpec{
+		Fill:   scene.Solid(fill),
+		Border: scene.Stroke(border, 1),
+		Radius: th.Radius.Base,
+		Shadow: shadow,
+	}
+}
+
+// setTriggerHover 悬停态切换：状态驱动，仅重建本组件 Slot。
+func (d *DatePicker) setTriggerHover(ctx *ui.BuildContext, hover bool) {
+	if d.Disabled || d.triggerHov == hover {
+		return
+	}
+	d.triggerHov = hover
+	ctx.RefreshSlot()
+}
+
+// refreshTrigger 标记触发框所属 Slot 脏（只局部重建本组件）。
+func (d *DatePicker) refreshTrigger() {
+	d.MarkDirty()
+}
+
+// syncTriggerText 值变化后清掉触发框悬停预览并局部重建。
+func (d *DatePicker) syncTriggerText() {
+	d.hoverInput = time.Time{}
+	d.hoverInputSet = false
+	d.refreshTrigger()
+}
+
+// syncBar 范围活动条随触发框状态重建（位置/宽度/可见性由 Build 渲染）。
+func (d *DatePicker) syncBar() {
+	d.refreshTrigger()
+}
+
+// clearVisible 清除钮可见（仅 hover 且有值时显示；Build 渲染）。
+func (d *DatePicker) clearVisible() bool {
+	return d.allowClear() && d.hasValue() && !d.Disabled && d.triggerHov
 }
 
 // buildSingleTrigger 单日期触发框（antd Picker 形态）。
@@ -314,6 +367,10 @@ func (d *DatePicker) buildSingleTrigger(ctx *ui.BuildContext, th *theme.Data) *s
 	if display == "" {
 		display = "请选择日期"
 	}
+	if d.hoverInputSet {
+		display = d.displayText(d.hoverInput)
+		txtColor = th.Color.TextPlaceholder
+	}
 	if d.Disabled {
 		txtColor = th.Color.TextPlaceholder
 	}
@@ -322,26 +379,30 @@ func (d *DatePicker) buildSingleTrigger(ctx *ui.BuildContext, th *theme.Data) *s
 	h := m.h
 	root := scene.Stack()
 	root.SetSize2(w, h)
-	bg := scene.Box(scene.BoxSpec{}).SetSize2(w, h)
+	bg := scene.Box(d.triggerBoxSpec(th)).SetSize2(w, h)
 	root.Add(bg)
 	tv := scene.Text(scene.TextSpec{Src: display, Layout: layout, Color: txtColor})
 	dpKeep(tv).SetStackPosition(geom.Pt(m.padX+1, (h-layout.Size.H)/2))
 	root.Add(tv)
 	d.triggerText = tv
 	d.segText = [2]*scene.Node{}
-	d.suffixNode = d.buildSuffix(ctx, th, w, h, m)
-	root.Add(d.suffixNode)
-	d.clearNode = d.buildClear(ctx, th, w, h, m)
-	root.Add(d.clearNode)
+	root.Add(d.buildSuffix(ctx, th, w, h, m))
+	clear := d.buildClear(ctx, th, w, h, m)
+	if ctx.Input != nil && clear != nil {
+		ctx.Input.Set(clear, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
+			if !ev.Down() {
+				return false
+			}
+			d.clearValues()
+			return true
+		}})
+	}
+	root.Add(clear)
 	cursor := scene.CursorPointer
 	if d.Disabled {
 		cursor = scene.CursorNotAllowed
 	}
 	root.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "date-picker", Cursor: cursor, Disabled: d.Disabled})
-	d.triggerBg = bg
-	d.barNode = nil
-	d.segNodes = [2]*scene.Node{}
-	d.sepArrow = nil
 	d.attach(ctx, root, input.Handler{
 		Pointer: func(ev *input.PointerEvent) bool {
 			if d.Disabled || !ev.Down() {
@@ -354,11 +415,9 @@ func (d *DatePicker) buildSingleTrigger(ctx *ui.BuildContext, th *theme.Data) *s
 			}
 			return true
 		},
-		Enter: func(*input.PointerEvent) { d.setTriggerHover(true, th) },
-		Leave: func(*input.PointerEvent) { d.setTriggerHover(false, th) },
+		Enter: func(*input.PointerEvent) { d.setTriggerHover(ctx, true) },
+		Leave: func(*input.PointerEvent) { d.setTriggerHover(ctx, false) },
 	}, false)
-	d.attachClearHandler(ctx)
-	d.styleTrigger(th)
 	d.childNode = root
 	return root
 }
@@ -368,18 +427,28 @@ func (d *DatePicker) buildRangeTrigger(ctx *ui.BuildContext, th *theme.Data) *sc
 	m := dpMetricsFor(d.Size)
 	font := ui.FontOf(th, m.font)
 	var texts [2]string
+	var colors [2]geom.Color
 	var vals [2]time.Time
 	var segW [2]float32
 	vals[0], vals[1] = d.Value, d.Value2
 	for i := 0; i < 2; i++ {
 		txt := d.rangePlaceholder(i)
+		color := th.Color.TextPlaceholder
 		if !vals[i].IsZero() {
 			txt = d.displayText(vals[i])
+			color = th.Color.Text
+		}
+		if d.hoverInputSet && i == d.activeEnd {
+			txt = d.displayText(d.hoverInput)
+			color = th.Color.TextPlaceholder
 		}
 		if txt == "" {
 			txt = d.rangePlaceholder(i)
 		}
-		texts[i] = txt
+		if d.Disabled {
+			color = th.Color.TextPlaceholder
+		}
+		texts[i], colors[i] = txt, color
 		// 输入宽按格式掩码长度（antd input size 语义），与当前值/占位无关。
 		segW[i] = dpInputWidth(d.widthSampleText(), m.font)
 	}
@@ -387,23 +456,18 @@ func (d *DatePicker) buildRangeTrigger(ctx *ui.BuildContext, th *theme.Data) *sc
 	h := m.h
 	root := scene.Stack()
 	root.SetSize2(total, h)
-	bg := scene.Box(scene.BoxSpec{}).SetSize2(total, h)
+	bg := scene.Box(d.triggerBoxSpec(th)).SetSize2(total, h)
 	root.Add(bg)
 
 	x := m.padX + 1
+	var segX [2]float32
 	for i := 0; i < 2; i++ {
-		color := th.Color.TextPlaceholder
-		if !vals[i].IsZero() {
-			color = th.Color.Text
-		}
-		if d.Disabled {
-			color = th.Color.TextPlaceholder
-		}
+		segX[i] = x
 		segNode := scene.Stack()
 		segNode.SetSize2(segW[i], h)
 		dpKeep(segNode).SetStackPosition(geom.Pt(x, 0))
 		layout := text.LayoutText(texts[i], font, text.Options{})
-		tv := scene.Text(scene.TextSpec{Src: texts[i], Layout: layout, Color: color})
+		tv := scene.Text(scene.TextSpec{Src: texts[i], Layout: layout, Color: colors[i]})
 		dpKeep(tv).SetStackPosition(geom.Pt(0, (h-layout.Size.H)/2))
 		segNode.Add(tv)
 		d.segText[i] = tv
@@ -431,7 +495,8 @@ func (d *DatePicker) buildRangeTrigger(ctx *ui.BuildContext, th *theme.Data) *sc
 						if v := d.activeValue(); !v.IsZero() {
 							d.viewYear, d.viewMonth = v.Year(), int(v.Month())
 						}
-						d.syncBar()
+						d.hoverInputSet = false
+						d.refreshTrigger()
 						d.requestRefresh()
 					}
 					return true
@@ -441,32 +506,38 @@ func (d *DatePicker) buildRangeTrigger(ctx *ui.BuildContext, th *theme.Data) *sc
 				return true
 			}})
 		}
-		d.segNodes[i] = segNode
-		d.segX[i] = x
-		d.segW[i] = segW[i]
 		root.Add(segNode)
 		x += segW[i]
 		if i == 0 {
 			sepColor := th.Color.TextPlaceholder
+			// 聚焦/开面板时转 .45（antd .ant-picker-focused separator）。
+			if d.panelOpen {
+				sepColor = th.Color.Icon
+			}
 			arrow := newSwapArrow(&sepColor)
 			dpKeep(arrow.node).SetStackPosition(geom.Pt(x+8, (h-16)/2))
 			root.Add(arrow.node)
-			d.sepArrow = arrow
 			x += dpSepW
 		}
 	}
-	d.suffixNode = d.buildSuffix(ctx, th, total, h, m)
-	root.Add(d.suffixNode)
-	d.clearNode = d.buildClear(ctx, th, total, h, m)
-	root.Add(d.clearNode)
+	root.Add(d.buildSuffix(ctx, th, total, h, m))
+	clear := d.buildClear(ctx, th, total, h, m)
+	if ctx.Input != nil && clear != nil {
+		ctx.Input.Set(clear, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
+			if !ev.Down() {
+				return false
+			}
+			d.clearValues()
+			return true
+		}})
+	}
+	root.Add(clear)
 	// 活动段下边条（2px 主色，仅开面板时显示）。
-	bar := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Primary)}).SetSize2(segW[0], 2)
-	dpKeep(bar).SetStackPosition(geom.Pt(m.padX+2, h-2))
-	bar.SetVisible(false)
-	d.barNode = bar
+	bar := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Primary)}).SetSize2(segW[d.activeEnd], 2)
+	dpKeep(bar).SetStackPosition(geom.Pt(segX[d.activeEnd]+1, h-2))
+	bar.SetVisible(d.panelOpen)
 	root.Add(bar)
 	root.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "date-range", Cursor: scene.CursorPointer, Disabled: d.Disabled})
-	d.triggerBg = bg
 	d.attach(ctx, root, input.Handler{
 		Pointer: func(ev *input.PointerEvent) bool {
 			if d.Disabled || !ev.Down() {
@@ -478,12 +549,9 @@ func (d *DatePicker) buildRangeTrigger(ctx *ui.BuildContext, th *theme.Data) *sc
 			}
 			return true
 		},
-		Enter: func(*input.PointerEvent) { d.setTriggerHover(true, th) },
-		Leave: func(*input.PointerEvent) { d.setTriggerHover(false, th) },
+		Enter: func(*input.PointerEvent) { d.setTriggerHover(ctx, true) },
+		Leave: func(*input.PointerEvent) { d.setTriggerHover(ctx, false) },
 	}, false)
-	d.attachClearHandler(ctx)
-	d.styleTrigger(th)
-	d.syncBar()
 	d.childNode = root
 	return root
 }
@@ -495,6 +563,7 @@ func (d *DatePicker) buildSuffix(ctx *ui.BuildContext, th *theme.Data, w, h floa
 	dpKeep(wrap).SetStackPosition(geom.Pt(w-m.padX-15, (h-14)/2))
 	wrap.Add(dpCalendarIcon(th.Color.TextPlaceholder, 14))
 	wrap.SetHit(scene.HitSpec{Label: "date-suffix"})
+	wrap.SetVisible(!d.clearVisible())
 	return wrap
 }
 
@@ -505,22 +574,8 @@ func (d *DatePicker) buildClear(ctx *ui.BuildContext, th *theme.Data, w, h float
 	dpKeep(wrap).SetStackPosition(geom.Pt(w-m.padX-15, (h-14)/2))
 	wrap.Add(dpCloseCircleIcon(th, 14))
 	wrap.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "date-clear", Cursor: scene.CursorPointer})
-	wrap.SetVisible(false)
+	wrap.SetVisible(d.clearVisible())
 	return wrap
-}
-
-// attachClearHandler 清除钮点击（消费事件，不触发开关面板）。
-func (d *DatePicker) attachClearHandler(ctx *ui.BuildContext) {
-	if d.clearNode == nil || ctx.Input == nil {
-		return
-	}
-	ctx.Input.Set(d.clearNode, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-		if !ev.Down() {
-			return false
-		}
-		d.clearValues()
-		return true
-	}})
 }
 
 // clearValues 清空值并关闭面板（OnClear；antd onChange(null) 无对应签名）。
@@ -530,85 +585,12 @@ func (d *DatePicker) clearValues() {
 	d.Value2 = time.Time{}
 	d.rangeStage = 0
 	d.activeEnd = 0
-	d.syncTriggerText()
+	d.hoverInputSet = false
 	d.closeOverlay()
+	d.refreshTrigger()
 	if d.OnClear != nil {
 		d.OnClear()
 	}
-}
-
-// styleTrigger 触发框外观（hover #4096FF / 开态主色+2px controlOutline 环 /
-// disabled 底 .04）。
-func (d *DatePicker) styleTrigger(th *theme.Data) {
-	n := d.triggerBg
-	if n == nil || th == nil {
-		return
-	}
-	border := th.Color.Border
-	fill := th.Color.Surface
-	var shadow *scene.ShadowSpec
-	if d.Disabled {
-		fill = th.Color.SurfaceDisabled
-	} else if d.panelOpen {
-		border = th.Color.Primary
-		shadow = &scene.ShadowSpec{Spread: 2, Color: th.Color.ControlOutline}
-	} else if d.triggerHov {
-		border = th.Color.PrimaryHover
-	}
-	n.SetBox(scene.BoxSpec{Fill: scene.Solid(fill), Border: scene.Stroke(border, 1), Radius: th.Radius.Base, Shadow: shadow})
-	n.MarkNeedsPaint()
-	// 范围分隔箭头：聚焦/开面板时转 .45（antd .ant-picker-focused separator）。
-	if d.sepArrow != nil {
-		c := th.Color.TextPlaceholder
-		if d.panelOpen {
-			c = th.Color.Icon
-		}
-		*d.sepArrow.color = c
-		d.sepArrow.node.MarkNeedsPaint()
-	}
-}
-
-// setTriggerHover 悬停态切换（paint-only；同时控制清除钮可见性）。
-func (d *DatePicker) setTriggerHover(hover bool, th *theme.Data) {
-	if d.Disabled || d.triggerHov == hover {
-		return
-	}
-	d.triggerHov = hover
-	d.styleTrigger(th)
-	d.updateClearVis()
-}
-
-// updateClearVis 清除/后缀可见性（hover 且有值时才显示清除）。
-func (d *DatePicker) updateClearVis() {
-	if d.clearNode == nil || d.suffixNode == nil {
-		return
-	}
-	show := d.allowClear() && d.hasValue() && !d.Disabled
-	d.clearNode.SetVisible(show && d.triggerHov)
-	d.suffixNode.SetVisible(!(show && d.triggerHov))
-}
-
-// syncTriggerText 值变化后的原地文本同步（不触发根重建）。
-func (d *DatePicker) syncTriggerText() {
-	if d.triggerTheme == nil {
-		return
-	}
-	d.clearHoverInput(d.triggerTheme)
-	d.updateClearVis()
-}
-
-// syncBar 范围活动条（位置/宽度/可见性）。
-func (d *DatePicker) syncBar() {
-	if d.barNode == nil {
-		return
-	}
-	d.barNode.SetVisible(d.panelOpen)
-	if !d.panelOpen {
-		return
-	}
-	d.barNode.SetStackPositionPaint(geom.Pt(d.segX[d.activeEnd]+1, dpMetricsFor(d.Size).h-2))
-	d.barNode.SetFixedSizePaint(d.segW[d.activeEnd], 2)
-	d.barNode.MarkNeedsPaint()
 }
 
 // Show 程序化打开面板（锚=最近构建的触发框节点；测试/自动化用）。
@@ -624,6 +606,22 @@ func (d *DatePicker) Close() {
 	if d.host != nil && d.handle != 0 {
 		d.host.Close(d.handle)
 	}
+}
+
+// nodeKey 生成面板内跨重建稳定的节点身份（悬停链差分按 Key 认"换节点不换控件"）。
+func (d *DatePicker) nodeKey(part string) string { return d.instanceKey() + "|" + part }
+
+// resetPanelHover 清空面板悬停态（面板刷新/关闭时）。
+func (d *DatePicker) resetPanelHover() {
+	d.hoverDay = time.Time{}
+	d.hoverDayKey = ""
+	d.hoverBigKey = ""
+	d.hoverTimeKey = ""
+	d.hoverColKey = ""
+	d.hoverNav = ""
+	d.hoverView = ""
+	d.hoverInput = time.Time{}
+	d.hoverInputSet = false
 }
 
 // openPanel 打开面板。
@@ -668,8 +666,10 @@ func (d *DatePicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *the
 	}
 	d.viewYear, d.viewMonth = base.Year(), int(base.Month())
 	d.updateRangeStage()
+	d.resetPanelHover()
+	d.panelCtx = nil
+	d.timeScrollInit = [3]bool{}
 
-	panel := d.buildPanelContainer(ctx, th)
 	offsetY := float32(4)
 	if d.Range {
 		// antd 范围浮层：dropdown-range 上下留 13.33（箭头）+ 4 偏移。
@@ -683,39 +683,44 @@ func (d *DatePicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *the
 		Size:      geom.Size{W: d.panelWidth(), H: d.panelHeight()},
 		Dismiss:   overlay.DismissOutsideClick | overlay.DismissOutsideKeepAnchor | overlay.DismissEsc,
 		Tag:       "datepicker",
-		OnTheme:   d.refreshPanel, // 主题变更就地重建面板（保留活动端/悬停态）
+		OnTheme:   d.refreshPanel, // 主题变更就地重建面板（保留活动端）
 		OnClose: func() {
 			if d.sessValid {
 				d.Value, d.Value2 = d.sessV1, d.sessV2
 				d.sessValid = false
 				d.updateRangeStage()
-				d.syncTriggerText()
 			}
-			d.clearHoverInput(th)
 			d.handle = 0
 			d.panelOpen = false
-			d.hasHover = false
-			d.styleTrigger(th)
-			d.syncBar()
+			d.panelCtx = nil
+			d.resetPanelHover()
+			d.refreshTrigger()
 		},
-		Build: func() *scene.Node { return panel },
+		// 槽位上下文：面板内容/悬停/主题变更只重建浮层 Slot。
+		BuildCtx: func(oc any) *scene.Node {
+			sc := ui.OverlayCtx(oc, ctx)
+			d.panelCtx = sc
+			return d.buildPanelContainer(sc, sc.ThemeOr())
+		},
 	})
-	d.styleTrigger(th)
-	d.syncBar()
+	if d.handle == 0 {
+		d.panelOpen = false
+		d.panelCtx = nil
+	}
+	d.refreshTrigger()
 }
 
 // closeOverlay 关闭面板（提交语义：不触发回滚）。
 func (d *DatePicker) closeOverlay() {
 	d.sessValid = false
-	if d.showCtx != nil {
-		d.clearHoverInput(d.showCtx.ThemeOr())
-	}
 	if d.host != nil && d.handle != 0 {
 		d.host.Close(d.handle)
 	}
 	d.handle = 0
 	d.panelOpen = false
-	d.hasHover = false
+	d.panelCtx = nil
+	d.resetPanelHover()
+	d.refreshTrigger()
 }
 
 // panelWidth 当前面板宽（单 288 / 双月 576 / datetime 457）。
@@ -755,28 +760,33 @@ func dpPanelShadowLayers() []scene.ShadowSpec {
 	}
 }
 
-// refreshPanel 原地重建面板内容（浮层子树不随根重建）。
+// refreshPanel 重建面板内容（浮层 Slot 同步重建，保留活动端）。
 func (d *DatePicker) refreshPanel() {
-	ctx := d.showCtx
-	if ctx == nil || ctx.Overlay == nil || d.panelNode == nil {
+	if !d.panelOpen {
 		return
 	}
-	th := ctx.ThemeOr()
-	d.clearHoverInput(th)
-	d.dateCells = d.dateCells[:0]
-	d.hasHover = false
-	w, h := d.panelWidth(), d.panelHeight()
-	if d.panelRoot != nil {
-		d.panelRoot.SetSize2(w, h)
+	hadHoverInput := d.hoverInputSet
+	d.resetPanelHover()
+	d.timeScrollInit = [3]bool{}
+	if d.panelCtx != nil && d.panelCtx.InSlot() {
+		d.panelCtx.RebuildSlotNow()
+		if d.host != nil && d.handle != 0 {
+			d.host.SetSize(d.handle, geom.Size{W: d.panelWidth(), H: d.panelHeight()})
+		}
+		if hadHoverInput {
+			d.refreshTrigger()
+		}
 	}
-	for _, s := range d.panelShadows {
-		s.SetSize2(w, h)
+}
+
+// refreshPanelSlot 面板悬停态变化：只重建面板 Slot（不重置悬停态与滚动位）。
+func (d *DatePicker) refreshPanelSlot() {
+	if !d.panelOpen {
+		return
 	}
-	d.panelNode.SetSize2(w, h)
-	d.panelNode.RemoveAll()
-	d.buildPanelInto(ctx, th, d.panelNode)
-	d.panelNode.MarkNeedsLayout()
-	ctx.Overlay.Relayout()
+	if d.panelCtx != nil && d.panelCtx.InSlot() {
+		d.panelCtx.RefreshSlot()
+	}
 }
 
 // requestRefresh 合并调度一次面板重建（事件分发内不直接换树）。
@@ -886,80 +896,24 @@ func (d *DatePicker) bigCellHoverValue(kind string, y, m, ds int) time.Time {
 }
 
 // setHoverInput 悬停时把触发框对应输入显示为悬停值（antd helped →
-// 占位色淡灰），活动端/单值；非活动端保持原值。
-func (d *DatePicker) setHoverInput(th *theme.Data, hv time.Time) {
-	m := dpMetricsFor(d.Size)
-	font := ui.FontOf(th, m.font)
-	src := d.displayText(hv)
-	l := text.LayoutText(src, font, text.Options{})
-	if d.Range {
-		node := d.segText[d.activeEnd]
-		if node == nil {
-			return
-		}
-		node.SetTextPaint(scene.TextSpec{Src: src, Layout: l, Color: th.Color.TextPlaceholder})
-		return
-	}
-	if d.triggerText == nil {
-		return
-	}
-	d.triggerText.SetTextPaint(scene.TextSpec{Src: src, Layout: l, Color: th.Color.TextPlaceholder})
+// 占位色淡灰），活动端/单值；非活动端保持原值。状态由 Build 渲染。
+func (d *DatePicker) setHoverInput(_ *theme.Data, hv time.Time) {
+	d.hoverInput = hv
+	d.hoverInputSet = true
 }
 
 // clearHoverInput 还原触发框文本（离开/关闭/刷新时）。
-func (d *DatePicker) clearHoverInput(th *theme.Data) {
-	if th == nil {
-		return
-	}
-	m := dpMetricsFor(d.Size)
-	font := ui.FontOf(th, m.font)
-	if d.Range {
-		for i := 0; i < 2; i++ {
-			node := d.segText[i]
-			if node == nil {
-				continue
-			}
-			val := d.Value
-			if i == 1 {
-				val = d.Value2
-			}
-			src, color := d.rangePlaceholder(i), th.Color.TextPlaceholder
-			if !val.IsZero() {
-				src, color = d.displayText(val), th.Color.Text
-			}
-			if d.Disabled {
-				color = th.Color.TextPlaceholder
-			}
-			l := text.LayoutText(src, font, text.Options{})
-			node.SetTextPaint(scene.TextSpec{Src: src, Layout: l, Color: color})
-		}
-		return
-	}
-	if d.triggerText == nil {
-		return
-	}
-	src := d.Placeholder
-	if src == "" {
-		src = "请选择日期"
-	}
-	color := th.Color.TextPlaceholder
-	if !d.Value.IsZero() {
-		src, color = d.displayText(d.Value), th.Color.Text
-	}
-	if d.Disabled {
-		color = th.Color.TextPlaceholder
-	}
-	l := text.LayoutText(src, font, text.Options{})
-	d.triggerText.SetTextPaint(scene.TextSpec{Src: src, Layout: l, Color: color})
+func (d *DatePicker) clearHoverInput(_ *theme.Data) {
+	d.hoverInput = time.Time{}
+	d.hoverInputSet = false
 }
 
 // buildPanelContainer 构建浮层根（三叠阴影 + 面板 + 范围箭头）。
 func (d *DatePicker) buildPanelContainer(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
 	w, h := d.panelWidth(), d.panelHeight()
+	d.dateCells = d.dateCells[:0]
 	root := scene.Stack()
 	root.SetSize2(w, h)
-	d.panelRoot = root
-	d.panelShadows = d.panelShadows[:0]
 	for _, layer := range dpPanelShadowLayers() {
 		sp := layer
 		s := scene.Box(scene.BoxSpec{
@@ -967,14 +921,11 @@ func (d *DatePicker) buildPanelContainer(ctx *ui.BuildContext, th *theme.Data) *
 			Radius: th.Radius.LG,
 			Shadow: &sp,
 		}).SetSize2(w, h)
-		d.panelShadows = append(d.panelShadows, s)
 		root.Add(s)
 	}
 	panel := scene.Box(scene.BoxSpec{})
 	panel.SetSize2(w, h)
 	panel.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "date-panel"})
-	d.panelBox = panel
-	d.panelNode = panel
 	root.Add(panel)
 	if d.Range {
 		arrow := dpRangeArrowNode(th)
@@ -1045,10 +996,15 @@ func (d *DatePicker) panelHeader(ctx *ui.BuildContext, th *theme.Data, idx int, 
 	hidePrev := d.Range && !d.ShowTime && idx == 1
 	hideNext := d.Range && !d.ShowTime && idx == 0
 	addNav := func(dir int, double bool, label string, hidden bool, action func()) {
+		key := d.nodeKey(fmt.Sprintf("nav|%d|%s", idx, label))
 		btn := scene.Stack()
 		btn.SetSize2(dpNavBtnW, dpHeaderH)
+		btn.SetKey(key)
 		// 每个图标独立颜色（共享变量会让悬停一个箭头时全部变色）。
 		icColor := th.Color.Icon
+		if d.hoverNav == key {
+			icColor = th.Color.Text
+		}
 		ic := newChevronIcon(&icColor, dir, double)
 		if hidden {
 			ic.node.SetVisible(false)
@@ -1063,8 +1019,20 @@ func (d *DatePicker) panelHeader(ctx *ui.BuildContext, th *theme.Data, idx int, 
 						action()
 						return true
 					},
-					Enter: func(*input.PointerEvent) { icColor = th.Color.Text; ic.node.MarkNeedsPaint() },
-					Leave: func(*input.PointerEvent) { icColor = th.Color.Icon; ic.node.MarkNeedsPaint() },
+					Enter: func(*input.PointerEvent) {
+						if d.hoverNav == key {
+							return
+						}
+						d.hoverNav = key
+						d.refreshPanelSlot()
+					},
+					Leave: func(*input.PointerEvent) {
+						if d.hoverNav != key {
+							return
+						}
+						d.hoverNav = ""
+						d.refreshPanelSlot()
+					},
 				})
 			}
 		}
@@ -1122,14 +1090,20 @@ func (d *DatePicker) shiftView(step, idx int) {
 }
 
 // viewBtn 头部视图按钮（年月/年/十年区间文本，hover 主色）。
-func (d *DatePicker) viewBtn(ctx *ui.BuildContext, th *theme.Data, label, txt string, action func()) *scene.Node {
+func (d *DatePicker) viewBtn(ctx *ui.BuildContext, th *theme.Data, idx int, label, txt string, action func()) *scene.Node {
+	key := d.nodeKey(fmt.Sprintf("view|%d|%s", idx, label))
 	font := ui.FontOf(th, th.Font.SizeBase)
 	font.Weight = text.SemiBold
 	layout := text.LayoutText(txt, font, text.Options{})
 	n := scene.Stack()
 	n.SetSize2(layout.Size.W, dpHeaderH)
+	n.SetKey(key)
 	n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: label, Cursor: scene.CursorPointer})
-	tv := scene.Text(scene.TextSpec{Src: txt, Layout: layout, Color: th.Color.Text})
+	fg := th.Color.Text
+	if d.hoverView == key {
+		fg = th.Color.Primary
+	}
+	tv := scene.Text(scene.TextSpec{Src: txt, Layout: layout, Color: fg})
 	dpKeep(tv).SetStackPosition(geom.Pt(0, (dpHeaderH-layout.Size.H)/2))
 	n.Add(tv)
 	if ctx.Input != nil {
@@ -1142,10 +1116,18 @@ func (d *DatePicker) viewBtn(ctx *ui.BuildContext, th *theme.Data, label, txt st
 				return true
 			},
 			Enter: func(*input.PointerEvent) {
-				tv.SetTextPaint(scene.TextSpec{Src: txt, Layout: layout, Color: th.Color.Primary})
+				if d.hoverView == key {
+					return
+				}
+				d.hoverView = key
+				d.refreshPanelSlot()
 			},
 			Leave: func(*input.PointerEvent) {
-				tv.SetTextPaint(scene.TextSpec{Src: txt, Layout: layout, Color: th.Color.Text})
+				if d.hoverView != key {
+					return
+				}
+				d.hoverView = ""
+				d.refreshPanelSlot()
 			},
 		})
 	}
@@ -1157,11 +1139,11 @@ func (d *DatePicker) buildDayPanel(ctx *ui.BuildContext, th *theme.Data, idx int
 	y, m := d.panelMonth(idx)
 	yearTxt := fmt.Sprintf("%d年", y)
 	monthTxt := fmt.Sprintf("%d月", m)
-	yearBtn := d.viewBtn(ctx, th, "date-panel-year-btn", yearTxt, func() {
+	yearBtn := d.viewBtn(ctx, th, idx, "date-panel-year-btn", yearTxt, func() {
 		d.panelMode = "year"
 		d.requestRefresh()
 	})
-	monthBtn := d.viewBtn(ctx, th, "date-panel-month-btn", monthTxt, func() {
+	monthBtn := d.viewBtn(ctx, th, idx, "date-panel-month-btn", monthTxt, func() {
 		d.panelMode = "month"
 		d.requestRefresh()
 	})
@@ -1194,7 +1176,7 @@ func (d *DatePicker) buildDayPanel(ctx *ui.BuildContext, th *theme.Data, idx int
 		rowRow := scene.Flex(scene.Horizontal, 0)
 		for c := 0; c < 7; c++ {
 			date := start.AddDate(0, 0, r*7+c)
-			rowRow.Add(d.buildDayCell(ctx, th, date, date.Month() == first.Month(), today))
+			rowRow.Add(d.buildDayCell(ctx, th, idx, date, date.Month() == first.Month(), today))
 		}
 		body.Add(rowRow)
 	}
@@ -1203,8 +1185,11 @@ func (d *DatePicker) buildDayPanel(ctx *ui.BuildContext, th *theme.Data, idx int
 }
 
 // buildDayCell 单个日期格（36×36，含 36×24 区间带 + 24×24 内格）。
-func (d *DatePicker) buildDayCell(ctx *ui.BuildContext, th *theme.Data, date time.Time, inView bool, today time.Time) *scene.Node {
-	rec := &dpCellRec{date: date}
+// 视觉完全由状态驱动（hoverDayKey → 范围预览/单格 hover），节点带稳定 Key
+// 保证槽位重建换节点时不触发悬停迁移。
+func (d *DatePicker) buildDayCell(ctx *ui.BuildContext, th *theme.Data, idx int, date time.Time, inView bool, today time.Time) *scene.Node {
+	key := d.nodeKey(fmt.Sprintf("day|%d|%s", idx, date.Format("2006-01-02")))
+	rec := &dpCellRec{date: date, key: key}
 	disabled := d.DisabledDate != nil && d.DisabledDate(date)
 	rec.disabled = disabled
 	rec.today = inView && dpSameDay(date, today)
@@ -1226,14 +1211,126 @@ func (d *DatePicker) buildDayCell(ctx *ui.BuildContext, th *theme.Data, date tim
 	}
 	selected := rec.start || rec.end
 
-	band := scene.Box(scene.BoxSpec{}).SetSize2(dpCellW, dpInner)
-	dpKeep(band).SetStackPosition(geom.Pt(0, (dpCellH-dpInner)/2))
-	band.SetVisible(false)
+	var custom ui.Widget
+	if d.DateCellRender != nil {
+		custom = d.DateCellRender(date)
+	}
+	rec.custom = custom != nil
+
+	// 悬停/预览状态：悬停日格触发范围预览（锚=活动端另一端）或单格 hover。
+	var anchor time.Time
+	previewActive := false
+	if !disabled && d.hoverDayKey != "" {
+		if a, ok := d.previewAnchor(); ok {
+			anchor = a
+			previewActive = true
+		}
+	}
+	isHoverKey := d.hoverDayKey != "" && d.hoverDayKey == key
+
+	// 区间带几何/颜色。
+	bandVisible := false
+	bandFill := geom.Color{}
+	bandW, bandH := dpCellW, dpInner
+	bandX := float32(0)
+	bandY := (dpCellH - dpInner) / 2
+	if disabled {
+		bandVisible = true
+		bandFill = th.Color.SurfaceDisabled
+	} else if previewActive {
+		lo, hi := anchor, d.hoverDay
+		if hi.Before(lo) {
+			lo, hi = hi, lo
+		}
+		sameRange := dpSameDay(lo, hi)
+		in := dpDayAfter(date, lo) && dpDayAfter(hi, date)
+		bStart := !sameRange && dpSameDay(date, lo)
+		bEnd := !sameRange && dpSameDay(date, hi)
+		if !sameRange && (bStart || bEnd || in) {
+			bandVisible = true
+			bandFill = th.Color.InfoBg
+			switch {
+			case bStart:
+				bandX = dpCellW / 2
+				bandW = dpCellW / 2
+			case bEnd:
+				bandW = dpCellW / 2
+			default:
+				bandW = dpCellW
+			}
+		}
+	} else if d.Range {
+		sameRange := !d.Value.IsZero() && !d.Value2.IsZero() && dpSameDay(d.Value, d.Value2)
+		if !sameRange && (rec.start || rec.end || rec.inRange) {
+			bandVisible = true
+			bandFill = th.Color.InfoBg
+			switch {
+			case rec.start:
+				bandX = dpCellW / 2
+				bandW = dpCellW / 2
+			case rec.end:
+				bandW = dpCellW / 2
+			default:
+				bandW = dpCellW
+			}
+		}
+	}
+
+	// 内格样式与文本色（自定义格由 dpInnerPaint 覆盖为空样式）。
+	var innerSpec scene.BoxSpec
+	fg := th.Color.Text
+	if !inView || disabled {
+		fg = th.Color.TextPlaceholder
+	}
+	if disabled {
+		fill := geom.Color{}
+		if selected {
+			fill = th.Color.BgTextHover
+		}
+		innerSpec = d.cellInnerSpec(th, rec, fill)
+	} else if previewActive {
+		lo, hi := anchor, d.hoverDay
+		if hi.Before(lo) {
+			lo, hi = hi, lo
+		}
+		sameRange := dpSameDay(lo, hi)
+		isAnchor := dpSameDay(date, anchor)
+		startSel := isAnchor && !sameRange && dpSameDay(date, lo)
+		endSel := isAnchor && !sameRange && dpSameDay(date, hi)
+		fill := geom.Color{}
+		if isAnchor {
+			fill = th.Color.Primary
+			fg = th.Color.OnPrimary
+		}
+		innerSpec = d.cellInnerSpecFor(th, rec.today, false, startSel, endSel, fill)
+		if isHoverKey && !isAnchor {
+			innerSpec = d.cellInnerSpecFor(th, rec.today, false, false, false, th.Color.SurfaceDisabled)
+		}
+	} else {
+		fill := geom.Color{}
+		if selected {
+			fill = th.Color.Primary
+			fg = th.Color.OnPrimary
+		} else if isHoverKey {
+			fill = th.Color.SurfaceDisabled
+		}
+		innerSpec = d.cellInnerSpec(th, rec, fill)
+	}
+	innerSpec = d.dpInnerPaint(rec, innerSpec)
+
+	band := scene.Box(scene.BoxSpec{}).SetSize2(bandW, bandH)
+	dpKeep(band).SetStackPosition(geom.Pt(bandX, bandY))
+	if bandVisible {
+		band.SetBox(scene.BoxSpec{Fill: scene.Solid(bandFill)})
+	} else {
+		band.SetVisible(false)
+	}
 	rec.band = band
 
 	inner := scene.Stack()
 	inner.SetSize2(dpInner, dpInner)
 	dpKeep(inner).SetStackPosition(geom.Pt((dpCellW-dpInner)/2, (dpCellH-dpInner)/2))
+	inner.SetBox(innerSpec)
 	rec.inner = inner
 	// antd cellRender：返回内容**替换**默认内格内容（nil=默认数字）；
 	// 自定义内容按 24×24 内格居中（官方 demo 复用 cell-inner 尺寸）。
@@ -1241,33 +1338,7 @@ func (d *DatePicker) buildDayCell(ctx *ui.BuildContext, th *theme.Data, date tim
 	// 通过 cell-inner 类继承这些样式，演示里内联 radius 50% 使选中呈实心
 	// 圆；wg 无类样式通道，按覆盖语义由自定义内容自绘，避免默认方框与
 	// 圆形叠加。
-	var custom ui.Widget
-	if d.DateCellRender != nil {
-		custom = d.DateCellRender(date)
-	}
-	rec.custom = custom != nil
-	fill := geom.Color{}
-	if selected {
-		if disabled {
-			fill = th.Color.BgTextHover
-		} else {
-			fill = th.Color.Primary
-		}
-	}
-	rec.baseFill = fill
-	inner.SetBox(d.dpInnerPaint(rec, d.cellInnerSpec(th, rec, fill)))
-
 	num := fmt.Sprintf("%d", date.Day())
-	plain := th.Color.Text
-	if !inView || disabled {
-		plain = th.Color.TextPlaceholder
-	}
-	fg := plain
-	if selected && !disabled {
-		fg = th.Color.OnPrimary
-	}
-	rec.num = num
-	rec.plainText = plain
 	// 文本一律 keepSize + 显式中点定位（Flex 的交叉轴有界测量会把文本
 	// 撑满父宽，导致选中主色块内数字左偏——真窗反馈根因）。
 	if custom != nil {
@@ -1278,13 +1349,12 @@ func (d *DatePicker) buildDayCell(ctx *ui.BuildContext, th *theme.Data, date tim
 		wrap.SetMainAlign(scene.MainCenter)
 		wrap.SetCrossAlign(scene.CrossCenter)
 		wrap.SetHit(scene.HitSpec{Label: "date-cell-render"})
-		wrap.Add(custom.Build(ctx))
+		wrap.Add(ctx.Build(custom))
 		inner.Add(wrap)
 	} else {
 		l := text.LayoutText(num, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 		tv := scene.Text(scene.TextSpec{Src: num, Layout: l, Color: fg})
 		dpKeep(tv).SetStackPosition(geom.Pt((dpInner-l.Size.W)/2, (dpInner-l.Size.H)/2))
-		rec.layout = l
 		rec.txt = tv
 		inner.Add(tv)
 	}
@@ -1293,6 +1363,7 @@ func (d *DatePicker) buildDayCell(ctx *ui.BuildContext, th *theme.Data, date tim
 	cell.SetSize2(dpCellW, dpCellH)
 	cell.Add(band)
 	cell.Add(inner)
+	cell.SetKey(key)
 	rec.cell = cell
 
 	label := "date-cell-adjacent"
@@ -1318,16 +1389,27 @@ func (d *DatePicker) buildDayCell(ctx *ui.BuildContext, th *theme.Data, date tim
 				return true
 			},
 			Enter: func(*input.PointerEvent) {
+				if d.hoverDayKey == key {
+					return
+				}
+				d.hoverDayKey = key
+				d.hoverDay = date
 				d.setHoverInput(th, d.dateHoverValue(date))
-				d.hoverCell(rec, th, true)
+				d.refreshPanelSlot()
+				d.refreshTrigger()
 			},
 			Leave: func(*input.PointerEvent) {
+				if d.hoverDayKey != key {
+					return
+				}
+				d.hoverDayKey = ""
+				d.hoverDay = time.Time{}
 				d.clearHoverInput(th)
-				d.hoverCell(rec, th, false)
+				d.refreshPanelSlot()
+				d.refreshTrigger()
 			},
 		})
 	}
-	d.applyStaticCell(th, rec)
 	return rec.cell
 }
 
@@ -1383,162 +1465,6 @@ func dpDayAfter(a, b time.Time) bool {
 	aa := time.Date(a.Year(), a.Month(), a.Day(), 0, 0, 0, 0, a.Location())
 	bb := time.Date(b.Year(), b.Month(), b.Day(), 0, 0, 0, 0, b.Location())
 	return aa.After(bb)
-}
-
-// dpSetBand 统一区间带（committed/preview 共用；半带按端点方向）。
-func dpSetBand(th *theme.Data, band *scene.Node, disabled, bandStart, bandEnd, inRange, sameRange bool) {
-	if band == nil {
-		return
-	}
-	if disabled {
-		band.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.SurfaceDisabled)})
-		band.SetStackPosition(geom.Pt(0, (dpCellH-dpInner)/2))
-		band.SetFixedSizePaint(dpCellW, dpInner)
-		band.SetVisible(true)
-		return
-	}
-	if sameRange || (!bandStart && !bandEnd && !inRange) {
-		band.SetVisible(false)
-		return
-	}
-	band.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.InfoBg)})
-	band.SetStackPosition(geom.Pt(0, (dpCellH-dpInner)/2))
-	switch {
-	case bandStart:
-		band.SetStackPosition(geom.Pt(dpCellW/2, (dpCellH-dpInner)/2))
-		band.SetFixedSizePaint(dpCellW/2, dpInner)
-	case bandEnd:
-		band.SetFixedSizePaint(dpCellW/2, dpInner)
-	default:
-		band.SetFixedSizePaint(dpCellW, dpInner)
-	}
-	band.SetVisible(true)
-}
-
-// applyStaticCell 已提交状态（band/inner/text 全量还原）。
-func (d *DatePicker) applyStaticCell(th *theme.Data, rec *dpCellRec) {
-	fill := geom.Color{}
-	if rec.start || rec.end {
-		if rec.disabled {
-			fill = th.Color.BgTextHover
-		} else {
-			fill = th.Color.Primary
-		}
-	}
-	rec.baseFill = fill
-	rec.inner.SetBox(d.dpInnerPaint(rec, d.cellInnerSpec(th, rec, fill)))
-	rec.inner.MarkNeedsPaint()
-	if rec.txt != nil {
-		tc := rec.plainText
-		if (rec.start || rec.end) && !rec.disabled {
-			tc = th.Color.OnPrimary
-		}
-		rec.txt.SetTextPaint(scene.TextSpec{Src: rec.num, Layout: rec.layout, Color: tc})
-	}
-	bs, be, br := false, false, false
-	same := false
-	if d.Range {
-		bs, be, br = rec.start, rec.end, rec.inRange
-		if !d.Value.IsZero() && !d.Value2.IsZero() {
-			same = dpSameDay(d.Value, d.Value2)
-		}
-	}
-	dpSetBand(th, rec.band, rec.disabled, bs, be, br, same)
-}
-
-// applyPreviewCell 悬停预览态：锚点保持主色（外侧圆角），hover 端仅半带。
-// 活动端旧的起止态在预览期不再显示（antd hoverValues 替换语义）。
-func (d *DatePicker) applyPreviewCell(th *theme.Data, rec *dpCellRec, anchor, lo, hi time.Time) {
-	if rec.disabled {
-		d.applyStaticCell(th, rec)
-		return
-	}
-	sameRange := dpSameDay(lo, hi)
-	in := dpDayAfter(rec.date, lo) && dpDayAfter(hi, rec.date)
-	isAnchor := dpSameDay(rec.date, anchor)
-	startSel := isAnchor && !sameRange && dpSameDay(rec.date, lo)
-	endSel := isAnchor && !sameRange && dpSameDay(rec.date, hi)
-	fill := geom.Color{}
-	if isAnchor {
-		fill = th.Color.Primary
-	}
-	rec.inner.SetBox(d.dpInnerPaint(rec, d.cellInnerSpecFor(th, rec.today, false, startSel, endSel, fill)))
-	rec.inner.MarkNeedsPaint()
-	if rec.txt != nil {
-		tc := rec.plainText
-		if isAnchor {
-			tc = th.Color.OnPrimary
-		}
-		rec.txt.SetTextPaint(scene.TextSpec{Src: rec.num, Layout: rec.layout, Color: tc})
-	}
-	dpSetBand(th, rec.band, false,
-		!sameRange && dpSameDay(rec.date, lo),
-		!sameRange && dpSameDay(rec.date, hi), in, sameRange)
-}
-
-// hoverCell 悬停：范围预览（锚=活动端另一端；完整区间重选同样跟随）
-// + 单格底色。
-func (d *DatePicker) hoverCell(rec *dpCellRec, th *theme.Data, enter bool) {
-	if rec.disabled {
-		return
-	}
-	if enter {
-		if anchor, ok := d.previewAnchor(); ok {
-			lo, hi := anchor, rec.date
-			if hi.Before(lo) {
-				lo, hi = hi, lo
-			}
-			if !d.hasHover {
-				for _, r := range d.dateCells {
-					d.applyPreviewCell(th, r, anchor, lo, hi)
-				}
-			} else {
-				// 增量：只重画进出区间的格、旧/新端点与 hover 格、锚点格。
-				oldLo, oldHi, oldHover := d.previewLo, d.previewHi, d.hoverDay
-				for _, r := range d.dateCells {
-					inOld := dpDayInRange(r.date, oldLo, oldHi)
-					inNew := dpDayInRange(r.date, lo, hi)
-					affected := inOld != inNew ||
-						dpSameDay(r.date, oldLo) || dpSameDay(r.date, oldHi) ||
-						dpSameDay(r.date, lo) || dpSameDay(r.date, hi) ||
-						dpSameDay(r.date, oldHover) || dpSameDay(r.date, rec.date) ||
-						dpSameDay(r.date, anchor)
-					if affected {
-						d.applyPreviewCell(th, r, anchor, lo, hi)
-					}
-				}
-			}
-			d.previewLo, d.previewHi = lo, hi
-			d.hasHover = true
-			d.hoverDay = rec.date
-			if !dpSameDay(rec.date, anchor) {
-				rec.inner.SetBox(d.dpInnerPaint(rec, d.cellInnerSpecFor(th, rec.today, false, false, false, th.Color.SurfaceDisabled)))
-				rec.inner.MarkNeedsPaint()
-			}
-			return
-		}
-		if !rec.start && !rec.end {
-			rec.inner.SetBox(d.dpInnerPaint(rec, d.cellInnerSpecFor(th, rec.today, false, false, false, th.Color.SurfaceDisabled)))
-			rec.inner.MarkNeedsPaint()
-		}
-		return
-	}
-	if d.Range && d.hasHover {
-		d.hasHover = false
-		for _, r := range d.dateCells {
-			d.applyStaticCell(th, r)
-		}
-		return
-	}
-	d.applyStaticCell(th, rec)
-}
-
-// dpDayInRange 日期是否落在 [lo,hi]（日期粒度，含端点）。
-func dpDayInRange(d, lo, hi time.Time) bool {
-	dd := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, d.Location())
-	ll := time.Date(lo.Year(), lo.Month(), lo.Day(), 0, 0, 0, 0, lo.Location())
-	hh := time.Date(hi.Year(), hi.Month(), hi.Day(), 0, 0, 0, 0, hi.Location())
-	return !dd.Before(ll) && !dd.After(hh)
 }
 
 // selectDate 日期格点击（单选提交 / 范围两击语义）。
@@ -1618,7 +1544,7 @@ func (d *DatePicker) commitRange() {
 func (d *DatePicker) buildMonthPanel(ctx *ui.BuildContext, th *theme.Data, idx int) *scene.Node {
 	y, _ := d.panelMonth(idx)
 	yearTxt := fmt.Sprintf("%d年", y)
-	view := d.viewBtn(ctx, th, "date-panel-year-btn", yearTxt, func() {
+	view := d.viewBtn(ctx, th, idx, "date-panel-year-btn", yearTxt, func() {
 		d.panelMode = "year"
 		d.requestRefresh()
 	})
@@ -1667,7 +1593,7 @@ func (d *DatePicker) buildMonthCell(ctx *ui.BuildContext, th *theme.Data, idx, y
 		d.requestRefresh()
 	}
 	hover := d.bigCellHoverValue("month", y, m, 0)
-	return d.buildBigCell(ctx, th, fmt.Sprintf("%d月", m), true, start || end, disabled,
+	return d.buildBigCell(ctx, th, idx, fmt.Sprintf("%d月", m), true, start || end, disabled,
 		start, end, inRange, hover, "date-month-cell", action)
 }
 
@@ -1676,7 +1602,7 @@ func (d *DatePicker) buildYearPanel(ctx *ui.BuildContext, th *theme.Data, idx in
 	y, _ := d.panelMonth(idx)
 	start := (y / 10) * 10
 	txt := fmt.Sprintf("%d-%d", start, start+9)
-	view := d.viewBtn(ctx, th, "date-panel-decade-btn", txt, func() {
+	view := d.viewBtn(ctx, th, idx, "date-panel-decade-btn", txt, func() {
 		d.panelMode = "decade"
 		d.requestRefresh()
 	})
@@ -1703,7 +1629,7 @@ func (d *DatePicker) buildYearPanel(ctx *ui.BuildContext, th *theme.Data, idx in
 				}
 				yin = year > lo && year < hi
 			}
-			row.Add(d.buildBigCell(ctx, th, fmt.Sprintf("%d", year), year >= start && year <= start+9,
+			row.Add(d.buildBigCell(ctx, th, idx, fmt.Sprintf("%d", year), year >= start && year <= start+9,
 				ys || ye, disabled, ys, ye, yin, d.bigCellHoverValue("year", year, 0, 0), "date-year-cell", func() {
 					d.viewYear = year
 					d.panelMode = "month"
@@ -1753,7 +1679,7 @@ func (d *DatePicker) buildDecadePanel(ctx *ui.BuildContext, th *theme.Data, idx 
 				disabled = d.DisabledDate(time.Date(ds, 1, 1, 0, 0, 0, 0, time.Local)) &&
 					d.DisabledDate(time.Date(ds+9, 12, 31, 0, 0, 0, 0, time.Local))
 			}
-			row.Add(d.buildBigCell(ctx, th, txt, ds >= start && ds <= start+90,
+			row.Add(d.buildBigCell(ctx, th, idx, txt, ds >= start && ds <= start+90,
 				dsSel || deSel, disabled, dsSel, deSel, din, d.bigCellHoverValue("decade", 0, 0, ds), "date-decade-cell", func() {
 					d.viewYear = ds
 					d.panelMode = "year"
@@ -1767,26 +1693,28 @@ func (d *DatePicker) buildDecadePanel(ctx *ui.BuildContext, th *theme.Data, idx 
 }
 
 // buildBigCell 月/年/年代共用格（90.67×66，内格 60×24）；范围模式带
-// 区间带与起止半带/外侧圆角（与日格同构）。
-func (d *DatePicker) buildBigCell(ctx *ui.BuildContext, th *theme.Data, txt string, inView, selected, disabled, start, end, inRange bool, hover time.Time, label string, action func()) *scene.Node {
+// 区间带与起止半带/外侧圆角（与日格同构）。视觉由 hoverBigKey 状态驱动。
+func (d *DatePicker) buildBigCell(ctx *ui.BuildContext, th *theme.Data, idx int, txt string, inView, selected, disabled, start, end, inRange bool, hover time.Time, label string, action func()) *scene.Node {
+	key := d.nodeKey(fmt.Sprintf("big|%d|%s|%s", idx, label, txt))
+	isHover := d.hoverBigKey == key
 	cell := scene.Stack()
 	cell.SetSize2(dpMonthCellW, dpMonthCellH)
+	cell.SetKey(key)
 	needBand := disabled || (d.Range && !(start && end) && (start || end || inRange))
 	if needBand {
-		band := scene.Box(scene.BoxSpec{}).SetSize2(dpMonthCellW, dpInner)
-		dpKeep(band).SetStackPosition(geom.Pt(0, (dpMonthCellH-dpInner)/2))
-		cell.Add(band)
+		bandW, bandX := dpMonthCellW, float32(0)
+		bandFill := th.Color.InfoBg
 		if disabled {
-			band.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.SurfaceDisabled)})
-		} else {
-			band.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.InfoBg)})
-			if start {
-				dpKeep(band).SetStackPosition(geom.Pt(dpMonthCellW/2, (dpMonthCellH-dpInner)/2))
-				band.SetFixedSizePaint(dpMonthCellW/2, dpInner)
-			} else if end {
-				band.SetFixedSizePaint(dpMonthCellW/2, dpInner)
-			}
+			bandFill = th.Color.SurfaceDisabled
+		} else if start {
+			bandX = dpMonthCellW / 2
+			bandW = dpMonthCellW / 2
+		} else if end {
+			bandW = dpMonthCellW / 2
 		}
+		band := scene.Box(scene.BoxSpec{Fill: scene.Solid(bandFill)}).SetSize2(bandW, dpInner)
+		dpKeep(band).SetStackPosition(geom.Pt(bandX, (dpMonthCellH-dpInner)/2))
+		cell.Add(band)
 	}
 
 	l := text.LayoutText(txt, ui.FontOf(th, th.Font.SizeBase), text.Options{})
@@ -1818,6 +1746,8 @@ func (d *DatePicker) buildBigCell(ctx *ui.BuildContext, th *theme.Data, txt stri
 		spec.Fill = scene.Solid(th.Color.Primary)
 	} else if selected && disabled {
 		spec.Fill = scene.Solid(th.Color.BgTextHover)
+	} else if isHover && !disabled {
+		spec = scene.BoxSpec{Fill: scene.Solid(th.Color.SurfaceDisabled), Radius: th.Radius.SM}
 	}
 	inner.SetBox(spec)
 	tv := scene.Text(scene.TextSpec{Src: txt, Layout: l, Color: fg})
@@ -1839,16 +1769,22 @@ func (d *DatePicker) buildBigCell(ctx *ui.BuildContext, th *theme.Data, txt stri
 				return true
 			},
 			Enter: func(*input.PointerEvent) {
-				d.setHoverInput(th, hover)
-				if !selected {
-					inner.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.SurfaceDisabled), Radius: th.Radius.SM})
-					inner.MarkNeedsPaint()
+				if d.hoverBigKey == key {
+					return
 				}
+				d.hoverBigKey = key
+				d.setHoverInput(th, hover)
+				d.refreshPanelSlot()
+				d.refreshTrigger()
 			},
 			Leave: func(*input.PointerEvent) {
+				if d.hoverBigKey != key {
+					return
+				}
+				d.hoverBigKey = ""
 				d.clearHoverInput(th)
-				inner.SetBox(spec)
-				inner.MarkNeedsPaint()
+				d.refreshPanelSlot()
+				d.refreshTrigger()
 			},
 		})
 	}
@@ -1916,11 +1852,20 @@ func (d *DatePicker) buildTimePanel(ctx *ui.BuildContext, th *theme.Data) *scene
 }
 
 // buildTimeColumn 单列（56 宽 Scroll 260 视口 + 28 格格子）。
+// 列/行悬停与滚动条可见性由 hoverColKey/hoverTimeKey 状态驱动；滚动位
+// 保存到 timeScrollOff/Init/Sel 跨重建保留（首次或选中值变化时居中）。
 func (d *DatePicker) buildTimeColumn(ctx *ui.BuildContext, th *theme.Data, vals []int, label string, colIdx, selected int) *scene.Node {
+	colKey := d.nodeKey(fmt.Sprintf("timecol|%d|%s", colIdx, label))
+	colHover := d.hoverColKey == colKey
 	wrap := scene.Stack()
 	wrap.SetSize2(dpTimeColW, dpTimeContent)
+	wrap.SetKey(colKey)
 	wrap.SetHit(scene.HitSpec{Label: label + "-col"})
-	bg := scene.Box(scene.BoxSpec{}).SetSize2(dpTimeColW, dpTimeViewH)
+	bgFill := geom.Color{}
+	if colHover {
+		bgFill = geom.RGBAa(230, 244, 255, 51)
+	}
+	bg := scene.Box(scene.BoxSpec{Fill: scene.Solid(bgFill)}).SetSize2(dpTimeColW, dpTimeViewH)
 	dpKeep(bg).SetStackPosition(geom.Pt(0, 4))
 	wrap.Add(bg)
 
@@ -1928,8 +1873,10 @@ func (d *DatePicker) buildTimeColumn(ctx *ui.BuildContext, th *theme.Data, vals 
 	for _, v := range vals {
 		v := v
 		sel := selected >= 0 && v == selected
+		rowKey := d.nodeKey(fmt.Sprintf("time|%d|%d", colIdx, v))
 		rowBox := scene.Stack()
 		rowBox.SetSize2(dpTimeColW, dpTimeCellH)
+		rowBox.SetKey(rowKey)
 		inner := scene.Flex(scene.Horizontal, 0)
 		inner.SetSize2(dpTimeColW-8, dpTimeCellH)
 		dpKeep(inner).SetStackPosition(geom.Pt(4, 0))
@@ -1937,6 +1884,8 @@ func (d *DatePicker) buildTimeColumn(ctx *ui.BuildContext, th *theme.Data, vals 
 		spec := scene.BoxSpec{Radius: th.Radius.SM}
 		if sel {
 			spec.Fill = scene.Solid(th.Color.InfoBg)
+		} else if d.hoverTimeKey == rowKey {
+			spec.Fill = scene.Solid(th.Color.SurfaceDisabled)
 		}
 		inner.SetBox(spec)
 		txt := fmt.Sprintf("%02d", v)
@@ -1957,16 +1906,22 @@ func (d *DatePicker) buildTimeColumn(ctx *ui.BuildContext, th *theme.Data, vals 
 					return true
 				},
 				Enter: func(*input.PointerEvent) {
-					d.setHoverInput(th, d.timeHoverValue(colIdx, value))
-					if !sel {
-						inner.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.SurfaceDisabled), Radius: th.Radius.SM})
-						inner.MarkNeedsPaint()
+					if d.hoverTimeKey == rowKey {
+						return
 					}
+					d.hoverTimeKey = rowKey
+					d.setHoverInput(th, d.timeHoverValue(colIdx, value))
+					d.refreshPanelSlot()
+					d.refreshTrigger()
 				},
 				Leave: func(*input.PointerEvent) {
+					if d.hoverTimeKey != rowKey {
+						return
+					}
+					d.hoverTimeKey = ""
 					d.clearHoverInput(th)
-					inner.SetBox(spec)
-					inner.MarkNeedsPaint()
+					d.refreshPanelSlot()
+					d.refreshTrigger()
 				},
 			})
 		}
@@ -1977,26 +1932,35 @@ func (d *DatePicker) buildTimeColumn(ctx *ui.BuildContext, th *theme.Data, vals 
 		Child: nodeFn(func(*ui.BuildContext) *scene.Node { return col })}
 	contentH := float32(len(vals)) * dpTimeCellH
 	maxOff := contentH - dpTimeViewH
-	curOff := float32(0)
-	if selected >= 0 {
-		idx := -1
-		for i, v := range vals {
-			if v == selected {
-				idx = i
-				break
+	if maxOff < 0 {
+		maxOff = 0
+	}
+	curOff := d.timeScrollOff[colIdx]
+	if !d.timeScrollInit[colIdx] || d.timeScrollSel[colIdx] != selected {
+		d.timeScrollInit[colIdx] = true
+		d.timeScrollSel[colIdx] = selected
+		curOff = 0
+		if selected >= 0 {
+			idx := -1
+			for i, v := range vals {
+				if v == selected {
+					idx = i
+					break
+				}
 			}
-		}
-		if idx >= 0 {
-			curOff = float32(idx)*dpTimeCellH - (dpTimeViewH-dpTimeCellH)/2
-			if curOff < 0 {
-				curOff = 0
+			if idx >= 0 {
+				curOff = float32(idx)*dpTimeCellH - (dpTimeViewH-dpTimeCellH)/2
 			}
-			if curOff > maxOff && maxOff > 0 {
-				curOff = maxOff
-			}
-			scroll.Offset = curOff
 		}
 	}
+	if curOff < 0 {
+		curOff = 0
+	}
+	if curOff > maxOff {
+		curOff = maxOff
+	}
+	scroll.Offset = curOff
+	d.timeScrollOff[colIdx] = curOff
 	// antd 时间列滚动条：静态隐藏、列 hover 显示、可拖。
 	var thumb *scene.Node
 	var updateThumb func(float32)
@@ -2006,10 +1970,11 @@ func (d *DatePicker) buildTimeColumn(ctx *ui.BuildContext, th *theme.Data, vals 
 		if thumbH < 20 {
 			thumbH = 20
 		}
+		thumbY := 4 + curOff/maxOff*(dpTimeViewH-thumbH)
 		thumb = scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Icon), Radius: 4}).SetSize2(8, thumbH)
-		dpKeep(thumb).SetStackPosition(geom.Pt(dpTimeColW-8, 4))
+		dpKeep(thumb).SetStackPosition(geom.Pt(dpTimeColW-8, thumbY))
 		thumb.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "date-time-bar", Cursor: scene.CursorPointer})
-		thumb.SetVisible(false)
+		thumb.SetVisible(colHover)
 		updateThumb = func(off float32) {
 			if maxOff <= 0 {
 				return
@@ -2019,11 +1984,11 @@ func (d *DatePicker) buildTimeColumn(ctx *ui.BuildContext, th *theme.Data, vals 
 		}
 		scroll.OnScroll = func(off float32) {
 			curOff = off
+			d.timeScrollOff[colIdx] = off
 			updateThumb(off)
 		}
-		updateThumb(curOff)
 	}
-	sn := scroll.Build(ctx)
+	sn := ctx.Build(scroll)
 	dpKeep(sn).SetStackPosition(geom.Pt(0, 4))
 	wrap.Add(sn)
 	if thumb != nil {
@@ -2049,22 +2014,23 @@ func (d *DatePicker) buildTimeColumn(ctx *ui.BuildContext, th *theme.Data, vals 
 		}
 		wrap.Add(thumb)
 	}
-	// 活动列底色（antd controlItemBgActive 20%）+ hover 显示滚动条。
+	// 活动列底色（antd controlItemBgActive 20%）+ hover 显示滚动条：
+	// 状态驱动，指针进出只重建面板 Slot。
 	if ctx.Input != nil {
 		ctx.Input.Set(wrap, input.Handler{
 			Enter: func(*input.PointerEvent) {
-				bg.SetBox(scene.BoxSpec{Fill: scene.Solid(geom.RGBAa(230, 244, 255, 51))})
-				bg.MarkNeedsPaint()
-				if thumb != nil {
-					thumb.SetVisible(true)
+				if d.hoverColKey == colKey {
+					return
 				}
+				d.hoverColKey = colKey
+				d.refreshPanelSlot()
 			},
 			Leave: func(*input.PointerEvent) {
-				bg.SetBox(scene.BoxSpec{})
-				bg.MarkNeedsPaint()
-				if thumb != nil {
-					thumb.SetVisible(false)
+				if d.hoverColKey != colKey {
+					return
 				}
+				d.hoverColKey = ""
+				d.refreshPanelSlot()
 			},
 		})
 	}
@@ -2192,7 +2158,10 @@ func (d *DatePicker) buildFooter(ctx *ui.BuildContext, th *theme.Data) *scene.No
 	}
 	d.okBtn.Text = "确定"
 	d.okBtn.Disabled = d.okDisabled()
-	btn := d.okBtn.Build(ctx)
+	// 池化子控件 props 可能已变：强制本槽位重建，Disabled true→false 后
+	// Build 期的 tapHandler 才会重新挂 OnTap。
+	d.okBtn.SetDirtyOnly()
+	btn := ctx.Build(d.okBtn)
 	invalid := d.okDisabled()
 	// Flex 包裹（不能用 Build 期 Size()——布局前为 0，按钮会被摆到面板外）。
 	okWrap := scene.Flex(scene.Horizontal, 0)

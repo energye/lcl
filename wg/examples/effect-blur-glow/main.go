@@ -35,7 +35,7 @@ func main() {
 				row.Add(glow)
 				col := scene.Flex(scene.Vertical, 10)
 				col.Add(scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Danger), Radius: 8}).SetSize2(90, 70))
-				col.Add((&widgets.Label{Text: "BlurSigma=5 ↓"}).Build(ctx))
+				col.Add(ctx.Build((&widgets.Label{Text: "BlurSigma=5 ↓"})))
 				col.Add(blurred)
 				row.Add(col)
 				canvas := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.SurfaceSunken)})

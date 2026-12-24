@@ -45,7 +45,7 @@ func main() {
 				}, 360, 150)
 				col := scene.Flex(scene.Vertical, 8)
 				col.Add(n)
-				col.Add(toast.Build(ctx))
+				col.Add(ctx.Build(toast))
 				col.Add(doc.Note(ctx, fmt.Sprintf("DPI=%.0fx%.0f ReduceMotion=%v Light.BG=%v Dark.BG=%v",
 					ctx.Media.DPI.W, ctx.Media.DPI.H, ctx.Media.ReduceMotion, light.Color.Background, dark.Color.Background)))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })

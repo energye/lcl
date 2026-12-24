@@ -61,10 +61,10 @@ type TextArea struct {
 	hover      bool
 	dragSel    bool
 	dragMode   taDragMode
-	dragSpan   input.TextRange // 双击/三击按下时选中的初始词/行（拖动扩展的稳定端）
-	dragPos    geom.Point      // 拖选最后指针位置（控件局部；自动滚动复用）
-	dragTimer  *time.Timer     // 指针停在视口外时的重复步进（仅投递，不执行）
-	dragRepeat time.Duration   // 重复间隔（0=50ms；测试可调大停用）
+	dragSpan   input.TextRange  // 双击/三击按下时选中的初始词/行（拖动扩展的稳定端）
+	dragPos    geom.Point       // 拖选最后指针位置（控件局部；自动滚动复用）
+	dragTimer  *time.Timer      // 指针停在视口外时的重复步进（仅投递，不执行）
+	dragRepeat time.Duration    // 重复间隔（0=50ms；测试可调大停用）
 	showCtx    *ui.BuildContext // 最近 Build 上下文（拖选自动滚动投递用）
 	// 目标列记忆（D4）：连续 ↑/↓/Page 沿用上次目标 x；插入符被点击/编辑/
 	// 水平导航挪走后（当前位置 ≠ 上次纵向落点）自动按当前列重新取。
@@ -317,7 +317,7 @@ func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 		w.scrollPx = float32(math.Round(float64(v)))
 		w.paintLines(false)
 	}
-	sbNode := w.scroller.Build(ctx)
+	sbNode := ctx.Build(w.scroller)
 	// 轨道同样必须保持 8×innerH：默认紧约束会把 8px 宽的轨道拉成整个
 	// 文本框大小的灰块（真窗"右侧灰色区域"实证）。
 	sbNode.SetPositionKeepSize(true)
@@ -332,7 +332,7 @@ func (w *TextArea) Build(ctx *ui.BuildContext) *scene.Node {
 		w.clampH()
 		w.paintLines(false)
 	}
-	hbNode := hsc.Build(ctx)
+	hbNode := ctx.Build(hsc)
 	hbNode.SetPositionKeepSize(true)
 	hbNode.SetStackPosition(geom.Pt(w.padX, w.padY+w.innerH+2))
 	root.Add(hbNode)

@@ -87,7 +87,7 @@ func (e *EditableText) Build(ctx *ui.BuildContext) *scene.Node {
 			}
 			return false
 		}
-		n := e.editor.Build(ctx)
+		n := ctx.Build(e.editor)
 		// 只换定位锚，保留 Input 的 HitOpaque/CursorText/Disabled——
 		// 整份 SetHit 覆盖会把文本光标和命中吞掉（编辑态点不进去）。
 		n.SetHitLabel("typography-edit-input")
@@ -102,7 +102,7 @@ func (e *EditableText) Build(ctx *ui.BuildContext) *scene.Node {
 
 	row := scene.Flex(scene.Horizontal, th.Space.SM).SetCrossAlign(scene.CrossCenter)
 	row.Add(txt)
-	ic := (&Icon{Name: "edit", Size: 14, Color: th.Color.TextMuted}).Build(ctx)
+	ic := ctx.Build((&Icon{Name: "edit", Size: 14, Color: th.Color.TextMuted}))
 	ic.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "typography-edit", Cursor: scene.CursorPointer})
 	if ctx.Input != nil {
 		ctx.Input.Set(ic, input.Handler{Pointer: func(ev *input.PointerEvent) bool {

@@ -122,7 +122,8 @@ func (m *Modal) Show(ctx *ui.BuildContext) {
 		Dismiss:   overlay.DismissEsc,
 		Tag:       "modal",
 		OnClose:   func() { m.handle = 0 },
-		Build: func() *scene.Node {
+		BuildCtx: func(oc any) *scene.Node {
+			ctx := ui.OverlayCtx(oc, ctx)
 			th := ctx.ThemeOr() // 活读：主题变更重建走新色
 			col := scene.Flex(scene.Vertical, th.Space.MD).SetWidth(w)
 			col.SetBox(scene.BoxSpec{
@@ -223,7 +224,7 @@ func modalButton(ctx *ui.BuildContext, label string, primary bool, th *theme.Dat
 	if primary {
 		b.Type = TypePrimary
 	}
-	return b.Build(ctx)
+	return ctx.Build(b)
 }
 
 // loadingSkeleton 构造 antd Modal loading 的骨架屏正文：title={false}、
@@ -234,7 +235,7 @@ func loadingSkeleton(ctx *ui.BuildContext, th *theme.Data, w float32) *scene.Nod
 	if bodyW <= 0 {
 		bodyW = w
 	}
-	return (&Skeleton{Rows: 4, Width: bodyW, Animated: true}).Build(ctx)
+	return ctx.Build((&Skeleton{Rows: 4, Width: bodyW, Animated: true}))
 }
 
 // presetBody 构建预设确认框内容区：状态图标圆底（Stack：语义色 32×32 圆
@@ -254,7 +255,7 @@ func presetBody(ctx *ui.BuildContext, th *theme.Data, kind ModalKind, title stri
 	row := scene.Flex(scene.Horizontal, th.Space.MD).SetCrossAlign(scene.CrossStart)
 	disc := scene.Stack().SetSize2(32, 32)
 	disc.Add(scene.Box(scene.BoxSpec{Fill: scene.Solid(fill), Radius: th.Radius.Pill}).SetSize2(32, 32))
-	ic := (&Icon{Name: name, Size: 18, Color: th.Color.OnPrimary}).Build(ctx)
+	ic := ctx.Build((&Icon{Name: name, Size: 18, Color: th.Color.OnPrimary}))
 	ic.SetPositionKeepSize(true)
 	ic.SetStackPosition(geom.Pt(7, 7)) // (32-18)/2 居中
 	disc.Add(ic)
@@ -490,7 +491,7 @@ func (a *Alert) Build(ctx *ui.BuildContext) *scene.Node {
 		if name == "" {
 			name = defIcon
 		}
-		iconNode = (&Icon{Name: name, Size: iconSize, Color: fg}).Build(ctx)
+		iconNode = ctx.Build((&Icon{Name: name, Size: iconSize, Color: fg}))
 		iconNode.SetMargin(geom.InLTRB(0, 0, iconGap, 0))
 		iconNode.SetHit(scene.HitSpec{Label: "alert-icon"})
 	}
@@ -512,13 +513,13 @@ func (a *Alert) Build(ctx *ui.BuildContext) *scene.Node {
 			cl := text.LayoutText(a.CloseText, ui.FontOf(th, th.Font.SizeSM), text.Options{
 				LineHeight: th.Font.LineHeight,
 			})
-			closeNode = (&Label{Text: a.CloseText, MaxWidth: cl.Size.W, Size: th.Font.SizeSM, Color: closeColor}).Build(ctx)
+			closeNode = ctx.Build((&Label{Text: a.CloseText, MaxWidth: cl.Size.W, Size: th.Font.SizeSM, Color: closeColor}))
 		} else {
 			name := a.CloseIcon
 			if name == "" {
 				name = "close"
 			}
-			closeNode = (&Icon{Name: name, Size: 12, Color: closeColor}).Build(ctx)
+			closeNode = ctx.Build((&Icon{Name: name, Size: 12, Color: closeColor}))
 		}
 		closeW = closeNode.Layout(scene.Unbounded()).W + th.Space.MD // + 左距 8
 		closeNode.SetMargin(geom.InLTRB(th.Space.MD, 0, 0, 0))
@@ -557,7 +558,7 @@ func (a *Alert) Build(ctx *ui.BuildContext) *scene.Node {
 	// 内容列：按 contentW 固定宽排版（message 16+8 间距 / description 14）。
 	content := scene.Flex(scene.Vertical, 0).SetWidth(contentW)
 	if a.Message != "" {
-		m := (&Label{Text: a.Message, MaxWidth: contentW, Size: msgSize, Color: th.Color.Text}).Build(ctx)
+		m := ctx.Build((&Label{Text: a.Message, MaxWidth: contentW, Size: msgSize, Color: th.Color.Text}))
 		m.SetHit(scene.HitSpec{Label: "alert-message"})
 		if withDesc {
 			m.SetMargin(geom.InLTRB(0, 0, 0, th.Space.MD))
@@ -565,7 +566,7 @@ func (a *Alert) Build(ctx *ui.BuildContext) *scene.Node {
 		content.Add(m)
 	}
 	if withDesc {
-		d := (&Label{Text: a.Description, MaxWidth: contentW, Size: th.Font.SizeBase, Color: th.Color.Text}).Build(ctx)
+		d := ctx.Build((&Label{Text: a.Description, MaxWidth: contentW, Size: th.Font.SizeBase, Color: th.Color.Text}))
 		d.SetHit(scene.HitSpec{Label: "alert-description"})
 		content.Add(d)
 	}
@@ -635,7 +636,8 @@ func (n *Notification) Show(ctx *ui.BuildContext) {
 		Duration: dur,
 		Tag:      "notification",
 		OnClose:  func() { n.handle = 0 },
-		Build: func() *scene.Node {
+		BuildCtx: func(oc any) *scene.Node {
+			ctx := ui.OverlayCtx(oc, ctx)
 			th := ctx.ThemeOr() // 活读：主题变更重建走新色
 			title := title
 			col := scene.Flex(scene.Vertical, 4).SetWidth(280)
@@ -651,7 +653,7 @@ func (n *Notification) Show(ctx *ui.BuildContext) {
 				if fg, icon, spin := messagePalette(th, n.Type); icon != "" {
 					row := scene.Flex(scene.Horizontal, th.Space.SM).SetCrossAlign(scene.CrossCenter)
 					ic := &Icon{Name: icon, Size: 18, Color: fg, Spin: spin}
-					row.Add(ic.Build(ctx))
+					row.Add(ctx.Build(ic))
 					if title != "" {
 						tl := text.LayoutText(title, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 						row.Add(scene.Text(scene.TextSpec{Src: title, Layout: tl, Color: th.Color.Text}))
@@ -817,7 +819,8 @@ func (m *Message) Show(ctx *ui.BuildContext) {
 			msgMu.Unlock()
 			m.handle = 0
 		},
-		Build: func() *scene.Node {
+		BuildCtx: func(oc any) *scene.Node {
+			ctx := ui.OverlayCtx(oc, ctx)
 			th := ctx.ThemeOr() // 活读：主题变更重建走新色
 			fg, icon, spin := messagePalette(th, m.Type)
 			row := scene.Flex(scene.Horizontal, th.Space.SM).SetCrossAlign(scene.CrossCenter)
@@ -833,7 +836,7 @@ func (m *Message) Show(ctx *ui.BuildContext) {
 				Radius: th.Radius.Base,
 			})
 			row.SetPadding(geom.InLTRB(th.Space.MD, th.Space.SM, th.Space.MD, th.Space.SM))
-			ic := (&Icon{Name: icon, Size: 16, Color: fg, Spin: spin}).Build(ctx)
+			ic := ctx.Build((&Icon{Name: icon, Size: 16, Color: fg, Spin: spin}))
 			row.Add(ic)
 			row.Add(scene.Text(scene.TextSpec{Src: content, Layout: tl, Color: th.Color.Text}))
 			row.SetHit(scene.HitSpec{Label: "message"})
@@ -911,17 +914,17 @@ func (r *Result) Build(ctx *ui.BuildContext) *scene.Node {
 	col.SetHit(scene.HitSpec{Label: "result"})
 	// 大图标：语义色圆底（Alert 语义色 fg 直接染色，直径 72）。
 	n := scene.Box(scene.BoxSpec{Fill: scene.Solid(fg.WithAlpha(48)), Radius: 36}).SetSize2(72, 72)
-	ic := (&Icon{Name: icon, Size: 40, Color: fg}).Build(ctx)
+	ic := ctx.Build((&Icon{Name: icon, Size: 40, Color: fg}))
 	ic.SetPositionKeepSize(true)
 	ic.SetStackPosition(geom.Pt(16, 16))
 	n.Add(ic)
 	n.SetHit(scene.HitSpec{Label: "result-icon"})
 	col.Add(n)
 	if r.Title != "" {
-		col.Add((&Label{Text: r.Title, Size: th.Font.SizeLG, Color: th.Color.Text}).Build(ctx))
+		col.Add(ctx.Build((&Label{Text: r.Title, Size: th.Font.SizeLG, Color: th.Color.Text})))
 	}
 	if r.SubTitle != "" {
-		col.Add((&Label{Text: r.SubTitle, Size: th.Font.SizeBase, Color: th.Color.TextMuted}).Build(ctx))
+		col.Add(ctx.Build((&Label{Text: r.SubTitle, Size: th.Font.SizeBase, Color: th.Color.TextMuted})))
 	}
 	if len(r.Extra) > 0 {
 		row := scene.Flex(scene.Horizontal, th.Space.SM)
@@ -992,7 +995,8 @@ func (p *Popconfirm) show(ctx *ui.BuildContext, anchor *scene.Node) {
 		Dismiss:   overlay.DismissOutsideClick | overlay.DismissEsc,
 		Tag:       "popconfirm",
 		OnClose:   func() { p.handle = 0 },
-		Build: func() *scene.Node {
+		BuildCtx: func(oc any) *scene.Node {
+			ctx := ui.OverlayCtx(oc, ctx)
 			th := ctx.ThemeOr() // 活读：主题变更重建走新色
 			col := scene.Flex(scene.Vertical, th.Space.SM).SetWidth(240)
 			col.SetBox(scene.BoxSpec{

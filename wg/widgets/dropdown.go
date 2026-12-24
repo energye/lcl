@@ -19,6 +19,7 @@ package widgets
 //   - autoFocus + 键盘 ↑↓/Enter/→/←/Esc（焦点归还触发控件）。
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -141,8 +142,8 @@ type Dropdown struct {
 	hideTimer    *time.Timer
 	clickArm     bool
 	closing      bool
-	panelNode    *scene.Node
 	rootRows     map[string]*scene.Node
+	subAnchors   map[string]*scene.Node
 	subs         map[string]*dropdownSub
 	focus        *input.FocusNode
 	focusKey     string
@@ -389,26 +390,16 @@ func (d *Dropdown) installTriggers(ctx *ui.BuildContext, child *scene.Node) {
 		return
 	}
 	h := input.Handler{}
-	if old, ok := ctx.Input.Handler(child); ok {
-		h = old
-	}
-	oldEnter, oldLeave, oldPointer := h.Enter, h.Leave, h.Pointer
 	hover := d.hasTrigger(DropdownHover)
 	click := d.hasTrigger(DropdownClick)
 	cmenu := d.hasTrigger(DropdownContextMenu)
 	if hover {
 		h.Enter = func(e *input.PointerEvent) {
-			if oldEnter != nil {
-				oldEnter(e)
-			}
 			if !d.Disabled {
 				d.onHoverEnter(ctx)
 			}
 		}
 		h.Leave = func(e *input.PointerEvent) {
-			if oldLeave != nil {
-				oldLeave(e)
-			}
 			if !d.Disabled {
 				d.onHoverLeave(ctx)
 			}
@@ -422,10 +413,6 @@ func (d *Dropdown) installTriggers(ctx *ui.BuildContext, child *scene.Node) {
 				}
 				return true
 			}
-			handled := false
-			if oldPointer != nil {
-				handled = oldPointer(ev)
-			}
 			if ev != nil && cmenu && !click && ev.Down() && ev.Buttons.Has(input.ButtonLeft) && d.handle != 0 && !d.Disabled {
 				// contextMenu 的 hideAction=['click']：左键点在触发元素上也关闭。
 				d.requestClose(ctx, DropdownSourceTrigger)
@@ -437,12 +424,12 @@ func (d *Dropdown) installTriggers(ctx *ui.BuildContext, child *scene.Node) {
 				case ev.Up() && d.clickArm:
 					d.clickArm = false
 					d.clickToggle(ctx)
-					handled = true
+					return true
 				case ev.Cancel():
 					d.clickArm = false
 				}
 			}
-			return handled
+			return false
 		}
 	}
 	ctx.Input.Set(child, h)
@@ -599,8 +586,8 @@ func (d *Dropdown) closeOverlay() {
 func (d *Dropdown) onOverlayClosed() {
 	wasClosing := d.closing
 	d.handle = 0
-	d.panelNode = nil
 	d.rootRows = nil
+	d.subAnchors = nil
 	d.hoverKey, d.focusKey = "", ""
 	dropdownStopTimer(&d.showTimer)
 	dropdownStopTimer(&d.hideTimer)
@@ -694,8 +681,9 @@ func (d *Dropdown) showMenu(ctx *ui.BuildContext, anchor overlay.Anchor, anchorW
 		NoAdjust:  noAdjust,
 		Tag:       "dropdown",
 		OnClose:   d.onOverlayClosed,
-		Build: func() *scene.Node {
-			return d.buildPanel(buildCtx, d.Items, w, "", true)
+		BuildCtx: func(oc any) *scene.Node {
+			sc := ui.OverlayCtx(oc, buildCtx)
+			return d.buildPanel(sc, d.Items, w, "", true)
 		},
 	})
 	if d.handle == 0 {
@@ -804,6 +792,7 @@ func (d *Dropdown) buildPanel(ctx *ui.BuildContext, items []*MenuItem, width flo
 	})
 	panel.SetWidth(width)
 	panel.SetPadding(geom.InLTRB(dropdownMenuPad, dropdownMenuPad, dropdownMenuPad, dropdownMenuPad))
+	panel.SetKey(fmt.Sprintf("dropdown|%p|panel|%s|%v", d, path, root))
 	panel.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: label})
 
 	content := scene.Flex(scene.Vertical, 0)
@@ -878,7 +867,6 @@ func (d *Dropdown) buildPanel(ctx *ui.BuildContext, items []*MenuItem, width flo
 		}
 	}
 	if root {
-		d.panelNode = panel
 		d.bindFocus(ctx, panel)
 	}
 	return out
@@ -916,7 +904,7 @@ func (d *Dropdown) buildItems(ctx *ui.BuildContext, col *scene.Node, items []*Me
 			col.Add(row)
 			continue
 		}
-		col.Add(d.buildLeafItem(ctx, it, width, th))
+		col.Add(d.buildLeafItem(ctx, it, width, th, itemPath))
 	}
 }
 
@@ -958,11 +946,13 @@ func dropdownBoxWithFill(bg geom.Color, radius float32) scene.BoxSpec {
 	return spec
 }
 
-func (d *Dropdown) buildLeafItem(ctx *ui.BuildContext, it *MenuItem, width float32, th *theme.Data) *scene.Node {
+func (d *Dropdown) buildLeafItem(ctx *ui.BuildContext, it *MenuItem, width float32, th *theme.Data, itemPath string) *scene.Node {
 	selected := d.isSelected(it.Key)
+	hoverOn := d.hoverKey == itemPath
 	focusOn := d.focus != nil && d.focus.Focused() && d.focusKey == it.Key
-	baseBg, baseFg := d.visualColors(th, it, selected, focusOn)
+	baseBg, baseFg := d.visualColors(th, it, selected, focusOn || hoverOn)
 	row := scene.Box(dropdownBoxWithFill(baseBg, th.Radius.SM))
+	row.SetKey(fmt.Sprintf("dropdown|%p|item|%s", d, itemPath))
 	row.SetWidth(width).SetHeight(dropdownRowH).SetPadding(geom.InLTRB(dropdownItemPadX, 5, dropdownItemPadX, 5))
 
 	content := scene.Flex(scene.Horizontal, 0)
@@ -971,7 +961,6 @@ func (d *Dropdown) buildLeafItem(ctx *ui.BuildContext, it *MenuItem, width float
 	content.SetFillWidth(true)
 
 	fgRef := baseFg
-	var iconNode *scene.Node
 	if it.Icon != "" {
 		iconBox := scene.Stack().SetSize2(14, 22)
 		ic := dropdownIconNode(it.Icon, 12, &fgRef)
@@ -980,7 +969,6 @@ func (d *Dropdown) buildLeafItem(ctx *ui.BuildContext, it *MenuItem, width float
 		iconBox.Add(ic)
 		iconBox.SetMargin(geom.InLTRB(0, 0, 8, 0))
 		content.Add(iconBox)
-		iconNode = ic
 	}
 	font := ui.FontOf(th, th.Font.SizeBase)
 	layout := text.LayoutText(it.Label, font, text.Options{})
@@ -995,17 +983,6 @@ func (d *Dropdown) buildLeafItem(ctx *ui.BuildContext, it *MenuItem, width float
 		content.Add(ex)
 	}
 	row.Add(content)
-
-	apply := func(hover bool) {
-		bg, fg := d.visualColors(th, it, selected, hover || (d.focus != nil && d.focus.Focused() && d.focusKey == it.Key))
-		row.SetBox(dropdownBoxWithFill(bg, th.Radius.SM))
-		fgRef = fg
-		label.SetTextPaint(scene.TextSpec{Src: it.Label, Layout: layout, Color: fg})
-		if iconNode != nil {
-			iconNode.MarkNeedsPaint()
-		}
-		row.MarkNeedsPaint()
-	}
 
 	hit := scene.HitSpec{Behavior: scene.HitOpaque, Label: "dropdown-item", Cursor: scene.CursorPointer, Disabled: it.Disabled}
 	if it.Disabled {
@@ -1025,11 +1002,20 @@ func (d *Dropdown) buildLeafItem(ctx *ui.BuildContext, it *MenuItem, width float
 			return true
 		}}
 		if !it.Disabled {
+			// 悬停态由 Build 状态驱动：指针进出只刷新浮层 Slot。
 			h.Enter = func(*input.PointerEvent) {
 				dropdownStopTimer(&d.hideTimer)
-				apply(true)
+				if d.hoverKey != itemPath {
+					d.hoverKey = itemPath
+					ctx.RefreshSlot()
+				}
 			}
-			h.Leave = func(*input.PointerEvent) { apply(false) }
+			h.Leave = func(*input.PointerEvent) {
+				if d.hoverKey == itemPath {
+					d.hoverKey = ""
+					ctx.RefreshSlot()
+				}
+			}
 		}
 		ctx.Input.Set(row, h)
 	}
@@ -1064,12 +1050,14 @@ func dropdownDividerNode(width float32, th *theme.Data) *scene.Node {
 
 func (d *Dropdown) buildSubmenuTitle(ctx *ui.BuildContext, it *MenuItem, width float32, path string, root bool, th *theme.Data) *scene.Node {
 	selected := d.Selectable && d.subtreeSelected(it)
+	hoverOn := d.hoverKey == path
 	focusOn := root && d.focus != nil && d.focus.Focused() && d.focusKey == it.Key
-	baseBg, baseFg := d.visualColors(th, it, selected, focusOn)
+	baseBg, baseFg := d.visualColors(th, it, selected, focusOn || hoverOn)
 	if it.Disabled {
 		baseFg = th.Color.TextDisabled
 	}
 	row := scene.Box(dropdownBoxWithFill(baseBg, th.Radius.SM))
+	row.SetKey(fmt.Sprintf("dropdown|%p|sub|%s", d, path))
 	row.SetWidth(width).SetHeight(dropdownRowH).SetPadding(geom.InLTRB(dropdownItemPadX, 5, 24, 5))
 
 	content := scene.Flex(scene.Horizontal, 0)
@@ -1077,7 +1065,6 @@ func (d *Dropdown) buildSubmenuTitle(ctx *ui.BuildContext, it *MenuItem, width f
 	content.SetHeight(22)
 	content.SetFillWidth(true)
 	fgRef := baseFg
-	var iconNode *scene.Node
 	if it.Icon != "" {
 		iconBox := scene.Stack().SetSize2(14, 22)
 		ic := dropdownIconNode(it.Icon, 12, &fgRef)
@@ -1086,7 +1073,6 @@ func (d *Dropdown) buildSubmenuTitle(ctx *ui.BuildContext, it *MenuItem, width f
 		iconBox.Add(ic)
 		iconBox.SetMargin(geom.InLTRB(0, 0, 8, 0))
 		content.Add(iconBox)
-		iconNode = ic
 	}
 	layout := text.LayoutText(it.Label, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 	label := scene.Text(scene.TextSpec{Src: it.Label, Layout: layout, Color: baseFg})
@@ -1102,28 +1088,23 @@ func (d *Dropdown) buildSubmenuTitle(ctx *ui.BuildContext, it *MenuItem, width f
 	ar.SetStackPosition(geom.Pt(width-32, 5))
 	row.Add(ar)
 
-	apply := func(hover bool) {
-		bg, fg := d.visualColors(th, it, selected, hover || (root && d.focus != nil && d.focus.Focused() && d.focusKey == it.Key))
-		if it.Disabled {
-			fg = th.Color.TextDisabled
-		}
-		if selected && !it.Disabled {
-			fg = th.Color.Primary
-		}
-		row.SetBox(dropdownBoxWithFill(bg, th.Radius.SM))
-		fgRef = fg
-		label.SetTextPaint(scene.TextSpec{Src: it.Label, Layout: layout, Color: fg})
-		if iconNode != nil {
-			iconNode.MarkNeedsPaint()
-		}
-		row.MarkNeedsPaint()
-	}
-
 	hit := scene.HitSpec{Behavior: scene.HitOpaque, Label: "dropdown-submenu-title", Cursor: scene.CursorPointer, Disabled: it.Disabled}
 	if it.Disabled {
 		hit.Cursor = scene.CursorNotAllowed
 	}
 	row.SetHit(hit)
+	// 子菜单锚点登记：面板槽位重建会替换行节点，延迟打开/已开子菜单
+	// 必须锚到最新节点（旧节点脱离场景树，定位会落到原点）。
+	if d.subAnchors == nil {
+		d.subAnchors = map[string]*scene.Node{}
+	}
+	d.subAnchors[path] = row
+	if st := d.subs[path]; st != nil && st.handle != 0 && st.anchor != row {
+		if d.host != nil {
+			d.host.RetargetAnchors(st.anchor, row)
+		}
+		st.anchor = row
+	}
 
 	if ctx.Input != nil {
 		h := input.Handler{
@@ -1147,17 +1128,32 @@ func (d *Dropdown) buildSubmenuTitle(ctx *ui.BuildContext, it *MenuItem, width f
 		if !it.Disabled {
 			h.Enter = func(*input.PointerEvent) {
 				dropdownStopTimer(&d.hideTimer)
-				apply(true)
+				if d.hoverKey != path {
+					d.hoverKey = path
+					ctx.RefreshSlot()
+				}
 				d.scheduleSubOpen(ctx, it, row, path)
 			}
 			h.Leave = func(*input.PointerEvent) {
-				apply(false)
+				if d.hoverKey == path {
+					d.hoverKey = ""
+					ctx.RefreshSlot()
+				}
 				d.onSubTitleLeave(ctx, path)
 			}
 		}
 		ctx.Input.Set(row, h)
 	}
 	return row
+}
+
+// liveSubAnchor 返回 path 最近一次构建的子菜单标题行节点：面板槽位重建
+// 会替换行节点，延迟打开的定时器捕获的旧节点已脱离场景树。
+func (d *Dropdown) liveSubAnchor(path string, fallback *scene.Node) *scene.Node {
+	if n := d.subAnchors[path]; n != nil {
+		return n
+	}
+	return fallback
 }
 
 // dropdownIconNode 是菜单内图标（12px）：颜色经指针读取，hover 变色
@@ -1274,6 +1270,7 @@ func (d *Dropdown) scheduleSubOpen(ctx *ui.BuildContext, it *MenuItem, anchor *s
 	if len(it.Children) == 0 || it.Disabled {
 		return
 	}
+	anchor = d.liveSubAnchor(path, anchor)
 	if d.subs == nil {
 		d.subs = map[string]*dropdownSub{}
 	}
@@ -1327,6 +1324,7 @@ func (d *Dropdown) openSubNow(ctx *ui.BuildContext, it *MenuItem, anchor *scene.
 	if ctx == nil || ctx.Overlay == nil || anchor == nil || it == nil || it.Disabled || len(it.Children) == 0 {
 		return
 	}
+	anchor = d.liveSubAnchor(path, anchor)
 	if d.host == nil {
 		d.host = ctx.Overlay
 	}
@@ -1369,8 +1367,9 @@ func (d *Dropdown) openSubNow(ctx *ui.BuildContext, it *MenuItem, anchor *scene.
 			dropdownStopTimer(&st.openTimer)
 			dropdownStopTimer(&st.closeTimer)
 		},
-		Build: func() *scene.Node {
-			return d.buildPanel(ctx, it.Children, w, path, false)
+		BuildCtx: func(oc any) *scene.Node {
+			sc := ui.OverlayCtx(oc, ctx)
+			return d.buildPanel(sc, it.Children, w, path, false)
 		},
 	})
 }

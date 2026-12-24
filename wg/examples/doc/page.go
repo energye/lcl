@@ -81,7 +81,7 @@ func (p *page) Build(ctx *ui.BuildContext) *scene.Node {
 	p.pane.Child = Node(func(c *ui.BuildContext) *scene.Node { return p.buildContent(c, w) })
 	p.pane.Width = vw
 	p.pane.Height = vh
-	root := scene.Box(scene.BoxSpec{}, p.pane.Build(ctx))
+	root := scene.Box(scene.BoxSpec{}, ctx.Build(p.pane))
 	root.SetPadding(geom.InLTRB(40, 24, 40, 32))
 	return root
 }
@@ -95,21 +95,21 @@ func (p *page) buildContent(ctx *ui.BuildContext, w float32) *scene.Node {
 
 	// ① 标题区：主题切换页头（标题 + 浅/暗 + 预设主色）+ 分组脚注。
 	col.Add(themeHeader(ctx, p.meta.Title, w))
-	col.Add(widgets.Label{
+	col.Add(ctx.Build(widgets.Label{
 		Text:  "分组 " + p.meta.Group + " · 目录 examples/" + p.meta.ID,
 		Size:  th.Font.SizeSM,
 		Color: th.Color.TextFaint,
-	}.Build(ctx))
+	}))
 
 	// ② 是什么/何时使用。
 	if len(p.meta.What) > 0 {
 		col.Add(sectionTitle(ctx, "何时使用"))
 		for _, line := range p.meta.What {
-			col.Add(widgets.Label{
+			col.Add(ctx.Build(widgets.Label{
 				Text:     "· " + line,
 				MaxWidth: w - 32,
 				Color:    th.Color.Text,
-			}.Build(ctx))
+			}))
 		}
 	}
 
@@ -138,7 +138,25 @@ func (p *page) buildContent(ctx *ui.BuildContext, w float32) *scene.Node {
 // sectionTitle 是段落标题。
 func sectionTitle(ctx *ui.BuildContext, text string) *scene.Node {
 	th := ctx.ThemeOr()
-	return widgets.Label{Text: text, Size: th.Font.SizeXL}.Build(ctx)
+	return ctx.Build(widgets.Label{Text: text, Size: th.Font.SizeXL})
+}
+
+// demoSlot 为单个演示分配独立子槽位：Demo.Build 在槽位上下文里执行，
+// 交互/状态变化只重建该演示 Slot，不触发页面根壳。
+type demoSlot struct{ d Demo }
+
+func (s demoSlot) Build(ctx *ui.BuildContext) *scene.Node {
+	if s.d.Build == nil {
+		return nil
+	}
+	w := s.d.Build(ctx)
+	if w == nil {
+		return nil
+	}
+	if nw, ok := w.(nodeWidget); ok {
+		return nw.Build(ctx)
+	}
+	return ctx.Build(w)
 }
 
 // demoCard 渲染一个演示块。舞台底色用 SurfaceSunken，与页面背景区分开。
@@ -146,7 +164,7 @@ func sectionTitle(ctx *ui.BuildContext, text string) *scene.Node {
 // 注意：Demo.Build 在每次页面重建时都会重新执行（产出全新节点树）。
 // 需要跨重建保状态的 demo（输入焦点/文本、开关勾选……）必须把控件
 // 实例持有在闭包外（包级变量或页结构体字段），闭包内只做
-// instance.Build(ctx) —— 这是 scroll 示例展示的既定模式。
+// ctx.Build(instance) —— 这是 scroll 示例展示的既定模式。
 // StageWidth 返回演示舞台内容宽（块级 demo 组件定宽布局用：等于卡片
 // 内容宽 = 版心宽 − 卡片内距 32 − 舞台内距 32；边框不计入内容宽）。
 func StageWidth(ctx *ui.BuildContext) float32 {
@@ -157,14 +175,14 @@ func (p *page) demoCard(ctx *ui.BuildContext, d Demo) *scene.Node {
 	w := contentWidth(ctx)
 	th := ctx.ThemeOr()
 	head := scene.Flex(scene.Vertical, 4)
-	head.Add(widgets.Label{Text: d.Title, Size: th.Font.SizeLG}.Build(ctx))
+	head.Add(ctx.Build(widgets.Label{Text: d.Title, Size: th.Font.SizeLG}))
 	if d.Note != "" {
-		head.Add(widgets.Label{
+		head.Add(ctx.Build(widgets.Label{
 			Text:     d.Note,
 			MaxWidth: w - 48,
 			Size:     th.Font.SizeSM,
 			Color:    th.Color.TextMuted,
-		}.Build(ctx))
+		}))
 	}
 
 	// 舞台：内嵌 demo 的浅底容器。demo 为 nil 时只出说明（纯文字演示位）。
@@ -177,7 +195,7 @@ func (p *page) demoCard(ctx *ui.BuildContext, d Demo) *scene.Node {
 	if d.Build != nil {
 		row := scene.Flex(scene.Horizontal, 12)
 		row.SetCrossAlign(scene.CrossCenter)
-		row.Add(d.Build(ctx).Build(ctx))
+		row.Add(ctx.Build(demoSlot{d: d}))
 		stage.Add(row)
 	}
 
@@ -222,7 +240,7 @@ func apiTable(ctx *ui.BuildContext, rows []APIRow) *scene.Node {
 	if t.Height > 420 {
 		t.Height = 420 // 更长的表在表格内部滚动
 	}
-	return t.Build(ctx)
+	return ctx.Build(t)
 }
 
 // ── 主题切换页头 ──────────────────────────────────────────────────────
@@ -271,7 +289,7 @@ func themeHeader(ctx *ui.BuildContext, title string, w float32) *scene.Node {
 
 	row := scene.Flex(scene.Horizontal, 12)
 	row.SetCrossAlign(scene.CrossCenter)
-	row.Add(widgets.Label{Text: title, Size: th.Font.SizeTitle}.Build(ctx))
+	row.Add(ctx.Build(widgets.Label{Text: title, Size: th.Font.SizeTitle}))
 	row.Add(scene.Box(scene.BoxSpec{}).SetFlex(1, scene.FlexTight).SetHeight(1))
 	seg := widgets.NewSegmented("浅色", "深色")
 	seg.HitLabel = "theme-mode" // 专属标签：不参与审计通用分段枚举/spec 索引
@@ -282,7 +300,7 @@ func themeHeader(ctx *ui.BuildContext, title string, w float32) *scene.Node {
 		themeState.dark = i == 1
 		applyTheme(ctx)
 	}
-	row.Add(seg.Build(ctx))
+	row.Add(ctx.Build(seg))
 	col.Add(row)
 
 	// 预设主色块行（右对齐）。
@@ -302,7 +320,7 @@ func themeHeader(ctx *ui.BuildContext, title string, w float32) *scene.Node {
 			themeState.seed = seed
 			applyTheme(ctx)
 		}
-		chips.Add(sw.Build(ctx))
+		chips.Add(ctx.Build(sw))
 	}
 	col.Add(chips)
 	return col

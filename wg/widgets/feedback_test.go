@@ -160,7 +160,7 @@ func TestModalLoading(t *testing.T) {
 			if !m.IsOpen() || host.Count() != 1 {
 				t.Fatalf("Modal 未显示: open=%v count=%d", m.IsOpen(), host.Count())
 			}
-			root := host.Entries()[0].Build()
+			root := host.Entries()[0].Content()
 			if root == nil {
 				t.Fatal("Modal 内容未构建")
 			}

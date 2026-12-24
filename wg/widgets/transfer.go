@@ -308,8 +308,9 @@ func (t *Transfer) buildOps(ctx *ui.BuildContext, th *theme.Data, nSource, nTarg
 		btn.Text = text
 		btn.Disabled = disabled
 		btn.OnClick = fn
+		btn.SetDirtyOnly()
 		wrap := scene.Flex(scene.Horizontal, 0)
-		wrap.Add(btn.Build(ctx))
+		wrap.Add(ctx.Build(btn))
 		wrap.SetHit(scene.HitSpec{Label: label})
 		col.Add(wrap)
 	}
@@ -356,7 +357,8 @@ func (t *Transfer) buildSide(ctx *ui.BuildContext, th *theme.Data, side, title, 
 		checked, indeterminate := t.selAllState(side)
 		allCb.Checked = checked
 		allCb.Indeterminate = indeterminate
-		head.Add(allCb.Build(ctx))
+		allCb.SetDirtyOnly()
+		head.Add(ctx.Build(allCb))
 	}
 	ht := fmt.Sprintf("%s %d / %d 项", title, checkedN, len(items))
 	hl := text.LayoutText(ht, ui.FontOf(th, th.Font.SizeBase), text.Options{})
@@ -380,7 +382,8 @@ func (t *Transfer) buildSide(ctx *ui.BuildContext, th *theme.Data, side, title, 
 		si.Placeholder = ph
 		si.Value = t.search(side)
 		si.OnChanged = func(v string) { t.setSearch(side, v) }
-		body.Add(si.Build(ctx))
+		si.SetDirtyOnly()
+		body.Add(ctx.Build(si))
 	}
 
 	// 项列表（搜索过滤后）：固定视口高、内容溢出内部滚动（两栏等高）。
@@ -410,7 +413,8 @@ func (t *Transfer) buildSide(ctx *ui.BuildContext, th *theme.Data, side, title, 
 	scroll.Width = w
 	scroll.Height = listH
 	scroll.Child = nodeFnT(func(*ui.BuildContext) *scene.Node { return list })
-	scrollNode := scroll.Build(ctx)
+	scroll.SetDirtyOnly()
+	scrollNode := ctx.Build(scroll)
 	body.Add(scrollNode)
 	body.SetHit(scene.HitSpec{Label: "transfer-list-" + side})
 	col.Add(body)
@@ -452,7 +456,8 @@ func (t *Transfer) buildItem(ctx *ui.BuildContext, th *theme.Data, it TransferIt
 	// checkbox 垂直居中：包一层 CrossCenter 的行（16px 勾选框在 32px 行内居中，
 	// 修正"勾选框偏上未与文本同行"）。
 	cbWrap := scene.Flex(scene.Horizontal, 0).SetCrossAlign(scene.CrossCenter).SetHeight(32)
-	cbWrap.Add(cb.Build(ctx))
+	cb.SetDirtyOnly()
+	cbWrap.Add(ctx.Build(cb))
 	row.Add(cbWrap)
 
 	txtColor := th.Color.Text

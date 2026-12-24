@@ -20,7 +20,7 @@ func main() {
 			{Title: "全部内置图标", Note: "线性 2px 圆帽描边，语义色", Build: func(ctx *ui.BuildContext) ui.Widget {
 				wrap := scene.Wrap(scene.Horizontal, 10, 10).SetWidth(620)
 				for _, name := range widgets.IconNames() {
-					wrap.Add((&widgets.Icon{Name: name, Size: 20}).Build(ctx))
+					wrap.Add(ctx.Build((&widgets.Icon{Name: name, Size: 20})))
 				}
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return wrap })
 			}},
@@ -32,7 +32,7 @@ func main() {
 				err := widgets.Icon{Name: "close-circle", Size: 20, Color: th.Color.Danger}
 				load := widgets.Icon{Name: "loading", Size: 20, Color: th.Color.Primary, Spin: true}
 				for _, ic := range []*widgets.Icon{&ok, &warn, &err, &load} {
-					row.Add(ic.Build(ctx))
+					row.Add(ctx.Build(ic))
 				}
 				row.Add(doc.Note(ctx, "loading 以 800ms 周期旋转（真窗可见）"))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })

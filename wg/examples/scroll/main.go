@@ -21,7 +21,7 @@ func main() {
 	vscroll.Child = doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 		inner := scene.Flex(scene.Vertical, 6)
 		for i := 0; i < 24; i++ {
-			inner.Add((&widgets.Label{Text: fmt.Sprintf("滚动行 %c · 第 %02d 行", 'A'+i%26, i+1)}).Build(ctx))
+			inner.Add(ctx.Build((&widgets.Label{Text: fmt.Sprintf("滚动行 %c · 第 %02d 行", 'A'+i%26, i+1)})))
 		}
 		return inner
 	})
@@ -70,7 +70,7 @@ func main() {
 					ShowScrollbar: &hide, Child: doc.Node(func(ctx *ui.BuildContext) *scene.Node {
 						inner := scene.Flex(scene.Vertical, 4)
 						for i := 0; i < 20; i++ {
-							inner.Add((&widgets.Label{Text: fmt.Sprintf("无条行 %02d", i+1)}).Build(ctx))
+							inner.Add(ctx.Build((&widgets.Label{Text: fmt.Sprintf("无条行 %02d", i+1)})))
 						}
 						return inner
 					})}

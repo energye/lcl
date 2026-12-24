@@ -28,7 +28,6 @@ import (
 	"github.com/energye/lcl/wg/host"
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/scene"
-	"github.com/energye/lcl/wg/theme"
 )
 
 // Finding 是单条审计结论。
@@ -508,14 +507,11 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 		cx, cy := (b.Min.X+b.Max.X)/2, (b.Min.Y+b.Max.Y)/2
 		// 点击前清浮层：浮层打开时它吞掉层外第一次点击（只用于关闭自己，
 		// 不下传），并可能永久遮挡后续元素。先 Esc，没关掉就强制全关。
-		if ov := c.Overlay(); ov != nil && ov.Count() > 0 {
+		if c.Overlay() != nil && overlayCountUI(c, "") > 0 {
 			injectEsc(c)
 			time.Sleep(120 * time.Millisecond)
-			if ov.Count() > 0 {
-				ov.CloseAll(theme.BandPopup)
-				ov.CloseAll(theme.BandTooltip)
-				ov.CloseAll(theme.BandModal)
-				ov.CloseAll(theme.BandToast)
+			if overlayCountUI(c, "") > 0 {
+				closeOverlaysUI(c)
 				time.Sleep(120 * time.Millisecond)
 			}
 		}

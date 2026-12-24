@@ -119,6 +119,7 @@ func init() {
 		checkAll.group.Values = append([]string(nil), checkAll.values...)
 		checkAll.sync()
 		checkAll.parent.MarkDirty()
+		checkAll.group.MarkDirty()
 	}
 
 	layoutGroup = &widgets.CheckboxGroup{Options: []string{"L1", "L2", "L3", "L4", "L5"}}
@@ -127,7 +128,7 @@ func init() {
 // fixedWidth 复现官方 layout demo 的受限宽度容器（Row/Col 不支持，演示 Wrap）。
 func fixedWidth(w float32, c ui.Widget) ui.Widget {
 	return doc.Node(func(ctx *ui.BuildContext) *scene.Node {
-		n := c.Build(ctx)
+		n := ctx.Build(c)
 		n.SetWidth(w)
 		return n
 	})
@@ -147,37 +148,37 @@ func main() {
 			}},
 			{Title: "不可用", Note: "官方 disabled 三态：未选/半选/已选；底 colorBgContainerDisabled、记号与 label 转 colorTextDisabled，无 hover/波纹", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 8)
-				col.Add(disOff.Build(ctx))
-				col.Add(disMid.Build(ctx))
-				col.Add(disOn.Build(ctx))
+				col.Add(ctx.Build(disOff))
+				col.Add(ctx.Build(disMid))
+				col.Add(ctx.Build(disOn))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "受控的 Checkbox", Note: "官方 controller：宿主状态驱动 checked/disabled，按钮切换；label 文案同步 Checked/Unchecked-Disabled/Enabled", Build: func(ctx *ui.BuildContext) ui.Widget {
 				ctrl.sync()
 				col := scene.Flex(scene.Vertical, 12)
-				col.Add(ctrl.cb.Build(ctx))
+				col.Add(ctx.Build(ctrl.cb))
 				row := scene.Flex(scene.Horizontal, 10)
-				row.Add(ctrl.toggle.Build(ctx))
-				row.Add(ctrl.disable.Build(ctx))
+				row.Add(ctx.Build(ctrl.toggle))
+				row.Add(ctx.Build(ctrl.disable))
 				col.Add(row)
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "Checkbox 组", Note: "官方 group：三组（默认/另选/整组禁用）；列间距 8、可换行；选中集合按 options 顺序回报", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 16)
-				col.Add(groupDemo.g1.Build(ctx))
-				col.Add(groupDemo.g2.Build(ctx))
-				col.Add(groupDemo.g3.Build(ctx))
+				col.Add(ctx.Build(groupDemo.g1))
+				col.Add(ctx.Build(groupDemo.g2))
+				col.Add(ctx.Build(groupDemo.g3))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "全选", Note: "官方 check-all：父级 indeterminate/checked 由选中集合派生；点父级全选/清空，点组项回写聚合态", Build: func(ctx *ui.BuildContext) ui.Widget {
 				checkAll.sync()
 				checkAll.group.Values = append([]string(nil), checkAll.values...)
 				col := scene.Flex(scene.Vertical, 12)
-				col.Add(checkAll.parent.Build(ctx))
+				col.Add(ctx.Build(checkAll.parent))
 				line := scene.Box(scene.BoxSpec{Fill: scene.Solid(ctx.ThemeOr().Color.Split)}).SetHeight(1)
 				line.SetWidth(220)
 				col.Add(line)
-				col.Add(checkAll.group.Build(ctx))
+				col.Add(ctx.Build(checkAll.group))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "布局（选项换行）", Note: "官方 layout 用 Row/Col + Group children（不支持）：以定宽 160 容器演示 Group 的 flex-wrap 语义（3/2 两行）", Build: func(ctx *ui.BuildContext) ui.Widget {

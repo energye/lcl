@@ -38,17 +38,17 @@ func main() {
 		Demos: []doc.Demo{
 			{Title: "基本 / 尺寸", Note: "默认 44×22（antd trackMinWidth/trackHeight）；Small 28×16", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
-				col.Add(sw.Build(ctx))
+				col.Add(ctx.Build(sw))
 				row := scene.Flex(scene.Horizontal, 12)
-				row.Add(dis.Build(ctx))
-				row.Add(small.Build(ctx))
+				row.Add(ctx.Build(dis))
+				row.Add(ctx.Build(small))
 				col.Add(row)
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "文案与 loading", Note: "On 开显示「启用」、关显示「停用」；loading 旋转且不可点", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
-				col.Add(words.Build(ctx))
-				col.Add(lsw.Build(ctx))
+				col.Add(ctx.Build(words))
+				col.Add(ctx.Build(lsw))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 		},

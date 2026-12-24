@@ -17,6 +17,7 @@ import (
 
 // CheckboxGroup 是复选框组。
 type CheckboxGroup struct {
+	ui.Base
 	Options  []string
 	Values   []string // 选中的选项
 	Disabled bool
@@ -66,6 +67,7 @@ func (g *CheckboxGroup) toggle(v string, on bool) {
 // 官方 group：inline-flex + flex-wrap + column-gap 8（无 row-gap）；每个
 // 子项是带 label 的 Checkbox（行尾 8 内距由 Checkbox 自带）。
 func (g *CheckboxGroup) Build(ctx *ui.BuildContext) *scene.Node {
+	ctx.BindState(g)
 	th := ctx.ThemeOr()
 	if g.boxes == nil {
 		g.boxes = map[string]*Checkbox{}
@@ -81,10 +83,14 @@ func (g *CheckboxGroup) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 		cb.Label = opt
 		// 受控同步：官方 Group 以 value 驱动子项 checked；每次 Build 从
-		// Values 回写，外部改 Values（如全选）才能反映到子项。
-		cb.Checked = g.has(opt)
-		cb.Disabled = g.Disabled
-		row.Add(cb.Build(ctx))
+		// Values 回写，外部改 Values（如全选）才能反映到子项。子项是独立
+		// 槽位，属性变化需标脏才会重建。
+		want := g.has(opt)
+		if cb.Checked != want || cb.Disabled != g.Disabled {
+			cb.Checked, cb.Disabled = want, g.Disabled
+			cb.MarkDirty()
+		}
+		row.Add(ctx.Build(cb))
 	}
 	return row
 }
@@ -156,7 +162,7 @@ func (g *RadioGroup) Build(ctx *ui.BuildContext) *scene.Node {
 		r.Label = opt
 		r.Checked = g.Value == opt
 		r.Disabled = g.Disabled
-		row.Add(r.Build(ctx))
+		row.Add(ctx.Build(r))
 	}
 	return row
 }
@@ -193,7 +199,6 @@ func (g *RadioGroup) buildButtons(ctx *ui.BuildContext) *scene.Node {
 		anchor := opt // 锚=选项文本（可定位）
 		_ = anchor
 		n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "radio-button", Cursor: scene.CursorPointer})
-		n.SetKey("radio-btn-" + opt)
 		// Wave 波纹（antd Radio.Button：wave-quick 0.3s；颜色 = 选中主色 /
 		// 未选边框灰）。
 		wcol := th.Color.Border
@@ -224,6 +229,7 @@ func (g *RadioGroup) buildButtons(ctx *ui.BuildContext) *scene.Node {
 			}}
 			ctx.Input.Set(n, g2.Handler())
 			g.attach(ctx, n, g2.Handler(), false)
+			n.SetKey(g.instanceKey() + "|radio-btn|" + opt)
 		}
 		row.Add(n)
 	}

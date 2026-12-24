@@ -42,7 +42,7 @@ func (n *Node) walkValidate(path []*Node) error {
 func (n *Node) validateSelf() error {
 	// 单子节点容器
 	switch n.kind {
-	case KindScroll, KindClip, KindTransform, KindOpacity, KindEffect, KindSurface:
+	case KindScroll, KindClip, KindTransform, KindOpacity, KindEffect, KindSurface, KindSlot:
 		if len(n.children) > 1 {
 			return fmt.Errorf("单子节点容器却有 %d 个子节点", len(n.children))
 		}

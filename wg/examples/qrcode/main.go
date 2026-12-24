@@ -38,8 +38,8 @@ func main() {
 			{Title: "纠错级别对比", Note: "同 Value 不同 ErrorLevel：H（左，30% 纠错）与 L（右，7%）模块分布不同", Build: func(ctx *ui.BuildContext) ui.Widget {
 				return doc.Node(func(c *ui.BuildContext) *scene.Node {
 					row := scene.Flex(scene.Horizontal, 24)
-					row.Add(qrStd.Build(c))
-					row.Add(qrLow.Build(c))
+					row.Add(c.Build(qrStd))
+					row.Add(c.Build(qrLow))
 					return row
 				})
 			}},

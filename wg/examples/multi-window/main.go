@@ -305,5 +305,5 @@ func page(w ui.Widget) ui.Widget { return &mwPage{child: w} }
 // Build 实现 ui.Widget。
 func (m *mwPage) Build(ctx *ui.BuildContext) *scene.Node {
 	ctx.BindState(m)
-	return m.child.Build(ctx)
+	return ctx.Build(m.child)
 }

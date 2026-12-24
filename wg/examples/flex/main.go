@@ -49,7 +49,7 @@ func main() {
 					for i := 0; i < 3; i++ {
 						row.Add(doc.Box(ctx, fmt.Sprintf("%d", i+1), th.Color.Primary, 48, 28))
 					}
-					col.Add((&widgets.Label{Text: align.name}).Build(ctx))
+					col.Add(ctx.Build((&widgets.Label{Text: align.name})))
 					col.Add(row)
 				}
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
@@ -76,7 +76,7 @@ func main() {
 						b.SetFlex(1, scene.FlexTight)
 						row.Add(b)
 					}
-					col.Add((&widgets.Label{Text: item.name}).Build(ctx))
+					col.Add(ctx.Build((&widgets.Label{Text: item.name})))
 					col.Add(row)
 				}
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })

@@ -26,7 +26,7 @@ func main() {
 				th := ctx.ThemeOr()
 				area := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.SurfaceActive)}).SetSize2(420, 140)
 				area.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "hit-path-area", Cursor: scene.CursorPointer})
-				area.Add((&widgets.Label{Text: "命中区域（捕获 → 目标 → 冒泡）"}).Build(ctx))
+				area.Add(ctx.Build((&widgets.Label{Text: "命中区域（捕获 → 目标 → 冒泡）"})))
 				if ctx.Input != nil {
 					ctx.Input.Set(area, input.Handler{
 						Pointer: func(ev *input.PointerEvent) bool {
@@ -41,7 +41,7 @@ func main() {
 				}
 				col := scene.Flex(scene.Vertical, 10)
 				col.Add(area)
-				col.Add(status.Build(ctx))
+				col.Add(ctx.Build(status))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 		},

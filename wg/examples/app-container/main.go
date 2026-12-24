@@ -28,8 +28,8 @@ func main() {
 		Demos: []doc.Demo{
 			{Title: "消息注入", Note: "点按钮 → app.ShowMessage(Success) → BandToast 消息（单例语义）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 12)
-				col.Add(appMsgBtn.Build(ctx))
-				col.Add((&widgets.Label{Text: "App 组合暴露反馈宿主——消息 ctx 由最近一次 Build 捕获"}).Build(ctx))
+				col.Add(ctx.Build(appMsgBtn))
+				col.Add(ctx.Build((&widgets.Label{Text: "App 组合暴露反馈宿主——消息 ctx 由最近一次 Build 捕获"})))
 				app.Child = doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 				return app
 			}},

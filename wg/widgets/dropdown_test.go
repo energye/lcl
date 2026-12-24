@@ -764,19 +764,23 @@ func TestDropdownHoverVisuals(t *testing.T) {
 		ddMove(c, row.BoundsInRoot().Center())
 		frame(t, c)
 	}
+	// 悬停视觉由槽位局部重建驱动：每次重建后按文本重新取行节点。
 	rowA := ddRowByText(c.Overlay().Root(), "Normal")
 	hoverRow(rowA)
+	rowA = ddRowByText(c.Overlay().Root(), "Normal")
 	if rowA.Box() == nil || rowA.Box().Fill.Color != th.Color.FillHover {
 		t.Fatalf("普通项 hover 底=%+v，want FillHover", rowA.Box())
 	}
 	ddMove(c, geom.Pt(700, 520))
 	frame(t, c)
+	rowA = ddRowByText(c.Overlay().Root(), "Normal")
 	if rowA.Box() != nil && rowA.Box().Fill.Color == th.Color.FillHover {
 		t.Fatal("普通项移出应恢复无底")
 	}
 
 	rowC := ddRowByText(c.Overlay().Root(), "Danger")
 	hoverRow(rowC)
+	rowC = ddRowByText(c.Overlay().Root(), "Danger")
 	if rowC.Box() == nil || rowC.Box().Fill.Color != th.Color.Danger {
 		t.Fatalf("danger hover 底=%+v，want Danger", rowC.Box())
 	}
@@ -785,6 +789,7 @@ func TestDropdownHoverVisuals(t *testing.T) {
 	}
 	ddMove(c, geom.Pt(700, 520))
 	frame(t, c)
+	rowC = ddRowByText(c.Overlay().Root(), "Danger")
 	if got := ddFindText(rowC, "Danger").Text().Color; got != th.Color.Danger {
 		t.Fatalf("danger 移出文字恢复=%+v，want Danger", got)
 	}
@@ -792,12 +797,14 @@ func TestDropdownHoverVisuals(t *testing.T) {
 	rowB := ddRowByText(c.Overlay().Root(), "Disabled")
 	before := rowB.Box()
 	hoverRow(rowB)
+	rowB = ddRowByText(c.Overlay().Root(), "Disabled")
 	if rowB.Box() != nil && before != nil && (rowB.Box().Fill.Color != before.Fill.Color) {
 		t.Fatalf("disabled hover 不应变色：%+v -> %+v", before, rowB.Box())
 	}
 
 	rowS := ddRowByText(c.Overlay().Root(), "Selected")
 	hoverRow(rowS)
+	rowS = ddRowByText(c.Overlay().Root(), "Selected")
 	if rowS.Box() == nil || rowS.Box().Fill.Color != th.Color.PrimaryBgHover {
 		t.Fatalf("选中项 hover 底=%+v，want PrimaryBgHover", rowS.Box())
 	}
@@ -930,6 +937,10 @@ func TestDropdownSubmenu(t *testing.T) {
 	subPanel := ddFind(c, "dropdown-submenu")
 	if subPanel == nil {
 		t.Fatal("缺少 dropdown-submenu 面板")
+	}
+	// hover 触发面板槽位重建（行节点被替换）：按最新行节点取根空间 bounds。
+	if cur := ddRowByText(c.Overlay().Root(), "Sub Menu"); cur != nil {
+		title = cur
 	}
 	red := subPanel.BoundsInRoot()
 	tb := title.BoundsInRoot()

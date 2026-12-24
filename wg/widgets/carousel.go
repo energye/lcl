@@ -14,6 +14,7 @@ package widgets
 //   - 组件不给页内容加任何装饰（官方由 children 自负视觉）。
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/energye/lcl/wg/geom"
@@ -115,6 +116,7 @@ func (c *Carousel) Build(ctx *ui.BuildContext) *scene.Node {
 	c.ensureDotAnims()
 
 	root := scene.Stack().SetSize2(w, h)
+	root.SetKey(c.instanceKey() + "|root")
 	root.SetHit(scene.HitSpec{Label: "carousel"})
 	if ctx.Input != nil {
 		// 官方 pauseOnHover：悬停整卡暂停 autoplay，移出恢复。
@@ -170,7 +172,7 @@ func (c *Carousel) buildPage(ctx *ui.BuildContext, i int, w, h float32) *scene.N
 	// 页是命中面：交互但保持系统箭头（antd 轮播无手形）。
 	page.SetHit(scene.HitSpec{Label: "carousel-page", Cursor: scene.CursorArrow})
 	if i < len(c.Slides) {
-		if inner := c.Slides[i].Build(ctx); inner != nil {
+		if inner := ctx.Build(c.Slides[i]); inner != nil {
 			page.Add(inner)
 		}
 	}
@@ -206,6 +208,7 @@ func (c *Carousel) buildArrows(ctx *ui.BuildContext, root *scene.Node, w, h floa
 			cv.StrokePath(p, render.Stroke(geom.RGBA(255, 255, 255), 2).
 				WithJoin(render.JoinRound))
 		}).SetSize2(carouselArrowSize, carouselArrowSize)
+		arrow.SetKey(c.instanceKey() + "|arrow|" + label)
 		op := float32(0.4)
 		if (prev && c.hoverArrow == 0) || (!prev && c.hoverArrow == 1) {
 			op = 1
@@ -256,6 +259,7 @@ func (c *Carousel) buildDots(ctx *ui.BuildContext, root *scene.Node, th *theme.D
 		i := i
 		bw := carouselDotWidth + (carouselDotActiveWidth-carouselDotWidth)*c.dotAnim[i].Value()
 		wrapper := scene.Stack().SetSize2(bw+2*carouselDotHitPad, rowH)
+		wrapper.SetKey(fmt.Sprintf("%s|dot|%d", c.instanceKey(), i))
 		wrapper.SetHit(scene.HitSpec{
 			Behavior: scene.HitOpaque, Label: "carousel-dot", Cursor: scene.CursorPointer,
 		})

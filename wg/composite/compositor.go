@@ -331,36 +331,49 @@ func (c *Compositor) Draw(dl *render.DisplayList) (Stats, error) {
 		return st, nil
 	}
 
-	clip := c.damage.Bounds().Intersect(c.dst.Bounds())
-	if clip.IsEmpty() {
+	// 逐脏矩形清屏 + 裁剪回放：与 DrawTree 同口径（多矩形伤害不被外包放大）。
+	var (
+		clearDur  time.Duration
+		rasterDur time.Duration
+		textDur   time.Duration
+		drew      bool
+	)
+	for _, dmgRect := range c.damage.Rects() {
+		clip := dmgRect.Intersect(c.dst.Bounds())
+		if clip.IsEmpty() {
+			continue
+		}
+		drew = true
+		// 1) 只清脏区，不做整屏清屏
+		tClear := time.Now()
+		c.dst.FillRect(clip, c.bg)
+		clearDur += time.Since(tClear)
+
+		// 2) 形状光栅（S≠1：后端按 DIP→物理统一缩放回放）
+		if dl != nil && !dl.Empty() {
+			tRaster := time.Now()
+			st.Raster.Add(c.drawCommands(c.dst, dl, clip, 0, 0))
+			rasterDur += time.Since(tRaster)
+		}
+
+		// 3) 文字回放（像素已就位，设备空间）
+		if dl != nil && dl.HasText() {
+			if c.text != nil {
+				tText := time.Now()
+				c.st.textLines += c.paintText(c.dst, dl, clip, true, 0, 0)
+				textDur += time.Since(tText)
+			} else {
+				c.st.textSkipped = true
+			}
+		}
+	}
+	st.ClearDuration = clearDur
+	st.RasterDuration = rasterDur
+	st.TextDuration = textDur
+	if !drew {
 		c.damage.Clear()
 		c.endFrame(&st, began, false)
 		return st, nil
-	}
-
-	// 1) 只清脏区，不做整屏清屏
-	tClear := time.Now()
-	for _, rc := range c.damage.Rects() {
-		c.dst.FillRect(rc, c.bg)
-	}
-	st.ClearDuration = time.Since(tClear)
-
-	// 2) 形状光栅（S≠1：后端按 DIP→物理统一缩放回放）
-	if dl != nil && !dl.Empty() {
-		tRaster := time.Now()
-		st.Raster = c.drawCommands(c.dst, dl, clip, 0, 0)
-		st.RasterDuration = time.Since(tRaster)
-	}
-
-	// 3) 文字回放（像素已就位，设备空间）
-	if dl != nil && dl.HasText() {
-		if c.text != nil {
-			tText := time.Now()
-			c.st.textLines += c.paintText(c.dst, dl, clip, true, 0, 0)
-			st.TextDuration = time.Since(tText)
-		} else {
-			c.st.textSkipped = true
-		}
 	}
 
 	// 4) 提交

@@ -85,7 +85,7 @@ func (r *TimeRangePicker) Build(ctx *ui.BuildContext) *scene.Node {
 		label := scene.Text(scene.TextSpec{Src: display, Layout: layout, Color: txtColor})
 		label.SetMargin(geom.InLTRB(11, (h-layout.Size.H)/2, 0, 0))
 		n.Add(label)
-		ic := (&Icon{Name: "clock", Size: 14, Color: th.Color.TextFaint}).Build(ctx)
+		ic := ctx.Build((&Icon{Name: "clock", Size: 14, Color: th.Color.TextFaint}))
 		ic.SetPositionKeepSize(true)
 		ic.SetStackPosition(geom.Pt(w-11-14, (h-14)/2))
 		n.Add(ic)
@@ -143,14 +143,20 @@ func (r *TimeRangePicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th
 		OnClose: func() {
 			r.handle = 0
 			r.panelOpen = false
+			r.Start.panelCtx = nil
+			r.End.panelCtx = nil
+			r.Start.hoverCol, r.Start.hoverIdx = -1, -1
+			r.End.hoverCol, r.End.hoverIdx = -1, -1
+			ctx.RefreshSlot()
 		},
 		// 活读主题：宿主 SetTheme 广播时重建面板。
-		Build: func() *scene.Node {
-			th := ctx.ThemeOr()
+		BuildCtx: func(oc any) *scene.Node {
+			sc := ui.OverlayCtx(oc, ctx)
+			th := sc.ThemeOr()
 			r.curTh = th
 			r.Start.curTh = th
 			r.End.curTh = th
-			return r.buildPanel(ctx, th)
+			return r.buildPanel(sc, th)
 		},
 	})
 }
@@ -211,7 +217,7 @@ func (r *TimeRangePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scen
 		r.MarkDirty()
 	}}
 	nowWrap := scene.Flex(scene.Horizontal, 0)
-	nowWrap.Add(btnNow.Build(ctx))
+	nowWrap.Add(ctx.Build(btnNow))
 	nowWrap.SetHit(scene.HitSpec{Label: "time-range-now"})
 	footer.Add(nowWrap)
 
@@ -232,7 +238,7 @@ func (r *TimeRangePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scen
 		r.panelOpen = false
 	}}
 	okWrap := scene.Flex(scene.Horizontal, 0)
-	okWrap.Add(btnOk.Build(ctx))
+	okWrap.Add(ctx.Build(btnOk))
 	okWrap.SetHit(scene.HitSpec{Label: "time-range-ok"})
 	footer.Add(okWrap)
 	outer.Add(footer)

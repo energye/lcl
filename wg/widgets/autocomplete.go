@@ -30,6 +30,7 @@ package widgets
 // onInputKeyDown、RTL；清除图标常显（antd select 为 hover 显示）。
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/energye/lcl/wg/geom"
@@ -109,6 +110,8 @@ type AutoComplete struct {
 	list      *Scroll
 	curTh     *theme.Data
 	curCtx    *ui.BuildContext
+	// panelCtx 浮层槽位上下文（高亮迁移只刷新浮层 Slot）。
+	panelCtx  *ui.BuildContext
 	curW      float32          // 最近一次物化浮层的行容器宽（宽度变化需重建）
 	curAnchor *scene.Node      // 最近一次锚定的输入框节点（重建换节点需重锚）
 	buildCtx  *ui.BuildContext // 最近一次 Build 上下文（Focus 方法用）
@@ -277,7 +280,7 @@ func (a *AutoComplete) Build(ctx *ui.BuildContext) *scene.Node {
 		return a.handleKey(ctx, ev)
 	}
 	a.buildCtx = ctx
-	n := a.input.Build(ctx)
+	n := ctx.Build(a.input)
 	// 只做状态接线，不能走 controlBase.attach：它会用空 Handler 覆盖
 	// 同一节点上 Input 已注册的处理器（点击不再聚焦/键盘无输入）。
 	a.node = n
@@ -347,6 +350,7 @@ func acWindowStart(off float32, n int) int {
 func (a *AutoComplete) buildRow(ctx *ui.BuildContext, th *theme.Data, abs int, width float32) *scene.Node {
 	r := a.rows[abs]
 	row := scene.Box(scene.BoxSpec{}).SetWidth(width).SetHeight(acRowH)
+	row.SetKey(fmt.Sprintf("%s|ac-row|%d|%s", a.instanceKey(), abs, r.label))
 	if r.group {
 		// 组标题（antd -item-group：fontSizeSM/colorTextDescription，32 高）。
 		l := text.LayoutText(r.label, ui.FontOf(th, th.Font.SizeSM), text.Options{})
@@ -495,8 +499,50 @@ func (a *AutoComplete) present(ctx *ui.BuildContext) {
 	a.curAnchor = a.input.node
 	a.rows = acFlatten(items)
 	a.activeIdx = a.initialActive()
-	contentH := float32(len(a.rows)) * acRowH
 
+	a.replacing = true
+	if a.handle != 0 {
+		ctx.Overlay.Close(a.handle)
+		a.handle = 0
+	}
+	a.replacing = false
+	a.handle = ctx.Overlay.Show(overlay.Entry{
+		Band:      theme.BandPopup,
+		Anchor:    overlay.NodeAnchor(a.input.node),
+		Placement: overlay.PlacementBottomStart,
+		Size:      geom.Size{W: popupW, H: float32(len(a.rows))*acRowH + 8},
+		// 点击浮层外或按 Esc 关闭；锚点（输入框）随重建消失时关闭。
+		// KeepAnchor：点击输入框本身不判外部（antd combobox 触发区属于
+		// 浮层交互域，点击保持展开）。
+		Dismiss: overlay.DismissOutsideClick | overlay.DismissOutsideKeepAnchor |
+			overlay.DismissEsc | overlay.DismissAnchorGone,
+		Tag: "autocomplete",
+		OnClose: func() {
+			a.handle = 0
+			if a.replacing {
+				return
+			}
+			a.rowNodes, a.list, a.rowsCol = nil, nil, nil
+			a.items, a.rows = nil, nil
+			a.curAnchor = nil
+			a.panelCtx = nil
+			a.winStart, a.scrollOff = 0, 0
+			a.restoreBackfill()
+			if a.open {
+				a.setOpen(false)
+			}
+		},
+		BuildCtx: func(oc any) *scene.Node {
+			sc := ui.OverlayCtx(oc, ctx)
+			a.panelCtx = sc
+			return a.buildPopup(sc, th, items, popupW, innerW)
+		},
+	})
+}
+
+// buildPopup 构建浮层内容（按 activeIdx 渲染行底；槽位重建路径）。
+func (a *AutoComplete) buildPopup(ctx *ui.BuildContext, th *theme.Data, items []AutoCompleteOption, popupW, innerW float32) *scene.Node {
+	contentH := float32(len(a.rows)) * acRowH
 	a.list = nil
 	a.rowsCol = nil
 	a.winStart = 0
@@ -538,7 +584,7 @@ func (a *AutoComplete) present(ctx *ui.BuildContext) {
 			OnScroll: func(off float32) { a.onListScroll(off) }}
 		list.Offset = a.scrollOff
 		a.list = list
-		body = list.Build(ctx)
+		body = ctx.Build(list)
 		a.scrollOff = list.Offset // Build 会按真实量程钳制
 		contentH = acListMax
 	default:
@@ -546,6 +592,7 @@ func (a *AutoComplete) present(ctx *ui.BuildContext) {
 		a.fillRows(ctx, th, 0, len(a.rows), innerW)
 		body = a.rowsCol
 	}
+	_ = contentH
 
 	elev := th.ElevationAt(1)
 	col := scene.Flex(scene.Vertical, 0).SetWidth(popupW)
@@ -556,46 +603,7 @@ func (a *AutoComplete) present(ctx *ui.BuildContext) {
 		Shadow: &scene.ShadowSpec{Dx: elev.Dx, Dy: elev.Dy, Blur: elev.Blur, Color: elev.Color},
 	})
 	col.Add(body)
-
-	a.replacing = true
-	if a.handle != 0 {
-		ctx.Overlay.Close(a.handle)
-		a.handle = 0
-	}
-	a.replacing = false
-	a.handle = ctx.Overlay.Show(overlay.Entry{
-		Band:      theme.BandPopup,
-		Anchor:    overlay.NodeAnchor(a.input.node),
-		Placement: overlay.PlacementBottomStart,
-		Size:      geom.Size{W: popupW, H: contentH + 8},
-		// 点击浮层外或按 Esc 关闭；锚点（输入框）随重建消失时关闭。
-		// KeepAnchor：点击输入框本身不判外部（antd combobox 触发区属于
-		// 浮层交互域，点击保持展开）。
-		Dismiss: overlay.DismissOutsideClick | overlay.DismissOutsideKeepAnchor |
-			overlay.DismissEsc | overlay.DismissAnchorGone,
-		Tag: "autocomplete",
-		// 主题变更：重新 present（curTh 差分会使旧内容必然重建）。
-		OnTheme: func() {
-			if a.curCtx != nil {
-				a.present(a.curCtx)
-			}
-		},
-		OnClose: func() {
-			a.handle = 0
-			if a.replacing {
-				return
-			}
-			a.rowNodes, a.list, a.rowsCol = nil, nil, nil
-			a.items, a.rows = nil, nil
-			a.curAnchor = nil
-			a.winStart, a.scrollOff = 0, 0
-			a.restoreBackfill()
-			if a.open {
-				a.setOpen(false)
-			}
-		},
-		Build: func() *scene.Node { return col },
-	})
+	return col
 }
 
 // initialActive 活动项归位（rc OptionList 两个 effect 的合并语义）：
@@ -689,7 +697,7 @@ func (a *AutoComplete) commitActive(ctx *ui.BuildContext) {
 	a.restoreBackfill()
 }
 
-// setActive 高亮迁移（原地刷行底：active=FillHover，其余清底）。
+// setActive 高亮迁移（刷新浮层 Slot 由 Build 按 activeIdx 渲染行底）。
 // 窗口外的旧/新行无需绘制：滚入由 ScrollTo → rebuildWindow 一并完成。
 func (a *AutoComplete) setActive(ctx *ui.BuildContext, idx int, keyboard bool) {
 	old := a.activeIdx
@@ -697,8 +705,12 @@ func (a *AutoComplete) setActive(ctx *ui.BuildContext, idx int, keyboard bool) {
 		return
 	}
 	a.activeIdx = idx
-	a.paintRow(old, false)
-	a.paintRow(idx, true)
+	if a.panelCtx != nil && a.panelCtx.InSlot() {
+		a.panelCtx.RefreshSlot()
+	} else if a.curCtx != nil && a.curCtx.Overlay != nil && a.handle != 0 {
+		// 无槽位宿主（独立 overlay 单测）：同步重建浮层内容。
+		a.curCtx.Overlay.Refresh(a.handle)
+	}
 	if a.list != nil && idx >= 0 {
 		if off := a.scrollOffsetFor(idx, a.list.Height); off != a.scrollOff {
 			a.list.ScrollTo(off) // OnScroll → rebuildWindow（含高亮底）
@@ -707,24 +719,6 @@ func (a *AutoComplete) setActive(ctx *ui.BuildContext, idx int, keyboard bool) {
 	if keyboard && a.Backfill && idx >= 0 && idx < len(a.rows) {
 		a.backfill(a.rows[idx].opt.Value)
 	}
-}
-
-// paintRow 原地刷新第 abs 行行底（窗口外早退）。
-func (a *AutoComplete) paintRow(abs int, on bool) {
-	if a.curTh == nil || abs < 0 {
-		return
-	}
-	rel := abs - a.winStart
-	if rel < 0 || rel >= len(a.rowNodes) {
-		return
-	}
-	n := a.rowNodes[rel]
-	spec := scene.BoxSpec{}
-	if on {
-		spec.Fill = scene.Solid(a.curTh.Color.FillHover)
-	}
-	n.SetBox(spec)
-	n.MarkNeedsPaint()
 }
 
 // scrollOffsetFor 最小滚动量：让第 idx 行完整落在视口 [0,viewH]。

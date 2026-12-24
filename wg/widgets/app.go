@@ -41,7 +41,7 @@ func (a *App) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	var n *scene.Node
 	if a.Child != nil {
-		n = a.Child.Build(ctx)
+		n = ctx.Build(a.Child)
 	} else {
 		n = scene.Empty()
 	}

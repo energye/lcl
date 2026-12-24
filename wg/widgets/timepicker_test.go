@@ -5,6 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/energye/lcl/wg"
+	"github.com/energye/lcl/wg/input"
+	"github.com/energye/lcl/wg/scene"
 	"github.com/energye/lcl/wg/theme"
 	"github.com/energye/lcl/wg/ui"
 )
@@ -249,5 +252,126 @@ func TestTimeRangePicker(t *testing.T) {
 	}
 	if s.Hour() != 8 || e.Hour() != 20 {
 		t.Fatalf("交换后起=%d 止=%d", s.Hour(), e.Hour())
+	}
+}
+
+type tpProbePage struct {
+	ui.Base
+	builds int
+	ctx    *ui.BuildContext
+	tp     *TimePicker
+}
+
+func (p *tpProbePage) Build(ctx *ui.BuildContext) *scene.Node {
+	p.builds++
+	p.ctx = ctx
+	return ctx.Build(p.tp)
+}
+
+func tpProbeCells(c *wg.Container, label string) []*scene.Node {
+	var out []*scene.Node
+	c.Walk(func(n *scene.Node) bool {
+		if n.HitSpec().Label == label {
+			out = append(out, n)
+		}
+		return true
+	})
+	return out
+}
+
+func tpProbeText(n *scene.Node) string {
+	var sb strings.Builder
+	if n == nil {
+		return ""
+	}
+	n.Walk(func(x *scene.Node) bool {
+		if ts := x.Text(); ts != nil {
+			sb.WriteString(ts.Src)
+		}
+		return true
+	})
+	return sb.String()
+}
+
+// TestTimePickerPanelStateDrivenLocal：面板选中/悬停由 Build 状态驱动并只
+// 重建浮层/触发 Slot，不重建页面根；不残留 SetBox/SetTextPaint 特例通道。
+func TestTimePickerPanelStateDrivenLocal(t *testing.T) {
+	c := wg.NewHeadless(wg.DefaultOptions())
+	t.Cleanup(c.Close)
+	c.Resize(480, 400)
+	tp := NewTimePicker()
+	tp.Value = time.Date(0, 1, 1, 9, 30, 0, 0, time.Local)
+	page := &tpProbePage{tp: tp}
+	c.MountWidget(page)
+	frame(t, c)
+	frame(t, c)
+	if page.builds != 1 {
+		t.Fatalf("首帧根槽位构建=%d", page.builds)
+	}
+	tp.Show(page.ctx)
+	frame(t, c)
+	h := page.ctx.Overlay
+	if h == nil || h.Count() != 1 {
+		t.Fatalf("时间面板未打开: count=%d", h.Count())
+	}
+	slotNode := h.Entries()[0].Content()
+	cells := tpProbeCells(c, "time-cell-h")
+	if len(cells) != 24 {
+		t.Fatalf("小时列格数=%d，期望 24", len(cells))
+	}
+
+	// 悬停 10 点格：状态驱动 → 浮层 Slot 局部重建。
+	now := time.Now()
+	p := cells[10].BoundsInRoot().Center()
+	c.PushEvent(&input.PointerEvent{Kind: input.PointerMove, Pointer: input.MousePointer,
+		Device: input.DeviceMouse, Pos: p, PosRoot: p, Time: now})
+	frame(t, c)
+	if tp.hoverCol != 0 || tp.hoverIdx != 10 {
+		t.Fatalf("hover 状态未记录: col=%d idx=%d", tp.hoverCol, tp.hoverIdx)
+	}
+	if page.builds != 1 {
+		t.Fatalf("面板 hover 不应重建页面根槽位: builds=%d", page.builds)
+	}
+	if h.Entries()[0].Content() != slotNode {
+		t.Fatal("面板槽位节点身份应跨重建保持")
+	}
+	cells = tpProbeCells(c, "time-cell-h")
+	if cells[10].Box() == nil || cells[10].Box().Fill.Color != theme.Default().Color.FillHover {
+		t.Fatalf("悬停格底应为 FillHover: box=%+v", cells[10].Box())
+	}
+
+	// 点选 10 点：选中底/白字由 Build 渲染，触发框文本局部重建。
+	p = cells[10].BoundsInRoot().Center()
+	c.PushEvent(&input.PointerEvent{Kind: input.PointerDown, Pointer: input.MousePointer,
+		Device: input.DeviceMouse, Pos: p, PosRoot: p, Buttons: input.ButtonLeft, Time: now.Add(10 * time.Millisecond)})
+	c.PushEvent(&input.PointerEvent{Kind: input.PointerUp, Pointer: input.MousePointer,
+		Device: input.DeviceMouse, Pos: p, PosRoot: p, Time: now.Add(20 * time.Millisecond)})
+	frame(t, c)
+	if tp.Value.Hour() != 10 || tp.Value.Minute() != 30 {
+		t.Fatalf("选中后时刻=%02d:%02d，期望 10:30", tp.Value.Hour(), tp.Value.Minute())
+	}
+	if page.builds != 1 {
+		t.Fatalf("点选不应重建页面根槽位: builds=%d", page.builds)
+	}
+	if h.Entries()[0].Content() != slotNode {
+		t.Fatal("点选后面板槽位节点身份应保持")
+	}
+	cells = tpProbeCells(c, "time-cell-h")
+	if cells[10].Box() == nil || cells[10].Box().Fill.Color != theme.Default().Color.Primary {
+		t.Fatalf("选中格底应为 Primary: box=%+v", cells[10].Box())
+	}
+	var selText *scene.Node
+	cells[10].Walk(func(n *scene.Node) bool {
+		if n.Text() != nil {
+			selText = n
+			return false
+		}
+		return true
+	})
+	if selText == nil || selText.Text().Color != theme.Default().Color.OnPrimary {
+		t.Fatalf("选中格文字应为 OnPrimary: %+v", selText)
+	}
+	if got := tpProbeText(tp.childNode); !strings.Contains(got, "10:30:00") {
+		t.Fatalf("触发框文本未随 Slot 局部重建更新: %q", got)
 	}
 }

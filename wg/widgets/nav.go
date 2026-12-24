@@ -304,7 +304,7 @@ func (h *tabHeader) Build(ctx *ui.BuildContext) *scene.Node {
 	n.Add(label)
 	// × 关闭热区：复用 Icon close 图元（组合复用），右缘贴齐。
 	if closable {
-		ix := (&Icon{Name: "close", Size: 12, Color: th.Color.TextFaint}).Build(ctx)
+		ix := ctx.Build((&Icon{Name: "close", Size: 12, Color: th.Color.TextFaint}))
 		ix.SetMargin(geom.InLTRB(0, (h.metrics.Height-12)/2, 2, 0))
 		n.Add(ix)
 		ix.SetHit(scene.HitSpec{Label: "tab-close", Cursor: scene.CursorPointer})
@@ -416,7 +416,8 @@ func (t *Tooltip) show(ctx *ui.BuildContext, anchor *scene.Node) {
 		Dismiss: overlay.Dismiss(0),
 		Tag:     "tooltip",
 		OnClose: func() { t.handle = 0 },
-		Build: func() *scene.Node {
+		BuildCtx: func(oc any) *scene.Node {
+			ctx := ui.OverlayCtx(oc, ctx)
 			th := ctx.ThemeOr() // 活读：主题变更重建走新色
 			// antd Tooltip：深色底（colorBgSpotlight：亮 #1F1F1F / 暗
 			// #424242）+ 白字，无边框。不能用 Text 代替——暗色下 Text

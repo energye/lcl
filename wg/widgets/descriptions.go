@@ -94,6 +94,7 @@ type DescriptionsTokens struct {
 
 // Descriptions 是描述列表。
 type Descriptions struct {
+	ui.Base
 	Title   string
 	Items   []DescriptionItem
 	Columns int // 每行组数（antd column；<=0 时按视口断点取默认）
@@ -278,6 +279,7 @@ func (d *Descriptions) descItems(vw float32) []DescriptionItem {
 
 // Build 实现 ui.Widget。
 func (d *Descriptions) Build(ctx *ui.BuildContext) *scene.Node {
+	ctx.BindState(d)
 	th := ctx.ThemeOr()
 	font := ui.FontOf(th, th.Font.SizeBase)
 	vw := ctx.ViewportSize().W
@@ -325,7 +327,7 @@ func (d *Descriptions) buildHeader(ctx *ui.BuildContext, th *theme.Data, st desc
 		row.Add(scene.Box(scene.BoxSpec{}).SetFlex(1, scene.FlexTight))
 		ew := scene.Box(scene.BoxSpec{})
 		ew.SetHit(scene.HitSpec{Label: "desc-extra"})
-		ew.Add(d.Extra.Build(ctx))
+		ew.Add(ctx.Build(d.Extra))
 		row.Add(ew)
 	}
 	return row
@@ -418,7 +420,7 @@ func (d *Descriptions) buildHorizontal(ctx *ui.BuildContext, th *theme.Data, st 
 				body.SetMargin(geom.InLTRB(st.colonR, 0, 0, 0))
 			}
 			if it.Widget != nil {
-				body.Add(it.Widget.Build(ctx))
+				body.Add(ctx.Build(it.Widget))
 			} else if it.Content != "" {
 				body.Add(descTextNode(it.Content, font, st.content, contentAvail))
 			}
@@ -427,7 +429,7 @@ func (d *Descriptions) buildHorizontal(ctx *ui.BuildContext, th *theme.Data, st 
 				ew := scene.Box(scene.BoxSpec{})
 				ew.SetHit(scene.HitSpec{Label: "desc-extra"})
 				ew.SetMargin(geom.InLTRB(th.Space.MD, 0, 0, 0))
-				ew.Add(it.Extra.Build(ctx))
+				ew.Add(ctx.Build(it.Extra))
 				cellRow.Add(ew)
 			}
 			cell.Add(cellRow)
@@ -499,7 +501,7 @@ func (d *Descriptions) buildVertical(ctx *ui.BuildContext, th *theme.Data, st de
 				} else {
 					cell.SetHit(scene.HitSpec{Label: "desc-value"})
 					if it.Widget != nil {
-						cell.Add(it.Widget.Build(ctx))
+						cell.Add(ctx.Build(it.Widget))
 					} else if it.Content != "" {
 						cell.Add(descTextNode(it.Content, font, st.content, inner))
 					}
@@ -507,7 +509,7 @@ func (d *Descriptions) buildVertical(ctx *ui.BuildContext, th *theme.Data, st de
 						ew := scene.Box(scene.BoxSpec{})
 						ew.SetHit(scene.HitSpec{Label: "desc-extra"})
 						ew.SetMargin(geom.InLTRB(0, th.Space.SM, 0, 0))
-						ew.Add(it.Extra.Build(ctx))
+						ew.Add(ctx.Build(it.Extra))
 						cell.Add(ew)
 					}
 				}
@@ -593,7 +595,7 @@ func (d *Descriptions) buildBordered(ctx *ui.BuildContext, th *theme.Data, st de
 	}
 	contentInto := func(cell *scene.Node, it *DescriptionItem, cellWidth float32) {
 		if it.Widget != nil {
-			cell.Add(it.Widget.Build(ctx))
+			cell.Add(ctx.Build(it.Widget))
 		} else if it.Content != "" {
 			maxW := cellWidth - 2*padX
 			if maxW < th.Font.SizeBase {
@@ -605,7 +607,7 @@ func (d *Descriptions) buildBordered(ctx *ui.BuildContext, th *theme.Data, st de
 			ew := scene.Box(scene.BoxSpec{})
 			ew.SetHit(scene.HitSpec{Label: "desc-extra"})
 			ew.SetMargin(geom.InLTRB(0, th.Space.SM, 0, 0))
-			ew.Add(it.Extra.Build(ctx))
+			ew.Add(ctx.Build(it.Extra))
 			cell.Add(ew)
 		}
 	}

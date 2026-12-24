@@ -156,8 +156,8 @@ func main() {
 			}},
 			{Title: "禁用", Note: "Disabled：单值与范围触发框均 .04 底、.25 字、not-allowed，点击不弹面板", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 8)
-				col.Add(dpDisabled.Build(ctx))
-				col.Add(dpDisRange.Build(ctx))
+				col.Add(ctx.Build(dpDisabled))
+				col.Add(ctx.Build(dpDisRange))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "禁用日期", Note: "DisabledDate：周末灰置 + .04 全格带（date-cell-disabled 锚）", Build: func(ctx *ui.BuildContext) ui.Widget {
@@ -171,15 +171,15 @@ func main() {
 			}},
 			{Title: "三种大小", Note: "Size：small 24 / medium 32 / large 40（值 11-01/11-02/11-03 定位）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 12)
-				row.Add(dpSmall.Build(ctx))
-				row.Add(dpMedium.Build(ctx))
-				row.Add(dpLarge.Build(ctx))
+				row.Add(ctx.Build(dpSmall))
+				row.Add(ctx.Build(dpMedium))
+				row.Add(ctx.Build(dpLarge))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "日期格式", Note: "Format：Go 布局串（2026/11/21 与 2026年12月05日）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 12)
-				row.Add(dpFmtSlash.Build(ctx))
-				row.Add(dpFmtCN.Build(ctx))
+				row.Add(ctx.Build(dpFmtSlash))
+				row.Add(ctx.Build(dpFmtCN))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "自定义单元格", Note: "DateCellRender（antd cellRender 覆盖语义）：11 月 1 日返回主色圆圈 + 数字，其余返回 nil 走默认", Build: func(ctx *ui.BuildContext) ui.Widget {

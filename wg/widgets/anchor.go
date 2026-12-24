@@ -96,12 +96,13 @@ type Anchor struct {
 	// timeNow 是动画帧时钟（Build 时绑定 ui.Now(ctx)；nil 退回包级时基）。
 	timeNow func() time.Duration
 
-	affix  *Affix
-	root   *scene.Node
-	rail   *scene.Node
-	ink    *scene.Node
-	line   *scene.Node
-	titles []anchorTitleRef
+	affix   *Affix
+	bodyRev int
+	root    *scene.Node
+	rail    *scene.Node
+	ink     *scene.Node
+	line    *scene.Node
+	titles  []anchorTitleRef
 	// lastInk 是 ink 相对父级内容原点的上次矩形（相同则不重复移动，
 	// 保住纯滚动 blit）；lastRailH/lastLineW 同理。
 	lastInk   geom.Rect
@@ -131,7 +132,10 @@ func NewAnchor(items ...AnchorItem) *Anchor {
 func (a *Anchor) ActiveHref() string { return a.displayed }
 
 // anchorBody 把 Anchor 本体包成 Affix 的子组件（避免 Build 递归）。
-type anchorBody struct{ a *Anchor }
+type anchorBody struct {
+	a   *Anchor
+	rev int
+}
 
 func (b anchorBody) Build(ctx *ui.BuildContext) *scene.Node { return b.a.buildBody(ctx) }
 
@@ -193,10 +197,15 @@ func (a *Anchor) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	if a.affixOn() && a.scope != nil {
 		if a.affix == nil {
-			a.affix = &Affix{Child: anchorBody{a}}
+			a.affix = &Affix{Child: anchorBody{a: a}}
 		}
+		a.bodyRev++
+		a.affix.Child = anchorBody{a: a, rev: a.bodyRev}
 		a.affix.OffsetTop = &a.OffsetTop
-		return a.affix.Build(ctx)
+		if d, ok := interface{}(a.affix).(interface{ SetDirtyOnly() }); ok {
+			d.SetDirtyOnly()
+		}
+		return ctx.Build(a.affix)
 	}
 	// 无滚动祖先时惰性：不做高亮监听（官方 window 恒存在，wg 无页面滚动）。
 	return a.buildBody(ctx)

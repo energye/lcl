@@ -10,34 +10,31 @@ import (
 
 // 实例必须包级持有（教训⑨）。
 var (
-	wmContent = scene.Flex(scene.Vertical, 8)
-	wm        *widgets.Watermark
-	wmMulti   *widgets.Watermark
-)
-
-func init() {
-	wmContent.SetWidth(480)
-	for _, ln := range []string{
+	wmLines = []string{
 		"季度经营摘要（内部资料）",
 		"本季度营收同比增长 24%，毛利率稳定在 38%。",
 		"重点客户续约率 92%，新增客户 37 家。",
 		"下季度重点：渠道下沉与产品矩阵扩展。",
-	} {
-		lb := &widgets.Label{Text: ln}
-		wmContent.Add(lb.Build(nil))
 	}
-	wm = widgets.NewWatermark(
-		doc.Node(func(c *ui.BuildContext) *scene.Node { return wmContent }),
-		"内部资料 · 请勿外传",
-	)
+	wmContent = doc.Node(func(c *ui.BuildContext) *scene.Node {
+		col := scene.Flex(scene.Vertical, 8)
+		col.SetWidth(480)
+		for _, ln := range wmLines {
+			col.Add(c.Build(&widgets.Label{Text: ln}))
+		}
+		return col
+	})
+	wm      *widgets.Watermark
+	wmMulti *widgets.Watermark
+)
+
+func init() {
+	wm = widgets.NewWatermark(wmContent, "内部资料 · 请勿外传")
 	wm.Width = 480
 	wm.Height = 240
 
 	// 多行水印卡（antd content 数组）：三行纵向堆叠。
-	wmMulti = widgets.NewWatermark(
-		doc.Node(func(c *ui.BuildContext) *scene.Node { return wmContent }),
-		"",
-	)
+	wmMulti = widgets.NewWatermark(wmContent, "")
 	wmMulti.Contents = []string{"机密文件", "2026 年度", "请勿外传"}
 	wmMulti.Width = 480
 	wmMulti.Height = 240

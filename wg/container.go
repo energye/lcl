@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -84,13 +85,23 @@ type Container struct {
 	// 内容树（M2 起是主路径；M1 的 Painter 仍然可用，两者可叠加）
 	scene   *scene.Node // 组合根：内容 + 浮层根
 	content *scene.Node
+	// lastBuildTpl 保存最近一次 buildContext 模板（浮层 Slotize 在事件回调
+	// 里读取，避免抢容器锁或并发读写字段）。
+	lastBuildTpl atomic.Pointer[ui.BuildContext]
+
 	// widget 是声明式内容源；widgetNode 是它最近一次 Build 出的节点。
 	// 只支持一个根 widget（表单页就是一棵树），与 Mount(*scene.Node) 二选一。
 	widget     ui.Widget
 	widgetNode *scene.Node
-	ov         *overlay.Host
-	focus      *input.FocusManager
-	disp       *input.Dispatcher
+	// rootSlot 是根组件槽位（普通子组件状态变化不置它脏）；slotDirtyQ 是
+	// 帧首待重建脏槽位队列（去重后按深度由浅到深处理）。
+	rootSlot     *ui.Slot
+	slotDirtyMu  sync.Mutex
+	slotDirtyQ   []*ui.Slot
+	slotDirtySet map[*ui.Slot]bool
+	ov           *overlay.Host
+	focus        *input.FocusManager
+	disp         *input.Dispatcher
 	// tiSess 是平台化输入会话（真实窗由 Binder 注入；headless 用 fake）。
 	tiSessAtomic atomic.Pointer[textinput.Session]
 	// headless 输入：fake 服务（formtest/自检注入组合用）。
@@ -394,6 +405,11 @@ func (c *Container) SetBackend(b raster.Backend) {
 // 挂载后下一次出帧会整树重排。重复挂载会替换旧根，旧树的脏标记不再生效。
 func (c *Container) Mount(root *scene.Node) {
 	c.mu.Lock()
+	if old := c.rootSlot; old != nil {
+		c.rootSlot = nil
+		old.Dispose()
+	}
+	c.clearSlotDirty()
 	c.widget, c.widgetNode = nil, nil // 直接式树替换声明式树
 	c.clearLayoutHooks()              // 换树后旧组件的布局钩子失效
 	c.swapContent(root)
@@ -406,30 +422,42 @@ func (c *Container) Mount(root *scene.Node) {
 // 与 Mount(*scene.Node) 的关系：两者共用同一个内容槽，后挂的替换先挂的。
 // 直接式节点（图表/画布）仍可走 Mount；表单页这类有状态的界面走这里。
 //
-// SetState 之后组件由帧循环自动重建——不需要调用方手动 Mount 第二次。
+// SetState 之后组件由帧循环自动按槽位局部重建——不需要调用方手动 Mount 第二次。
 // 重建发生在帧内、布局之前，因此新节点的尺寸当帧就能生效。
 func (c *Container) MountWidget(w ui.Widget) {
 	if w == nil {
 		c.mu.Lock()
+		if old := c.rootSlot; old != nil {
+			c.rootSlot = nil
+			old.Dispose()
+		}
+		c.clearSlotDirty()
 		c.widget, c.widgetNode = nil, nil
+		c.clearLayoutHooks()
+		c.swapContent(nil)
 		c.mu.Unlock()
-		c.Mount(nil)
+		c.RequestFrame()
 		return
 	}
 	c.mu.Lock()
 	c.ensureScene()
 	c.viewportDep = false
+	if old := c.rootSlot; old != nil {
+		c.rootSlot = nil
+		old.Dispose()
+	}
+	c.clearSlotDirty()
 	c.clearLayoutHooks() // 替换挂载前清掉旧组件的布局钩子
-	ctx := c.buildContext()
-	node := w.Build(ctx)
-	if r, ok := w.(interface{ Rebuild() }); ok {
-		r.Rebuild() // 首次 Build 也要记账，否则诊断计数比实际少一次
+	tpl := c.buildContext()
+	slot := ui.NewRootSlot(w, tpl)
+	c.widget, c.rootSlot = w, slot
+	if slot != nil {
+		c.widgetNode = slot.Child()
+		c.swapContent(slot.Node())
+	} else {
+		c.widgetNode = nil
+		c.swapContent(nil)
 	}
-	if a, ok := w.(interface{ Attach(func()) }); ok {
-		a.Attach(c.requestFrame)
-	}
-	c.widget, c.widgetNode = w, node
-	c.swapContent(node)
 	c.mu.Unlock()
 	c.RequestFrame()
 }
@@ -463,7 +491,7 @@ func (c *Container) buildContext() *ui.BuildContext {
 		th = theme.Default()
 	}
 	inherited := c.inherited
-	return &ui.BuildContext{
+	ctx := &ui.BuildContext{
 		Theme: th,
 		Media: ui.MediaQuery{
 			DPI:   geom.Size{W: 96 * scale, H: 96 * scale},
@@ -488,6 +516,7 @@ func (c *Container) buildContext() *ui.BuildContext {
 		SetAnimating: c.SetAnimatingClaim,
 		Ticker:       c.registerTicker,
 		FrameNow:     c.frameNowValue,
+		SlotRuntime:  c.slotRuntime(),
 		InvalidateRoot: func() {
 			if c.mu.TryLock() {
 				w := c.widget
@@ -529,6 +558,8 @@ func (c *Container) buildContext() *ui.BuildContext {
 		// 实时主题通道：捕获旧 ctx 的浮层重建闭包读到当前主题。
 		ThemeLive: func() *theme.Data { return c.thLive.Load() },
 	}
+	c.lastBuildTpl.Store(ctx)
+	return ctx
 }
 
 // postUI 把回调异步投递到窗口 UI 线程。
@@ -612,35 +643,116 @@ func (c *Container) runLayoutHooks() {
 	}
 }
 
-// rebuildDirtyWidget 在帧首重建脏组件（调用方持锁）。
-//
-// 直接在这里换 c.content 而不调 Mount：Mount 会抢 c.mu，而本方法运行在
-// FrameOnce 的锁内。两条路径的"换树后要做什么"因此抽到 swapContent 里共用。
-func (c *Container) rebuildDirtyWidget() bool {
-	if c.widget == nil {
-		return false
+func (c *Container) slotRuntime() *ui.SlotRuntime {
+	return &ui.SlotRuntime{
+		Dirty:          c.markSlotDirty,
+		AfterLayout:    c.afterLayout,
+		Ticker:         c.registerTicker,
+		SetAnimating:   c.SetAnimatingClaim,
+		ReportIMECaret: c.setIMECaretAnchor,
+		ReportCaret:    c.setCaretNode,
 	}
-	d, ok := c.widget.(interface{ Dirty() bool })
-	if !ok || !d.Dirty() {
-		return false
-	}
-	// 每次 Build 重新计算视口依赖（组件可能条件性读取）。
-	c.viewportDep = false
-	// 布局钩子跨 Build 失效：未登记的 owner（卸载/停止登记）不得再回调。
-	c.clearLayoutHooks()
-	ctx := c.buildContext()
-	// 重建前推进声明代：重建期仍动画的组件会重新声明（盖新代），
-	// 被移除/转静态的不会——重建后清掉旧代 claim（避免 60Hz 空转）。
-	c.beginClaimGen()
-	node := c.widget.Build(ctx)
-	if r, ok := c.widget.(interface{ Rebuild() }); ok {
-		r.Rebuild()
-	}
-	c.pruneClaims()
-	c.widgetNode = node
-	c.swapContent(node)
-	return true
 }
+
+func (c *Container) queueSlotDirty(s *ui.Slot) {
+	if s == nil {
+		return
+	}
+	c.slotDirtyMu.Lock()
+	if c.slotDirtySet == nil {
+		c.slotDirtySet = make(map[*ui.Slot]bool, 4)
+	}
+	if !c.slotDirtySet[s] {
+		c.slotDirtySet[s] = true
+		c.slotDirtyQ = append(c.slotDirtyQ, s)
+	}
+	c.slotDirtyMu.Unlock()
+}
+
+// markSlotDirty 是 Slot 状态变更的宿主入口：入脏队列并请求下一帧。
+func (c *Container) markSlotDirty(s *ui.Slot) {
+	if s == nil {
+		return
+	}
+	c.queueSlotDirty(s)
+	if c.mu.TryLock() {
+		c.mu.Unlock()
+		c.RequestFrame()
+		return
+	}
+	// 帧内/持锁回调（组件 Build 或主线程持有容器锁）：帧尾经 deferred 续帧。
+	c.deferred.Store(true)
+}
+
+func (c *Container) clearSlotDirty() {
+	c.slotDirtyMu.Lock()
+	c.slotDirtyQ = nil
+	c.slotDirtySet = nil
+	c.slotDirtyMu.Unlock()
+}
+
+// dirtyAllSlotsLocked 标记整棵槽位树脏（主题/DPI/视口/动效偏好等全局语义）。
+func (c *Container) dirtyAllSlotsLocked() {
+	if c.rootSlot == nil {
+		return
+	}
+	c.rootSlot.Visit(func(s *ui.Slot) {
+		s.MarkDirtyOnly()
+		c.queueSlotDirty(s)
+	})
+	if r, ok := c.widget.(interface{ SetDirtyOnly() }); ok {
+		r.SetDirtyOnly()
+	} else if m, ok := c.widget.(interface{ MarkDirty() }); ok {
+		m.MarkDirty()
+	}
+}
+
+// rebuildDirtySlots 在帧首只重建脏槽位（调用方持锁）。
+//
+// 同帧多脏槽位合批、按深度由浅到深处理；已被祖先重建带走或清理掉的
+// 槽位由 Alive/ConsumeDirty 跳过。返回本帧是否有槽位内容被重建。
+func (c *Container) rebuildDirtySlots() bool {
+	if c.rootSlot != nil {
+		if d, ok := c.widget.(interface{ Dirty() bool }); ok && d.Dirty() {
+			c.queueSlotDirty(c.rootSlot)
+			c.rootSlot.MarkDirtyOnly()
+		}
+	}
+	c.slotDirtyMu.Lock()
+	q := c.slotDirtyQ
+	c.slotDirtyQ = nil
+	c.slotDirtySet = nil
+	c.slotDirtyMu.Unlock()
+	if len(q) == 0 {
+		return false
+	}
+	sort.SliceStable(q, func(i, j int) bool { return q[i].Depth() < q[j].Depth() })
+	rebuilt := 0
+	for _, s := range q {
+		if s == nil || !s.Alive() {
+			continue
+		}
+		if !s.ConsumeDirty() {
+			continue
+		}
+		if s == c.rootSlot {
+			c.viewportDep = false
+			s.RefreshTemplate(c.buildContext())
+		}
+		if s.RebuildNow() {
+			rebuilt++
+		}
+	}
+	if rebuilt > 0 {
+		if c.rootSlot != nil {
+			c.widgetNode = c.rootSlot.Child()
+		}
+	}
+	return rebuilt > 0
+}
+
+// rebuildDirtyWidget 在帧首重建脏组件（兼容保留：词义已由脏槽位队列承担）。
+func (c *Container) rebuildDirtyWidget() bool { return c.rebuildDirtySlots() }
 
 // swapContent 替换内容槽并同步组合根/分发器（调用方持锁）。
 func (c *Container) swapContent(node *scene.Node) {
@@ -758,6 +870,29 @@ func (c *Container) ensureScene() bool {
 		Viewport: c.viewport,
 		Focus:    c.focus,
 		Now:      func() time.Time { return time.Now() },
+		// 浮层内容统一由槽位宿主托管（Build/BuildCtx 内容自动包装成 Slot，
+		// 浮层内子组件只登记浮层自身 Slot）。
+		Slotize: func(e *overlay.Entry) overlay.ContentSlot {
+			tpl := c.lastBuildTpl.Load()
+			if tpl == nil {
+				return nil
+			}
+			var s *ui.Slot
+			switch {
+			case e.BuildCtx != nil:
+				bc := e.BuildCtx
+				s = ui.NewSlotBuild(tpl, func(ctx *ui.BuildContext) *scene.Node {
+					return bc(ctx)
+				})
+			case e.Build != nil:
+				b := e.Build
+				s = ui.NewSlotFromTemplate(tpl, b)
+			}
+			if s == nil {
+				return nil
+			}
+			return s
+		},
 		// 浮层集合变化必然要重画：靠这次请求帧把新浮层推到屏幕上。
 		OnChange: c.requestFrame,
 	})
@@ -871,9 +1006,7 @@ func (c *Container) SetTheme(t *theme.Data) {
 		c.comp.SetBackground(c.resizeBackground())
 	}
 	// 字号/行高/内边距都是度量，换主题必须让组件重新 Build。
-	if m, ok := c.widget.(interface{ MarkDirty() }); ok {
-		m.MarkDirty()
-	}
+	c.dirtyAllSlotsLocked()
 	ov := c.ov
 	if c.scene != nil {
 		c.scene.Relayout(c.rootConstraints())
@@ -1033,6 +1166,19 @@ func (c *Container) PushEvent(ev input.Event) bool {
 		return ok
 	}
 	return c.pushEvent(ev)
+}
+
+// InvokeUI 在窗口 UI 线程同步执行 fn（已在该线程/无窗口时直接执行）。
+// 后台工作线程访问窗口/浮层宿主等 UI 线程状态时应经此入口串行化。
+func (c *Container) InvokeUI(fn func()) {
+	if fn == nil {
+		return
+	}
+	if f := c.front.Load(); f != nil && !f.w.OnUIThread() {
+		f.w.InvokeSync(fn)
+		return
+	}
+	fn()
 }
 
 // pushEvent 在 UI 线程执行分发。
@@ -1489,9 +1635,7 @@ func (c *Container) DPIChanged(scale float32) {
 	}
 	c.host.SetScale(scale)
 	c.layoutAll = true
-	if m, ok := c.widget.(interface{ MarkDirty() }); ok {
-		m.MarkDirty()
-	}
+	c.dirtyAllSlotsLocked()
 	if c.scene != nil {
 		c.scene.Relayout(c.rootConstraints())
 	}
@@ -1529,9 +1673,7 @@ func (c *Container) SetZoom(scale float32) {
 		c.zoomBits.Store(math.Float32bits(scale))
 	}
 	c.layoutAll = true
-	if m, ok := c.widget.(interface{ MarkDirty() }); ok {
-		m.MarkDirty()
-	}
+	c.dirtyAllSlotsLocked()
 	c.host.Root().Invalidate(c.host.Root().LocalBounds())
 	c.requested.Store(true)
 	c.mu.Unlock()
@@ -1595,8 +1737,13 @@ func (c *Container) Resize(w, h int) {
 	//
 	// 但只重建**声明了视口依赖**的页面（上次 Build 调过 ViewportSize）：
 	// 固定布局页面 resize 时只做布局重排，免全树 Build（成熟框架语义）。
-	if m, ok := c.widget.(interface{ MarkDirty() }); ok && (c.viewportDep || c.widgetNode == nil) {
-		m.MarkDirty()
+	if c.viewportDep || c.rootSlot == nil {
+		if c.rootSlot != nil {
+			c.dirtyAllSlotsLocked()
+		}
+		if m, ok := c.widget.(interface{ MarkDirty() }); ok && c.rootSlot == nil {
+			m.MarkDirty()
+		}
 	}
 }
 
@@ -1773,6 +1920,11 @@ func (c *Container) ValidateInteractivity() []string {
 	}
 	var out []string
 	root.Walk(func(n *scene.Node) bool {
+		if n.Kind() == scene.KindSlot {
+			// 透明 Slot 节点只承载组合身份/布局透传；处理器挂在其上时
+			// 光标语义由实际命中子内容决定（Slot 自身不可见）。
+			return true
+		}
 		h := n.HitSpec()
 		if h.Cursor != scene.CursorDefault || h.Disabled {
 			return true
@@ -1904,7 +2056,9 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 
 	// 组件重建要在布局之前：SetState 改了内容，当帧就得用新尺寸排版，
 	// 否则界面会晚一帧才跟上状态（肉眼见"点一下慢半拍"）。
+	slotsRebuilt := false
 	if c.rebuildDirtyWidget() {
+		slotsRebuilt = true
 		c.requested.Store(true)
 		// 重建换树后旧悬停链指向已卸载节点：帧前按最近指针位置重放
 		// （见 refreshHoverFromPointer）。纯重绘/静止帧不重放。
@@ -1940,8 +2094,12 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 
 	// 场景树：布局 → 脏区 → 录制。（M1 的 Painter 路径保留，可与场景树叠加）
 	var (
-		sceneDirty scene.Dirty
-		needLayout bool
+		sceneDirty   scene.Dirty
+		needLayout   bool
+		fullRelayout bool
+		// layoutContentOnly 表示本帧布局脏只落在虚拟化滚动内容子树内
+		//（scrollPaintContent 行增删/重排）：纯滚动 blit 仍可安全搬运。
+		layoutContentOnly bool
 	)
 	// 设备缩放（DIP→物理像素）：合成出口统一乘 S；1px 细线/边框吸附在
 	// 设备空间取整。缩放源 = Options.Scale（覆盖）或系统 DPI。
@@ -1965,11 +2123,14 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 			c.scene.Relayout(c.rootConstraints())
 			c.layoutAll = false
 			needLayout = true
+			fullRelayout = true
 		}
 		sceneDirty = c.scene.AnyDirty()
 		if sceneDirty.Layout {
-			c.scene.Layout(c.rootConstraints())
-			needLayout = true
+			layoutContentOnly = c.scene.LayoutDirtyConfinedToScrollPaintContent()
+			if c.scene.LayoutDirty(c.rootConstraints()) {
+				needLayout = true
+			}
 			sceneDirty = c.scene.AnyDirty()
 			sceneDirty.Layout = false
 		}
@@ -1985,6 +2146,16 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	// 布局落定钩子：固定项结算等必须在伤害计算前、每帧执行（含纯滚动帧）。
 	// 钩子内可标脏/请求帧，本帧后续伤害计算一并纳入。
 	c.runLayoutHooks()
+	if slotsRebuilt {
+		// 布局钩子可能把新节点（如固定层内容）挂入场景后再清扫资源引用，
+		// 否则局部重建期间临时脱离场景的节点会被误删 handler/焦点。
+		if c.disp != nil && c.scene != nil {
+			c.disp.RetainRoot(c.scene)
+		}
+		if c.focus != nil && c.scene != nil {
+			c.focus.PruneDetached(c.scene)
+		}
+	}
 	// 锚点同步：纯滚动不产生布局脏，锚在场景节点上的浮层（下拉建议/
 	// 选择器/日期面板等）必须每帧按锚点当前根坐标重新对齐，否则页面
 	// 滚动时浮层停在旧位置（真窗实测）。锚点未动的条目零开销早退。
@@ -1995,24 +2166,26 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	// （焦点点击当帧就把候选窗定位到真实光标）。
 	c.syncIMECaretLocked()
 
-	// 结构变化（增删画布/改尺寸）必须整屏重画：布局可能整体位移。
+	// 结构/布局变化按场景局部伤害提交；仅 D0 白名单（平台画布结构变化、
+	// 全量重排、显式 RequestFullRepaint）才整屏失效。
 	fullRepaint := c.fullRepaint.Swap(false)
-	dirty := root.HasDamage() || root.StructureDirty() || c.requested.Load() || sceneDirty.Any() || fullRepaint
-	sceneDamage := geom.ZeroRect
-	if dirty && c.scene != nil {
-		sceneDamage = c.scene.DirtyRect()
+	var sceneRects []geom.Rect
+	if c.scene != nil {
+		sceneRects = c.scene.DirtyRects()
 	}
+	dirty := root.HasDamage() || root.StructureDirty() || c.requested.Load() || sceneDirty.Any() ||
+		len(sceneRects) > 0 || fullRepaint || fullRelayout
 	switch {
-	case root.StructureDirty() || needLayout:
+	case root.StructureDirty() || fullRelayout:
 		c.comp.InvalidateAll()
 	case fullRepaint:
 		c.comp.InvalidateAll()
 	case !root.Damage().IsEmpty():
 		c.comp.Invalidate(root.Damage())
-	case !sceneDamage.IsEmpty():
-		c.comp.Invalidate(damageBleed(sceneDamage))
-	case sceneDirty.Any():
-		c.comp.InvalidateAll()
+	default:
+		for _, rc := range sceneRects {
+			c.comp.Invalidate(damageBleed(rc))
+		}
 	}
 
 	// 滚动 blit：纯平移帧把已呈现像素整体搬移、只重画新暴露边条。
@@ -2032,7 +2205,12 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 		sc, delta, pureScroll := c.scene.PureScrollDelta()
 		// S≠1 时 blit 的像素量与设备像素对不上（blit 按 DIP 量搬运物理缓冲）：
 		// 退回全量重绘，正确性优先（成熟框架的缩放层同样禁用缓存平移）。
-		if pureScroll && !c.disableScrollBlit && c.effectiveScale() == 1 {
+		// 本帧发生过局部/全量布局重排时禁止纯滚动搬运：布局可能改变
+		// 节点结构/尺寸（如浮层/固钉状态切换），纯偏移搬运会丢掉结构伤害。
+		// 例外：布局脏只落在 scrollPaintContent 虚拟化滚动内容子树内
+		//（行节点增删/重排的常规滚动帧），内容变化由 ContentDirtyRects 并
+		// 入暴露条带重画，blit 安全。
+		if pureScroll && !c.disableScrollBlit && (!needLayout || layoutContentOnly) && c.effectiveScale() == 1 {
 			// 有效视口 = 滚动节点自身矩形 ∩ 祖先裁剪（页面视口等）。
 			// 祖先裁剪之外的像素既不在绘制回放里，也绝不能参与 blit/清屏。
 			view := sc.ClipRectInRoot()
@@ -2181,6 +2359,7 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	}
 	st.Damage = c.comp.LastPresented().Bounds()
 	st.DamageArea = cs.DamageArea
+	st.DamageRects = cs.DamageRects
 	if cs.Presented {
 		c.lastDamage = st.Damage
 	}
@@ -2202,6 +2381,13 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 		// 必须在清脏之前取 Damage（st.Damage 已保存），且只在真窗下存在。
 		if c.presenter != nil {
 			c.presenter.Submit(c.comp.Backing(), st.Damage)
+		}
+	} else if dirty {
+		// 无像素伤害的脏帧（零尺寸/不可见节点等）：清脏避免空转续帧。
+		root.ClearDamageTree()
+		root.ClearStructureDirty()
+		if c.scene != nil {
+			c.scene.ClearDirtyTree()
 		}
 	}
 
@@ -3020,18 +3206,14 @@ func (c *Container) ReduceMotion() bool { return c.reduceMotion.Load() }
 // 语义等价 antd `theme.token.motion=false`：三档时长全部归零，状态变更与
 // 完成回调照走、无中间帧。用于运行期切换（系统设置变化/测试/演示）。
 func (c *Container) SetReduceMotion(on bool) {
+	c.mu.Lock()
 	if c.reduceMotion.Swap(on) == on {
+		c.mu.Unlock()
 		return
 	}
-	c.mu.Lock()
-	w := c.widget
+	c.dirtyAllSlotsLocked()
 	c.mu.Unlock()
-	if w != nil {
-		if r, ok := w.(interface{ SetDirtyOnly() }); ok {
-			r.SetDirtyOnly()
-		}
-	}
-	c.requestFrame()
+	c.RequestFrame()
 }
 
 // frameNowValue 返回最近一帧的时钟快照（BuildContext.FrameNow 数据源）。

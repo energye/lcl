@@ -89,14 +89,14 @@ func main() {
 		Demos: []doc.Demo{
 			{Title: "必填校验", Note: "用户名留空提交 → 报错；填任意值 → 通过", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 12)
-				col.Add(form.Build(ctx))
-				col.Add(result.Build(ctx))
+				col.Add(ctx.Build(form))
+				col.Add(ctx.Build(result))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "规则集", Note: "声明式 FormRule：required+min/max、email、url、pattern（4 位数字）、validator 自定义（密码≥6 位）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 12)
-				col.Add(formRule.Build(ctx))
-				col.Add(resultRule.Build(ctx))
+				col.Add(ctx.Build(formRule))
+				col.Add(ctx.Build(resultRule))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "表单布局", Note: "Layout：vertical 标签在上 / horizontal+labelCol span=6 栅格宽 / 默认水平", Build: func(ctx *ui.BuildContext) ui.Widget {

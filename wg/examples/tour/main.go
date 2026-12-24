@@ -25,14 +25,14 @@ func demoBuild(ctx *ui.BuildContext) *scene.Node {
 		b2 = widgets.NewButton("目标二：审核")
 		b3 = widgets.NewButton("目标三：发布")
 	}
-	nb1 := b1.Build(ctx)
-	nb2 := b2.Build(ctx)
-	nb3 := b3.Build(ctx)
+	nb1 := ctx.Build(b1)
+	nb2 := ctx.Build(b2)
+	nb3 := ctx.Build(b3)
 	row := scene.Flex(scene.Horizontal, 16).SetCrossAlign(scene.CrossCenter)
 	row.Add(nb1)
 	row.Add(nb2)
 	row.Add(nb3)
-	note := (&widgets.Label{Text: "遮罩挖洞露出目标按钮，卡片贴目标下方"}).Build(ctx)
+	note := ctx.Build((&widgets.Label{Text: "遮罩挖洞露出目标按钮，卡片贴目标下方"}))
 	tour.Steps = []widgets.TourStep{
 		{Title: "第一步：创建", Desc: "点击「创建」开始新任务。", TargetNode: nb1},
 		{Title: "第二步：审核", Desc: "任务创建后进入审核队列。", TargetNode: nb2},
@@ -42,7 +42,7 @@ func demoBuild(ctx *ui.BuildContext) *scene.Node {
 	col.SetPadding(geom.InLTRB(24, 24, 24, 24))
 	col.Add(row)
 	col.Add(note)
-	col.Add(tour.Build(ctx))
+	col.Add(ctx.Build(tour))
 	return col
 }
 

@@ -164,37 +164,37 @@ func main() {
 			{Title: "五种 type", Note: "primary / default / dashed / text / link", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 10)
 				for _, b := range typesRow {
-					row.Add(b.Build(ctx))
+					row.Add(ctx.Build(b))
 				}
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "danger 危险按钮", Note: "实心/描边/文字三种 danger 配色", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 10)
 				for _, b := range dangerRow {
-					row.Add(b.Build(ctx))
+					row.Add(ctx.Build(b))
 				}
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "点击与加载", Note: "点「点我」回显；点「加载 2 秒」看 loading 旋转与点击抑制", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 10)
-				row.Add(clicked.Build(ctx))
-				row.Add(loading.Build(ctx))
+				row.Add(ctx.Build(clicked))
+				row.Add(ctx.Build(loading))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "图标 / 形状 / 尺寸 / block", Note: "icon 前置；circle 圆形；round 胶囊；small/large 垂直居中；block 占满父宽", Build: func(ctx *ui.BuildContext) ui.Widget {
 				col := scene.Flex(scene.Vertical, 10)
 				row := scene.Flex(scene.Horizontal, 10).SetCrossAlign(scene.CrossCenter)
 				for _, b := range shapeRow {
-					row.Add(b.Build(ctx))
+					row.Add(ctx.Build(b))
 				}
 				col.Add(row)
-				col.Add(blockBtn.Build(ctx))
+				col.Add(ctx.Build(blockBtn))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 			{Title: "禁用", Note: "antd 禁用专色（不降透明度）：bg #FAFAFA、文字 #BFBFBF", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 10)
 				for _, b := range disabledRow {
-					row.Add(b.Build(ctx))
+					row.Add(ctx.Build(b))
 				}
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
@@ -206,7 +206,7 @@ func main() {
 				dark.SetPadding(geom.InLTRB(16, 16, 16, 16))
 				row := scene.Flex(scene.Horizontal, 10)
 				for _, b := range ghostRow {
-					row.Add(b.Build(ctx))
+					row.Add(ctx.Build(b))
 				}
 				dark.Add(row)
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return dark })
@@ -214,28 +214,28 @@ func main() {
 			{Title: "图标位置与纯图标", Note: "iconPosition=end 图标在右；无文字纯图标按钮宽=控件高", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 10)
 				for _, b := range iconRow {
-					row.Add(b.Build(ctx))
+					row.Add(ctx.Build(b))
 				}
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "两字中文自动空格", Note: "autoInsertSpace 默认在两字间插入一个空格（官方实测 string 子节点无 letter-spacing）；可关闭；text 变体不插", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 10)
-				row.Add(cnTight.Build(ctx))
-				row.Add(cnSpaced.Build(ctx))
-				row.Add(cnText.Build(ctx))
+				row.Add(ctx.Build(cnTight))
+				row.Add(ctx.Build(cnSpaced))
+				row.Add(ctx.Build(cnText))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "加载延迟与自定义图标", Note: "loading 对象形态：自定义图标 loading.icon / 延迟 1s loading.delay；加载中两字中文仍插空格", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 10)
-				row.Add(loadingCust.Build(ctx))
-				row.Add(loadingDelay.Build(ctx))
-				row.Add(loadingCN.Build(ctx))
+				row.Add(ctx.Build(loadingCust))
+				row.Add(ctx.Build(loadingDelay))
+				row.Add(ctx.Build(loadingCN))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},
 			{Title: "危险禁用", Note: "danger+disabled：禁用优先，全形态走禁用专色（官方 :disabled 覆盖 color=danger）", Build: func(ctx *ui.BuildContext) ui.Widget {
 				row := scene.Flex(scene.Horizontal, 10)
 				for _, b := range dangerDisRow {
-					row.Add(b.Build(ctx))
+					row.Add(ctx.Build(b))
 				}
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return row })
 			}},

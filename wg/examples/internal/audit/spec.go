@@ -1081,12 +1081,12 @@ func (r *specRunner) doAction(caseName string, def *SpecTarget, a SpecAction) bo
 		// Enter 若在高负载下晚一拍，浮层尚未 Show，随后 overlay 断言读 0。
 		// 等浮层出现（最多 2s——全量末端高负载下 Enter 分发可能晚数拍），
 		// 出现后留渲染余量。
-		if ov := r.c.Overlay(); ov != nil {
+		if r.c.Overlay() != nil {
 			deadline := time.Now().Add(2 * time.Second)
-			for ov.Count() == 0 && time.Now().Before(deadline) {
+			for overlayCountUI(r.c, "") == 0 && time.Now().Before(deadline) {
 				time.Sleep(30 * time.Millisecond)
 			}
-			if ov.Count() > 0 {
+			if overlayCountUI(r.c, "") > 0 {
 				settleFrames(r.c, 300*time.Millisecond)
 				time.Sleep(150 * time.Millisecond)
 			}
@@ -2175,9 +2175,9 @@ func (r *specRunner) tplTooltipDark(caseName string, t SpecTarget) {
 	// 高负载下 hover 的 Enter 分发与浮层 Show 可能晚于固定 sleep：等落帧 +
 	// 轮询浮层出现（最多 2s，与 hover 动作同口径），出现后留渲染余量。
 	settleFrames(r.c, 600*time.Millisecond)
-	if ov := r.c.Overlay(); ov != nil {
+	if r.c.Overlay() != nil {
 		deadline := time.Now().Add(2 * time.Second)
-		for ov.Count() == 0 && time.Now().Before(deadline) {
+		for overlayCountUI(r.c, "") == 0 && time.Now().Before(deadline) {
 			time.Sleep(30 * time.Millisecond)
 		}
 	}
@@ -2302,37 +2302,55 @@ func (r *specRunner) tplAutocompleteSelect(caseName string, t SpecTarget, as Spe
 // ── 工具 ────────────────────────────────────────────────────────────
 
 func (r *specRunner) closeOverlays() {
-	ov := r.c.Overlay()
-	if ov == nil || ov.Count() == 0 {
+	if overlayCountUI(r.c, "") == 0 {
 		return
 	}
 	injectEsc(r.c)
 	time.Sleep(120 * time.Millisecond)
-	if ov.Count() > 0 {
-		ov.CloseAll(theme.BandPopup)
-		ov.CloseAll(theme.BandTooltip)
-		ov.CloseAll(theme.BandModal)
-		ov.CloseAll(theme.BandToast)
+	if overlayCountUI(r.c, "") > 0 {
+		closeOverlaysUI(r.c)
 		time.Sleep(120 * time.Millisecond)
 	}
 }
 
 func (r *specRunner) overlayCount(band string) int {
-	ov := r.c.Overlay()
-	if ov == nil {
-		return 0
-	}
-	if band == "" {
-		return ov.Count()
-	}
-	want := bandOf(band)
+	return overlayCountUI(r.c, band)
+}
+
+// overlayCountUI 在 UI 线程读取浮层数量（后台审计线程不得裸访问宿主）。
+func overlayCountUI(c *wg.Container, band string) int {
 	n := 0
-	for _, e := range ov.Entries() {
-		if e.Band == want {
-			n++
+	c.InvokeUI(func() {
+		ov := c.Overlay()
+		if ov == nil {
+			return
 		}
-	}
+		if band == "" {
+			n = ov.Count()
+			return
+		}
+		want := bandOf(band)
+		for _, e := range ov.Entries() {
+			if e.Band == want {
+				n++
+			}
+		}
+	})
 	return n
+}
+
+// closeOverlaysUI 在 UI 线程关闭全部层带浮层。
+func closeOverlaysUI(c *wg.Container) {
+	c.InvokeUI(func() {
+		ov := c.Overlay()
+		if ov == nil || ov.Count() == 0 {
+			return
+		}
+		ov.CloseAll(theme.BandPopup)
+		ov.CloseAll(theme.BandTooltip)
+		ov.CloseAll(theme.BandModal)
+		ov.CloseAll(theme.BandToast)
+	})
 }
 
 func bandOf(name string) theme.Band {
@@ -3046,6 +3064,11 @@ func (r *specRunner) tplSpinnerSpin(caseName string, t SpecTarget, as SpecAssert
 		// 悬停样式恢复会整段计入静止帧差（实测 0.288，把判据淹了）。
 		injectLeave(r.c)
 		time.Sleep(300 * time.Millisecond)
+		// 点击触发的重建会替换目标节点（局部槽位重建同样换内容节点）：
+		// 旧节点已脱离场景树，BoundsInRoot 会回落到原点；重新定位取新节点。
+		if n2, ok2 := r.locate(t); ok2 {
+			n = n2
+		}
 	} else {
 		n, ok = r.locate(t)
 		if !ok {

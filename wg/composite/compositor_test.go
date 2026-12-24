@@ -13,10 +13,10 @@ import (
 func newComp(t *testing.T, w, h int) *Compositor {
 	t.Helper()
 	c, err := New(Options{
-		Backend:       software.New(software.Options{}),
-		Width:         w,
-		Height:        h,
-		Background:    geom.RGBA(255, 255, 255),
+		Backend:    software.New(software.Options{}),
+		Width:      w,
+		Height:     h,
+		Background: geom.RGBA(255, 255, 255),
 	})
 	if err != nil {
 		t.Fatalf("创建合成器失败: %v", err)
@@ -119,6 +119,42 @@ func TestDamageIsClearedAfterPresent(t *testing.T) {
 	}
 }
 
+// TestDrawMultiRectDamage：多矩形伤害逐矩形清屏/裁剪回放，不被外包放大
+// （脏区之间的大块区域不得被重绘覆盖）。
+func TestDrawMultiRectDamage(t *testing.T) {
+	c := newComp(t, 100, 100)
+	empty := dlOf(func(r *render.Recorder) {})
+	if _, err := c.Draw(empty); err != nil {
+		t.Fatal(err)
+	}
+	bg := c.Backing().Pix()[50*100+50]
+
+	a := geom.RectXYWH(10, 10, 10, 10)
+	b := geom.RectXYWH(70, 70, 10, 10)
+	c.Invalidate(a)
+	c.Invalidate(b)
+	dl := dlOf(func(r *render.Recorder) {
+		r.FillRect(geom.RectXYWH(0, 0, 100, 100), render.Fill(geom.RGBA(255, 0, 0)))
+	})
+	st, err := c.Draw(dl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Presented || st.DamageRects != 2 {
+		t.Fatalf("多矩形伤害应按 2 个矩形提交: presented=%v rects=%d area=%v", st.Presented, st.DamageRects, st.DamageArea)
+	}
+	if st.DamageArea != 200 {
+		t.Fatalf("多矩形伤害面积 = %v，应为 200", st.DamageArea)
+	}
+	pix := c.Backing().Pix()
+	if pix[15*100+15] == bg || pix[75*100+75] == bg {
+		t.Fatal("脏矩形内应被重绘")
+	}
+	if pix[50*100+50] != bg {
+		t.Fatal("脏矩形之间区域不应受影响（裁剪到各自矩形）")
+	}
+}
+
 func TestResizeInvalidatesAll(t *testing.T) {
 	c := newComp(t, 20, 20)
 	dl := dlOf(func(r *render.Recorder) {})
@@ -155,8 +191,8 @@ func TestTextWithoutPainterIsReported(t *testing.T) {
 // degraded 计数如实透传，而不是验证某个具体能力缺失。
 type degradeBackend struct{}
 
-func (degradeBackend) Name() string          { return "stub-degrade" }
-func (degradeBackend) Caps() raster.Caps     { return raster.Caps{} }
+func (degradeBackend) Name() string      { return "stub-degrade" }
+func (degradeBackend) Caps() raster.Caps { return raster.Caps{} }
 func (degradeBackend) Draw(*raster.Backing, *render.DisplayList, geom.Rect) raster.Stats {
 	return raster.Stats{Degraded: 1}
 }

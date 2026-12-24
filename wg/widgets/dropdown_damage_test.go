@@ -30,7 +30,7 @@ func (p *ddHeavyPage) Build(ctx *ui.BuildContext) *scene.Node {
 		b.SetStackPosition(geom.Pt(float32((i%40)*20), float32((i/40)*10)))
 		root.Add(b)
 	}
-	n := p.child.Build(ctx)
+	n := ctx.Build(p.child)
 	n.SetPositionKeepSize(true)
 	n.SetStackPosition(geom.Pt(p.x, p.y))
 	root.Add(n)
@@ -74,14 +74,18 @@ func TestDropdownInteractionLocalDamage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.builds != 1 || ddFind(c, "button") != btn {
-		t.Fatalf("按钮 hover 触发了整树重建：builds=%d 节点更换=%v", p.builds, ddFind(c, "button") != btn)
+	if p.builds != 1 {
+		t.Fatalf("按钮 hover 触发了整树重建：builds=%d", p.builds)
+	}
+	btn = ddFind(c, "button")
+	if btn == nil {
+		t.Fatal("hover 后缺少触发按钮")
 	}
 	if !st.Presented || st.DamageArea <= 0 || st.DamageArea > 20000 {
 		t.Fatalf("按钮 hover 伤害不局部：presented=%v damage=%v area=%.0f", st.Presented, st.Damage, st.DamageArea)
 	}
 	if btn.Box() == nil || btn.Box().Fill.Color != th.Color.PrimaryHover {
-		t.Fatalf("按钮 hover 未原地切换悬停底色：%+v", btn.Box())
+		t.Fatalf("按钮 hover 底色未切换：%+v", btn.Box())
 	}
 	ddMove(c, geom.Pt(700, 550))
 	st, _ = c.FrameOnce()
@@ -118,8 +122,9 @@ func TestDropdownInteractionLocalDamage(t *testing.T) {
 	if !st.Presented || st.DamageArea <= 0 || st.DamageArea > 60000 {
 		t.Fatalf("菜单项 hover 伤害不局部：presented=%v damage=%v area=%.0f", st.Presented, st.Damage, st.DamageArea)
 	}
+	row = ddRowByText(c.Overlay().Root(), "Item One")
 	if row.Box() == nil || row.Box().Fill.Color != th.Color.FillHover {
-		t.Fatalf("菜单项 hover 未原地切换：%+v", row.Box())
+		t.Fatalf("菜单项 hover 未切换悬停底：%+v", row.Box())
 	}
 
 	// ④ 关闭：局部重画并恢复底层像素。

@@ -92,12 +92,9 @@ type Button struct {
 	loadAt time.Time
 	loadTm *time.Timer
 
-	// 悬停原地刷新所需的当帧快照（见 refreshHoverVisual）。
-	visTheme   *theme.Data
-	visLoading bool
-	labelNode  *scene.Node
-	visIcon    *Icon
-	iconNode   *scene.Node
+	// 组合按钮分角圆角（Dropdown.Button 的 Space.Compact 形态）。
+	cornerLeft  bool
+	cornerRight bool
 }
 
 // ButtonIconPosition 是图标位置（antd Button.iconPosition）。
@@ -295,55 +292,11 @@ func (b *Button) styleFor(th *theme.Data, loading bool) (ui.Style, ui.Variant, u
 	return st, v, status
 }
 
-// refreshHoverVisual 原地刷新悬停视觉（不触发根组件重建/整页重绘）。
-// 保留 Dropdown.Button 组合按钮在节点上写入的分角圆角。
-func (b *Button) refreshHoverVisual(node *scene.Node) {
-	if node == nil || b.visTheme == nil {
-		b.MarkDirty()
-		return
-	}
-	th := b.visTheme
-	st, v, status := b.styleFor(th, b.visLoading)
-	spec := scene.BoxSpec{Fill: scene.Solid(st.Background), Radius: st.Radius}
-	h := ui.MetricsFor(th, b.Size).Height
-	switch b.Shape {
-	case ShapeCircle, ShapeRound:
-		spec.Radius = h / 2
-	}
-	if st.BorderWidth > 0 {
-		if st.Dashed {
-			spec.Border = render.Dashed(st.Border, st.BorderWidth, 5, 3)
-		} else {
-			spec.Border = scene.Stroke(st.Border, st.BorderWidth)
-		}
-	}
-	spec.Shadow = b.shadowOf(th, v, status)
-	if old := node.Box(); old != nil {
-		spec.Corners = old.Corners
-	}
-	node.SetBox(spec)
-	if b.labelNode != nil {
-		if old := b.labelNode.Text(); old != nil {
-			ts := *old
-			ts.Color = st.Foreground
-			b.labelNode.SetTextPaint(ts)
-		}
-	}
-	if b.visIcon != nil {
-		b.visIcon.Color = st.Foreground
-		if b.iconNode != nil {
-			b.iconNode.MarkNeedsPaint()
-		}
-	}
-}
-
 // Build 实现 ui.Widget。
 func (b *Button) Build(ctx *ui.BuildContext) *scene.Node {
 	th := ctx.ThemeOr()
 	loading := b.loadingView(ctx)
 	st, v, status := b.styleFor(th, loading)
-	b.visTheme, b.visLoading = th, loading
-	b.labelNode, b.visIcon, b.iconNode = nil, nil, nil
 	m := ui.MetricsFor(th, b.Size)
 	font := ui.FontOf(th, m.Font)
 
@@ -402,6 +355,12 @@ func (b *Button) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 	}
 	spec.Shadow = b.shadowOf(th, v, status)
+	if b.cornerLeft {
+		spec.Corners = &scene.Corners{TL: spec.Radius, BL: spec.Radius}
+	}
+	if b.cornerRight {
+		spec.Corners = &scene.Corners{TR: spec.Radius, BR: spec.Radius}
+	}
 	n := scene.Box(spec)
 	if b.Block {
 		// antd block：width:100%（与父级主轴方向无关；flex 权重在纵向
@@ -446,8 +405,7 @@ func (b *Button) Build(ctx *ui.BuildContext) *scene.Node {
 			return
 		}
 		ic := b.iconFor(ctx, loading, st.Foreground)
-		in := ic.Build(ctx)
-		b.visIcon, b.iconNode = ic, in
+		in := ctx.Build(ic)
 		content.Add(in)
 	}
 	addLabel := func() {
@@ -456,7 +414,6 @@ func (b *Button) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 		lab := scene.Text(scene.TextSpec{Src: label, Layout: layout, Color: st.Foreground})
 		lab.SetHit(scene.HitSpec{Label: "button-label"}) // 定位锚（DeferToChild）
-		b.labelNode = lab
 		content.Add(lab)
 	}
 	if b.IconPosition == IconEnd && iconW > 0 && label != "" {
@@ -498,9 +455,6 @@ func (b *Button) Build(ctx *ui.BuildContext) *scene.Node {
 		return false
 	}
 	b.attach(ctx, n, h2, !b.Disabled)
-	b.setHoverVisual(func(node *scene.Node, hover bool) {
-		b.refreshHoverVisual(node)
-	})
 
 	// Loading 旋转由 Icon 自持（见 icon.go：Icon{Spin} 内建节点级 Ticker，
 	// 逐帧只标图标自身脏、被裁剪出视口零标脏）；Button 不再声明任何

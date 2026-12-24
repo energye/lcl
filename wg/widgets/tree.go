@@ -71,6 +71,8 @@ type Tree struct {
 	checks map[string]*Checkbox
 	// showCtx 最近 Build 上下文：异步加载的延迟挂载只经它投递回 UI 线程。
 	showCtx *ui.BuildContext
+	// hoverKey 行悬停（antd Tree node hover 浅灰底；选中行不叠 hover）。
+	hoverKey string
 }
 
 // NewTree 创建树。
@@ -262,6 +264,7 @@ func (t *Tree) Build(ctx *ui.BuildContext) *scene.Node {
 		for i := range nodes {
 			n := nodes[i]
 			row := scene.Flex(scene.Horizontal, 4).SetHeight(t.RowH).SetWidth(t.Width)
+			row.SetKey(t.instanceKey() + "|node|" + n.Key)
 			hasKids := len(n.Children) > 0
 			// 异步加载（antd loadData）：可加载节点（LoadData 注入+未加载+
 			// 无静态 Children）显示展开箭头——点击展开触发 LoadData；加载
@@ -345,7 +348,7 @@ func (t *Tree) Build(ctx *ui.BuildContext) *scene.Node {
 					walk(n.Children)
 					cb.Indeterminate = on > 0 && on < total
 				}
-				cbn := cb.Build(ctx)
+				cbn := ctx.Build(cb)
 				cbn.SetPositionKeepSize(true)
 				cbn.SetStackPosition(geom.Pt(float32(depth)*t.Indent+2+pl.Size.W+4, (t.RowH-16)/2))
 				row.Add(cbn)
@@ -353,9 +356,13 @@ func (t *Tree) Build(ctx *ui.BuildContext) *scene.Node {
 
 			ll := text.LayoutText(n.Label, ui.FontOf(th, th.Font.SizeBase), text.Options{})
 			fg := th.Color.Text
-			if n.Key == t.Selected || t.SelectedSet[n.Key] {
+			rowIsSelected := n.Key == t.Selected || t.SelectedSet[n.Key]
+			if rowIsSelected {
 				fg = th.Color.Primary
 				row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.Selection)})
+			} else if n.Key == t.hoverKey {
+				// 悬停高亮（antd Tree node hover = colorBgContainer 浅灰底）。
+				row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover)})
 			}
 			lt := scene.Text(scene.TextSpec{Src: n.Label, Layout: ll, Color: fg})
 			lt.SetMargin(geom.InLTRB(0, (t.RowH-ll.Size.H)/2, 0, 0))
@@ -392,21 +399,22 @@ func (t *Tree) Build(ctx *ui.BuildContext) *scene.Node {
 					}
 				}
 				rowIsSelected := n.Key == t.Selected || t.SelectedSet[n.Key]
-				baseBg := geom.Color{}
-				if rowIsSelected {
-					baseBg = th.Color.Selection
-				}
 				// 悬停高亮（antd Tree node hover = colorBgContainer 浅灰底）：
-				// 选中行保持 Selection 底不叠 hover；原地刷不重建。
+				// 状态驱动，选中行不叠 hover；指针进出只刷新本组件 Slot。
 				addHover := func(h input.Handler) input.Handler {
 					if !rowIsSelected {
+						rkey := n.Key
 						h.Enter = func(*input.PointerEvent) {
-							row.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover)})
-							row.MarkNeedsPaint()
+							if t.hoverKey != rkey {
+								t.hoverKey = rkey
+								ctx.RefreshSlot()
+							}
 						}
 						h.Leave = func(*input.PointerEvent) {
-							row.SetBox(scene.BoxSpec{Fill: scene.Solid(baseBg)})
-							row.MarkNeedsPaint()
+							if t.hoverKey == rkey {
+								t.hoverKey = ""
+								ctx.RefreshSlot()
+							}
 						}
 					}
 					return h
@@ -752,14 +760,16 @@ func (f *Form) Build(ctx *ui.BuildContext) *scene.Node {
 		// 调用方手动设置的 Status 会被下次 Validate 覆盖（表单驱动语义）。
 		if msg := f.Errors[item.Label]; msg != "" {
 			item.Error = msg
-			if ch, ok := item.Child.(*Input); ok {
+			if ch, ok := item.Child.(*Input); ok && ch.Status != InputStatusError {
 				ch.Status = InputStatusError
+				ch.MarkDirty()
 			}
 		} else if ch, ok := item.Child.(*Input); ok && ch.Status == InputStatusError {
 			// 上轮校验失败、本轮已通过：边框回常态。
 			ch.Status = StatusOK
+			ch.MarkDirty()
 		}
-		col.Add(item.Build(ctx))
+		col.Add(ctx.Build(item))
 	}
 	return col
 }

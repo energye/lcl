@@ -61,6 +61,8 @@ type Calendar struct {
 	Width float32
 	// Now 当前时刻来源（审计/回归跨天确定性注入；nil = time.Now）。
 	Now func() time.Time
+	// hoverKey 当前悬停格日期键（"2006-01-02"）；hover 视觉由 Build 状态驱动。
+	hoverKey string
 
 	yearSel   *Select
 	monthSel  *Select
@@ -235,6 +237,20 @@ func (c *Calendar) selectMonth(month time.Month) {
 	c.onInternalSelect(calClampDay(c.Value.Year(), month, c.Value.Day()), CalendarSourceMonth)
 }
 
+// 面板固定高度：页头 56（Select/RadioButtons 高 32 + 上下 padding 12）+ 1px
+// 分割线 + 主体（上下 padding 8 + 星期表头 22 + 行高 116 × 行数）。高度与
+// 内容无关（DateCellRender 在固定 86 高内容区裁剪），显式定高让日历成为
+// 布局边界：局部状态重建（如 hover）只重排本日历，不向整页冒泡。
+const (
+	calendarHeadH      = float32(56)
+	calendarDividerH   = float32(1)
+	calendarBodyPadY   = float32(16)
+	calendarWeekHeadH  = float32(22)
+	calendarRowH       = float32(116)
+	calendarMonthModeH = calendarHeadH + calendarDividerH + calendarBodyPadY + calendarWeekHeadH + 6*calendarRowH
+	calendarYearModeH  = calendarHeadH + calendarDividerH + calendarBodyPadY + 4*calendarRowH
+)
+
 // Build 实现 ui.Widget。
 func (c *Calendar) Build(ctx *ui.BuildContext) *scene.Node {
 	ctx.BindState(c)
@@ -249,6 +265,11 @@ func (c *Calendar) Build(ctx *ui.BuildContext) *scene.Node {
 
 	root := scene.Flex(scene.Vertical, 0)
 	c.sizeW(root, c.Width)
+	if c.Mode == "year" {
+		root.SetHeight(calendarYearModeH)
+	} else {
+		root.SetHeight(calendarMonthModeH)
+	}
 	root.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.Surface)})
 	root.SetHit(scene.HitSpec{Label: "calendar"})
 
@@ -300,7 +321,9 @@ func (c *Calendar) buildHeader(ctx *ui.BuildContext, th *theme.Data) *scene.Node
 	ys.Selected = year - start
 	ys.Width = yw
 	ys.MaxHeight = 256
-	head.Add(ys.Build(ctx))
+	// 池化子组件 props 已变（Options/Selected/Width）：标脏确保重建。
+	ys.MarkDirty()
+	head.Add(ctx.Build(ys))
 
 	// 月 Select（仅月模式）：12 项按短月名；边界年按范围钳制选项。
 	if c.Mode != "year" {
@@ -328,7 +351,8 @@ func (c *Calendar) buildHeader(ctx *ui.BuildContext, th *theme.Data) *scene.Node
 		ms.Selected = int(c.Value.Month()) - 1 - mStart
 		ms.Width = mw
 		ms.MaxHeight = 256
-		mn := ms.Build(ctx)
+		ms.MarkDirty()
+		mn := ctx.Build(ms)
 		mn.SetMargin(geom.InLTRB(8, 0, 0, 0))
 		head.Add(mn)
 	}
@@ -350,7 +374,8 @@ func (c *Calendar) buildHeader(ctx *ui.BuildContext, th *theme.Data) *scene.Node
 	} else {
 		mg.Value = 0
 	}
-	gn := mg.Build(ctx)
+	mg.MarkDirty()
+	gn := ctx.Build(mg)
 	gn.SetMargin(geom.InLTRB(8, 0, 0, 0))
 	head.Add(gn)
 	return head
@@ -427,6 +452,11 @@ func (c *Calendar) buildDateCell(ctx *ui.BuildContext, th *theme.Data, date time
 		}
 		return render.Paint{}
 	}
+	cellKey := date.Format("2006-01-02")
+	cell.SetKey(c.instanceKey() + "|cal-day|" + cellKey)
+	if !selected && c.hoverKey == cellKey {
+		baseFill = func() render.Paint { return scene.Solid(th.Color.FillHover) }
+	}
 	bw := c.innerW(7) // 盒宽 = 列宽-8
 	box := scene.Flex(scene.Vertical, 0)
 	c.sizeW(box, bw)
@@ -475,7 +505,7 @@ func (c *Calendar) buildDateCell(ctx *ui.BuildContext, th *theme.Data, date time
 	content.SetClip(&scene.ClipSpec{})
 	if c.DateCellRender != nil {
 		if w := c.DateCellRender(date); w != nil {
-			content.Add(w.Build(ctx))
+			content.Add(ctx.Build(w))
 		}
 	}
 	inner.Add(content)
@@ -497,14 +527,16 @@ func (c *Calendar) buildDateCell(ctx *ui.BuildContext, th *theme.Data, date time
 			// antd 全屏格悬停：非选中格 date 盒转 controlItemBgHover
 			//（官方选择器未排除禁用格，禁用格同样有灰底——quirk 照抄）。
 			Enter: func(*input.PointerEvent) {
-				if !selected {
-					box.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover)})
-					box.MarkNeedsPaint()
+				if !selected && c.hoverKey != cellKey {
+					c.hoverKey = cellKey
+					ctx.RefreshSlot()
 				}
 			},
 			Leave: func(*input.PointerEvent) {
-				box.SetBox(scene.BoxSpec{Fill: baseFill()})
-				box.MarkNeedsPaint()
+				if c.hoverKey == cellKey {
+					c.hoverKey = ""
+					ctx.RefreshSlot()
+				}
 			},
 		})
 	}
@@ -552,6 +584,11 @@ func (c *Calendar) buildMonthPanel(ctx *ui.BuildContext, th *theme.Data) *scene.
 				}
 				return render.Paint{}
 			}
+			cellKey := date.Format("2006-01-02")
+			cell.SetKey(c.instanceKey() + "|cal-month|" + cellKey)
+			if !selected && c.hoverKey == cellKey {
+				baseFill = func() render.Paint { return scene.Solid(th.Color.FillHover) }
+			}
 			bw := c.innerW(3)
 			box := scene.Flex(scene.Vertical, 0)
 			c.sizeW(box, bw)
@@ -587,7 +624,7 @@ func (c *Calendar) buildMonthPanel(ctx *ui.BuildContext, th *theme.Data) *scene.
 			content.SetClip(&scene.ClipSpec{})
 			if c.MonthCellRender != nil {
 				if w := c.MonthCellRender(date); w != nil {
-					content.Add(w.Build(ctx))
+					content.Add(ctx.Build(w))
 				}
 			}
 			inner.Add(content)
@@ -608,14 +645,16 @@ func (c *Calendar) buildMonthPanel(ctx *ui.BuildContext, th *theme.Data) *scene.
 						return true
 					},
 					Enter: func(*input.PointerEvent) {
-						if !selected {
-							box.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.FillHover)})
-							box.MarkNeedsPaint()
+						if !selected && c.hoverKey != cellKey {
+							c.hoverKey = cellKey
+							ctx.RefreshSlot()
 						}
 					},
 					Leave: func(*input.PointerEvent) {
-						box.SetBox(scene.BoxSpec{Fill: baseFill()})
-						box.MarkNeedsPaint()
+						if c.hoverKey == cellKey {
+							c.hoverKey = ""
+							ctx.RefreshSlot()
+						}
 					},
 				})
 			}

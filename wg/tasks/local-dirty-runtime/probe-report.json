@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "local-dirty-runtime",
+  "treeHash": "06829eaae8f541c84c9bd41d38438b8658687f06",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "local-dirty-runtime",
+      "status": "PASS",
+      "durationMs": 3708,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\local-dirty-runtime\\logs\\06829eaae8f541c84c9bd41d38438b8658687f06\\probe_local-dirty-runtime.log"
+    }
+  ]
+}

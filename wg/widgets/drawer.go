@@ -210,7 +210,6 @@ func (d *Drawer) Show(ctx *ui.BuildContext) {
 	d.closeCtl.hover = false
 	d.closeCtl.pressed = false
 	d.closeCtl.node = nil
-	d.closeCtl.onHoverVisual = nil
 
 	size := d.resolveSize(d.fb.host.ViewportRect())
 	placement := map[DrawerPlacement]overlay.Placement{
@@ -242,7 +241,8 @@ func (d *Drawer) Show(ctx *ui.BuildContext) {
 		Dismiss:     dismiss,
 		Tag:         "drawer",
 		OnClose:     d.onEntryClosed,
-		Build: func() *scene.Node {
+		BuildCtx: func(oc any) *scene.Node {
+			ctx := ui.OverlayCtx(oc, ctx)
 			return d.buildPanel(ctx)
 		},
 	})
@@ -327,6 +327,9 @@ func (d *Drawer) requestOverlayRefresh() {
 func (d *Drawer) childCtx(ctx *ui.BuildContext) *ui.BuildContext {
 	if ctx == nil {
 		return nil
+	}
+	if ctx.InSlot() {
+		return ctx
 	}
 	c := *ctx
 	c.InvalidateRoot = d.requestOverlayRefresh
@@ -597,11 +600,15 @@ func drawerGlyphIcon(name string, size float32, color *geom.Color) *scene.Node {
 
 func (d *Drawer) buildCloseButton(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
 	btn := scene.Stack().SetSize2(drawerCloseSize, drawerCloseSize)
-	btn.SetBox(scene.BoxSpec{Radius: th.Radius.SM})
+	box := scene.BoxSpec{Radius: th.Radius.SM}
 	baseCol := th.Color.Icon
 	if d.CloseDisabled {
 		baseCol = th.Color.Icon
+	} else if d.closeCtl.hover {
+		baseCol = th.Color.IconHover
+		box.Fill = scene.Solid(th.Color.BgTextHover)
 	}
+	btn.SetBox(box)
 	d.closeIconColor = baseCol
 	icon := drawerGlyphIcon(d.CloseIcon, drawerCloseIconSize, &d.closeIconColor)
 	icon.SetPositionKeepSize(true)
@@ -615,16 +622,6 @@ func (d *Drawer) buildCloseButton(ctx *ui.BuildContext, th *theme.Data) *scene.N
 		return btn
 	}
 	h := d.closeCtl.tapHandler(ctx, false, func() { d.requestUserClose() })
-	d.closeCtl.setHoverVisual(func(node *scene.Node, hover bool) {
-		if hover {
-			d.closeIconColor = th.Color.IconHover
-			node.SetBox(scene.BoxSpec{Fill: scene.Solid(th.Color.BgTextHover), Radius: th.Radius.SM})
-		} else {
-			d.closeIconColor = th.Color.Icon
-			node.SetBox(scene.BoxSpec{Radius: th.Radius.SM})
-		}
-		icon.MarkNeedsPaint()
-	})
 	d.closeCtl.attach(ctx, btn, h, true)
 	return btn
 }
@@ -637,7 +634,7 @@ func (d *Drawer) buildBody(ctx *ui.BuildContext, th *theme.Data, w, h float32) *
 	content := scene.Box(scene.BoxSpec{}).SetWidth(w).
 		SetPadding(geom.InLTRB(drawerBodyPad, drawerBodyPad, drawerBodyPad, drawerBodyPad))
 	if d.Loading {
-		sk := (&Skeleton{Rows: 5, Width: innerW, Animated: true}).Build(ctx)
+		sk := ctx.Build((&Skeleton{Rows: 5, Width: innerW, Animated: true}))
 		skWrap := scene.Box(scene.BoxSpec{}, sk)
 		skWrap.SetWidth(innerW)
 		skWrap.SetHit(scene.HitSpec{Label: "drawer-body-skeleton"})
@@ -655,7 +652,7 @@ func (d *Drawer) buildBody(ctx *ui.BuildContext, th *theme.Data, w, h float32) *
 			d.bodyOffset = off
 		},
 	}
-	scrollNode := scroll.Build(ctx)
+	scrollNode := ctx.Build(scroll)
 	body := scene.Box(scene.BoxSpec{}, scrollNode).SetSize2(w, h)
 	body.SetHit(scene.HitSpec{Label: "drawer-body"})
 	return body

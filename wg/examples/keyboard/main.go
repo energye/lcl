@@ -24,7 +24,7 @@ func main() {
 			{Title: "按键回显", Note: "点击区域抢焦点后按任意键，回显 Kind/Code/Mods", Build: func(ctx *ui.BuildContext) ui.Widget {
 				th := ctx.ThemeOr()
 				area := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.SurfaceActive)}).SetSize2(420, 90)
-				area.Add((&widgets.Label{Text: "键盘目标区域"}).Build(ctx))
+				area.Add(ctx.Build((&widgets.Label{Text: "键盘目标区域"})))
 				if ctx.Input != nil {
 					ctx.Input.Set(area, input.Handler{
 						Key: func(ev *input.KeyEvent) bool {
@@ -36,7 +36,7 @@ func main() {
 				}
 				col := scene.Flex(scene.Vertical, 10)
 				col.Add(area)
-				col.Add(status.Build(ctx))
+				col.Add(ctx.Build(status))
 				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
 			}},
 		},
