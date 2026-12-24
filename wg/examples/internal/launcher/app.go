@@ -104,7 +104,7 @@ func newMaximizedForm(meta AppMeta, o options) *featureForm {
 	form.SetDoubleBuffered(false)
 	form.win = lclhost.Wrap(&form)
 	form.container = wg.NewContainer(form.win, themedOptions(o))
-	form.container.MountWidget(wrapAppWithZoom(form.container, meta.Build()))
+	form.container.MountWidget(wrapInteractive(form.container, wrapAppWithZoom(form.container, meta.Build()), o))
 	return &form
 }
 
@@ -137,7 +137,7 @@ func nativeRealAppWindow(meta AppMeta, o options, host string) int {
 		return 1
 	}
 	c := wg.NewContainer(win, themedOptions(o))
-	c.MountWidget(wrapAppWithZoom(c, meta.Build()))
+	c.MountWidget(wrapInteractive(c, wrapAppWithZoom(c, meta.Build()), o))
 	if o.shot != "" {
 		startShot(win, c, o.shot)
 	}

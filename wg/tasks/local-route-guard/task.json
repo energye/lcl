@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "id": "local-route-guard",
+  "title": "局部路径违规标记、示例状态条与审计动作级断言（整屏重绘/根重建可视与门禁）",
+  "component": "Engine",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "引擎帧统计记录非必要整屏失效（结构脏/全量重排/显式整屏）与根槽位重建（含原因、伤害面积/块数、视口占比），并新增解释区容差外溢出的过度伤害（RouteOverDamage），HUD/审计/探针共用同一事实源",
+    "示例交互窗口统一状态条（launcher 包装，--audit/--selfcheck/headless/--shot 不启用）：非必要整屏重绘、根重建或过度伤害时变色并累计违规次数与最后原因；状态条自身刷新不污染页面像素与违规判定",
+    "审计 spec 动作级断言：每个动作引发的帧中出现非必要整屏失效、根重建或过度伤害即 FAIL，报告原因/伤害/溢出数值；覆盖全部 110 窗所有 spec 动作",
+    "跑全量审计（110 浅色 + 15 暗色）产出全部组件违规清单，按清单逐项根修（不留特例双轨、不改门槛），并根修通用 Alert/Table 局部伤害与单元格问题，直至全量门禁 PASS（audits 110/110+暗色 15/15+全部探针）",
+    "文档台账同步：03-ENGINE/04-UI-INTERACTION/antd-parity/coverage-audit 与本任务 plan/progress 记录"
+  ],
+  "specs": [
+    "wg/examples/alert/spec.json",
+    "wg/examples/button/spec.json",
+    "wg/examples/collapse/spec.json",
+    "wg/examples/datepicker/spec.json",
+    "wg/examples/drawer/spec.json",
+    "wg/examples/dropdown/spec.json",
+    "wg/examples/input/spec.json",
+    "wg/examples/modal/spec.json",
+    "wg/examples/select/spec.json",
+    "wg/examples/table/spec.json"
+  ],
+  "probes": [
+    "local-route-guard"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/local-route-guard/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-d0e41b40c7561479ecba063f534de401430c7651.json",
+    "verifiedTree": "263acdba12efb6a9b4dba43442bf8e324e3f4c74"
+  },
+  "createdAt": "2026-12-24T09:13:15.0286048+08:00",
+  "updatedAt": "2026-12-24T20:04:24.5874423+08:00",
+  "closedAt": "2026-12-24T20:04:24.5874423+08:00"
+}

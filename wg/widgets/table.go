@@ -403,6 +403,26 @@ func (t *Table) cellText(col, row int) string {
 	return cellString(t.Rows[row][col])
 }
 
+// tableCellTextNode 构建固定行高单元格的单行省略文本节点。
+// 单元格宽固定且行高不可变：不约束文本会让 scene.Text 按父约束重排换行，
+// 溢出单元格或被裁切（各组件 API 表长说明列实证）。
+func tableCellTextNode(th *theme.Data, txt string, cellW float32, padL, rowH float32) *scene.Node {
+	availW := cellW - padL - 6
+	if availW <= 0 {
+		availW = 0
+	}
+	font := ui.FontOf(th, th.Font.SizeBase)
+	opts := text.Options{MaxWidth: availW, MaxLines: 1, Ellipsis: "…"}
+	l := text.LayoutText(txt, font, opts)
+	tv := scene.Text(scene.TextSpec{
+		Src: txt, Layout: l, Color: th.Color.Text,
+		MaxWidth: availW, MaxLines: 1, Ellipsis: "…",
+		LayoutFont: font, LayoutW: availW,
+	})
+	tv.SetMargin(geom.InLTRB(padL, (rowH-l.Size.H)/2, 0, 0))
+	return tv
+}
+
 // columnWidths 按 Q9 三档计算列宽（像素数组）。
 // hScrollNeeded 判断是否需要横向滚动：各列内容宽总和 > Width。
 func (t *Table) hScrollNeeded(fontSize float32) bool {
@@ -971,14 +991,11 @@ func (t *Table) buildInner(ctx *ui.BuildContext, th *theme.Data, idx []int) (*sc
 				}
 			} else {
 				txt := t.cellText(ci, dataRow)
-				l := text.LayoutText(txt, ui.FontOf(th, th.Font.SizeBase), text.Options{})
-				tv := scene.Text(scene.TextSpec{Src: txt, Layout: l, Color: th.Color.Text})
 				padL := float32(6)
 				if ci == 0 && t.expandEnabled() && !t.Expandable.ExpandRowByClick {
 					padL = 24
 				}
-				tv.SetMargin(geom.InLTRB(padL, (t.RowHeight-l.Size.H)/2, 0, 0))
-				cell.Add(tv)
+				cell.Add(tableCellTextNode(th, txt, cellW, padL, t.RowHeight))
 			}
 			if ctx.Input != nil {
 				cell.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: rowLabel, Cursor: scene.CursorPointer})
@@ -1076,10 +1093,7 @@ func (t *Table) buildInner(ctx *ui.BuildContext, th *theme.Data, idx []int) (*sc
 					}
 				} else {
 					ftxt := t.cellText(ci, dataRow)
-					fl := text.LayoutText(ftxt, ui.FontOf(th, th.Font.SizeBase), text.Options{})
-					ftv := scene.Text(scene.TextSpec{Src: ftxt, Layout: fl, Color: th.Color.Text})
-					ftv.SetMargin(geom.InLTRB(6, (t.RowHeight-fl.Size.H)/2, 0, 0))
-					fcell.Add(ftv)
+					fcell.Add(tableCellTextNode(th, ftxt, w, 6, t.RowHeight))
 				}
 				fcell.SetStackPosition(geom.Pt(fx, 0))
 				fcell.SetPositionKeepSize(true)
@@ -1122,10 +1136,7 @@ func (t *Table) buildInner(ctx *ui.BuildContext, th *theme.Data, idx []int) (*sc
 					}
 				} else {
 					ftxt := t.cellText(ci, dataRow)
-					fl := text.LayoutText(ftxt, ui.FontOf(th, th.Font.SizeBase), text.Options{})
-					ftv := scene.Text(scene.TextSpec{Src: ftxt, Layout: fl, Color: th.Color.Text})
-					ftv.SetMargin(geom.InLTRB(6, (t.RowHeight-fl.Size.H)/2, 0, 0))
-					fcell.Add(ftv)
+					fcell.Add(tableCellTextNode(th, ftxt, w, 6, t.RowHeight))
 				}
 				fcell.SetStackPosition(geom.Pt(fx, 0))
 				fcell.SetPositionKeepSize(true)

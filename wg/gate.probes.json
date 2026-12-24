@@ -2333,6 +2333,32 @@
         "-count=1"
       ],
       "timeout": 120000000000
+    },
+    {
+      "id": "local-route-guard",
+      "covers": [
+        "wg/route.go",
+        "wg/container.go",
+        "wg/scene/",
+        "wg/widgets/table.go",
+        "wg/overlay/host.go",
+        "wg/examples/internal/launcher/",
+        "wg/examples/internal/audit/",
+        "wg/examples/doc/"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-count=1",
+        "./wg",
+        "./wg/scene",
+        "./wg/examples/doc",
+        "./wg/examples/internal/audit",
+        "./wg/examples/internal/launcher",
+        "-run",
+        "^(TestRoute.*|TestTableCellLongTextSingleLineEllipsis|TestAlertHoverLocalDamage|TestAlertUnloadIncrementalMatchesFull|TestReportRouteFailsOnViolation|TestSpecActionLabel|TestHud.*|TestLocalLayoutOnlyDirtyBoundary|TestLayoutDirtyRecordsMovedSiblingOldNew|TestDirtyRectsKeepsDisjoint|TestRemoveRecordsOldSubtreeDamage|TestReplaceChildrenRecordsRemovedDamage)$"
+      ],
+      "timeout": 240000000000
     }
   ]
 }

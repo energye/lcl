@@ -269,6 +269,16 @@ func (n *Node) visibleInLayout() bool {
 	return true
 }
 
+// sameFixedExtent 比较两个固定尺寸读数：两者未设（NaN）视为相同；直接
+// != 会把 NaN 当不同，导致同尺寸槽位替换也向上冒泡重排（Alert hover
+// 重建同尺寸槽位把整页内容列记成整页伤害的根因之一）。
+func sameFixedExtent(a, b float32) bool {
+	if !isSet(a) && !isSet(b) {
+		return true
+	}
+	return a == b
+}
+
 // fixedSizeThroughSlots 返回节点（含透传 Slot 内容）的固定尺寸，供父级
 // 跨轴拉伸判定与 Scroll.contentExtent 使用；Slot 显式设置过清除值时
 // 不再向内容回溯。

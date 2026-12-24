@@ -586,5 +586,11 @@
     "component": "Engine",
     "state": "CLOSED",
     "updatedAt": "2026-12-24T05:15:45.7516139+08:00"
+  },
+  {
+    "taskId": "local-route-guard",
+    "component": "Engine",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-24T20:04:24.5935629+08:00"
   }
 ]

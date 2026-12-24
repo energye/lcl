@@ -266,6 +266,71 @@ func (r *specRunner) add(caseName, check string, ok bool, detail string) {
 	}
 }
 
+// specActionLabel 返回动作的短标签（局部路径断言的步骤名用）。
+func specActionLabel(a SpecAction) string {
+	switch {
+	case a.Click != nil:
+		return "click"
+	case a.Hover != nil:
+		return "hover"
+	case a.Drag != nil:
+		return "drag"
+	case a.TypeText != "":
+		return "typeText"
+	case a.Clear != nil:
+		return "clear"
+	case a.Paste != nil:
+		return "paste"
+	case a.Key != "":
+		return "key(" + a.Key + ")"
+	case a.Wheel != nil:
+		return "wheel"
+	case a.WheelAt != nil:
+		return "wheelAt"
+	case a.MoveOut:
+		return "moveOut"
+	case a.Wait > 0:
+		return fmt.Sprintf("wait(%dms)", a.Wait)
+	}
+	return "action"
+}
+
+// reportRoute 检查游标之后新增的局部路径违规（非必要整屏失效/根重建/
+// 过度伤害），有则按步骤聚合为一条失败 finding 并推进游标。
+func (r *specRunner) reportRoute(caseName, step string, cursor *int) {
+	if r.c == nil || cursor == nil {
+		return
+	}
+	vs := r.c.RouteViolationsSince(*cursor)
+	if len(vs) == 0 {
+		return
+	}
+	*cursor = vs[len(vs)-1].Seq
+	full, root, over := 0, 0, 0
+	for _, v := range vs {
+		if v.Kind&wg.RouteFullInvalidate != 0 {
+			full++
+		}
+		if v.Kind&wg.RouteRootRebuild != 0 {
+			root++
+		}
+		if v.Kind&wg.RouteOverDamage != 0 {
+			over++
+		}
+	}
+	last := vs[len(vs)-1]
+	detail := fmt.Sprintf("step=%s 违规 %d 帧（整屏失效 %d · 根重建 %d · 过度伤害 %d）；最近 frame=%d kind=%s cause=%s",
+		step, len(vs), full, root, over, last.Frame, last.Kind, last.Cause)
+	if last.RootWidget != "" {
+		detail += " root=" + last.RootWidget
+	}
+	detail += fmt.Sprintf(" damage=%.1f%%(%d块)", last.DamageRatio*100, last.DamageRects)
+	if last.SpillRects > 0 || last.SpillArea > 0 {
+		detail += fmt.Sprintf(" spill=%.1f%%(%d块)", last.SpillRatio*100, last.SpillRects)
+	}
+	r.add(caseName, "局部路径", false, detail)
+}
+
 // ── 结构断言（L1）────────────────────────────────────────────────────
 
 func (r *specRunner) runStructure(st *SpecStructure) {
@@ -813,6 +878,12 @@ func (r *specRunner) runCase(cs SpecCase) {
 	time.Sleep(120 * time.Millisecond)
 	r.settleWaves()
 
+	// 局部路径断言：本 case 的「准备 → 每个操作 → 断言 → 收尾」分别设
+	// 违规游标，任何非必要整屏失效/根重建都按步骤归因并阻塞门禁。
+	routeCursor := r.c.RouteViolationSeq()
+	step := "准备"
+	defer func() { r.reportRoute(name, step, &routeCursor) }()
+
 	// 目标默认滚入可视域；记录初始位置（点击可能改变文本，文本锚会失效）。
 	// 纯 notContains 用例外（折叠收起后内容节点不存在本身就是通过态，
 	// ensureVisible 的硬失败会把它误判为定位错误）。
@@ -901,10 +972,13 @@ func (r *specRunner) runCase(cs SpecCase) {
 	}
 
 	// 操作。
-	for _, act := range cs.When {
+	r.reportRoute(name, step, &routeCursor)
+	for i, act := range cs.When {
+		step = fmt.Sprintf("操作%d(%s)", i+1, specActionLabel(act))
 		if !r.doAction(name, cs.Target, act) {
 			return
 		}
+		r.reportRoute(name, step, &routeCursor)
 	}
 	// 断言前统一等落帧：动作（click/hover/键入）触发的重建在高负载全量
 	// 回归下"重建→呈现"可能超过固定 sleep，then 采样读到旧帧（input /
@@ -912,11 +986,16 @@ func (r *specRunner) runCase(cs SpecCase) {
 	// 增长 + 余量，作为所有动作后的最后一道保险。
 	settleFrames(r.c, 400*time.Millisecond)
 	time.Sleep(400 * time.Millisecond)
+	step = "收尾"
+	r.reportRoute(name, step, &routeCursor)
 
 	// 断言。
-	for _, as := range cs.Then {
+	for i, as := range cs.Then {
+		step = fmt.Sprintf("断言%d(%s)", i+1, as.Kind)
 		r.doAssert(name, cs.Target, as)
+		r.reportRoute(name, step, &routeCursor)
 	}
+	step = "收尾"
 	r.closeOverlays()
 	injectLeave(r.c)
 	time.Sleep(80 * time.Millisecond)

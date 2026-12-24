@@ -433,6 +433,38 @@ func dist(a, b geom.Point) float32 {
 func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 	rep := &Report{Findings: []Finding{}}
 	_ = os.MkdirAll(outDir, 0o755)
+	// routeCheck 检查启发式步骤（元素点击/页面滚动）期间是否触发非必要
+	// 整屏失效/根重建/过度伤害；违规计 Failed（无 spec 窗口直接阻塞门禁）。
+	routeCheck := func(element string, cursor int) {
+		vs := c.RouteViolationsSince(cursor)
+		if len(vs) == 0 {
+			return
+		}
+		full, root, over := 0, 0, 0
+		for _, v := range vs {
+			if v.Kind&wg.RouteFullInvalidate != 0 {
+				full++
+			}
+			if v.Kind&wg.RouteRootRebuild != 0 {
+				root++
+			}
+			if v.Kind&wg.RouteOverDamage != 0 {
+				over++
+			}
+		}
+		last := vs[len(vs)-1]
+		detail := fmt.Sprintf("违规 %d 帧（整屏失效 %d · 根重建 %d · 过度伤害 %d）；最近 frame=%d kind=%s cause=%s",
+			len(vs), full, root, over, last.Frame, last.Kind, last.Cause)
+		if last.RootWidget != "" {
+			detail += " root=" + last.RootWidget
+		}
+		detail += fmt.Sprintf(" damage=%.1f%%(%d块)", last.DamageRatio*100, last.DamageRects)
+		if last.SpillRects > 0 || last.SpillArea > 0 {
+			detail += fmt.Sprintf(" spill=%.1f%%(%d块)", last.SpillRatio*100, last.SpillRects)
+		}
+		rep.Findings = append(rep.Findings, Finding{Element: element, Check: "局部路径", OK: false, Detail: detail})
+		rep.Failed++
+	}
 
 	// DIP→物理像素：grab 返回物理缓冲，像素采样 rect/点 ×px；注入仍 DIP。
 	// px 实时读取：spec 用例可中途改缩放（app 工具条），采样坐标须跟着变。
@@ -489,6 +521,7 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 		return off
 	}
 	prevOff := float32(-1)
+	scrollRouteSeq := c.RouteViolationSeq()
 	for i := 0; i < 40; i++ {
 		off := scrollPos()
 		if off == prevOff {
@@ -499,10 +532,13 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 		time.Sleep(110 * time.Millisecond)
 	}
 	time.Sleep(220 * time.Millisecond)
+	routeCheck("滚动回顶", scrollRouteSeq)
 
 	// verifyElement 验证单个元素。坐标取自枚举时的当前视口，因此可信；
 	// 每次验证后页面可能重建，但视口不滚动时布局位置不变。
 	verifyElement := func(el element) {
+		routeSeq := c.RouteViolationSeq()
+		defer func() { routeCheck(el.name, routeSeq) }()
 		b := el.bounds
 		cx, cy := (b.Min.X+b.Max.X)/2, (b.Min.Y+b.Max.Y)/2
 		// 点击前清浮层：浮层打开时它吞掉层外第一次点击（只用于关闭自己，
@@ -749,8 +785,10 @@ func Run(c *wg.Container, outDir string, spec *Spec) *Report {
 			done[el.key] = true
 		}
 
+		pageRouteSeq := c.RouteViolationSeq()
 		injectWheel(c, wheelX(), 400, -3)
 		time.Sleep(250 * time.Millisecond)
+		routeCheck("页面滚动", pageRouteSeq)
 	}
 	return rep
 }

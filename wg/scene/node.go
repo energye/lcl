@@ -764,7 +764,7 @@ func (n *Node) ReplaceChild(old, new *Node) *Node {
 		new.parent = n
 		n.children = append(n.children, new)
 	}
-	if ow != nw || oh != nh {
+	if !sameFixedExtent(ow, nw) || !sameFixedExtent(oh, nh) {
 		n.markNeedsLayoutUpward()
 	} else {
 		n.MarkNeedsLayout()

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "local-route-guard",
+  "treeHash": "263acdba12efb6a9b4dba43442bf8e324e3f4c74",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "local-route-guard",
+      "status": "PASS",
+      "durationMs": 9942,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\local-route-guard\\logs\\263acdba12efb6a9b4dba43442bf8e324e3f4c74\\probe_local-route-guard.log"
+    }
+  ]
+}

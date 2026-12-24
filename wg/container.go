@@ -181,6 +181,20 @@ type Container struct {
 	droppedPlatformInput atomic.Uint64
 	// lastDamage 是最近一帧提交的脏区（诊断与门禁用）。
 	lastDamage geom.Rect
+	// routeAllow 是本帧允许整屏失效/根重建的 D0 全局原因位（帧首捕获后
+	// 清零；见 route.go）。
+	routeAllow uint32
+	// routeMu 保护违规明细/序号（与 c.mu 分开：审计 goroutine 按游标读取，
+	// 帧内只短暂持锁写入）。
+	routeMu         sync.Mutex
+	routeSeq        int
+	routeViolations []RouteViolation
+	// routeSnap 是最近违规后的原子快照（HUD 在帧内无锁读取）。
+	routeSnap atomic.Pointer[RouteSnapshot]
+	// frameSlotOldRects/frameRebuiltSlots 记录本帧重建的非根槽位旧范围
+	// 与槽位句柄，布局后补新范围用于过度伤害判定（帧首清空）。
+	frameSlotOldRects []geom.Rect
+	frameRebuiltSlots []*ui.Slot
 	// disableScrollBlit 关闭滚动 blit（A/B 对照与像素等价测试用）。
 	disableScrollBlit bool
 	// disableMoveBlit 关闭布局刚性平移 blit（A/B 对照与像素等价测试用）。
@@ -710,8 +724,9 @@ func (c *Container) dirtyAllSlotsLocked() {
 // rebuildDirtySlots 在帧首只重建脏槽位（调用方持锁）。
 //
 // 同帧多脏槽位合批、按深度由浅到深处理；已被祖先重建带走或清理掉的
-// 槽位由 Alive/ConsumeDirty 跳过。返回本帧是否有槽位内容被重建。
-func (c *Container) rebuildDirtySlots() bool {
+// 槽位由 Alive/ConsumeDirty 跳过。返回本帧是否有槽位内容被重建，以及
+// 根槽位是否被重建（局部路径违规判定用）。
+func (c *Container) rebuildDirtySlots() (rebuilt, rootRebuilt bool) {
 	if c.rootSlot != nil {
 		if d, ok := c.widget.(interface{ Dirty() bool }); ok && d.Dirty() {
 			c.queueSlotDirty(c.rootSlot)
@@ -724,10 +739,10 @@ func (c *Container) rebuildDirtySlots() bool {
 	c.slotDirtySet = nil
 	c.slotDirtyMu.Unlock()
 	if len(q) == 0 {
-		return false
+		return false, false
 	}
 	sort.SliceStable(q, func(i, j int) bool { return q[i].Depth() < q[j].Depth() })
-	rebuilt := 0
+	count := 0
 	for _, s := range q {
 		if s == nil || !s.Alive() {
 			continue
@@ -739,26 +754,44 @@ func (c *Container) rebuildDirtySlots() bool {
 			c.viewportDep = false
 			s.RefreshTemplate(c.buildContext())
 		}
+		var slotOld geom.Rect
+		if s != c.rootSlot {
+			if old := s.Child(); old != nil {
+				slotOld = old.SubtreePaintBoundsInRoot().RoundOut()
+			}
+		}
 		if s.RebuildNow() {
-			rebuilt++
+			count++
+			if s == c.rootSlot {
+				rootRebuilt = true
+			} else {
+				if !slotOld.IsEmpty() {
+					c.frameSlotOldRects = append(c.frameSlotOldRects, slotOld)
+				}
+				c.frameRebuiltSlots = append(c.frameRebuiltSlots, s)
+			}
 		}
 	}
-	if rebuilt > 0 {
+	if count > 0 {
 		if c.rootSlot != nil {
 			c.widgetNode = c.rootSlot.Child()
 		}
 	}
-	return rebuilt > 0
+	return count > 0, rootRebuilt
 }
 
 // rebuildDirtyWidget 在帧首重建脏组件（兼容保留：词义已由脏槽位队列承担）。
-func (c *Container) rebuildDirtyWidget() bool { return c.rebuildDirtySlots() }
+func (c *Container) rebuildDirtyWidget() bool {
+	r, _ := c.rebuildDirtySlots()
+	return r
+}
 
 // swapContent 替换内容槽并同步组合根/分发器（调用方持锁）。
 func (c *Container) swapContent(node *scene.Node) {
 	old := c.content
 	c.content = node
 	c.layoutAll = true
+	c.routeAllow |= routeAllowMount
 	if c.scene != nil {
 		c.rebuildScene()
 		if c.disp != nil {
@@ -1000,6 +1033,7 @@ func (c *Container) SetTheme(t *theme.Data) {
 	c.opts.Theme = t
 	c.thLive.Store(t)
 	c.layoutAll = true
+	c.routeAllow |= routeAllowTheme
 	// 窗口清屏色跟随新主题（显式 Options.Background 除外）：只换组件树
 	// 不换窗口底会出现"内容变暗、边缘留白"的割裂（用户真窗反馈）。
 	if c.comp != nil {
@@ -1550,7 +1584,14 @@ func (c *Container) scheduleCaretBlink() {
 }
 
 // BlurFocus 实现 host.FocusSink：窗口失活时清焦点。
+//
+// 审计输入隔离开启时同样忽略：审计用合成事件驱动真实窗，外部窗口抢焦点
+// 触发的 WA_INACTIVE 若清掉引擎焦点，后续合成键序列会静默丢给空焦点
+//（auto-complete 键盘用例在全量门禁偶发失败：↓↓Enter 未进输入框）。
 func (c *Container) BlurFocus() {
+	if c.ignorePlatformInput.Load() {
+		return
+	}
 	c.mu.Lock()
 	f := c.focus
 	c.mu.Unlock()
@@ -1635,6 +1676,7 @@ func (c *Container) DPIChanged(scale float32) {
 	}
 	c.host.SetScale(scale)
 	c.layoutAll = true
+	c.routeAllow |= routeAllowDPI
 	c.dirtyAllSlotsLocked()
 	if c.scene != nil {
 		c.scene.Relayout(c.rootConstraints())
@@ -1673,6 +1715,7 @@ func (c *Container) SetZoom(scale float32) {
 		c.zoomBits.Store(math.Float32bits(scale))
 	}
 	c.layoutAll = true
+	c.routeAllow |= routeAllowZoom
 	c.dirtyAllSlotsLocked()
 	c.host.Root().Invalidate(c.host.Root().LocalBounds())
 	c.requested.Store(true)
@@ -1717,6 +1760,7 @@ func (c *Container) Resize(w, h int) {
 	if c.st == stateClosed || c.host == nil {
 		return
 	}
+	c.routeAllow |= routeAllowResize
 	c.host.Resize(w, h)
 	if c.comp != nil {
 		_ = c.comp.Resize(w, h)
@@ -2018,6 +2062,12 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	if c.st == stateClosed || c.host == nil {
 		return frame.Stats{}, ErrClosed
 	}
+	// 局部路径：捕获本帧的 D0 全局允许原因（帧内新产生的全局变更留给下一帧），
+	// 早退路径恢复未消费的白名单位。
+	frameAllow := c.routeAllow
+	c.routeAllow = 0
+	c.frameSlotOldRects = c.frameSlotOldRects[:0]
+	c.frameRebuiltSlots = c.frameRebuiltSlots[:0]
 
 	began := time.Now()
 	now := c.clock.Now()
@@ -2056,9 +2106,9 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 
 	// 组件重建要在布局之前：SetState 改了内容，当帧就得用新尺寸排版，
 	// 否则界面会晚一帧才跟上状态（肉眼见"点一下慢半拍"）。
-	slotsRebuilt := false
-	if c.rebuildDirtyWidget() {
-		slotsRebuilt = true
+	slotRebuilt, rootRebuilt := c.rebuildDirtySlots()
+	slotsRebuilt := slotRebuilt
+	if slotRebuilt {
 		c.requested.Store(true)
 		// 重建换树后旧悬停链指向已卸载节点：帧前按最近指针位置重放
 		// （见 refreshHoverFromPointer）。纯重绘/静止帧不重放。
@@ -2083,12 +2133,14 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 		c.index++
 		c.last = now
 		c.requested.Store(false)
+		c.routeAllow |= frameAllow
 		return st, nil
 	}
 
 	if root == nil {
 		st.FrameDuration = time.Since(began)
 		c.index++
+		c.routeAllow |= frameAllow
 		return st, nil
 	}
 
@@ -2097,6 +2149,8 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 		sceneDirty   scene.Dirty
 		needLayout   bool
 		fullRelayout bool
+		layoutDone   bool
+		sceneNodes   int
 		// layoutContentOnly 表示本帧布局脏只落在虚拟化滚动内容子树内
 		//（scrollPaintContent 行增删/重排）：纯滚动 blit 仍可安全搬运。
 		layoutContentOnly bool
@@ -2131,6 +2185,7 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 			if c.scene.LayoutDirty(c.rootConstraints()) {
 				needLayout = true
 			}
+			layoutDone = true
 			sceneDirty = c.scene.AnyDirty()
 			sceneDirty.Layout = false
 		}
@@ -2171,8 +2226,35 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	fullRepaint := c.fullRepaint.Swap(false)
 	var sceneRects []geom.Rect
 	if c.scene != nil {
-		sceneRects = c.scene.DirtyRects()
+		// 单趟汇总脏标记/伤害矩形/节点数（空闲帧从三次全树遍历收敛为一次）。
+		stt := c.scene.CollectState()
+		sceneDirty = stt.Dirty
+		if layoutDone {
+			sceneDirty.Layout = false
+		}
+		sceneRects = stt.DamageRects
+		sceneNodes = stt.Nodes
 	}
+	// 局部路径：记录本帧实际触发的整屏失效原因，供违规判定（白名单内不算）。
+	var fullCauses []string
+	if root.StructureDirty() {
+		fullCauses = append(fullCauses, "structureDirty")
+	}
+	if fullRelayout {
+		fullCauses = append(fullCauses, "fullRelayout")
+	}
+	if fullRepaint {
+		fullCauses = append(fullCauses, "fullRepaint")
+	}
+	fullViolation := len(fullCauses) > 0 && frameAllow == 0 &&
+		!(fullRepaint && !root.StructureDirty() && !fullRelayout)
+	rootViolation := rootRebuilt && frameAllow == 0
+	// 浮层合法变更范围每帧取走（即使本帧不做过度伤害判定也要清空）。
+	var ovChangeRects []geom.Rect
+	if c.ov != nil {
+		ovChangeRects = c.ov.TakeChangeRects()
+	}
+	routeBlitFrame := false
 	dirty := root.HasDamage() || root.StructureDirty() || c.requested.Load() || sceneDirty.Any() ||
 		len(sceneRects) > 0 || fullRepaint || fullRelayout
 	switch {
@@ -2203,6 +2285,9 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	// 子树之外的任何布局/绘制脏源）。
 	if dirty && c.paint == nil && c.scene != nil && !root.StructureDirty() {
 		sc, delta, pureScroll := c.scene.PureScrollDelta()
+		if pureScroll {
+			routeBlitFrame = true
+		}
 		// S≠1 时 blit 的像素量与设备像素对不上（blit 按 DIP 量搬运物理缓冲）：
 		// 退回全量重绘，正确性优先（成熟框架的缩放层同样禁用缓存平移）。
 		// 本帧发生过局部/全量布局重排时禁止纯滚动搬运：布局可能改变
@@ -2297,7 +2382,9 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 		// 收敛到条带）。纯滚动帧优先走上面的滚动 blit。
 		if !pureScroll && needLayout && !c.disableMoveBlit {
 			if mv, ok := c.scene.TakeRigidMove(); ok {
-				c.moveBlitLocked(mv)
+				if c.moveBlitLocked(mv) {
+					routeBlitFrame = true
+				}
 			} else {
 				c.lastMoveOK = false
 			}
@@ -2337,6 +2424,7 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 		cs, err = c.comp.Draw(nil)
 	}
 	if err != nil {
+		c.routeAllow |= frameAllow
 		return st, err
 	}
 	st.Presented = cs.Presented
@@ -2351,7 +2439,7 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	st.RasterDuration = cs.RasterDuration
 	st.TextDuration = cs.TextDuration
 	st.Layers = cs.Layers
-	st.Nodes = countNodes(c.scene)
+	st.Nodes = sceneNodes
 	if c.layerTree != nil {
 		st.ReusedSubtrees = c.layerTree.ReusedSubtrees()
 		st.ReusedCmds = c.layerTree.ReusedCmds()
@@ -2362,6 +2450,61 @@ func (c *Container) FrameOnce() (frame.Stats, error) {
 	st.DamageRects = cs.DamageRects
 	if cs.Presented {
 		c.lastDamage = st.Damage
+	}
+	// 局部路径：过度伤害判定——本帧提交伤害超出合法变更范围
+	//（场景脏区 ∪ 重建槽位旧/新范围 ∪ 浮层合法变更）。滚动/平移 blit、
+	// 白名单纯重绘与全局语义帧不做判定。
+	overSpill, overSpillRects := float32(0), 0
+	skipOverCheck := frameAllow != 0 || fullRepaint || fullViolation || rootViolation ||
+		routeBlitFrame || c.paint != nil
+	if !skipOverCheck && cs.Presented && st.DamageArea > 0 {
+		explained := make([]geom.Rect, 0, len(sceneRects)+len(c.frameSlotOldRects)+len(c.frameRebuiltSlots)+len(ovChangeRects))
+		explained = append(explained, sceneRects...)
+		explained = append(explained, c.frameSlotOldRects...)
+		for _, s := range c.frameRebuiltSlots {
+			if s == nil || !s.Alive() {
+				continue
+			}
+			if ch := s.Child(); ch != nil {
+				if r := ch.SubtreePaintBoundsInRoot().RoundOut(); !r.IsEmpty() {
+					explained = append(explained, r)
+				}
+			}
+		}
+		explained = append(explained, ovChangeRects...)
+		covers := routePhysicalCovers(explained, c.effectiveScale())
+		overSpill, overSpillRects = routeDamageSpillArea(c.comp.LastPresented().Rects(), covers)
+	}
+	overViolation := overSpill > 2
+	if fullViolation || rootViolation || overViolation {
+		// 局部路径违规：非白名单整屏失效、根槽位重建或过度伤害。尾随帧
+		// 让 HUD 在本次交互内刷新（该尾随帧自身不产生违规）。
+		var kinds RouteViolationKind
+		var causes []string
+		if fullViolation {
+			kinds |= RouteFullInvalidate
+			causes = append(causes, fullCauses...)
+		}
+		if rootViolation {
+			kinds |= RouteRootRebuild
+			causes = append(causes, "root-widget")
+		}
+		if overViolation {
+			kinds |= RouteOverDamage
+			causes = append(causes, "unexplained-damage")
+		}
+		rootType := ""
+		if rootViolation {
+			rootType = fmt.Sprintf("%T", c.widget)
+		}
+		lb := root.LocalBounds()
+		scale := c.effectiveScale()
+		if scale <= 0 {
+			scale = 1
+		}
+		vpArea := lb.W() * lb.H() * scale * scale
+		c.recordRouteViolation(kinds, strings.Join(causes, "+"), rootType, st.DamageArea, st.DamageRects, vpArea, overSpill, overSpillRects)
+		c.deferred.Store(true)
 	}
 
 	if cs.Presented {
@@ -3211,6 +3354,7 @@ func (c *Container) SetReduceMotion(on bool) {
 		c.mu.Unlock()
 		return
 	}
+	c.routeAllow |= routeAllowMotion
 	c.dirtyAllSlotsLocked()
 	c.mu.Unlock()
 	c.RequestFrame()

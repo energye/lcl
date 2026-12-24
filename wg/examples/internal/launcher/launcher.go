@@ -318,7 +318,7 @@ func realWindow(meta doc.Meta, o options) int {
 
 	form.win = lclhost.Wrap(&form)
 	form.container = wg.NewContainer(form.win, themedOptions(o))
-	form.container.MountWidget(doc.Page(meta))
+	form.container.MountWidget(wrapInteractive(form.container, doc.Page(meta), o))
 
 	if o.shot != "" {
 		startShot(form.win, form.container, o.shot)
@@ -415,7 +415,7 @@ func nativeRealWindow(meta doc.Meta, o options, host string) int {
 		return 1
 	}
 	c := wg.NewContainer(win, themedOptions(o))
-	c.MountWidget(doc.Page(meta))
+	c.MountWidget(wrapInteractive(c, doc.Page(meta), o))
 	if o.shot != "" {
 		startShot(win, c, o.shot)
 	}

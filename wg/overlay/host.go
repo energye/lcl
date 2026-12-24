@@ -214,6 +214,9 @@ type Host struct {
 	stats   Stats
 	// th 是当前主题（容器 SetTheme 时写入；Show 用它给条目盖章）。
 	th *theme.Data
+	// changeRects 记录自上次消费以来浮层增删/移动产生的合法伤害范围
+	//（容器过度伤害判定用；与 scene damage 记账并行，不是渲染真相源）。
+	changeRects []geom.Rect
 }
 
 // Stats 是宿主统计。
@@ -274,9 +277,24 @@ func (h *Host) allDamageRect() geom.Rect {
 }
 
 func (h *Host) recordDamage(r geom.Rect) {
-	if h.root != nil && !r.IsEmpty() {
+	if r.IsEmpty() {
+		return
+	}
+	h.changeRects = append(h.changeRects, r)
+	if h.root != nil {
 		h.root.RecordDamage(r)
 	}
+}
+
+// TakeChangeRects 取走并清空累计的浮层合法变更范围（容器每帧调用）。
+func (h *Host) TakeChangeRects() []geom.Rect {
+	if len(h.changeRects) == 0 {
+		return nil
+	}
+	out := make([]geom.Rect, len(h.changeRects))
+	copy(out, h.changeRects)
+	h.changeRects = h.changeRects[:0]
+	return out
 }
 
 // Root 返回浮层根节点（宿主把它挂在内容之上）。
