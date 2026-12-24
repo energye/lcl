@@ -49,20 +49,13 @@ func bigDoc() string {
 	return bigText
 }
 
-// stageWidth 返回演示舞台的可用内容宽：版心 min(视口-80, 1200)（下限
-// 640），减卡片内边距 16×2 与舞台内边距 16×2。
+// stageWidth 返回演示舞台的可用内容宽：与文档页版心同步自适应（无上限，
+// 窄窗最小版心 640），减卡片内边距 16×2 与舞台内边距 16×2。
 //
 // 控件内部（视口/滚动条）按 Width 绝对定位，声明值必须与实际可用宽
 // 一致——超出舞台被布局钳制时内部会越界（滚动条画到控件外）。
 func stageWidth(ctx *ui.BuildContext) float32 {
-	cw := ctx.ViewportSize().W - 80
-	if cw > 1200 {
-		cw = 1200
-	}
-	if cw < 640 {
-		cw = 640
-	}
-	w := cw - 64
+	w := doc.StageWidth(ctx)
 	if w < 320 {
 		w = 320
 	}

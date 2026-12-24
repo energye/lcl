@@ -33,16 +33,22 @@ func clearAnchorTargets(pageID string) {
 	}
 }
 
-// contentWidth 按视口算版心宽：随窗口自适应，钳制在 [640, 1200]。
+// 页面内边距（滚动内容内部，随内容滚动；滚动视口本身铺满窗口，
+// 滚动条贴窗口右缘/底部状态条上方，不再被外层留白推离边缘）。
+const (
+	pagePadX      = float32(40)
+	pagePadTop    = float32(24)
+	pagePadBottom = float32(32)
+)
+
+// contentWidth 按视口算版心宽：随窗口自适应（无上限，最大化铺满；
+// 最小 640 保窄窗可读，不足时滚动视口出横向滚动条）。
 // 必须用 ViewportSize()（登记视口依赖）而不是直接读 ctx.Viewport：
 // 前者才会让容器在 resize 时重建本页。
 func contentWidth(ctx *ui.BuildContext) float32 {
-	w := ctx.ViewportSize().W - 80 // 版心边距 40×2
+	w := ctx.ViewportSize().W - 2*pagePadX
 	if w < 640 {
 		w = 640
-	}
-	if w > 1200 {
-		w = 1200
 	}
 	return w
 }
@@ -69,20 +75,19 @@ func (p *page) Build(ctx *ui.BuildContext) *scene.Node {
 	// ViewportSize()（不是直接读 ctx.Viewport）才会登记视口依赖，
 	// resize 时容器才重建本页。
 	vp := ctx.ViewportSize()
-	vw, vh := vp.W-80, vp.H-56 // 版心边距：左右 40×2，上 24 下 32
-
-	// 窗体级双轴滚动：内容超出视口时纵/横条按需出现（ShowScrollbar
-	// 默认语义）。内容列必须在 pane 的滚动作用域内构建（延迟到
-	// pane.Build 的 buildChild）：依赖滚动视口的组件（Affix 等）要在
-	// Build 期读到 ctx.Scroll，先建后包会让它们整页惰性。
+	// 窗体级双轴滚动：铺满整个内容区（HUD 包装层已扣除状态条高度），
+	// 滚动条贴窗口边缘；页面内边距放在滚动内容内部，随内容一起滚动。
+	// 内容列必须在 pane 的滚动作用域内构建（延迟到 pane.Build 的
+	// buildChild）：依赖滚动视口的组件（Affix 等）要在 Build 期读到
+	// ctx.Scroll，先建后包会让它们整页惰性。
 	if p.pane == nil {
 		p.pane = &widgets.Scroll{Axis: scene.Both}
 	}
 	p.pane.Child = Node(func(c *ui.BuildContext) *scene.Node { return p.buildContent(c, w) })
-	p.pane.Width = vw
-	p.pane.Height = vh
+	p.pane.Width = vp.W
+	p.pane.Height = vp.H
 	root := scene.Box(scene.BoxSpec{}, ctx.Build(p.pane))
-	root.SetPadding(geom.InLTRB(40, 24, 40, 32))
+	root.SetFillWidth(true)
 	return root
 }
 
@@ -90,7 +95,9 @@ func (p *page) Build(ctx *ui.BuildContext) *scene.Node {
 func (p *page) buildContent(ctx *ui.BuildContext, w float32) *scene.Node {
 	th := ctx.ThemeOr()
 	col := scene.Flex(scene.Vertical, 16)
-	col.SetWidth(w)
+	// 最小宽=版心宽（随窗口自适应）；固定宽内容超出时允许自然宽撑开，
+	// 由外层 Scroll Both 量到真实内容宽并出横向滚动条（不是静默裁切）。
+	col.SetMinSize(w, 0)
 	clearAnchorTargets(p.meta.ID)
 
 	// ① 标题区：主题切换页头（标题 + 浅/暗 + 预设主色）+ 分组脚注。
@@ -132,7 +139,11 @@ func (p *page) buildContent(ctx *ui.BuildContext, w float32) *scene.Node {
 		pageTargets[p.meta.ID+"/api"] = tbl
 		col.Add(tbl)
 	}
-	return col
+	// 页面内边距放进滚动内容：滚动条贴窗口边缘，内容本身保留版心留白。
+	pad := scene.Box(scene.BoxSpec{})
+	pad.SetPadding(geom.InLTRB(pagePadX, pagePadTop, pagePadX, pagePadBottom))
+	pad.Add(col)
+	return pad
 }
 
 // sectionTitle 是段落标题。
@@ -200,7 +211,9 @@ func (p *page) demoCard(ctx *ui.BuildContext, d Demo) *scene.Node {
 	}
 
 	card := scene.Flex(scene.Vertical, 12)
-	card.SetWidth(w)
+	// 卡片外盒带 16×2 内边距：内列最小宽 = 版心宽 − 32，外盒恰为版心宽
+	//（固定宽 demo 超出时内列自然宽撑开，外盒随之加宽并触发页面横滚）。
+	card.SetMinSize(w-32, 0)
 	card.Add(head)
 	card.Add(stage)
 	box := scene.Box(scene.BoxSpec{
@@ -219,7 +232,7 @@ func apiTable(ctx *ui.BuildContext, rows []APIRow) *scene.Node {
 		{Title: "参数", Mode: widgets.ColumnFixed, Width: 150},
 		{Title: "类型 / 签名", Mode: widgets.ColumnFixed, Width: 220},
 		{Title: "默认值", Mode: widgets.ColumnFixed, Width: 110},
-		{Title: "说明", Mode: widgets.ColumnFlex, Flex: 1, Min: 260, Max: 420},
+		{Title: "说明", Mode: widgets.ColumnFlex, Flex: 1, Min: 260},
 	}
 	data := make([][]any, 0, len(rows))
 	for _, r := range rows {
@@ -285,7 +298,7 @@ func InitialTheme() *theme.Data { return currentTheme() }
 func themeHeader(ctx *ui.BuildContext, title string, w float32) *scene.Node {
 	th := ctx.ThemeOr()
 	col := scene.Flex(scene.Vertical, 8)
-	col.SetWidth(w)
+	col.SetMinSize(w, 0)
 
 	row := scene.Flex(scene.Horizontal, 12)
 	row.SetCrossAlign(scene.CrossCenter)
