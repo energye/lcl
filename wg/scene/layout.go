@@ -289,30 +289,78 @@ func (n *Node) desiredWrap(inner Constraints) geom.Size {
 		maxMain = maxf(0, n.boxFixedH()-n.padding.Vertical())
 	}
 	var runMain, runCross, maxRunMain, totalCross float32
+	var runAscent, runDescent float32
 	runs := 1
+	useCSS := n.useCSSFlex()
 	for _, ch := range n.children {
 		if !ch.visibleInLayout() {
 			continue
 		}
-		s := ch.Layout(Unbounded())
-		s = addMargin(ch, s)
-		m, cr := mainOf(n.axis, s), crossOf(n.axis, s)
+		var s geom.Size
+		baseInner := float32(0)
+		measuredMain := false
+		if useCSS {
+			grow, _, mode, basis, _ := cssFlexItemSpec(ch)
+			resolved := mode
+			if resolved == FlexBasisPercent {
+				if maxMain < Inf {
+					baseInner = maxf(0, basis*maxMain)
+				} else {
+					resolved = FlexBasisAuto
+				}
+			}
+			if resolved == FlexBasisAuto {
+				s = ch.Layout(Unbounded())
+				baseInner = mainOf(n.axis, s)
+				measuredMain = true
+			} else {
+				if resolved == FlexBasisPx {
+					baseInner = maxf(0, basis)
+				}
+				if grow > 0 {
+					s = ch.Layout(Unbounded())
+				} else {
+					var cs Constraints
+					if n.axis == Horizontal {
+						cs = NewConstraints(baseInner, baseInner, 0, Inf)
+					} else {
+						cs = NewConstraints(0, Inf, baseInner, baseInner)
+					}
+					s = ch.Layout(cs)
+				}
+			}
+		} else {
+			s = ch.Layout(Unbounded())
+		}
+		outer := addMargin(ch, s)
+		m, cr := mainOf(n.axis, outer), crossOf(n.axis, outer)
+		if useCSS && !measuredMain {
+			m = baseInner + marginMain(n.axis, ch)
+		}
+		asc, desc := float32(0), float32(0)
+		if n.axis == Horizontal {
+			b := ch.margin.Top + nodeFirstBaseline(ch)
+			asc, desc = b, cr-b
+		}
 		need := m
 		if runMain > 0 {
 			need += n.gap
 		}
 		if maxMain < Inf && runMain+need > maxMain && runMain > 0 {
 			maxRunMain = maxf(maxRunMain, runMain)
-			totalCross += runCross
+			totalCross += wrapRunCross(n, runCross, runAscent, runDescent)
 			runs++
 			runMain, runCross = m, cr
+			runAscent, runDescent = asc, desc
 			continue
 		}
 		runMain += need
 		runCross = maxf(runCross, cr)
+		runAscent = maxf(runAscent, asc)
+		runDescent = maxf(runDescent, desc)
 	}
 	maxRunMain = maxf(maxRunMain, runMain)
-	totalCross += runCross
+	totalCross += wrapRunCross(n, runCross, runAscent, runDescent)
 	if runs > 1 {
 		totalCross += n.runGap * float32(runs-1)
 	}
@@ -359,6 +407,10 @@ func fillWidthCons(ch *Node, c Constraints, inner geom.Size) Constraints {
 func (n *Node) placeFlex() {
 	if n.wrap {
 		n.placeWrap()
+		return
+	}
+	if n.useCSSFlex() {
+		n.placeCSSFlex()
 		return
 	}
 	inner := n.ContentSize()
@@ -439,34 +491,12 @@ func (n *Node) placeFlex() {
 	}
 
 	// ⑤ 主轴游标：MainSpaceXxx 决定起点与额外间隙
-	cursor := float32(0)
-	extra := float32(0)
-	switch n.mainAlign {
-	case MainStart:
-		cursor = 0
-	case MainCenter:
-		cursor = maxf(0, (main-used)/2)
-	case MainEnd:
-		cursor = maxf(0, main-used)
-	case MainSpaceBetween, MainSpaceAround, MainSpaceEvenly:
-		gaps := float32(0)
-		switch n.mainAlign {
-		case MainSpaceBetween:
-			if visible > 1 {
-				gaps = float32(visible - 1)
-			}
-		case MainSpaceAround:
-			gaps = float32(visible)
-		case MainSpaceEvenly:
-			gaps = float32(visible + 1)
-		}
-		if gaps > 0 {
-			slack := maxf(0, main-used)
-			if n.mainAlign == MainSpaceAround || n.mainAlign == MainSpaceEvenly {
-				cursor = slack / gaps
-			}
-			extra = slack / gaps
-		}
+	cursor, extra := mainJustify(n.mainAlign, main, used, visible)
+
+	useBaseline := n.crossAlign == CrossBaseline && n.axis == Horizontal
+	var baseAscent float32
+	if useBaseline {
+		baseAscent, _ = baselineExtents(n.children)
 	}
 
 	first := true
@@ -505,6 +535,12 @@ func (n *Node) placeFlex() {
 			co = cross - cr
 		case CrossStretch:
 			co = 0
+		case CrossBaseline:
+			if n.axis == Horizontal {
+				co = baseAscent - (ch.margin.Top + nodeFirstBaseline(ch))
+			} else {
+				co = 0
+			}
 		}
 
 		pt := ptOf(n.axis, cursor+marginMainStart(n.axis, ch), co+marginCrossStart(n.axis, ch))
@@ -513,75 +549,257 @@ func (n *Node) placeFlex() {
 	}
 }
 
-// placeWrap 按行（run）摆放。与 placeFlex 的差别只在"换行"这一步：
-// flex 权重在 wrap 里不参与（换行容器不支持 flex-grow）。
+// placeWrap 按行（run）摆放。支持 CSS flex-wrap 语义：每行独立
+// justify-content、align-items（含 baseline/stretch）、wrap-reverse 行序，
+// 以及多行容器默认 align-content:normal（等价 stretch）的多余交叉空间均分。
 func (n *Node) placeWrap() {
 	inner := n.ContentSize()
 	ox, oy := n.ContentOrigin().X, n.ContentOrigin().Y
 	maxMain := mainOf(n.axis, inner)
+	crossAvail := crossOf(n.axis, inner)
 
-	type item struct {
-		n       *Node
-		main    float32
-		cross   float32
-		started bool
+	type wrapItem struct {
+		ch        *Node
+		main      float32
+		cross     float32
+		outerBase float32
+		grow      float32
+		shrink    float32
+		baseInner float32
+		fillW     float32
+		loose     bool
 	}
-	var runs [][]item
-	var cur []item
-	var runMain float32
+	type wrapRun struct {
+		items    []wrapItem
+		mainUsed float32
+		cross    float32
+		ascent   float32
+		descent  float32
+	}
+	var runs []wrapRun
+	var cur wrapRun
+	appendRun := func() {
+		if len(cur.items) == 0 {
+			return
+		}
+		runs = append(runs, cur)
+		cur = wrapRun{}
+	}
+	useCSS := n.useCSSFlex()
 	for _, ch := range n.children {
 		if !ch.visibleInLayout() {
 			continue
 		}
-		// 自然尺寸测量（同 desiredWrap：max-content 语义）；fillWidth 子项
-		// 钉到内容宽（独占整行，CSS width:100%）。
-		s := ch.Layout(fillWidthCons(ch, Unbounded(), inner))
-		s = addMargin(ch, s)
-		m, cr := mainOf(n.axis, s), crossOf(n.axis, s)
+		var m, cr float32
+		it := wrapItem{ch: ch}
+		if useCSS {
+			grow, shrink, mode, basis, loose := cssFlexItemSpec(ch)
+			it.grow, it.shrink, it.loose = grow, shrink, loose
+			if ch.fillWidth && inner.W > 0 && inner.W < Inf {
+				it.fillW = inner.W
+			}
+			resolved := mode
+			baseInner := float32(0)
+			if resolved == FlexBasisPercent {
+				if maxMain < Inf {
+					baseInner = maxf(0, basis*maxMain)
+				} else {
+					resolved = FlexBasisAuto
+				}
+			}
+			switch resolved {
+			case FlexBasisAuto:
+				s := ch.Layout(fillWidthCons(ch, Unbounded(), inner))
+				baseInner = mainOf(n.axis, s)
+			case FlexBasisPx:
+				baseInner = maxf(0, basis)
+			}
+			it.baseInner = baseInner
+			m = baseInner + marginMain(n.axis, ch)
+			it.main = m
+		} else {
+			// 自然尺寸测量（max-content 语义）；fillWidth 子项钉到内容宽
+			//（独占整行，CSS width:100%）。
+			s := ch.Layout(fillWidthCons(ch, Unbounded(), inner))
+			s = addMargin(ch, s)
+			m, cr = mainOf(n.axis, s), crossOf(n.axis, s)
+			it.main, it.cross = m, cr
+		}
 		need := m
-		if len(cur) > 0 {
+		if len(cur.items) > 0 {
 			need += n.gap
 		}
-		if len(cur) > 0 && runMain+need > maxMain {
-			runs = append(runs, cur)
-			cur = nil
-			runMain = 0
+		if len(cur.items) > 0 && cur.mainUsed+need > maxMain {
+			appendRun()
 			need = m
 		}
-		cur = append(cur, item{n: ch, main: m, cross: cr})
-		runMain += need
+		if len(cur.items) > 0 {
+			cur.mainUsed += n.gap
+		}
+		cur.items = append(cur.items, it)
+		cur.mainUsed += m
 	}
-	if len(cur) > 0 {
-		runs = append(runs, cur)
+	appendRun()
+
+	if useCSS {
+		for ri := range runs {
+			run := &runs[ri]
+			gapTotal := n.gap * float32(len(run.items)-1)
+			baseUsed := gapTotal
+			for j := range run.items {
+				baseUsed += run.items[j].main
+			}
+			free := float32(0)
+			if maxMain < Inf {
+				free = maxMain - baseUsed
+			}
+			var totalGrow, totalShrink float32
+			if free > 0 {
+				for j := range run.items {
+					totalGrow += run.items[j].grow
+				}
+			} else if free < 0 {
+				for j := range run.items {
+					totalShrink += run.items[j].shrink * run.items[j].baseInner
+				}
+			}
+			for j := range run.items {
+				it := &run.items[j]
+				target := it.baseInner
+				if free > 0 && totalGrow > 0 {
+					target += free * it.grow / totalGrow
+				} else if free < 0 && totalShrink > 0 {
+					target -= (-free) * it.shrink * it.baseInner / totalShrink
+				}
+				target = maxf(0, target)
+				lo, hi := target, target
+				if it.loose {
+					lo = 0
+				}
+				var cs Constraints
+				if n.axis == Horizontal {
+					cs = NewConstraints(lo, hi, 0, Inf)
+				} else {
+					cs = NewConstraints(0, Inf, lo, hi)
+				}
+				if it.fillW > 0 && it.fillW < Inf {
+					cs.MinW, cs.MaxW = it.fillW, it.fillW
+				}
+				s := it.ch.Layout(cs)
+				outer := addMargin(it.ch, s)
+				it.main = mainOf(n.axis, outer)
+				it.cross = crossOf(n.axis, outer)
+			}
+		}
+	}
+	for ri := range runs {
+		run := &runs[ri]
+		run.cross = 0
+		run.ascent = 0
+		run.descent = 0
+		run.mainUsed = 0
+		for j := range run.items {
+			it := &run.items[j]
+			if j > 0 {
+				run.mainUsed += n.gap
+			}
+			run.mainUsed += it.main
+			run.cross = maxf(run.cross, it.cross)
+			if n.axis == Horizontal {
+				it.outerBase = it.ch.margin.Top + nodeFirstBaseline(it.ch)
+				run.ascent = maxf(run.ascent, it.outerBase)
+				run.descent = maxf(run.descent, it.cross-it.outerBase)
+			}
+		}
+		run.cross = wrapRunCross(n, run.cross, run.ascent, run.descent)
 	}
 
-	cursor := float32(0)
-	for _, run := range runs {
-		var runCross, runTotal float32
-		for i, it := range run {
-			runCross = maxf(runCross, it.cross)
-			runTotal += it.main
-			if i > 0 {
-				runTotal += n.gap
-			}
+	// 多行容器默认 align-content: normal → stretch：多余交叉空间均分行槽。
+	slots := make([]float32, len(runs))
+	var totalCross float32
+	for i := range runs {
+		slots[i] = runs[i].cross
+		totalCross += runs[i].cross
+	}
+	if len(runs) > 1 {
+		totalCross += n.runGap * float32(len(runs)-1)
+	}
+	if extra := crossAvail - totalCross; extra > 0 && len(runs) > 0 {
+		add := extra / float32(len(runs))
+		for i := range slots {
+			slots[i] += add
 		}
-		x := float32(0)
-		for i, it := range run {
-			if i > 0 {
-				x += n.gap
+	}
+	// 行槽起点（交叉轴）：普通从头排，wrap-reverse 从交叉末端反向排。
+	slotStart := make([]float32, len(runs))
+	if !n.wrapReverse {
+		c := float32(0)
+		for i := range runs {
+			slotStart[i] = c
+			c += slots[i] + n.runGap
+		}
+	} else {
+		c := crossAvail
+		for i := range runs {
+			c -= slots[i]
+			slotStart[i] = c
+			c -= n.runGap
+		}
+	}
+
+	for ri := range runs {
+		run := &runs[ri]
+		slot := slots[ri]
+		cursor, extraMain := mainJustify(n.mainAlign, maxMain, run.mainUsed, len(run.items))
+		for j := range run.items {
+			it := &run.items[j]
+			ch := it.ch
+			if j > 0 {
+				cursor += n.gap + extraMain
 			}
-			co := float32(0)
+			// 交叉轴拉伸：auto 交叉尺寸铺满本行槽；固定交叉尺寸回退起点。
+			if n.crossAlign == CrossStretch && !isSet(n.fixedCross(ch)) {
+				target := maxf(0, slot-marginCross(n.axis, ch))
+				var cs Constraints
+				if n.axis == Horizontal {
+					cs = NewConstraints(0, Inf, target, target)
+				} else {
+					cs = NewConstraints(target, target, 0, Inf)
+				}
+				cs = fillWidthCons(ch, cs, inner)
+				ch.Layout(cs)
+				it.main = mainOf(n.axis, addMargin(ch, ch.Size()))
+				it.cross = crossOf(n.axis, addMargin(ch, ch.Size()))
+			}
+			var co float32
 			switch n.crossAlign {
+			case CrossStart:
+				if n.wrapReverse {
+					co = slot - it.cross
+				}
 			case CrossCenter:
-				co = (runCross - it.cross) / 2
+				co = (slot - it.cross) / 2
 			case CrossEnd:
-				co = runCross - it.cross
+				if n.wrapReverse {
+					co = 0
+				} else {
+					co = slot - it.cross
+				}
+			case CrossStretch:
+				if n.wrapReverse && isSet(n.fixedCross(ch)) {
+					co = slot - it.cross
+				}
+			case CrossBaseline:
+				if n.axis == Horizontal {
+					co = run.ascent - it.outerBase
+				} else if n.wrapReverse {
+					co = slot - it.cross
+				}
 			}
-			pt := ptOf(n.axis, x+marginMainStart(n.axis, it.n), co+marginCrossStart(n.axis, it.n))
-			it.n.moveTo(geom.Pt(ox+pt.X, oy+cursor+pt.Y))
-			x += it.main
+			pt := ptOf(n.axis, cursor+marginMainStart(n.axis, ch), slotStart[ri]+co+marginCrossStart(n.axis, ch))
+			ch.moveTo(geom.Pt(ox+pt.X, oy+pt.Y))
+			cursor += it.main
 		}
-		cursor += runCross + n.runGap
 	}
 }
 

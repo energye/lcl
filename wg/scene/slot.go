@@ -34,9 +34,10 @@ const (
 	pdecoPosition
 	pdecoKeepSize
 	pdecoSpan
+	pdecoCSSFlex
 )
 
-const pdecoAll = pdecoMargin | pdecoFlex | pdecoFillWidth | pdecoPosition | pdecoKeepSize | pdecoSpan
+const pdecoAll = pdecoMargin | pdecoFlex | pdecoFillWidth | pdecoPosition | pdecoKeepSize | pdecoSpan | pdecoCSSFlex
 
 // ResetSlotDecorations 清空父级写在 Slot 上的布局/命中装饰。
 //
@@ -50,6 +51,9 @@ func (n *Node) ResetSlotDecorations() {
 	}
 	n.margin = geom.Insets{}
 	n.flex, n.flexFit = 0, FlexTight
+	n.cssFlexItem = false
+	n.cssGrow, n.cssShrink, n.cssBasis = 0, 0, 0
+	n.cssBasisMode = FlexBasisAuto
 	n.fillWidth = false
 	n.positioned, n.position = false, geom.Point{}
 	n.keepSize = false
@@ -81,6 +85,14 @@ func (n *Node) InheritSlotContentProps(child *Node) {
 		n.flex, n.flexFit = child.flex, child.flexFit
 	}
 	child.flex, child.flexFit = 0, FlexTight
+	if n.parentDeco&pdecoCSSFlex == 0 {
+		n.cssFlexItem = child.cssFlexItem
+		n.cssGrow, n.cssShrink = child.cssGrow, child.cssShrink
+		n.cssBasisMode, n.cssBasis = child.cssBasisMode, child.cssBasis
+	}
+	child.cssFlexItem = false
+	child.cssGrow, child.cssShrink, child.cssBasis = 0, 0, 0
+	child.cssBasisMode = FlexBasisAuto
 	if n.parentDeco&pdecoFillWidth == 0 {
 		n.fillWidth = child.fillWidth
 	}

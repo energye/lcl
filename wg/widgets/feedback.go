@@ -411,8 +411,16 @@ func (a *Alert) tickClose() {
 	}
 	p := a.closeAnim.Value()
 	if a.node != nil {
+		// 折叠按整数像素步进（保留 lastH 小数尾差）：同列后续 Alert 每帧
+		// 刚性上移整数位移，容器可走布局平移 blit（只重画折叠项与暴露
+		// 条带），避免 100 实例关闭动画每帧整列重栅格。
+		steps := float32(int(a.lastH*p + 0.5))
+		nh := a.lastH - steps
+		if nh < 0 {
+			nh = 0
+		}
 		a.node.SetPadding(geom.InLTRB(a.animPadH, a.animPadV*(1-p), a.animPadH, a.animPadV*(1-p)))
-		a.node.SetHeight(a.lastH * (1 - p))
+		a.node.SetHeight(nh)
 		a.node.SetOpacity(1 - p)
 	}
 	if a.showCtx != nil && a.showCtx.RequestFrame != nil {

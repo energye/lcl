@@ -382,12 +382,21 @@ type Node struct {
 	hasSlotBox  bool
 
 	// Flex 参数
-	axis       Axis
-	gap        float32
-	runGap     float32
-	mainAlign  MainAlign
-	crossAlign CrossAlign
-	wrap       bool
+	axis        Axis
+	gap         float32
+	runGap      float32
+	mainAlign   MainAlign
+	crossAlign  CrossAlign
+	wrap        bool
+	wrapReverse bool
+	// CSS flex 模式：仅 widgets.Flex / 显式 SetFlexItemStyle 启用，旧场景
+	// 的 SetFlex 权重路径保持不变。
+	cssFlexBox   bool
+	cssFlexItem  bool
+	cssGrow      float32
+	cssShrink    float32
+	cssBasisMode FlexBasisMode
+	cssBasis     float32
 
 	// Grid 参数
 	columns int
@@ -1656,6 +1665,35 @@ func (n *Node) SetMainAlign(a MainAlign) *Node { n.mainAlign = a; n.MarkNeedsLay
 
 // SetCrossAlign 设置交叉轴对齐。
 func (n *Node) SetCrossAlign(a CrossAlign) *Node { n.crossAlign = a; n.MarkNeedsLayout(); return n }
+
+// SetWrapReverse 打开换行并反转交叉轴行序（CSS flex-wrap:wrap-reverse）。
+func (n *Node) SetWrapReverse(on bool) *Node {
+	n.wrapReverse = on
+	if on {
+		n.wrap = true
+	}
+	n.MarkNeedsLayout()
+	return n
+}
+
+// SetCSSFlexContainer 声明容器使用 CSS flex 排布子项（含默认 shrink=1/
+// basis=auto），供 widgets.Flex 使用；旧 scene.Flex 不设置，保持原行为。
+func (n *Node) SetCSSFlexContainer(on bool) *Node {
+	n.cssFlexBox = on
+	n.MarkNeedsLayout()
+	return n
+}
+
+// SetFlexItemStyle 设置节点作为父 flex 子项的 CSS flex 简写语义
+// （antd Flex `flex` prop）。只影响 flex 父级的布局分配。
+func (n *Node) SetFlexItemStyle(s FlexItemStyle) *Node {
+	n.cssFlexItem = true
+	n.cssGrow, n.cssShrink = s.Grow, s.Shrink
+	n.cssBasisMode, n.cssBasis = s.Basis, s.BasisValue
+	n.parentDeco |= pdecoCSSFlex
+	n.markNeedsLayoutUpward()
+	return n
+}
 
 // SetHit 设置命中描述。
 func (n *Node) SetHit(h HitSpec) *Node { n.hit = h; return n }

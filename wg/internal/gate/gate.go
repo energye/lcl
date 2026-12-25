@@ -39,8 +39,11 @@ type AuditSummary struct {
 }
 
 type Report struct {
-	Version      int          `json:"version"`
-	TreeHash     string       `json:"treeHash"`
+	Version  int    `json:"version"`
+	TreeHash string `json:"treeHash"`
+	// Mode 为空/full = 全量门禁；example = 受路径约束的单示例门禁。
+	Mode         string       `json:"mode,omitempty"`
+	Example      string       `json:"example,omitempty"`
 	BaseHEAD     string       `json:"baseHead,omitempty"`
 	StartedAt    time.Time    `json:"startedAt"`
 	FinishedAt   time.Time    `json:"finishedAt"`
@@ -115,6 +118,7 @@ func Run(ctx context.Context, root, tree string, opts Options) (*Report, error) 
 	report := &Report{
 		Version:      ReportVersion,
 		TreeHash:     tree,
+		Mode:         ReportModeFull,
 		BaseHEAD:     head,
 		StartedAt:    time.Now(),
 		ChangedFiles: files,
@@ -308,7 +312,7 @@ func Check(root, tree string, opts Options) error {
 		}
 		data, err = os.ReadFile(filepath.Join(latest, "latest.json"))
 		if err != nil {
-			return fmt.Errorf("门禁报告缺失或过期：%w\n先执行 go run ./wg/cmd/wg-gate run", err)
+			return fmt.Errorf("门禁报告缺失或过期：%w\n先执行 go run ./wg/cmd/wg-gate run（仅单个叶子示例改动可用 --example <id|auto>）", err)
 		}
 	}
 	var report Report
@@ -346,6 +350,12 @@ func Check(root, tree string, opts Options) error {
 		if step.Status != StatusPass {
 			return fmt.Errorf("门禁步骤 %s=%s: %s", step.ID, step.Status, step.Detail)
 		}
+	}
+	if err := validateReportMode(report.Mode); err != nil {
+		return err
+	}
+	if report.Mode == ReportModeExample {
+		return checkExampleReport(root, files, &report, opts)
 	}
 	features, err := FeatureWindows(root)
 	if err != nil {

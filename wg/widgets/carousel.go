@@ -76,6 +76,9 @@ type Carousel struct {
 	dotAnim      []*ui.Controller // 圆点宽度迁移（0=16px，1=24px）
 	dotAnimating bool
 	dotTm        *time.Timer
+	dotWraps     []*scene.Node // 圆点动画原地更新节点（避免每帧重建）
+	dotBars      []*scene.Node
+	pageNodes    []*scene.Node // fade 动画原地改透明度（避免每帧重建）
 
 	hoverArrow int // -1 无，0 prev，1 next
 	hoverDot   int // -1 无
@@ -130,8 +133,13 @@ func (c *Carousel) Build(ctx *ui.BuildContext) *scene.Node {
 	list := scene.Stack().SetSize2(w, h)
 	list.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "carousel-slides"})
 	list.SetClip(&scene.ClipSpec{})
+	c.pageNodes = make([]*scene.Node, len(c.Slides))
 	for _, i := range c.pageOrder() {
-		list.Add(c.buildPage(ctx, i, w, h))
+		page := c.buildPage(ctx, i, w, h)
+		if i >= 0 && i < len(c.pageNodes) {
+			c.pageNodes[i] = page
+		}
+		list.Add(page)
 	}
 	root.Add(list)
 
@@ -255,6 +263,8 @@ func (c *Carousel) buildDots(ctx *ui.BuildContext, root *scene.Node, th *theme.D
 	row.SetSize2(w, rowH)
 	row.SetMainAlign(scene.MainCenter)
 	row.SetHit(scene.HitSpec{Label: "carousel-dots"})
+	c.dotWraps = make([]*scene.Node, len(c.Slides))
+	c.dotBars = make([]*scene.Node, len(c.Slides))
 	for i := range c.Slides {
 		i := i
 		bw := carouselDotWidth + (carouselDotActiveWidth-carouselDotWidth)*c.dotAnim[i].Value()
@@ -273,6 +283,7 @@ func (c *Carousel) buildDots(ctx *ui.BuildContext, root *scene.Node, th *theme.D
 		bar.SetPositionKeepSize(true)
 		bar.SetStackPosition(geom.Pt(carouselDotHitPad, carouselDotHitPad))
 		wrapper.Add(bar)
+		c.dotWraps[i], c.dotBars[i] = wrapper, bar
 		if ctx.Input != nil {
 			ctx.Input.Set(wrapper, input.Handler{
 				Pointer: func(ev *input.PointerEvent) bool {
@@ -355,7 +366,61 @@ func (c *Carousel) startFade(ctx *ui.BuildContext, from int) {
 	}
 }
 
-// driveFade 推进 fade 一帧（16ms 续帧；重建后的 Build 会再次调用）。
+// requestRepaint 请求下一帧（定时器/动画内原地改属性后不重建组件）。
+func (c *Carousel) requestRepaint() {
+	if c.showCtx == nil {
+		return
+	}
+	if c.showCtx.RequestFrame != nil {
+		c.showCtx.RequestFrame()
+		return
+	}
+	if c.showCtx.Scheduler != nil {
+		c.showCtx.Scheduler.RequestFrame()
+	}
+}
+
+// applyFadeOpacity 把当前 fade 进度原地写到进入/离开页节点透明度。
+func (c *Carousel) applyFadeOpacity() {
+	if c.fadeAnim == nil {
+		return
+	}
+	v := c.fadeAnim.Value()
+	for i, node := range c.pageNodes {
+		if node == nil {
+			continue
+		}
+		switch {
+		case i == c.cur:
+			node.SetOpacity(v)
+		case c.fading && i == c.fadeFrom && c.fadeFrom != c.cur:
+			node.SetOpacity(1 - v)
+		}
+	}
+}
+
+// finishFade 落终态：进入页不透明可见、离开页隐藏；不触发整组件重建，
+// 下一次切页由 switchVisual 的显式 MarkDirty 重建页序。
+func (c *Carousel) finishFade() {
+	if c.cur >= 0 && c.cur < len(c.pageNodes) {
+		if n := c.pageNodes[c.cur]; n != nil {
+			n.SetOpacity(1)
+			n.SetVisible(true)
+		}
+	}
+	if c.fadeFrom >= 0 && c.fadeFrom < len(c.pageNodes) && c.fadeFrom != c.cur {
+		if n := c.pageNodes[c.fadeFrom]; n != nil {
+			n.SetOpacity(0)
+			n.SetVisible(false)
+		}
+	}
+	c.fading = false
+	c.fadeFrom = -1
+	c.requestRepaint()
+}
+
+// driveFade 推进 fade 一帧（16ms 续帧）；动画期只原地更新页透明度，
+// 不 MarkDirty 重建组件/页面（避免每帧重建导致 100 实例探针超预算）。
 func (c *Carousel) driveFade() {
 	if c.fadeAnim == nil {
 		c.fading = false
@@ -363,16 +428,16 @@ func (c *Carousel) driveFade() {
 		return
 	}
 	if c.fadeAnim.Step(ui.Now(c.showCtx)) {
+		c.applyFadeOpacity()
+		c.requestRepaint()
 		uiTimer(c.showCtx, &c.fadeTm, 16*time.Millisecond, func() {
 			if c.fading {
-				c.MarkDirty()
+				c.driveFade()
 			}
 		})
 		return
 	}
-	c.fading = false
-	c.fadeFrom = -1
-	c.MarkDirty()
+	c.finishFade()
 }
 
 // ensureDotAnims 按页数维护圆点宽度控制器；初次/页数变化时按当前页
@@ -418,7 +483,7 @@ func (c *Carousel) startDotAnim(ctx *ui.BuildContext) {
 	}
 }
 
-// driveDotAnim 推进圆点宽度迁移一帧；完成后补一帧终态。
+// driveDotAnim 推进圆点宽度迁移一帧；完成后落终态，不做每帧整组件重建。
 func (c *Carousel) driveDotAnim() {
 	now := ui.Now(c.showCtx)
 	any := false
@@ -427,16 +492,25 @@ func (c *Carousel) driveDotAnim() {
 			any = true
 		}
 	}
+	for i, ctr := range c.dotAnim {
+		bw := carouselDotWidth + (carouselDotActiveWidth-carouselDotWidth)*ctr.Value()
+		if i < len(c.dotWraps) && c.dotWraps[i] != nil {
+			c.dotWraps[i].SetWidth(bw + 2*carouselDotHitPad)
+		}
+		if i < len(c.dotBars) && c.dotBars[i] != nil {
+			c.dotBars[i].SetWidth(bw)
+		}
+	}
+	c.requestRepaint()
 	if any {
 		uiTimer(c.showCtx, &c.dotTm, 16*time.Millisecond, func() {
 			if c.dotAnimating {
-				c.MarkDirty()
+				c.driveDotAnim()
 			}
 		})
 		return
 	}
 	c.dotAnimating = false
-	c.MarkDirty()
 }
 
 func (c *Carousel) dotOpacity(i int) float32 {

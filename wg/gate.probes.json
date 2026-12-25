@@ -2407,6 +2407,37 @@
         "-count=1"
       ],
       "timeout": 120000000000
+    },
+    {
+      "id": "flex-antd-parity-100",
+      "covers": [
+        "wg/scene/constraints.go",
+        "wg/scene/node.go",
+        "wg/scene/layout.go",
+        "wg/scene/layout_single.go",
+        "wg/scene/flex_layout.go",
+        "wg/scene/flex_css.go",
+        "wg/scene/slot.go",
+        "wg/scene/flex_semantics_test.go",
+        "wg/widgets/flex.go",
+        "wg/widgets/flex_test.go",
+        "wg/widgets/flex_visual_test.go",
+        "wg/examples/flex/main.go",
+        "wg/examples/flex/helpers.go",
+        "wg/examples/flex/spec.json",
+        "wg/internal/gate/probes/flex_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeFlex100$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
     }
   ]
 }

@@ -273,6 +273,8 @@ const (
 	CrossEnd
 	// CrossStretch 拉伸铺满交叉轴（有固定尺寸的子项不拉伸）。
 	CrossStretch
+	// CrossBaseline 首行基线对齐（无基线子项按边框盒底边；垂直轴退化起点）。
+	CrossBaseline
 )
 
 // String 返回可读名。
@@ -286,6 +288,8 @@ func (c CrossAlign) String() string {
 		return "end"
 	case CrossStretch:
 		return "stretch"
+	case CrossBaseline:
+		return "baseline"
 	default:
 		return "?"
 	}
@@ -300,3 +304,23 @@ const (
 	// FlexLoose 最多占分配到的空间（Flexible）。
 	FlexLoose
 )
+
+// FlexBasisMode 是 CSS flex-basis 的取值形态。
+type FlexBasisMode uint8
+
+const (
+	// FlexBasisAuto 以内容自然主轴尺寸为基础（basis:auto/content）。
+	FlexBasisAuto FlexBasisMode = iota
+	// FlexBasisPx 以固定 DIP 尺寸为基础。
+	FlexBasisPx
+	// FlexBasisPercent 以容器主轴内容尺寸的百分比为基础（Value 为 0..1）。
+	FlexBasisPercent
+)
+
+// FlexItemStyle 是 antd Flex `flex` 简写解析后的 CSS flex 项语义
+// （grow/shrink/basis）。只由显式设置的节点启用，旧 SetFlex 路径不变。
+type FlexItemStyle struct {
+	Grow, Shrink float32
+	Basis        FlexBasisMode
+	BasisValue   float32
+}

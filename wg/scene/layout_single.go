@@ -143,6 +143,10 @@ func (n *Node) predictBoxSize(c Constraints) {
 // 子宽确定时钉紧（place ① 命中）。交叉拉伸（CrossStretch）留给收敛段 ⑤
 // ——预测提前给 tight 会与 ①/③ 的松交叉不同键，反而多花一次重排。
 func (n *Node) predictFlexSize(c Constraints) {
+	if n.useCSSFlex() {
+		n.predictCSSFlexSize(c)
+		return
+	}
 	wKnown := widthDefinite(c, n)
 	hKnown := heightDefinite(c, n)
 	inner := c.Deflate(n.padding)
@@ -240,6 +244,12 @@ func (n *Node) predictFlexSize(c Constraints) {
 	}
 	if visible > 1 {
 		mainSum += n.gap * float32(visible-1)
+	}
+	if n.crossAlign == CrossBaseline && n.axis == Horizontal {
+		asc, desc := baselineExtents(n.children)
+		if asc+desc > crossMax {
+			crossMax = asc + desc
+		}
 	}
 	content := sizeOf(n.axis, mainSum, crossMax)
 	n.size = c.Constrain(n.finishBox(c, geom.Sz(

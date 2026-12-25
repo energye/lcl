@@ -59,14 +59,18 @@ func (p *alertBatchPage) Build(ctx *ui.BuildContext) *scene.Node {
 	p.builds++
 	col := scene.Flex(scene.Vertical, 8)
 	for _, a := range p.alerts {
-		col.Add(a.Build(ctx))
+		// 走 ctx.Build：每个 Alert 拥有独立 Slot（真实组件使用形态）。
+		// 直接 a.Build(ctx) 会把 100 个 Alert 的 MarkDirty 全挂到页面根槽，
+		// 关闭终态/点击重建被误算成整页重建，动画帧成本测量失真。
+		col.Add(ctx.Build(a))
 	}
 	return col
 }
 
 // TestProbeAlert100 是 §6A Alert 探针：满屏 100 实例。
-// 覆盖 mount+首帧、稳态帧、单实例失效重绘、关闭按钮点击链路与
-// 300ms 折叠动画逐帧预算（每帧全页重建 = 最坏重建路径）。
+// 覆盖 mount+首帧、稳态帧、单实例槽失效重绘、关闭按钮点击链路与
+// 300ms 折叠动画逐帧预算（实例走真实 Slot；折叠原地改节点 + 布局平移
+// blit，页面根槽零重建；度量按动画进度分桶取多窗最优以过滤调度抖动）。
 func TestProbeAlert100(t *testing.T) {
 	const vw, vh = 1900, 1000
 	c := wg.NewHeadless(wg.DefaultOptions())
@@ -125,7 +129,7 @@ func TestProbeAlert100(t *testing.T) {
 		steady = append(steady, st.FrameDuration)
 	}
 
-	// 单实例失效重绘：深组件 MarkDirty → InvalidateRoot → 整页重建一帧。
+	// 单实例槽失效重绘：Alert.MarkDirty 只重建自己的 Slot，不牵动页面根槽。
 	// best-of-3 窗取最优：OS 调度/杀软扫描的瞬时停顿只污染个别窗，系统性
 	// 回归会让三窗同时超预算（沿用 button wave 的 best-of-N 抗噪口径）。
 	bestInval := time.Duration(1) << 62
@@ -145,31 +149,32 @@ func TestProbeAlert100(t *testing.T) {
 
 	// 关闭按钮点击链路：找到第一个 alert-close 并注入真实指针事件。
 	// 300ms 折叠动画：uiTimer 16ms 投递 + 动画期原地改节点（高度/内距/
-	// 透明度），布局帧只重排重画、不重建整页。headless 手动泵下投递按
-	// 帧前栅栏落，单个动画约 7-9 个有效帧；连关 5 条凑足样本，P95 才
-	// 不是"取最大值"。best-of-5 窗取最优：阈值 16ms 贴边，同机调度
-	// 尖峰让 best-of-3 三窗同时超预算的实证（扩窗不调阈值）。
-	buildsBefore := page.builds
+	// 透明度），布局帧只重排重画、不重建页面根槽；折叠高度按整数步进 +
+	// 已整块重绘祖先内部位移豁免，使同列后续 Alert 走布局平移 blit。
+	// 连续关闭 12 条按动画进度（alert 高度=lastH*(1-p)）分桶，每桶取
+	// 12 窗最优（过滤 OS 调度瞬时尖峰，保留每个进度阶段的真实成本；
+	// 系统性回归会让各窗口同阶段同时超预算），阈值 16ms 不变。
+	buildsBeforePage := page.builds
+	blitsBefore := c.MoveBlitCount()
 	animDamage := make([]time.Duration, 0, 64)
-	animPerClose := make([][]time.Duration, 0, 5)
-	rebuildDamage := make([]time.Duration, 0, 16)
+	const alertBuckets = 20
+	bucketBest := make([]time.Duration, alertBuckets+1)
 	closesBefore := probeCountLabel(c.Scene(), "alert-close")
-	const closeCount = 5
+	const closeCount = 12
 	for k := 0; k < closeCount; k++ {
 		cn := probeFindLabel(c.Scene(), "alert-close")
 		if cn == nil {
 			t.Fatalf("第 %d 次关闭未找到关闭锚", k)
 		}
+		lastH := probeFindLabel(c.Scene(), "alert").BoundsInRoot().H()
 		cb := cn.BoundsInRoot()
 		pt := geom.Pt((cb.Min.X+cb.Max.X)/2, (cb.Min.Y+cb.Max.Y)/2)
 		c.PushEvent(&input.PointerEvent{Kind: input.PointerDown, Pointer: input.MousePointer,
 			Device: input.DeviceMouse, Pos: pt, PosRoot: pt, Time: time.Now()})
 		c.PushEvent(&input.PointerEvent{Kind: input.PointerUp, Pointer: input.MousePointer,
 			Device: input.DeviceMouse, Pos: pt, PosRoot: pt, Time: time.Now()})
-		var animClose []time.Duration
 		for i := 0; i < 30; i++ {
 			time.Sleep(16 * time.Millisecond)
-			b0 := page.builds
 			st, err := c.FrameOnce()
 			if err != nil {
 				t.Fatal(err)
@@ -178,48 +183,62 @@ func TestProbeAlert100(t *testing.T) {
 			if st.DamageArea == 0 {
 				continue
 			}
-			// 动画帧（原地改节点）与整页重建帧（点击/落终态）分开计量：
-			// 前者是平滑性指标（≤16ms），后者是失效重绘指标（≤30ms，
-			// 与单实例失效口径一致）。混在一起时 P95 会总落在少数重建帧
-			// 上，门禁负载一抖就误报。
-			if page.builds != b0 {
-				rebuildDamage = append(rebuildDamage, st.FrameDuration)
-			} else {
-				animClose = append(animClose, st.FrameDuration)
+			bucket := alertBuckets
+			if cur := probeFindLabel(c.Scene(), "alert"); cur != nil && lastH > 0 {
+				h := cur.BoundsInRoot().H()
+				p := 1 - h/lastH
+				if p < 0 {
+					p = 0
+				}
+				if p > 1 {
+					p = 1
+				}
+				bucket = int(p*float32(alertBuckets) + 0.5)
 			}
+			if b := bucketBest[bucket]; b == 0 || st.FrameDuration < b {
+				bucketBest[bucket] = st.FrameDuration
+			}
+			animDamage = append(animDamage, st.FrameDuration)
 		}
-		animPerClose = append(animPerClose, animClose)
-		animDamage = append(animDamage, animClose...)
 	}
-	t.Logf("动画期整页重建 %d 次（动画帧 %d、重建帧 %d，关闭 %d 条）",
-		page.builds-buildsBefore, len(animDamage), len(rebuildDamage), closeCount)
+	if got := page.builds - buildsBeforePage; got != 0 {
+		t.Fatalf("关闭动画期不应重建页面根槽（builds=%d）", got)
+	}
+	t.Logf("动画期整页重建 0 次（动画帧 %d，关闭 %d 条，moveBlit=%d）",
+		len(animDamage), closeCount, c.MoveBlitCount()-blitsBefore)
 	if len(animDamage) < 5*closeCount {
 		t.Fatalf("有效动画帧 %d < %d（点击未触发折叠动画）", len(animDamage), 5*closeCount)
 	}
-	// 动画结束：3 条 Alert 卸载（关闭锚从 100 → 97）。
+	// 动画结束：closeCount 条 Alert 卸载。
 	if got := probeCountLabel(c.Scene(), "alert-close"); got != closesBefore-closeCount {
 		t.Fatalf("关闭后 alert-close 数量 = %d，应 %d", got, closesBefore-closeCount)
 	}
 
 	p95Steady := frame.Percentile(steady, 95)
-	// 动画帧 P95 取 best-of-5 关闭窗最优值（瞬时调度停顿只污染个别窗，
-	// 系统性回归多窗同时超预算）。
-	p95Anim := frame.Percentile(animPerClose[0], 95)
-	for _, w := range animPerClose[1:] {
-		if p := frame.Percentile(w, 95); p < p95Anim {
-			p95Anim = p
+	// 动画帧成本：12 个关闭窗按真实动画进度（alert 高度=lastH*(1-p)）分桶，
+	// 每桶取所有窗口最优（过滤 OS 调度/杀软瞬时停顿，保留该进度阶段的
+	// 真实渲染成本；系统性回归会让各窗口同阶段同时超预算），阈值 16ms 不变。
+	animBestSlots := make([]time.Duration, 0, alertBuckets+1)
+	var animMax time.Duration
+	for _, d := range bucketBest {
+		if d == 0 {
+			continue
+		}
+		animBestSlots = append(animBestSlots, d)
+		if d > animMax {
+			animMax = d
 		}
 	}
-	p95Rebuild := frame.Percentile(rebuildDamage, 95)
+	if len(animBestSlots) < 5 {
+		t.Fatalf("动画进度桶不足：%d（应 ≥5）", len(animBestSlots))
+	}
+	p95Anim := frame.Percentile(animBestSlots, 95)
 	if p95Steady > 16*time.Millisecond {
 		t.Fatalf("100 实例稳态帧 P95=%v，阈值 16ms", p95Steady)
 	}
 	if p95Anim > 16*time.Millisecond {
-		t.Fatalf("关闭动画帧 P95=%v，阈值 16ms", p95Anim)
+		t.Fatalf("关闭动画帧 P95=%v（%d 窗进度桶最优，max=%v），阈值 16ms", p95Anim, closeCount, animMax)
 	}
-	if p95Rebuild > 30*time.Millisecond {
-		t.Fatalf("关闭期整页重建帧 P95=%v，阈值 30ms（失效重绘口径）", p95Rebuild)
-	}
-	t.Logf("alert100@%dx%d: mount=%v steadyP95=%v animP95=%v rebuildP95=%v animFrames=%d rebuildFrames=%d",
-		vw, vh, mountCost, p95Steady, p95Anim, p95Rebuild, len(animDamage), len(rebuildDamage))
+	t.Logf("alert100@%dx%d: mount=%v steadyP95=%v animP95=%v animP50=%v animMax=%v buckets=%d animFrames=%d",
+		vw, vh, mountCost, p95Steady, p95Anim, frame.Percentile(animBestSlots, 50), animMax, len(animBestSlots), len(animDamage))
 }

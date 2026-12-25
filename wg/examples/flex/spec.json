@@ -1,62 +1,387 @@
 {
   "id": "flex",
   "structure": {
-    "apiRows": 8,
+    "apiRows": 11,
     "sections": [
-      "Row / Column 组件",
-      "主轴分布",
-      "交叉轴对齐",
-      "约束与拉伸",
-      "约束协商 API"
+      "基本布局",
+      "对齐方式",
+      "设置间隙",
+      "自动换行",
+      "组合使用"
     ]
   },
   "sections": [
     {
-      "name": "布局演示",
+      "name": "基本布局",
       "cases": [
         {
-          "name": "子项 A/B/C 顺序存在",
-          "target": {
-            "label": "label",
-            "text": "A"
-          },
+          "name": "默认 horizontal：4 子块宽 25%(226)、高 54、同一行",
+          "target": { "label": "flex-basic" },
           "then": [
+            { "kind": "exists", "target": { "label": "flex-basic-block" }, "count": 4 },
             {
-              "kind": "exists",
-              "target": {
-                "label": "label",
-                "text": "A"
-              }
+              "kind": "geometry",
+              "target": { "label": "flex-basic-block", "index": 0 },
+              "widthBetween": [226, 226],
+              "heightBetween": [54, 54]
             },
             {
-              "kind": "exists",
-              "target": {
-                "label": "label",
-                "text": "B"
-              }
+              "kind": "geometry",
+              "target": { "label": "flex-basic-block", "index": 1 },
+              "xAnchor": { "label": "flex-basic-block", "index": 0 },
+              "xDelta": 226,
+              "yAnchor": { "label": "flex-basic-block", "index": 0 },
+              "yDelta": 0
             },
             {
-              "kind": "exists",
-              "target": {
-                "label": "label",
-                "text": "C"
-              }
+              "kind": "geometry",
+              "target": { "label": "flex-basic-inner" },
+              "widthBetween": [904, 904],
+              "heightBetween": [54, 54]
             }
           ]
         },
         {
-          "name": "对齐标题存在",
-          "target": {
-            "label": "label",
-            "text": "左对齐"
-          },
+          "name": "切到 vertical：子块纵向堆叠（x 相同、y 步进 54、高 216）",
+          "target": { "label": "flex-basic" },
+          "when": [
+            { "click": { "target": { "label": "radio", "text": "vertical" } } },
+            { "wait": 150 }
+          ],
           "then": [
             {
-              "kind": "exists",
-              "target": {
-                "label": "label",
-                "text": "左对齐"
-              }
+              "kind": "geometry",
+              "target": { "label": "flex-basic-block", "index": 1 },
+              "xAnchor": { "label": "flex-basic-block", "index": 0 },
+              "xDelta": 0,
+              "yAnchor": { "label": "flex-basic-block", "index": 0 },
+              "yDelta": 54
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "flex-basic-block", "index": 2 },
+              "yAnchor": { "label": "flex-basic-block", "index": 0 },
+              "yDelta": 108
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "flex-basic-block", "index": 3 },
+              "yAnchor": { "label": "flex-basic-block", "index": 0 },
+              "yDelta": 162
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "flex-basic-inner" },
+              "heightBetween": [216, 216]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "对齐方式",
+      "cases": [
+        {
+          "name": "默认 flex-start：首按钮贴内容左上（+1 边框）",
+          "target": { "label": "flex-align-box" },
+          "then": [
+            { "kind": "exists", "target": { "label": "flex-align-btn" }, "count": 4 },
+            {
+              "kind": "geometry",
+              "target": { "label": "flex-align-btn", "index": 0 },
+              "xAnchor": { "label": "flex-align-box" },
+              "xDelta": 1,
+              "yAnchor": { "label": "flex-align-box" },
+              "yDelta": 1
+            }
+          ]
+        },
+        {
+          "name": "justify=center：按钮组水平居中",
+          "target": { "label": "flex-align-box" },
+          "when": [
+            { "click": { "target": { "label": "align-just", "text": "center" } } },
+            { "wait": 120 }
+          ],
+          "then": [
+            {
+              "kind": "geometry",
+              "target": { "label": "flex-align-btn", "index": 0 },
+              "xAnchor": { "label": "flex-align-box" },
+              "xDelta": 284.34,
+              "tol": 2
+            }
+          ]
+        },
+        {
+          "name": "justify=flex-end：按钮组贴右",
+          "target": { "label": "flex-align-box" },
+          "when": [
+            { "click": { "target": { "label": "align-just", "text": "flex-end" } } },
+            { "wait": 120 }
+          ],
+          "then": [
+            {
+              "kind": "geometry",
+              "target": { "label": "flex-align-btn", "index": 0 },
+              "xAnchor": { "label": "flex-align-box" },
+              "xDelta": 567.69,
+              "tol": 2
+            }
+          ]
+        },
+        {
+          "name": "justify=space-between：按钮间均分剩余空间",
+          "target": { "label": "flex-align-box" },
+          "when": [
+            { "click": { "target": { "label": "align-just", "text": "space-between" } } },
+            { "wait": 120 }
+          ],
+          "then": [
+            {
+              "kind": "gapBetween",
+              "target": { "label": "flex-align-btn", "index": 1 },
+              "ref": { "label": "flex-align-btn", "index": 0 },
+              "gapExpect": 188.9,
+              "tol": 2
+            }
+          ]
+        },
+        {
+          "name": "justify=space-around / space-evenly：首项偏移与间隔",
+          "target": { "label": "flex-align-box" },
+          "when": [
+            { "click": { "target": { "label": "align-just", "text": "space-around" } } },
+            { "wait": 120 }
+          ],
+          "then": [
+            {
+              "kind": "geometry",
+              "target": { "label": "flex-align-btn", "index": 0 },
+              "xAnchor": { "label": "flex-align-box" },
+              "xDelta": 71.84,
+              "tol": 2
+            },
+            {
+              "kind": "gapBetween",
+              "target": { "label": "flex-align-btn", "index": 1 },
+              "ref": { "label": "flex-align-btn", "index": 0 },
+              "gapExpect": 141.67,
+              "tol": 2
+            }
+          ]
+        },
+        {
+          "name": "justify=space-evenly：首项与项间均等",
+          "target": { "label": "flex-align-box" },
+          "when": [
+            { "click": { "target": { "label": "align-just", "text": "space-evenly" } } },
+            { "wait": 120 }
+          ],
+          "then": [
+            {
+              "kind": "geometry",
+              "target": { "label": "flex-align-btn", "index": 0 },
+              "xAnchor": { "label": "flex-align-box" },
+              "xDelta": 114.34,
+              "tol": 2
+            },
+            {
+              "kind": "gapBetween",
+              "target": { "label": "flex-align-btn", "index": 1 },
+              "ref": { "label": "flex-align-btn", "index": 0 },
+              "gapExpect": 113.34,
+              "tol": 2
+            }
+          ]
+        },
+        {
+          "name": "align=center：首按钮垂直居中（y+44）",
+          "target": { "label": "flex-align-box" },
+          "when": [
+            { "click": { "target": { "label": "align-align", "text": "center" } } },
+            { "wait": 120 }
+          ],
+          "then": [
+            {
+              "kind": "geometry",
+              "target": { "label": "flex-align-btn", "index": 0 },
+              "yAnchor": { "label": "flex-align-box" },
+              "yDelta": 44
+            }
+          ]
+        },
+        {
+          "name": "align=flex-end：首按钮贴内容底（y+87）",
+          "target": { "label": "flex-align-box" },
+          "when": [
+            { "click": { "target": { "label": "align-align", "text": "flex-end" } } },
+            { "wait": 120 }
+          ],
+          "then": [
+            {
+              "kind": "geometry",
+              "target": { "label": "flex-align-btn", "index": 0 },
+              "yAnchor": { "label": "flex-align-box" },
+              "yDelta": 87
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "设置间隙",
+      "cases": [
+        {
+          "name": "默认 small：按钮间距 8",
+          "target": { "label": "flex-gap-row" },
+          "when": [
+            { "click": { "target": { "label": "radio", "text": "small" } } },
+            { "wait": 120 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "flex-gap-btn" }, "count": 4 },
+            {
+              "kind": "gapBetween",
+              "target": { "label": "flex-gap-btn", "index": 1 },
+              "ref": { "label": "flex-gap-btn", "index": 0 },
+              "gapExpect": 8,
+              "tol": 1.5
+            }
+          ]
+        },
+        {
+          "name": "middle：按钮间距 16",
+          "target": { "label": "flex-gap-row" },
+          "when": [
+            { "click": { "target": { "label": "radio", "text": "middle" } } },
+            { "wait": 120 }
+          ],
+          "then": [
+            {
+              "kind": "gapBetween",
+              "target": { "label": "flex-gap-btn", "index": 1 },
+              "ref": { "label": "flex-gap-btn", "index": 0 },
+              "gapExpect": 16,
+              "tol": 1.5
+            }
+          ]
+        },
+        {
+          "name": "large：按钮间距 24",
+          "target": { "label": "flex-gap-row" },
+          "when": [
+            { "click": { "target": { "label": "radio", "text": "large" } } },
+            { "wait": 120 }
+          ],
+          "then": [
+            {
+              "kind": "gapBetween",
+              "target": { "label": "flex-gap-btn", "index": 1 },
+              "ref": { "label": "flex-gap-btn", "index": 0 },
+              "gapExpect": 24,
+              "tol": 1.5
+            }
+          ]
+        },
+        {
+          "name": "customize：Slider 出现；点 20% 得 gap=20",
+          "target": { "label": "flex-gap-row" },
+          "when": [
+            { "click": { "target": { "label": "radio", "text": "customize" } } },
+            { "wait": 120 },
+            { "click": { "target": { "label": "slider" }, "frac": [0.2, 0.5] } },
+            { "wait": 150 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "slider" }, "count": 1 },
+            {
+              "kind": "gapBetween",
+              "target": { "label": "flex-gap-btn", "index": 1 },
+              "ref": { "label": "flex-gap-btn", "index": 0 },
+              "gapExpect": 20,
+              "tol": 1.5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自动换行",
+      "cases": [
+        {
+          "name": "24 按钮全部存在；列距 8；最后一项换到后续行",
+          "target": { "label": "flex-wrap" },
+          "then": [
+            { "kind": "exists", "target": { "label": "flex-wrap-btn" }, "count": 24 },
+            {
+              "kind": "gapBetween",
+              "target": { "label": "flex-wrap-btn", "index": 1 },
+              "ref": { "label": "flex-wrap-btn", "index": 0 },
+              "gapExpect": 8,
+              "tol": 1.5
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "flex-wrap-btn", "index": 23 },
+              "below": { "label": "flex-wrap-btn", "index": 0 }
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "flex-wrap" },
+              "heightAtLeast": 96
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "组合使用",
+      "cases": [
+        {
+          "name": "外层 row 300 高；媒体 273×300 左、信息列 345×300 右",
+          "target": { "label": "flex-combo-row" },
+          "then": [
+            { "kind": "exists", "target": { "label": "flex-combo-card" }, "count": 1 },
+            { "kind": "exists", "target": { "label": "flex-combo-media" }, "count": 1 },
+            { "kind": "exists", "target": { "label": "flex-combo-info" }, "count": 1 },
+            {
+              "kind": "geometry",
+              "target": { "label": "flex-combo-row" },
+              "widthBetween": [618, 618],
+              "heightBetween": [300, 300]
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "flex-combo-media" },
+              "widthBetween": [273, 273],
+              "heightBetween": [300, 300]
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "flex-combo-info" },
+              "xAnchor": { "label": "flex-combo-media" },
+              "xDelta": 273,
+              "widthBetween": [345, 345],
+              "heightBetween": [300, 300]
+            }
+          ]
+        },
+        {
+          "name": "信息列：标题顶距 32、按钮底距 32（justify space-between + padding32）",
+          "target": { "label": "flex-combo-info" },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": { "label": "flex-combo-info" },
+              "yAnchor": { "label": "flex-combo-row" },
+              "yDelta": 0
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "flex-combo-btn" },
+              "yBottomAnchor": { "label": "flex-combo-info" },
+              "yDelta": 64
             }
           ]
         }

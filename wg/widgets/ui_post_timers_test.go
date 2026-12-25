@@ -40,11 +40,16 @@ func TestCarouselAutoplayPostsToUI(t *testing.T) {
 	}
 }
 
-// TestCarouselFadeTickPostsToUI 淡入续帧（递归 AfterFunc）只允许投递标脏。
+// TestCarouselFadeTickPostsToUI 淡入续帧（递归 AfterFunc）只允许投递到
+// UI 线程推进动画；动画期原地改节点透明度，不重建整个 Carousel。
 func TestCarouselFadeTickPostsToUI(t *testing.T) {
 	r := newControlRig()
 	posted := make(chan func(), 4)
 	r.ctx.PostUI = func(fn func()) { posted <- fn }
+	req := 0
+	r.ctx.RequestFrame = func() { req++ }
+	var now time.Duration
+	r.ctx.FrameNow = func() time.Duration { return now }
 	c := NewCarousel([]ui.Widget{&Label{Text: "a"}, &Label{Text: "b"}})
 	c.Fade = true
 	r.mount(c)
@@ -55,12 +60,17 @@ func TestCarouselFadeTickPostsToUI(t *testing.T) {
 	c.driveFade() // 一步仍在动画中 → 定时器续帧
 	select {
 	case fn := <-posted:
-		if c.Dirty() {
-			t.Fatal("回调执行前已标脏（定时器线程直接 MarkDirty）")
-		}
+		before := c.fadeAnim.Value()
+		now = 120 * time.Millisecond
 		fn()
-		if !c.Dirty() {
-			t.Fatal("投递回调执行后应标脏续帧")
+		if c.fadeAnim.Value() <= before {
+			t.Fatalf("投递回调执行后应推进 fade: %v -> %v", before, c.fadeAnim.Value())
+		}
+		if req == 0 {
+			t.Fatal("fade 续帧应请求下一帧（原地改透明度，不重建组件）")
+		}
+		if c.Dirty() {
+			t.Fatal("fade 续帧应原地改透明度，不得 MarkDirty 重建组件")
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("淡入续帧未投递到 UI 线程")

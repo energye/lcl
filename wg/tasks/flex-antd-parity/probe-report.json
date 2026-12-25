@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "flex-antd-parity",
+  "treeHash": "99adac888110f472ab38301c9cfcf3bfdf236ef9",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "flex-antd-parity-100",
+      "status": "PASS",
+      "durationMs": 3668,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\flex-antd-parity\\logs\\99adac888110f472ab38301c9cfcf3bfdf236ef9\\probe_flex-antd-parity-100.log"
+    }
+  ]
+}

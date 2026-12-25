@@ -103,6 +103,59 @@ func TestTakeRigidMoveRejects(t *testing.T) {
 	})
 }
 
+func TestTakeRigidMoveAcceptsNestedMoveUnderPaintedParent(t *testing.T) {
+	child := Box(BoxSpec{Fill: render.Fill(geom.RGBA(1, 2, 3))}).SetSize2(20, 10)
+	parent := Box(BoxSpec{Fill: render.Fill(geom.RGBA(4, 5, 6))}).SetSize2(100, 50)
+	parent.SetClip(&ClipSpec{})
+	parent.Add(child)
+	sibling := Box(BoxSpec{Fill: render.Fill(geom.RGBA(7, 8, 9))}).SetSize2(40, 20)
+	root := Flex(Vertical, 0, parent, sibling)
+	root.SetSize2(200, 200)
+	root.Layout(Unbounded())
+
+	root.BeginMoveFrame()
+	parent.SetHeight(40)
+	parent.Layout(Unbounded())  // resized + clipped → 整块重画祖先
+	child.moveTo(geom.Pt(0, 5)) // 祖先内部随重排移动（不再作为顶层位移）
+	sibling.moveTo(geom.Pt(0, sibling.Offset().Y-5))
+	mv, ok := root.TakeRigidMove()
+	if !ok {
+		t.Fatal("已整块重画的裁剪祖先内部移动不应阻断兄弟刚性平移")
+	}
+	if mv.Dy != -5 {
+		t.Fatalf("兄弟位移 Dy=%d，应 -5", mv.Dy)
+	}
+	if !mv.Region.ContainsRect(sibling.BoundsInRoot()) {
+		t.Fatalf("搬运区 %v 应覆盖兄弟新位置 %v", mv.Region, sibling.BoundsInRoot())
+	}
+}
+
+func TestTakeRigidMoveFiltersDamageCoveredByRegion(t *testing.T) {
+	root, _, b := moveTestRoot()
+	inside := b.BoundsInRoot()
+	outside := geom.RectLTRB(80, 120, 100, 140)
+	root.BeginMoveFrame()
+	root.RecordDamage(inside)
+	root.RecordDamage(outside)
+	b.moveTo(geom.Pt(0, b.Offset().Y+5))
+	mv, ok := root.TakeRigidMove()
+	if !ok {
+		t.Fatal("刚性平移应通过判定")
+	}
+	foundOutside := false
+	for _, rc := range mv.Paint {
+		if rc == inside {
+			t.Fatalf("被搬运区覆盖的伤害矩形不应再单独重画：%v", rc)
+		}
+		if rc == outside {
+			foundOutside = true
+		}
+	}
+	if !foundOutside {
+		t.Fatalf("搬运区外的具体伤害矩形应保留：paint=%v", mv.Paint)
+	}
+}
+
 // TestTakeRigidMoveAboveClipsOldArea 子树整体移出视口：旧可见区域仍进入
 // 搬运区（否则旧像素残留）。
 func TestTakeRigidMoveAboveClipsOldArea(t *testing.T) {

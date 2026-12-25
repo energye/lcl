@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "id": "flex-antd-parity",
+  "title": "Flex antd 5.29.3 现有实现对齐",
+  "component": "Flex",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "按 antd 5.29.3 对齐 Flex：vertical/wrap（nowrap/wrap/wrap-reverse/bool）/justify 全值/align 全值（含 baseline）/flex CSS 简写/gap（small=8 middle=16 large=24/数值/字符串）/空子项 display:none/默认 justify=start align=stretch/块级宽度与嵌套使用",
+    "API 全量梳理：仅 CSS 类/DOM 类属性与富 Node 记 N/A，其余行为属性全部实现或语义等价并在 coverage-matrix/对齐卡逐条留证",
+    "示例按官方 5 demo（basic/align/gap/wrap/combination）映射并重写 spec，--audit 全绿",
+    "单测覆盖全枚举/默认/块宽/嵌套 flex/gap 解析/baseline/像素；§6A 探针覆盖 100 实例批量并注册 gateprobe",
+    "文档台账同步并在全量门禁 PASS 后 close，等待真窗复验与提交授权"
+  ],
+  "specs": [
+    "wg/examples/flex/spec.json"
+  ],
+  "probes": [
+    "flex-antd-parity-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/flex-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-022c75f2e1fe0454e23436f4f17f2a7796202f99.json",
+    "verifiedTree": "99adac888110f472ab38301c9cfcf3bfdf236ef9"
+  },
+  "createdAt": "2026-12-25T05:54:10.0073636+08:00",
+  "updatedAt": "2026-12-25T17:25:53.8906903+08:00",
+  "closedAt": "2026-12-25T17:25:53.8906903+08:00"
+}

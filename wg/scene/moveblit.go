@@ -166,13 +166,26 @@ func (n *Node) TakeRigidMove() (RigidMove, bool) {
 		return true
 	}
 
-	var walk func(x *Node, underMoved bool)
-	walk = func(x *Node, underMoved bool) {
+	var pendingDamage []geom.Rect
+	var walk func(x *Node, underMoved, underPaint bool)
+	walk = func(x *Node, underMoved, underPaint bool) {
 		if !ok {
 			return
 		}
-		if x.selfDirty || len(x.damageRects) > 0 {
+		if x.selfDirty {
 			appendPaint(x.PaintBoundsInRoot())
+			// 带裁剪的祖先整块重绘已覆盖其子树可见区域：内部随重排移动的
+			// 子节点不再阻断兄弟节点的刚性平移；无裁剪容器（子内容可溢出）
+			// 不豁免，保持保守判定。
+			if x.clip != nil {
+				underPaint = true
+			}
+		}
+		if len(x.damageRects) > 0 {
+			// damageRects 记录的是具体旧/新伤害矩形（如 LayoutDirty 汇总）；
+			// 不能放大成整个节点/根视口 bounds，否则根级布局伤害会把搬运区
+			// 重新扩大为整屏。待 region 确定后再过滤掉已由搬运覆盖的矩形。
+			pendingDamage = append(pendingDamage, x.damageRects...)
 		}
 		if !underMoved && x.resizedNow(seq) {
 			// 只有**自身绘制**或**自带裁剪**的节点，尺寸变化才直接改变像素
@@ -191,10 +204,13 @@ func (n *Node) TakeRigidMove() (RigidMove, bool) {
 					old = x.parent.FrameInRoot().MapRect(old)
 				}
 				appendPaint(old)
+				if x.clip != nil {
+					underPaint = true
+				}
 			}
 		}
 		curMoved := x.movedNow(seq)
-		if curMoved && !underMoved {
+		if curMoved && !underMoved && !underPaint {
 			if x.multiMoved {
 				ok = false
 				return
@@ -242,15 +258,21 @@ func (n *Node) TakeRigidMove() (RigidMove, bool) {
 			return
 		}
 		for _, ch := range x.children {
-			walk(ch, underMoved || curMoved)
+			walk(ch, underMoved || curMoved, underPaint)
 		}
 	}
-	walk(r, false)
+	walk(r, false, false)
 	if moveDebug {
 		moveDebugf("walk done ok=%v haveD=%v region=%v dx=%.2f dy=%.2f", ok, haveD, region, dX, dY)
 	}
 	if !ok || !haveD || region.IsEmpty() {
 		return RigidMove{}, false
+	}
+	// 被搬运区覆盖的伤害矩形不再单独重画：搬运/暴露条带 + cover 中非移动
+	// 绘制已覆盖该区域；区域外的具体伤害矩形仍需重画（跨搬运区边界时
+	// 只保留区外残段，避免 LayoutDirty 汇总矩形把搬运区整体变回重画）。
+	for _, dr := range pendingDamage {
+		appendUncovered(&paint, dr, region)
 	}
 
 	// 搬运区内"未被整块盖住的绘制"：保守重画交叠区（正确性优先）。
@@ -279,12 +301,36 @@ func (n *Node) TakeRigidMove() (RigidMove, bool) {
 	return RigidMove{Dx: int(math.Round(float64(dX))), Dy: int(math.Round(float64(dY))), Region: region, Paint: paint}, true
 }
 
+// appendUncovered 把 r 中不被 cut 覆盖的部分拆成至多 4 个矩形追加到 paint。
+func appendUncovered(paint *[]geom.Rect, r, cut geom.Rect) {
+	if r.IsEmpty() {
+		return
+	}
+	if cut.IsEmpty() || !r.Intersects(cut) {
+		*paint = append(*paint, r)
+		return
+	}
+	if top := geom.RectLTRB(r.Min.X, r.Min.Y, r.Max.X, cut.Min.Y); !top.IsEmpty() {
+		*paint = append(*paint, top)
+	}
+	if bot := geom.RectLTRB(r.Min.X, cut.Max.Y, r.Max.X, r.Max.Y); !bot.IsEmpty() {
+		*paint = append(*paint, bot)
+	}
+	y0, y1 := maxf(r.Min.Y, cut.Min.Y), minf(r.Max.Y, cut.Max.Y)
+	if left := geom.RectLTRB(r.Min.X, y0, cut.Min.X, y1); !left.IsEmpty() {
+		*paint = append(*paint, left)
+	}
+	if right := geom.RectLTRB(cut.Max.X, y0, r.Max.X, y1); !right.IsEmpty() {
+		*paint = append(*paint, right)
+	}
+}
+
 // selfPainting 报告节点自身是否绘制像素（不含子节点）。
 func (n *Node) selfPainting() bool {
 	switch n.kind {
 	case KindText, KindPath, KindImage, KindCustomPaint, KindSurface:
 		return true
-	case KindBox:
+	case KindBox, KindStack, KindFlex:
 		if n.box == nil {
 			return false
 		}
