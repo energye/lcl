@@ -66,7 +66,7 @@ app 型示例窗（[app](./app) / [app-container](./app-container)）顶部常�
 | [effect-blur-glow](./effect-blur-glow) | 组模糊与发光 | 离屏滤镜的模糊与发光效果 |
 | [empty](./empty) | Empty 空状态 | 官方默认/simple 插图（矢量路径+暗色 0.65）、描述三态、footer 按钮、ImageHeight/自定义位图（官方 5 demo→4 卡） |
 | [flex](./flex) | Flex 弹性布局 | antd 5.29.3 语义：vertical/wrap/justify/align/flex/gap；官方 5 demo |
-| [floatbutton](./floatbutton) | FloatButton 悬浮按钮 | 圆形悬浮按钮与按钮组 |
+| [floatbutton](./floatbutton) | FloatButton 悬浮按钮 | antd 6.7.5 语义：40×40 圆/方固定按钮（1px 描边 hover/active、Wave 波纹、Content/icon/Badge/Tooltip）、FloatButton.Group（circle/square 面板 + click/hover 菜单模式 + 受控/placement 居中 100×100 盒）、FloatButton.BackTop（阈值显隐/450ms 回顶/showProgress 2px 进度环）；官方 6.7.5 可见 demo→12 卡（style-class/draggable/badge-debug/render-panel N/A） |
 | [focus](./focus) | 焦点域与 Tab | 焦点域划分与 Tab 键遍历 |
 | [form](./form) | Form 表单 | 校验、布局、动态增删与集成页 |
 | [frame-scheduler](./frame-scheduler) | 帧调度 | 请求下一帧与帧耗时分布 |

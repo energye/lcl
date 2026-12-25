@@ -17,6 +17,8 @@ type ScrollScope interface {
 	// ScrollTo 把纵向偏移设到 offset（钳制到当前量程），立即应用到视口
 	// 与滚动条，与滚轮/拖条同一条 SetScrollOffset 路径。
 	ScrollTo(offset float32)
+	// ScrollMax 返回纵向最大滚动偏移（内容尺寸-视口尺寸，>=0；Both 取纵向）。
+	ScrollMax() float32
 	// ViewportBoundsInRoot 返回可见视口在根坐标系的矩形：单轴取自身，
 	// Both 取外层可见区域（内容是否溢出都以它为准）。
 	ViewportBoundsInRoot() geom.Rect
@@ -28,6 +30,11 @@ type ScrollScope interface {
 // 内容节点（nil = 只监听激活，不绘制固定内容）。阈值 nil 对应 antd
 // offsetTop/offsetBottom undefined 语义；Affixed 是登记时的当前态，
 // OnChange 只在结算翻转时回调一次。
+//
+// Pin 非 nil 时表示“贴视口边缘固定项”（FloatButton/Group 等 position:fixed
+// 语义）：忽略 Placeholder/Offset*/OnChange，Content 不占文档流，按视口
+// 右/下内缩定位（x=视口右−InsetEnd−宽，y=视口下−InsetBottom−高），内容
+// 尺寸变化或视口变化时重新落位；可见性由组件自管（结算不覆写）。
 type FixedItem struct {
 	Placeholder  *scene.Node
 	Content      *scene.Node
@@ -37,6 +44,15 @@ type FixedItem struct {
 	OnChange     func(affixed bool)
 	// Key 是跨重建稳定的固定项身份（通常传组件自身）：结算用它保存
 	// 进入固定时的水平锚点（官方 fixed 无 left，水平滚动不跟随）。
-	// nil = 每次按占位当前位置锚定。
+	// nil = 每次按占位当前位置锚定（Pin 项退化为按节点身份）。
 	Key any
+	// Pin 非 nil 时是视口贴边固定项（DIP 内缩，可负）。
+	Pin *PinSpec
+}
+
+// PinSpec 是贴视口边缘固定项的定位描述（对应 CSS position:fixed 的
+// inset-inline-end/bottom；wg LTR 下 InsetEnd 即右缘内缩）。
+type PinSpec struct {
+	InsetEnd    float32
+	InsetBottom float32
 }

@@ -286,6 +286,25 @@ func wrapShaped(p *shapedParagraph, runes []rune, opts Options, remaining int) (
 			return out, true
 		}
 		end := p.pickEnd(breaks, pos, opts.MaxWidth)
+		// CSS 语义：行尾空格可悬挂/裁剪——断点按去尾空白宽度判定，避免
+		// 窄宽（如 32px 描述）下 "HELP INFO" 因空格超宽退化成逐字硬断。
+		if p.monotonic && len(breaks) > 0 {
+			base := p.widthAt(pos)
+			lo := sort.Search(len(breaks), func(i int) bool { return breaks[i] > pos })
+			idx := sort.Search(len(breaks)-lo, func(k int) bool {
+				e := breaks[lo+k]
+				te := e
+				for te > pos && runes[te-1] == ' ' {
+					te--
+				}
+				return p.widthAt(te)-base > opts.MaxWidth
+			})
+			if idx > 0 {
+				if cand := breaks[lo+idx-1]; cand > end {
+					end = cand
+				}
+			}
+		}
 		text := string(runes[pos:end])
 		trimmed := trimTrailingSpaces(text)
 		trimmedEnd := pos + utf8.RuneCountInString(trimmed)

@@ -213,3 +213,23 @@ func TestGlyphCluster(t *testing.T) {
 		}
 	}
 }
+
+// TestWrapTrailingSpaceHangs 行尾空格可悬挂/裁剪：断点按去尾空白宽度判定，
+// 不允许因空格超宽把单词硬拆（FloatButton 32px 描述 "HELP INFO" 两行）。
+func TestWrapTrailingSpaceHangs(t *testing.T) {
+	f := testFont(t)
+	full := Measure("HELP INFO", f)
+	helpW := Measure("HELP", f).W
+	maxW := helpW + 0.5
+	if maxW >= full.W {
+		t.Fatalf("测试字体 HELP 宽 %v 与全串宽 %v 不足以构造场景", helpW, full.W)
+	}
+	l := LayoutText("HELP INFO", f, Options{MaxWidth: maxW, LineHeight: 16.0 / 12.0})
+	if len(l.Lines) != 2 || l.Lines[0].Text != "HELP" || l.Lines[1].Text != "INFO" {
+		texts := make([]string, len(l.Lines))
+		for i := range l.Lines {
+			texts[i] = l.Lines[i].Text
+		}
+		t.Fatalf("断行 = %v，期望 [HELP INFO]", texts)
+	}
+}

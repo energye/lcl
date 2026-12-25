@@ -240,38 +240,58 @@ func (f *filler) addEdgeRow(scan, fillA []float32, length int, xTop, xBot, sy0, 
 		fillA[x+1] += height
 		return
 	}
-	x0, xb := xTop, xBot
-	dydx := float32(1) / dxdy // 斜率 dy/dx
-	// 下左向（x 随 y 减小）：垂直翻转，有向面积不变。
-	if x0 > xb {
-		sy0, sy1 = 1-sy1, 1-sy0
-		x0, xb = xb, x0
-		dydx = -dydx
+	// 多列边：按列切段求梯形面积。边在本行内可能只覆盖部分行高
+	// （sy0..sy1 子区间，如浅斜边/裁剪交点），必须用段内实际 y 区间
+	// 而非整行高度；每列贡献 = dir·h·(列右缘−段均 x)，fillA 右传高度 h。
+	// （旧实现沿用 stb v2 的整行假设，部分行高边会在多列时算错覆盖，
+	// 表现为局部裁剪边界与整屏重绘单像素不一致。）
+	xMin, xMax := xTop, xBot
+	if xMin > xMax {
+		xMin, xMax = xMax, xMin
 	}
-	x1 := int(x0)
-	x2 := int(xb)
-	yCrossing := dydx * (float32(x1+1) - x0)
-	yFinal := dydx * (float32(x2) - x0)
-	if yCrossing > 1 {
-		yCrossing = 1
-	}
-	sign := dir
-	area := sign * (yCrossing - sy0)
-	scan[x1] += sizedTriangleArea(area, float32(x1+1)-x0)
-	if yFinal > 1 {
-		denom := float32(x2 - (x1 + 1))
-		yFinal = 1
-		if denom != 0 {
-			dydx = (yFinal - yCrossing) / denom
+	if xMax-xMin < 1e-6 {
+		x := xMin
+		ci := int(x)
+		if ci < 0 {
+			ci = 0
 		}
+		if ci >= length {
+			ci = length - 1
+		}
+		height := (sy1 - sy0) * dir
+		scan[ci] += height * (float32(ci+1) - x)
+		fillA[ci+1] += height
+		return
 	}
-	step := sign * dydx
-	for x := x1 + 1; x < x2; x++ {
-		scan[x] += area + step/2
-		area += step
+	invDX := 1 / (xBot - xTop)
+	yAt := func(x float32) float32 { return sy0 + (x-xTop)*(sy1-sy0)*invDX }
+	i0, i1 := int(xMin), int(xMax)
+	if i0 < 0 {
+		i0 = 0
 	}
-	scan[x2] += area + sign*sizedTrapezoidArea(sy1-yFinal, 1, float32(x2+1)-xb)
-	fillA[x2+1] += sign * (sy1 - sy0)
+	if i1 >= length {
+		i1 = length - 1
+	}
+	for i := i0; i <= i1; i++ {
+		xl, xr := xMin, xMax
+		if float32(i) > xl {
+			xl = float32(i)
+		}
+		if float32(i+1) < xr {
+			xr = float32(i + 1)
+		}
+		if xr <= xl {
+			continue
+		}
+		yl, yr := yAt(xl), yAt(xr)
+		yLo, yHi := yl, yr
+		if yLo > yHi {
+			yLo, yHi = yHi, yLo
+		}
+		h := (yHi - yLo) * dir
+		scan[i] += h * (float32(i+1) - (xl+xr)/2)
+		fillA[i+1] += h
+	}
 }
 
 // clipPolyX 把闭合折线裁剪到竖直半平面 [lo,hi]（Sutherland–Hodgman）。

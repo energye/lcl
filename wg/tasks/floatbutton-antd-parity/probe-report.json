@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "floatbutton-antd-parity",
+  "treeHash": "44b8257d4a51618dce2ad66c67ac79415c812438",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "floatbutton-antd-parity-100",
+      "status": "PASS",
+      "durationMs": 4885,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\floatbutton-antd-parity\\logs\\44b8257d4a51618dce2ad66c67ac79415c812438\\probe_floatbutton-antd-parity-100.log"
+    }
+  ]
+}

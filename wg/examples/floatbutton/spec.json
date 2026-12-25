@@ -1,148 +1,800 @@
 {
   "id": "floatbutton",
   "structure": {
-    "apiRows": 6,
+    "apiRows": 12,
     "sections": [
-      "双型",
-      "按钮组"
+      "基本",
+      "类型",
+      "形状",
+      "描述",
+      "含有气泡卡片的悬浮按钮",
+      "浮动按钮组",
+      "菜单模式",
+      "受控模式",
+      "弹出方向",
+      "回到顶部",
+      "进度环",
+      "徽标数"
     ]
   },
   "sections": [
     {
-      "name": "双型",
+      "name": "基本",
       "cases": [
         {
-          "name": "primary 按钮为主色实底",
-          "target": {
-            "label": "float-button",
-            "index": 0
-          },
-          "then": [
-            {
-              "kind": "colorRatio",
-              "frac": [
-                0.3,
-                0.3,
-                0.5,
-                0.5
-              ],
-              "expect": {
-                "token": "Primary"
-              },
-              "minRatio": 0.4,
-              "tol": 14
-            }
-          ]
-        },
-        {
-          "name": "default 按钮为白底（Surface）",
-          "target": {
-            "label": "float-button",
-            "index": 1
-          },
-          "then": [
-            {
-              "kind": "colorRatio",
-              "frac": [
-                0.3,
-                0.3,
-                0.5,
-                0.5
-              ],
-              "expect": {
-                "token": "Surface"
-              },
-              "minRatio": 0.4,
-              "tol": 14
-            }
-          ]
-        },
-        {
-          "name": "primary 直径 56",
-          "target": {
-            "label": "float-button",
-            "index": 0
-          },
+          "name": "默认按钮：40×40 固定舞台右下（右24下48）、Elevated 底；点击计数",
+          "target": { "label": "basic-button" },
+          "when": [
+            { "click": { "target": { "label": "basic-button" } } },
+            { "moveOut": true },
+            { "wait": 150 }
+          ],
           "then": [
             {
               "kind": "geometry",
-              "widthBetween": [
-                54,
-                58
-              ]
-            }
+              "widthBetween": [39, 41],
+              "heightBetween": [39, 41],
+              "xAnchor": { "label": "basic-stage" },
+              "xDelta": 872,
+              "yBottomAnchor": { "label": "basic-stage" },
+              "yDelta": 88
+            },
+            {
+              "kind": "colorRatio",
+              "frac": [0.05, 0.4, 0.15, 0.25],
+              "expect": { "token": "Elevated" },
+              "minRatio": 0.7,
+              "tol": 4
+            },
+            {
+              "kind": "text",
+              "target": { "label": "basic-status" },
+              "text": "点击次数：1"
+            },
+            { "kind": "exists", "target": { "label": "wave" }, "count": 1 }
           ]
-        },
+        }
+      ]
+    },
+    {
+      "name": "类型",
+      "cases": [
         {
-          "name": "default 直径 40",
-          "target": {
-            "label": "float-button",
-            "index": 1
-          },
+          "name": "primary（右24，主色底）与 default（右94，Elevated 底）",
+          "target": { "label": "type-primary" },
           "then": [
             {
               "kind": "geometry",
-              "widthBetween": [
-                38,
-                42
-              ]
-            }
-          ]
-        },
-        {
-          "name": "点击 primary 有按压视觉反馈",
-          "target": {
-            "label": "float-button",
-            "index": 0
-          },
-          "then": [
+              "target": { "label": "type-primary" },
+              "xAnchor": { "label": "type-stage" },
+              "xDelta": 872,
+              "yBottomAnchor": { "label": "type-stage" },
+              "yDelta": 88,
+              "widthBetween": [39, 41],
+              "heightBetween": [39, 41]
+            },
             {
-              "kind": "template",
-              "template": "button-press",
-              "target": {
-                "label": "float-button",
-                "index": 0
-              }
+              "kind": "colorRatio",
+              "target": { "label": "type-primary" },
+              "frac": [0.05, 0.4, 0.15, 0.25],
+              "expect": { "token": "Primary" },
+              "minRatio": 0.7,
+              "tol": 12
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "type-default" },
+              "xAnchor": { "label": "type-stage" },
+              "xDelta": 802,
+              "yBottomAnchor": { "label": "type-stage" },
+              "yDelta": 88
+            },
+            {
+              "kind": "colorRatio",
+              "target": { "label": "type-default" },
+              "frac": [0.05, 0.4, 0.15, 0.25],
+              "expect": { "token": "Elevated" },
+              "minRatio": 0.7,
+              "tol": 4
             }
           ]
         }
       ]
     },
     {
-      "name": "按钮组",
+      "name": "形状",
       "cases": [
         {
-          "name": "组内三个按钮存在",
-          "target": {
-            "label": "float-button"
-          },
+          "name": "circle（右94）与 square（右24）均主色 40×40",
+          "target": { "label": "shape-circle" },
           "then": [
             {
-              "kind": "exists",
-              "count": 3
+              "kind": "geometry",
+              "target": { "label": "shape-circle" },
+              "xAnchor": { "label": "shape-stage" },
+              "xDelta": 802,
+              "yBottomAnchor": { "label": "shape-stage" },
+              "yDelta": 88,
+              "widthBetween": [39, 41],
+              "heightBetween": [39, 41]
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "shape-square" },
+              "xAnchor": { "label": "shape-stage" },
+              "xDelta": 872,
+              "yBottomAnchor": { "label": "shape-stage" },
+              "yDelta": 88,
+              "widthBetween": [39, 41],
+              "heightBetween": [39, 41]
+            },
+            {
+              "kind": "colorRatio",
+              "target": { "label": "shape-square" },
+              "frac": [0.05, 0.4, 0.15, 0.25],
+              "expect": { "token": "Primary" },
+              "minRatio": 0.7,
+              "tol": 12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "描述",
+      "cases": [
+        {
+          "name": "方形描述：icon+HELP INFO 高 54（两行）；仅 HELP INFO 高 40；icon+HELP 高 40（单行）",
+          "target": { "label": "desc-icon-long" },
+          "then": [
+            {
+              "kind": "geometry",
+              "target": { "label": "desc-icon-long" },
+              "widthBetween": [39, 41],
+              "heightBetween": [53, 55],
+              "xAnchor": { "label": "desc-stage" },
+              "xDelta": 872,
+              "yBottomAnchor": { "label": "desc-stage" },
+              "yDelta": 102
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "desc-only-long" },
+              "widthBetween": [39, 41],
+              "heightBetween": [39, 41],
+              "xAnchor": { "label": "desc-stage" },
+              "xDelta": 802,
+              "yBottomAnchor": { "label": "desc-stage" },
+              "yDelta": 88
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "desc-icon-short" },
+              "widthBetween": [39, 41],
+              "heightBetween": [39, 41],
+              "xAnchor": { "label": "desc-stage" },
+              "xDelta": 732,
+              "yBottomAnchor": { "label": "desc-stage" },
+              "yDelta": 88
+            },
+            {
+              "kind": "text",
+              "target": { "label": "desc-icon-long" },
+              "text": "HELP INFO"
+            },
+            {
+              "kind": "text",
+              "target": { "label": "desc-icon-short" },
+              "text": "HELP"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "含有气泡卡片的悬浮按钮",
+      "cases": [
+        {
+          "name": "TooltipProps（蓝色 top，上移 108）",
+          "target": { "label": "tip-props" },
+          "when": [
+            { "hover": { "target": { "label": "tip-props" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            {
+              "kind": "geometry",
+              "target": { "label": "tip-props" },
+              "xAnchor": { "label": "tip-stage" },
+              "xDelta": 872,
+              "yBottomAnchor": { "label": "tip-stage" },
+              "yDelta": 148
+            },
+            { "kind": "overlay", "band": "tooltip", "count": 1 },
+            {
+              "kind": "text",
+              "target": { "label": "tooltip" },
+              "text": "Since 5.25.0+"
+            },
+            {
+              "kind": "colorRatio",
+              "target": { "label": "tooltip" },
+              "frac": [0.05, 0.2, 0.2, 0.6],
+              "expect": { "hex": "#1677FF" },
+              "minRatio": 0.5,
+              "tol": 16
             }
           ]
         },
         {
-          "name": "组底色为 InfoBg（ShapeGroup）",
-          "target": {
-            "label": "float-button-group",
-            "index": 0
-          },
+          "name": "默认文本 Tooltip（Documents）",
+          "target": { "label": "tip-text" },
+          "when": [
+            { "hover": { "target": { "label": "tip-text" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "tooltip", "count": 1 },
+            {
+              "kind": "text",
+              "target": { "label": "tooltip" },
+              "text": "Documents"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "浮动按钮组",
+      "cases": [
+        {
+          "name": "circle 组 gap16 高 152（右24）；square 组面板高 163（右94）",
+          "target": { "label": "grp-circle" },
+          "then": [
+            { "kind": "exists", "target": { "label": "grp-item" }, "count": 5 },
+            { "kind": "exists", "target": { "label": "grp-backtop" }, "count": 2 },
+            {
+              "kind": "geometry",
+              "target": { "label": "grp-circle" },
+              "widthBetween": [39, 41],
+              "heightBetween": [151, 153],
+              "xAnchor": { "label": "grp-stage" },
+              "xDelta": 872,
+              "yBottomAnchor": { "label": "grp-stage" },
+              "yDelta": 200
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "grp-square" },
+              "widthBetween": [39, 41],
+              "heightBetween": [162, 164],
+              "xAnchor": { "label": "grp-stage" },
+              "xDelta": 802,
+              "yBottomAnchor": { "label": "grp-stage" },
+              "yDelta": 211
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "grp-item", "index": 1 },
+              "yAnchor": { "label": "grp-item", "index": 0 },
+              "yDelta": 56
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "grp-item", "index": 3 },
+              "yAnchor": { "label": "grp-item", "index": 2 },
+              "yDelta": 41
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "grp-item", "index": 4 },
+              "yAnchor": { "label": "grp-item", "index": 3 },
+              "yDelta": 41
+            },
+            {
+              "kind": "colorRatio",
+              "target": { "label": "grp-item", "index": 2 },
+              "frac": [0.3, 0.95, 0.4, 0.05],
+              "expect": { "token": "Split" },
+              "minRatio": 0.3,
+              "tol": 12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "菜单模式",
+      "cases": [
+        {
+          "name": "click 触发：展开 wrap 在 trigger 上方（底距16、高96）",
+          "target": { "label": "menu-click-trigger" },
+          "when": [
+            { "click": { "target": { "label": "menu-click-trigger" } } },
+            { "wait": 450 }
+          ],
+          "then": [
+            {
+              "kind": "text",
+              "target": { "label": "menu-click-status" },
+              "text": "click: opened"
+            },
+            { "kind": "exists", "target": { "label": "menu-click-wrap" }, "count": 1 },
+            {
+              "kind": "geometry",
+              "target": { "label": "menu-click-wrap" },
+              "widthBetween": [39, 41],
+              "heightBetween": [95, 97],
+              "xAnchor": { "label": "menu-click-trigger" },
+              "xDelta": 0,
+              "yAnchor": { "label": "menu-click-trigger" },
+              "yDelta": -112
+            }
+          ]
+        },
+        {
+          "name": "点击组内子项不关闭",
+          "target": { "label": "menu-click-trigger" },
+          "when": [
+            { "click": { "target": { "label": "menu-click-trigger" } } },
+            { "wait": 450 },
+            { "click": { "target": { "label": "menu-item", "index": 0 } } },
+            { "wait": 150 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "menu-click-wrap" }, "count": 1 },
+            { "kind": "text", "target": { "label": "menu-click-status" }, "text": "click: opened" }
+          ]
+        },
+        {
+          "name": "click 模式外点关闭",
+          "target": { "label": "menu-click-trigger" },
+          "when": [
+            { "click": { "target": { "label": "menu-click-trigger" } } },
+            { "wait": 450 },
+            { "click": { "target": { "label": "menu-click-status" } } },
+            { "wait": 500 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "menu-click-status" }, "text": "click: closed" },
+            { "kind": "absent", "target": { "label": "menu-click-wrap" } }
+          ]
+        },
+        {
+          "name": "hover 触发：进入展开",
+          "target": { "label": "menu-hover-trigger" },
+          "when": [
+            { "hover": { "target": { "label": "menu-hover-trigger" } } },
+            { "wait": 450 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "menu-hover-status" }, "text": "hover: opened" },
+            { "kind": "exists", "target": { "label": "menu-hover-wrap" }, "count": 1 },
+            {
+              "kind": "geometry",
+              "target": { "label": "menu-hover-wrap" },
+              "xAnchor": { "label": "menu-hover-trigger" },
+              "xDelta": 0,
+              "yAnchor": { "label": "menu-hover-trigger" },
+              "yDelta": -112
+            }
+          ]
+        },
+        {
+          "name": "hover 离开关闭",
+          "target": { "label": "menu-hover-trigger" },
+          "when": [
+            { "hover": { "target": { "label": "menu-hover-trigger" } } },
+            { "wait": 400 },
+            { "moveOut": true },
+            { "wait": 500 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "menu-hover-status" }, "text": "hover: closed" },
+            { "kind": "absent", "target": { "label": "menu-hover-wrap" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "受控模式",
+      "cases": [
+        {
+          "name": "受控初始 open=true：两组展开（circle 右24 / square 右88）",
+          "target": { "label": "ctrl-status" },
+          "then": [
+            { "kind": "text", "target": { "label": "ctrl-status" }, "text": "open: true" },
+            { "kind": "exists", "target": { "label": "ctrl-circle-wrap" }, "count": 1 },
+            { "kind": "exists", "target": { "label": "ctrl-square-wrap" }, "count": 1 },
+            {
+              "kind": "geometry",
+              "target": { "label": "ctrl-circle-trigger" },
+              "xAnchor": { "label": "ctrl-stage" },
+              "xDelta": 872,
+              "yBottomAnchor": { "label": "ctrl-stage" },
+              "yDelta": 88
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "ctrl-square-trigger" },
+              "xAnchor": { "label": "ctrl-stage" },
+              "xDelta": 808,
+              "yBottomAnchor": { "label": "ctrl-stage" },
+              "yDelta": 88
+            }
+          ]
+        },
+        {
+          "name": "点击 Switch 关闭两组",
+          "target": { "label": "switch" },
+          "when": [
+            { "click": { "target": { "label": "switch" } } },
+            { "wait": 500 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "ctrl-status" }, "text": "open: false" },
+            { "kind": "absent", "target": { "label": "ctrl-circle-wrap" } },
+            { "kind": "absent", "target": { "label": "ctrl-square-wrap" } }
+          ]
+        },
+        {
+          "name": "再次点击 Switch 展开两组",
+          "target": { "label": "switch" },
+          "when": [
+            { "click": { "target": { "label": "switch" } } },
+            { "wait": 500 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "ctrl-status" }, "text": "open: true" },
+            { "kind": "exists", "target": { "label": "ctrl-circle-wrap" }, "count": 1 },
+            { "kind": "exists", "target": { "label": "ctrl-square-wrap" }, "count": 1 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "弹出方向",
+      "cases": [
+        {
+          "name": "top：wrap 底 = trigger 顶 −16",
+          "target": { "label": "place-top-trigger" },
+          "when": [
+            { "click": { "target": { "label": "place-top-trigger" } } },
+            { "wait": 450 }
+          ],
+          "then": [
+            {
+              "kind": "geometry",
+              "target": { "label": "place-top-trigger" },
+              "xAnchor": { "label": "place-box" },
+              "xDelta": 30,
+              "yAnchor": { "label": "place-box" },
+              "yDelta": -20
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "place-top-wrap" },
+              "xAnchor": { "label": "place-top-trigger" },
+              "xDelta": 0,
+              "yAnchor": { "label": "place-top-trigger" },
+              "yDelta": -112
+            }
+          ]
+        },
+        {
+          "name": "right：wrap 左 = trigger 右 +16",
+          "target": { "label": "place-right-trigger" },
+          "when": [
+            { "click": { "target": { "label": "place-right-trigger" } } },
+            { "wait": 450 }
+          ],
+          "then": [
+            {
+              "kind": "geometry",
+              "target": { "label": "place-right-trigger" },
+              "xAnchor": { "label": "place-box" },
+              "xDelta": 80,
+              "yAnchor": { "label": "place-box" },
+              "yDelta": 30
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "place-right-wrap" },
+              "xAnchor": { "label": "place-right-trigger" },
+              "xDelta": 56,
+              "yAnchor": { "label": "place-right-trigger" },
+              "yDelta": 0
+            }
+          ]
+        },
+        {
+          "name": "bottom：wrap 顶 = trigger 顶 +56",
+          "target": { "label": "place-bottom-trigger" },
+          "when": [
+            { "click": { "target": { "label": "place-bottom-trigger" } } },
+            { "wait": 450 }
+          ],
+          "then": [
+            {
+              "kind": "geometry",
+              "target": { "label": "place-bottom-trigger" },
+              "xAnchor": { "label": "place-box" },
+              "xDelta": 30,
+              "yAnchor": { "label": "place-box" },
+              "yDelta": 80
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "place-bottom-wrap" },
+              "xAnchor": { "label": "place-bottom-trigger" },
+              "xDelta": 0,
+              "yAnchor": { "label": "place-bottom-trigger" },
+              "yDelta": 56
+            }
+          ]
+        },
+        {
+          "name": "left：wrap 右 = trigger 左 −16",
+          "target": { "label": "place-left-trigger" },
+          "when": [
+            { "click": { "target": { "label": "place-left-trigger" } } },
+            { "wait": 450 }
+          ],
+          "then": [
+            {
+              "kind": "geometry",
+              "target": { "label": "place-left-trigger" },
+              "xAnchor": { "label": "place-box" },
+              "xDelta": -20,
+              "yAnchor": { "label": "place-box" },
+              "yDelta": 30
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "place-left-wrap" },
+              "xAnchor": { "label": "place-left-trigger" },
+              "xDelta": -112,
+              "yAnchor": { "label": "place-left-trigger" },
+              "yDelta": 0
+            }
+          ]
+        },
+        {
+          "name": "外点关闭菜单",
+          "target": { "label": "place-stage" },
+          "when": [
+            { "click": { "target": { "label": "place-left-trigger" } } },
+            { "wait": 400 },
+            { "click": { "target": { "label": "place-stage" }, "frac": [0.1, 0.1] } },
+            { "wait": 500 }
+          ],
+          "then": [
+            { "kind": "absent", "target": { "label": "place-left-wrap" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "回到顶部",
+      "cases": [
+        {
+          "name": "初始 offset=0 不显示 BackTop",
+          "target": { "label": "bt-status" },
+          "then": [
+            { "kind": "text", "target": { "label": "bt-status" }, "text": "offset=0 visible=false" },
+            { "kind": "exists", "target": { "label": "scrollbar-thumb" }, "count": 2 }
+          ]
+        },
+        {
+          "name": "舞台滚到底（>=400）：BackTop 显示（Elevated 圆形）",
+          "target": { "label": "bt-stage" },
+          "when": [
+            { "wheel": -12, "wheelAt": { "target": { "label": "bt-stage" }, "frac": [0.5, 0.5] } },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "bt-status" }, "text": "visible=true" },
+            {
+              "kind": "geometry",
+              "target": { "label": "bt-button" },
+              "xAnchor": { "label": "bt-stage" },
+              "xDelta": 872,
+              "yBottomAnchor": { "label": "bt-stage" },
+              "yDelta": 88,
+              "widthBetween": [39, 41],
+              "heightBetween": [39, 41]
+            },
+            {
+              "kind": "colorRatio",
+              "target": { "label": "bt-button" },
+              "frac": [0.1, 0.35, 0.15, 0.3],
+              "expect": { "token": "Elevated" },
+              "minRatio": 0.7,
+              "tol": 2
+            }
+          ]
+        },
+        {
+          "name": "点击 BackTop：450ms 回顶并隐藏",
+          "target": { "label": "bt-button" },
+          "when": [
+            { "wheel": -12, "wheelAt": { "target": { "label": "bt-stage" }, "frac": [0.5, 0.5] } },
+            { "wait": 400 },
+            { "click": { "target": { "label": "bt-button" } } },
+            { "wait": 700 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "bt-status" }, "text": "offset=0 visible=false" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "进度环",
+      "cases": [
+        {
+          "name": "showProgress 初始：circle 右24 / square 右88，环形轨道为 Split",
+          "target": { "label": "progress-circle" },
+          "then": [
+            { "kind": "exists", "target": { "label": "progress-circle-progress" }, "count": 1 },
+            { "kind": "exists", "target": { "label": "progress-square-progress" }, "count": 1 },
+            {
+              "kind": "geometry",
+              "target": { "label": "progress-circle" },
+              "xAnchor": { "label": "progress-stage" },
+              "xDelta": 872,
+              "yBottomAnchor": { "label": "progress-stage" },
+              "yDelta": 88,
+              "widthBetween": [39, 41],
+              "heightBetween": [39, 41]
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "progress-square" },
+              "xAnchor": { "label": "progress-stage" },
+              "xDelta": 808,
+              "yBottomAnchor": { "label": "progress-stage" },
+              "yDelta": 88
+            },
+            {
+              "kind": "colorRatio",
+              "target": { "label": "progress-circle-progress" },
+              "frac": [0.95, 0.45, 0.05, 0.1],
+              "expect": { "token": "Split" },
+              "minRatio": 0.4,
+              "tol": 10
+            }
+          ]
+        },
+        {
+          "name": "舞台向下滚动后：进度环右侧弧段转 Primary（circle + square）",
+          "target": { "label": "progress-stage" },
+          "when": [
+            { "wheel": -12, "wheelAt": { "target": { "label": "progress-stage" }, "frac": [0.5, 0.5] } },
+            { "wait": 400 }
+          ],
           "then": [
             {
               "kind": "colorRatio",
-              "frac": [
-                0.05,
-                0.05,
-                0.3,
-                0.3
-              ],
-              "expect": {
-                "token": "InfoBg"
-              },
+              "target": { "label": "progress-circle-progress" },
+              "frac": [0.95, 0.45, 0.05, 0.1],
+              "expect": { "token": "Primary" },
               "minRatio": 0.4,
-              "tol": 14
+              "tol": 12
+            },
+            {
+              "kind": "colorRatio",
+              "target": { "label": "progress-square-progress" },
+              "frac": [0.95, 0.45, 0.05, 0.1],
+              "expect": { "token": "Primary" },
+              "minRatio": 0.4,
+              "tol": 12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "徽标数",
+      "cases": [
+        {
+          "name": "dot 角标（circle，右164）+ 红色",
+          "target": { "label": "badge-dot" },
+          "then": [
+            { "kind": "exists", "target": { "label": "badge-dot-badge" }, "count": 1 },
+            { "kind": "exists", "target": { "label": "badge-blue-badge" }, "count": 1 },
+            { "kind": "exists", "target": { "label": "badge-count5-badge" }, "count": 1 },
+            { "kind": "exists", "target": { "label": "badge-count12-badge" }, "count": 1 },
+            { "kind": "exists", "target": { "label": "badge-count123-badge" }, "count": 1 },
+            {
+              "kind": "geometry",
+              "target": { "label": "badge-dot" },
+              "xAnchor": { "label": "badge-stage" },
+              "xDelta": 732,
+              "yBottomAnchor": { "label": "badge-stage" },
+              "yDelta": 88
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "badge-dot-badge" },
+              "widthBetween": [5.5, 6.5],
+              "heightBetween": [5.5, 6.5]
+            },
+            {
+              "kind": "colorRatio",
+              "target": { "label": "badge-dot-badge" },
+              "frac": [0.25, 0.25, 0.5, 0.5],
+              "expect": { "token": "Danger" },
+              "minRatio": 0.6,
+              "tol": 12
+            }
+          ]
+        },
+        {
+          "name": "count 5 蓝色（组内）+ count 5 默认红",
+          "target": { "label": "badge-group-blue" },
+          "then": [
+            {
+              "kind": "text",
+              "target": { "label": "badge-blue-badge" },
+              "text": "5"
+            },
+            {
+              "kind": "colorRatio",
+              "target": { "label": "badge-blue-badge" },
+              "frac": [0.05, 0.4, 0.15, 0.2],
+              "expect": { "hex": "#1677FF" },
+              "minRatio": 0.4,
+              "tol": 16
+            },
+            {
+              "kind": "text",
+              "target": { "label": "badge-count5-badge" },
+              "text": "5"
+            },
+            {
+              "kind": "colorRatio",
+              "target": { "label": "badge-count5-badge" },
+              "frac": [0.05, 0.4, 0.15, 0.2],
+              "expect": { "token": "Danger" },
+              "minRatio": 0.4,
+              "tol": 12
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "badge-group-blue" },
+              "widthBetween": [39, 41],
+              "heightBetween": [95, 97],
+              "xAnchor": { "label": "badge-stage" },
+              "xDelta": 802,
+              "yBottomAnchor": { "label": "badge-stage" },
+              "yDelta": 144
+            }
+          ]
+        },
+        {
+          "name": "count 12 与 count 123（overflowCount 999）",
+          "target": { "label": "badge-group-count" },
+          "then": [
+            {
+              "kind": "text",
+              "target": { "label": "badge-count12-badge" },
+              "text": "12"
+            },
+            {
+              "kind": "text",
+              "target": { "label": "badge-count123-badge" },
+              "text": "123"
+            },
+            {
+              "kind": "geometry",
+              "target": { "label": "badge-group-count" },
+              "widthBetween": [39, 41],
+              "heightBetween": [151, 153],
+              "xAnchor": { "label": "badge-stage" },
+              "xDelta": 872,
+              "yBottomAnchor": { "label": "badge-stage" },
+              "yDelta": 200
             }
           ]
         }

@@ -30,6 +30,14 @@ func (sc *scrollScope) ScrollOffset() float32 { return sc.owner.Offset }
 // ScrollTo 实现 ui.ScrollScope。
 func (sc *scrollScope) ScrollTo(offset float32) { sc.owner.ScrollTo(offset) }
 
+// ScrollMax 实现 ui.ScrollScope（bar.Max 在最近一轮 Scroll.Build 更新）。
+func (sc *scrollScope) ScrollMax() float32 {
+	if sc.owner == nil || sc.owner.bar == nil {
+		return 0
+	}
+	return sc.owner.bar.Max
+}
+
 // ViewportBoundsInRoot 实现 ui.ScrollScope。
 func (sc *scrollScope) ViewportBoundsInRoot() geom.Rect {
 	vp := sc.owner.scrollViewport()

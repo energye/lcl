@@ -29,7 +29,9 @@ func (s *Scroll) buildFixedLayer() *scene.Node {
 		}
 		c.SetPositionKeepSize(true) // 按自身期望尺寸（Unbounded），不被层尺寸钳制
 		c.SetStackPosition(geom.Pt(0, 0))
-		c.SetVisible(false)
+		if s.fixedItems[i].Pin == nil {
+			c.SetVisible(false) // Affix 固定内容由结算显示；贴边项可见性自管
+		}
 		layer.Add(c)
 		// 新节点沿用旧“落位备忘”会跳过 SetStackPositionPaint（重建后
 		// 停在 0,0）——按节点换代失效，只保留水平锚点 fixedX。
@@ -85,7 +87,8 @@ func (s *Scroll) settleFixed() {
 	// 同步固定内容节点（局部重建后 Content 会换新节点；旧节点摘除）。
 	active := make(map[*scene.Node]bool, len(s.fixedItems))
 	for i := range s.fixedItems {
-		c := s.fixedItems[i].Content
+		it := &s.fixedItems[i]
+		c := it.Content
 		if c == nil {
 			continue
 		}
@@ -93,10 +96,17 @@ func (s *Scroll) settleFixed() {
 		if c.Parent() != layer {
 			c.SetPositionKeepSize(true)
 			c.SetStackPosition(geom.Pt(0, 0))
-			c.SetVisible(false)
+			if it.Pin == nil {
+				c.SetVisible(false)
+			}
 			layer.Add(c)
-			if s.fixedItems[i].Key != nil {
-				delete(s.fixedPos, s.fixedItems[i].Key)
+			if it.Pin != nil {
+				// 局部重建换入的新贴边节点在本帧布局之后才进层：立即按无界
+				// 约束排一次，否则首帧 Size=0 会落位到视口外（一帧消失）。
+				c.Layout(scene.Unbounded())
+			}
+			if it.Key != nil {
+				delete(s.fixedPos, it.Key)
 			}
 		}
 	}
@@ -112,6 +122,33 @@ func (s *Scroll) settleFixed() {
 	layer.SetFixedSizePaint(vp.W(), vp.H())
 	for i := range s.fixedItems {
 		it := &s.fixedItems[i]
+		if it.Pin != nil {
+			c := it.Content
+			if c == nil {
+				continue
+			}
+			sz := c.Size()
+			pos := geom.Pt(
+				vp.Max.X-it.Pin.InsetEnd-sz.W-lr.X,
+				vp.Max.Y-it.Pin.InsetBottom-sz.H-lr.Y,
+			)
+			key := it.Key
+			if key == nil {
+				key = c
+			}
+			if s.fixedPos == nil {
+				s.fixedPos = map[any]geom.Point{}
+			}
+			moved := true
+			if last, ok := s.fixedPos[key]; ok && last == pos {
+				moved = false
+			}
+			s.fixedPos[key] = pos
+			if moved {
+				c.SetStackPositionPaint(pos)
+			}
+			continue
+		}
 		if it.Placeholder == nil {
 			continue
 		}

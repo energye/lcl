@@ -610,5 +610,11 @@
     "component": "Flex",
     "state": "CLOSED",
     "updatedAt": "2026-12-25T17:25:53.8949784+08:00"
+  },
+  {
+    "taskId": "floatbutton-antd-parity",
+    "component": "FloatButton",
+    "state": "CLOSED",
+    "updatedAt": "2026-12-25T21:09:58.7469009+08:00"
   }
 ]

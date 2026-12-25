@@ -354,12 +354,24 @@ type Tooltip struct {
 	// 边界：Tooltip 深底短文本、Popover 白底富内容，M9 尾轮）。
 	Text      string
 	Placement overlay.Placement
-	handle    overlay.Handle
+	// Color 自定义底色（antd Tooltip color：预设色/自定义色统一为显式色值）；
+	// 零值取默认深底 Spotlight（文字始终 OnDark 白）。
+	Color  geom.Color
+	handle overlay.Handle
 }
 
 // Build 实现 ui.Widget。
 func (t *Tooltip) Build(ctx *ui.BuildContext) *scene.Node {
 	child := buildChild(ctx, t.Child)
+	if child == nil {
+		return scene.Empty()
+	}
+	return t.wrapNode(ctx, child)
+}
+
+// wrapNode 给已构建的节点挂悬停提示（合并节点已有 Enter/Leave 处理器）。
+// FloatButton 等自管节点树的组件用它复用 Tooltip，无需再套一层子槽位。
+func (t *Tooltip) wrapNode(ctx *ui.BuildContext, child *scene.Node) *scene.Node {
 	if child == nil {
 		return scene.Empty()
 	}
@@ -401,6 +413,7 @@ func (t *Tooltip) show(ctx *ui.BuildContext, anchor *scene.Node) {
 	}
 	text := t.Text
 	placement := t.Placement
+	color := t.Color
 	m := ui.MetricsFor(th, ui.SizeSmall)
 	layout := textLayout(text, m.Font)
 	w := layout.Size.W + 16
@@ -422,8 +435,13 @@ func (t *Tooltip) show(ctx *ui.BuildContext, anchor *scene.Node) {
 			// antd Tooltip：深色底（colorBgSpotlight：亮 #1F1F1F / 暗
 			// #424242）+ 白字，无边框。不能用 Text 代替——暗色下 Text
 			// 是浅色，Tooltip 会变白底白字（P4-B 暗色抽样实测）。
+			// color 显式时底色跟随（文字保持白，同 antd Tooltip color）。
+			fill := th.Color.Spotlight
+			if color != (geom.Color{}) {
+				fill = color
+			}
 			n := scene.Box(scene.BoxSpec{
-				Fill:   scene.Solid(th.Color.Spotlight),
+				Fill:   scene.Solid(fill),
 				Radius: th.Radius.Base,
 			}).SetSize2(w, 30)
 			label := scene.Text(scene.TextSpec{Src: text, Layout: layout, Color: th.Color.OnDark})

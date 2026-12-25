@@ -2438,6 +2438,37 @@
         "-count=1"
       ],
       "timeout": 120000000000
+    },
+    {
+      "id": "floatbutton-antd-parity-100",
+      "covers": [
+        "wg/widgets/floatbutton.go",
+        "wg/widgets/floatbutton_group.go",
+        "wg/widgets/floatbutton_backtop.go",
+        "wg/widgets/icon.go",
+        "wg/widgets/nav.go",
+        "wg/widgets/basic.go",
+        "wg/widgets/scroll_fixed.go",
+        "wg/widgets/scroll_scope.go",
+        "wg/ui/scroll_scope.go",
+        "wg/raster/software/fill.go",
+        "wg/text/shape.go",
+        "wg/examples/floatbutton/main.go",
+        "wg/examples/floatbutton/spec.json",
+        "wg/internal/gate/probes/floatbutton_test.go",
+        "wg/internal/gate/probes/local_dirty_runtime_test.go"
+      ],
+      "command": [
+        "go",
+        "test",
+        "-tags",
+        "gateprobe",
+        "./wg/internal/gate/probes",
+        "-run",
+        "^TestProbeFloatButton100$",
+        "-count=1"
+      ],
+      "timeout": 120000000000
     }
   ]
 }

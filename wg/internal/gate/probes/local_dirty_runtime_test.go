@@ -92,7 +92,7 @@ func (r *ldrRoot) Build(ctx *ui.BuildContext) *scene.Node {
 		}}
 	}
 	if r.group == nil {
-		r.group = &widgets.FloatButtonGroup{Buttons: []*widgets.FloatButton{r.fb}, ShapeGroup: true}
+		r.group = &widgets.FloatButtonGroup{Children: []ui.Widget{r.fb}}
 	}
 	if r.rate == nil {
 		r.rate = &widgets.Rate{Count: 5, Value: 3}
@@ -314,7 +314,7 @@ func TestProbeLocalDirtyRuntime(t *testing.T) {
 		t.Fatalf("110 实例批量脏帧=%v，阈值 50ms", batchCost)
 	}
 
-	// FloatButton 按压/点击：按压态与回调只重建自身 Slot、根不重建。
+	// FloatButton 悬停/点击：hover 重建与回调只重建自身 Slot、根不重建。
 	fbNode := ldrFind(c, "float-button")
 	if fbNode == nil {
 		t.Fatal("未找到 FloatButton")
@@ -326,19 +326,31 @@ func TestProbeLocalDirtyRuntime(t *testing.T) {
 	if _, err := c.FrameOnce(); err != nil {
 		t.Fatal(err)
 	}
-	if !root.fb.Pressed() {
-		t.Fatal("FloatButton 按下未进入按压态")
-	}
 	c.PushEvent(&input.PointerEvent{Kind: input.PointerUp, Pointer: input.MousePointer,
 		Device: input.DeviceMouse, Pos: fp, PosRoot: fp, Time: now.Add(16 * time.Millisecond)})
 	if _, err := c.FrameOnce(); err != nil {
 		t.Fatal(err)
 	}
-	if root.fb.Pressed() || root.clicks != 1 {
-		t.Fatalf("FloatButton 抬起后状态异常: pressed=%v clicks=%d", root.fb.Pressed(), root.clicks)
+	if root.clicks != 1 {
+		t.Fatalf("FloatButton 点击回调 = %d，期望 1", root.clicks)
 	}
 	if root.builds != 1 || grid.builds != 1 {
 		t.Fatalf("FloatButton 交互不应重建根/网格: root=%d grid=%d", root.builds, grid.builds)
+	}
+	c.PushEvent(&input.PointerEvent{Kind: input.PointerLeave, Pointer: input.MousePointer, Device: input.DeviceMouse, Time: time.Now()})
+	if _, err := c.FrameOnce(); err != nil {
+		t.Fatal(err)
+	}
+	// 点击波纹（1.2s）仍在动画：等它过期并重建移除后再做局部/全量逐字节
+	// 对照，否则两帧处于不同波纹相位必然像素不等。
+	time.Sleep(1300 * time.Millisecond)
+	for i := 0; i < 3; i++ {
+		if _, err := c.FrameOnce(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ldrFind(c, "wave") != nil {
+		t.Fatal("FloatButton 波纹过期后应移除")
 	}
 
 	// List KeyedList：插入新 Key 后旧 Key 节点复用、只构建新项。

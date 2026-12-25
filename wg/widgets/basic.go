@@ -706,15 +706,19 @@ func (s *Scroll) Build(ctx *ui.BuildContext) *scene.Node {
 		stack.Add(layer)
 	}
 
-	barNode := ctx.Build(bar)
-	barNode.SetPositionKeepSize(true)
-	barNode.SetScrollBar(true) // 纯滚动帧判定：滑块移动不算"其它脏源"
-	if vertical {
-		barNode.SetStackPosition(geom.Pt(w-thick-scrollbarInset, scrollbarInset))
-	} else {
-		barNode.SetStackPosition(geom.Pt(scrollbarInset, h-thick-scrollbarInset))
+	// 滚动条节点按显隐决定是否构建：固定层存在（show=false）时曾无条件
+	// 挂入 barNode，示例舞台右侧出现"假滚动条"（FloatButton 真窗反馈）。
+	if show {
+		barNode := ctx.Build(bar)
+		barNode.SetPositionKeepSize(true)
+		barNode.SetScrollBar(true) // 纯滚动帧判定：滑块移动不算"其它脏源"
+		if vertical {
+			barNode.SetStackPosition(geom.Pt(w-thick-scrollbarInset, scrollbarInset))
+		} else {
+			barNode.SetStackPosition(geom.Pt(scrollbarInset, h-thick-scrollbarInset))
+		}
+		stack.Add(barNode)
 	}
-	stack.Add(barNode)
 
 	if ctx.Input != nil {
 		ctx.Input.Set(stack, input.Handler{Wheel: func(ev *input.WheelEvent) bool {
