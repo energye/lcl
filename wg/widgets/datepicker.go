@@ -116,6 +116,7 @@ type DatePicker struct {
 	Value       time.Time
 	Placeholder string
 	Width       float32
+	HitLabel    string
 	OnChange    func(t time.Time)
 	Disabled    bool
 	// Size 触发框尺寸档（antd size：small 24 / middle 32 / large 40）。
@@ -142,6 +143,12 @@ type DatePicker struct {
 	// ShowTime 启用时间联动（antd showTime）：右侧时间面板三列，秒常驻；
 	// 选日期不关面板，「此刻/确定」提交并关闭。
 	ShowTime bool
+	// Picker 面板粒度（antd picker）："date"（默认）/"month"/"year"。
+	Picker string
+	// Variant 形态（antd DatePicker variant）。
+	Variant InputVariant
+	// Status 校验态（antd DatePicker status：error/warning 边）。
+	Status InputStatus
 	// HourStep/MinuteStep/SecondStep 时间列步长（antd hourStep 等，0/1=每格）。
 	HourStep   int
 	MinuteStep int
@@ -300,28 +307,6 @@ func (d *DatePicker) Build(ctx *ui.BuildContext) *scene.Node {
 	return d.buildSingleTrigger(ctx, th)
 }
 
-// triggerBoxSpec 触发框外观（hover #4096FF / 开态主色+2px controlOutline 环 /
-// disabled 底 .04）。视觉由 Build 按状态渲染。
-func (d *DatePicker) triggerBoxSpec(th *theme.Data) scene.BoxSpec {
-	border := th.Color.Border
-	fill := th.Color.Surface
-	var shadow *scene.ShadowSpec
-	if d.Disabled {
-		fill = th.Color.SurfaceDisabled
-	} else if d.panelOpen {
-		border = th.Color.Primary
-		shadow = &scene.ShadowSpec{Spread: 2, Color: th.Color.ControlOutline}
-	} else if d.triggerHov {
-		border = th.Color.PrimaryHover
-	}
-	return scene.BoxSpec{
-		Fill:   scene.Solid(fill),
-		Border: scene.Stroke(border, 1),
-		Radius: th.Radius.Base,
-		Shadow: shadow,
-	}
-}
-
 // setTriggerHover 悬停态切换：状态驱动，仅重建本组件 Slot。
 func (d *DatePicker) setTriggerHover(ctx *ui.BuildContext, hover bool) {
 	if d.Disabled || d.triggerHov == hover {
@@ -374,18 +359,30 @@ func (d *DatePicker) buildSingleTrigger(ctx *ui.BuildContext, th *theme.Data) *s
 	if d.Disabled {
 		txtColor = th.Color.TextPlaceholder
 	}
-	layout := text.LayoutText(display, font, text.Options{})
 	w := dpSingleTriggerWidth(d.widthSampleText(), m, d.Width)
 	h := m.h
+	suffixReserve := m.padX + 18 + 1
+	if d.hasFormFeedback() {
+		suffixReserve += 20
+	}
+	avail := w - (m.padX + 1) - suffixReserve
+	if avail < 16 {
+		avail = 16
+	}
+	layout := text.LayoutText(display, font, text.Options{MaxWidth: avail, MaxLines: 1, Ellipsis: "…"})
 	root := scene.Stack()
 	root.SetSize2(w, h)
-	bg := scene.Box(d.triggerBoxSpec(th)).SetSize2(w, h)
+	_, bg := formTriggerBox(th, d.Variant, d.Disabled, d.triggerHov, d.panelOpen, d.Status, w, h)
 	root.Add(bg)
-	tv := scene.Text(scene.TextSpec{Src: display, Layout: layout, Color: txtColor})
+	tv := scene.Text(scene.TextSpec{Src: display, Layout: layout, Color: txtColor, MaxWidth: avail, MaxLines: 1, Ellipsis: "…"})
 	dpKeep(tv).SetStackPosition(geom.Pt(m.padX+1, (h-layout.Size.H)/2))
 	root.Add(tv)
 	d.triggerText = tv
 	d.segText = [2]*scene.Node{}
+	if fb := d.formFeedbackNode(ctx); fb != nil {
+		fb.SetStackPosition(geom.Pt(w-m.padX-15, (h-14)/2))
+		root.Add(fb)
+	}
 	root.Add(d.buildSuffix(ctx, th, w, h, m))
 	clear := d.buildClear(ctx, th, w, h, m)
 	if ctx.Input != nil && clear != nil {
@@ -402,7 +399,11 @@ func (d *DatePicker) buildSingleTrigger(ctx *ui.BuildContext, th *theme.Data) *s
 	if d.Disabled {
 		cursor = scene.CursorNotAllowed
 	}
-	root.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "date-picker", Cursor: cursor, Disabled: d.Disabled})
+	hitLabel := "date-picker"
+	if d.HitLabel != "" {
+		hitLabel = d.HitLabel
+	}
+	root.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: hitLabel, Cursor: cursor, Disabled: d.Disabled})
 	d.attach(ctx, root, input.Handler{
 		Pointer: func(ev *input.PointerEvent) bool {
 			if d.Disabled || !ev.Down() {
@@ -454,9 +455,25 @@ func (d *DatePicker) buildRangeTrigger(ctx *ui.BuildContext, th *theme.Data) *sc
 	}
 	total := dpRangeTriggerWidth([2]string{d.widthSampleText(), d.widthSampleText()}, m, d.Width)
 	h := m.h
+	// 显式总宽小于两段自然宽之和时按可用宽压缩两段（antd 两输入各 flex:1），
+	// 否则右段文字溢出触发框（time-related RangePicker[showTime] 实测）。
+	suffixReserve := m.padX + 18 + 1
+	if d.hasFormFeedback() {
+		suffixReserve += 20
+	}
+	avail := total - (m.padX + 1) - suffixReserve - dpSepW
+	if avail < 0 {
+		avail = 0
+	}
+	maxSeg := avail / 2
+	for i := range segW {
+		if maxSeg > 0 && segW[i] > maxSeg {
+			segW[i] = maxSeg
+		}
+	}
 	root := scene.Stack()
 	root.SetSize2(total, h)
-	bg := scene.Box(d.triggerBoxSpec(th)).SetSize2(total, h)
+	_, bg := formTriggerBox(th, d.Variant, d.Disabled, d.triggerHov, d.panelOpen, d.Status, total, h)
 	root.Add(bg)
 
 	x := m.padX + 1
@@ -466,8 +483,8 @@ func (d *DatePicker) buildRangeTrigger(ctx *ui.BuildContext, th *theme.Data) *sc
 		segNode := scene.Stack()
 		segNode.SetSize2(segW[i], h)
 		dpKeep(segNode).SetStackPosition(geom.Pt(x, 0))
-		layout := text.LayoutText(texts[i], font, text.Options{})
-		tv := scene.Text(scene.TextSpec{Src: texts[i], Layout: layout, Color: colors[i]})
+		layout := text.LayoutText(texts[i], font, text.Options{MaxWidth: segW[i], MaxLines: 1, Ellipsis: "…"})
+		tv := scene.Text(scene.TextSpec{Src: texts[i], Layout: layout, Color: colors[i], MaxWidth: segW[i], MaxLines: 1, Ellipsis: "…"})
 		dpKeep(tv).SetStackPosition(geom.Pt(0, (h-layout.Size.H)/2))
 		segNode.Add(tv)
 		d.segText[i] = tv
@@ -520,6 +537,10 @@ func (d *DatePicker) buildRangeTrigger(ctx *ui.BuildContext, th *theme.Data) *sc
 			x += dpSepW
 		}
 	}
+	if fb := d.formFeedbackNode(ctx); fb != nil {
+		fb.SetStackPosition(geom.Pt(total-m.padX-15, (h-14)/2))
+		root.Add(fb)
+	}
 	root.Add(d.buildSuffix(ctx, th, total, h, m))
 	clear := d.buildClear(ctx, th, total, h, m)
 	if ctx.Input != nil && clear != nil {
@@ -537,7 +558,11 @@ func (d *DatePicker) buildRangeTrigger(ctx *ui.BuildContext, th *theme.Data) *sc
 	dpKeep(bar).SetStackPosition(geom.Pt(segX[d.activeEnd]+1, h-2))
 	bar.SetVisible(d.panelOpen)
 	root.Add(bar)
-	root.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "date-range", Cursor: scene.CursorPointer, Disabled: d.Disabled})
+	rangeHit := "date-range"
+	if d.HitLabel != "" {
+		rangeHit = d.HitLabel
+	}
+	root.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: rangeHit, Cursor: scene.CursorPointer, Disabled: d.Disabled})
 	d.attach(ctx, root, input.Handler{
 		Pointer: func(ev *input.PointerEvent) bool {
 			if d.Disabled || !ev.Down() {
@@ -560,8 +585,12 @@ func (d *DatePicker) buildRangeTrigger(ctx *ui.BuildContext, th *theme.Data) *sc
 func (d *DatePicker) buildSuffix(ctx *ui.BuildContext, th *theme.Data, w, h float32, m dpMetrics) *scene.Node {
 	wrap := scene.Stack()
 	wrap.SetSize2(14, 14)
-	dpKeep(wrap).SetStackPosition(geom.Pt(w-m.padX-15, (h-14)/2))
-	wrap.Add(dpCalendarIcon(th.Color.TextPlaceholder, 14))
+	sx := w - m.padX - 15
+	if d.hasFormFeedback() {
+		sx -= 22
+	}
+	dpKeep(wrap).SetStackPosition(geom.Pt(sx, (h-14)/2))
+	wrap.Add(dpCalendarIcon(statusIconColor(th, d.Status), 14))
 	wrap.SetHit(scene.HitSpec{Label: "date-suffix"})
 	wrap.SetVisible(!d.clearVisible())
 	return wrap
@@ -571,7 +600,11 @@ func (d *DatePicker) buildSuffix(ctx *ui.BuildContext, th *theme.Data, w, h floa
 func (d *DatePicker) buildClear(ctx *ui.BuildContext, th *theme.Data, w, h float32, m dpMetrics) *scene.Node {
 	wrap := scene.Stack()
 	wrap.SetSize2(14, 14)
-	dpKeep(wrap).SetStackPosition(geom.Pt(w-m.padX-15, (h-14)/2))
+	sx := w - m.padX - 15
+	if d.hasFormFeedback() {
+		sx -= 22
+	}
+	dpKeep(wrap).SetStackPosition(geom.Pt(sx, (h-14)/2))
 	wrap.Add(dpCloseCircleIcon(th, 14))
 	wrap.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "date-clear", Cursor: scene.CursorPointer})
 	wrap.SetVisible(d.clearVisible())
@@ -591,6 +624,7 @@ func (d *DatePicker) clearValues() {
 	if d.OnClear != nil {
 		d.OnClear()
 	}
+	d.formNotifyChange()
 }
 
 // Show 程序化打开面板（锚=最近构建的触发框节点；测试/自动化用）。
@@ -632,7 +666,10 @@ func (d *DatePicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *the
 	d.host = ctx.Overlay
 	d.showCtx = ctx
 	d.panelOpen = true
-	d.panelMode = "date"
+	d.panelMode = d.Picker
+	if d.panelMode == "" {
+		d.panelMode = "date"
+	}
 	d.sessValid = true
 	d.sessV1, d.sessV2 = d.Value, d.Value2
 	if d.Range {
@@ -1524,6 +1561,7 @@ func (d *DatePicker) commitSingle() {
 	if d.OnChange != nil {
 		d.OnChange(d.Value)
 	}
+	d.formNotifyChange()
 	d.closeOverlay()
 }
 
@@ -1537,6 +1575,7 @@ func (d *DatePicker) commitRange() {
 	if d.OnChangeRange != nil {
 		d.OnChangeRange(d.Value, d.Value2)
 	}
+	d.formNotifyChange()
 	d.closeOverlay()
 }
 
@@ -2205,6 +2244,7 @@ func (d *DatePicker) submitNow() {
 	if d.OnChange != nil {
 		d.OnChange(now)
 	}
+	d.formNotifyChange()
 }
 
 // okDisabled 确定按钮禁用。官方 rc-picker Footer（5.29.3）：只看活动端

@@ -34,6 +34,14 @@ type Mentions struct {
 	Value       string
 	Placeholder string
 	Width       float32
+	// Disabled 禁用（不可输入/开候选浮层）。
+	Disabled bool
+	// AllowClear 有值时显示清除图标（antd allowClear）。
+	AllowClear bool
+	// Variant 形态（转发到内部 Input，antd Mentions variant）。
+	Variant InputVariant
+	// Status 校验态（转发到内部 Input，antd Mentions status）。
+	Status InputStatus
 	// OnChange 文本变化（键入与选项插入都触发）。
 	OnChange func(text string)
 
@@ -68,20 +76,24 @@ func NewMentions(options []string) *Mentions {
 func (m *Mentions) Build(ctx *ui.BuildContext) *scene.Node {
 	ctx.BindState(m)
 	if m.input == nil {
-		m.input = &Input{HitLabel: "mentions-input"}
+		m.input = &Input{HitLabel: "mentions-input", Size: ui.SizeMedium, Height: ui.MetricsFor(nil, ui.SizeMedium).Height}
 	}
 	// 字段同步（持久实例跨 Build 复用）。子组件是独立槽位：属性变化需
 	// 标脏才会重建（否则程序化赋值/清空后显示不更新）。
-	if m.input.Placeholder != m.Placeholder {
-		m.input.Placeholder = m.Placeholder
-		m.input.MarkDirty()
-	}
 	if m.input.Value != m.Value {
 		m.input.Value = m.Value
 		m.input.MarkDirty()
 	}
-	if m.Width > 0 && m.input.Width != m.Width {
-		m.input.Width = m.Width
+	effW := m.Width
+	if effW <= 0 {
+		effW = 260
+	}
+	if m.input.syncHostProps(hostInputProps{
+		width: effW, height: ui.MetricsFor(nil, ui.SizeMedium).Height,
+		placeholder: m.Placeholder, disabled: m.Disabled, allowClear: m.AllowClear,
+		hitLabel: "mentions-input", size: ui.SizeMedium, variant: m.Variant, status: m.Status,
+		fbIcon: m.formFeedbackIcon, fbColor: m.formFeedbackColor, fbSpin: m.formFeedbackSpin,
+	}) {
 		m.input.MarkDirty()
 	}
 	var inputNode *scene.Node
@@ -90,11 +102,12 @@ func (m *Mentions) Build(ctx *ui.BuildContext) *scene.Node {
 		if m.OnChange != nil {
 			m.OnChange(s)
 		}
+		m.formNotifyChange()
 		// 触发判定：文本末尾为 '@' → 弹选项浮层。
 		// 自愈：panelOpen 与 handle 可能不一致（Show 异常返回 0 时 panelOpen
 		// 被置 true 却无浮层登记）——只看 panelOpen 会让"再打 @ 不弹"，
 		// rows 陈旧又让 ↓↓Enter 落空。handle==0 也视为未开，重开。
-		if len(s) > 0 && s[len(s)-1] == '@' && (!m.panelOpen || m.handle == 0) {
+		if !m.Disabled && len(s) > 0 && s[len(s)-1] == '@' && (!m.panelOpen || m.handle == 0) {
 			m.activeIdx = -1
 			m.openPanel(ctx, inputNode)
 		}
@@ -200,6 +213,7 @@ func (m *Mentions) openPanel(ctx *ui.BuildContext, anchor *scene.Node) {
 		w = 260
 	}
 	h := ctx.Overlay.Show(overlay.Entry{
+		Offset:    geom.Pt(0, 4),
 		Band:      theme.BandPopup,
 		Anchor:    overlay.NodeAnchor(anchor),
 		Placement: overlay.PlacementBottomStart,
@@ -280,6 +294,7 @@ func (m *Mentions) pick(opt string, ctx *ui.BuildContext) {
 	if m.OnChange != nil {
 		m.OnChange(m.Value)
 	}
+	m.formNotifyChange()
 }
 
 // closePanel 关闭面板。

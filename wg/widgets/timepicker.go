@@ -71,6 +71,13 @@ type TimePicker struct {
 	Value       time.Time
 	Placeholder string
 	Width       float32
+	HitLabel    string
+	Disabled    bool
+	AllowClear  *bool
+	OnClear     func()
+	Size        *ui.Size
+	Variant     InputVariant
+	Status      InputStatus
 	OnChange    func(t time.Time)
 	// Use12Hours 12 小时制（antd use12Hours）：面板加上午/下午第 4 列，
 	// 小时列 12 格（值 12,1..11），触发框显示 "hh:mm:ss 上午/下午"。
@@ -88,11 +95,12 @@ type TimePicker struct {
 	// （12h 为 03:04:05 下午）。
 	Format string
 
-	handle    overlay.Handle
-	fb        feedbackHost
-	childNode *scene.Node
-	panelOpen bool
-	curTh     *theme.Data
+	handle       overlay.Handle
+	fb           feedbackHost
+	childNode    *scene.Node
+	panelOpen    bool
+	triggerHover bool
+	curTh        *theme.Data
 
 	// 面板打开期间的选中下标（-1 = 该列未选中；12h 模式 4 列）。
 	selIdx [4]int
@@ -120,43 +128,100 @@ func (t *TimePicker) Build(ctx *ui.BuildContext) *scene.Node {
 	if w <= 0 {
 		w = 120
 	}
-	h := ui.MetricsFor(th, ui.SizeMedium).Height
+	h := ui.MetricsFor(th, widgetEffSize(t.Size)).Height
 	display := t.displayText()
 	txtColor := th.Color.Text
 	if t.Value.IsZero() {
 		display, txtColor = t.Placeholder, th.Color.TextPlaceholder
+		if display == "" {
+			display = "请选择时间"
+		}
+	}
+	if t.Disabled {
+		txtColor = th.Color.TextDisabled
 	}
 	font := ui.FontOf(th, th.Font.SizeBase)
-	layout := text.LayoutText(display, font, text.Options{})
-
-	n := scene.Box(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Border: scene.Stroke(th.Color.Border, 1),
-		Radius: th.Radius.Base,
-	}).SetSize2(w, h)
-	label := scene.Text(scene.TextSpec{Src: display, Layout: layout, Color: txtColor})
+	vb := formVariantBox(th, t.Variant, t.Disabled, t.triggerHover, t.panelOpen, t.Status)
+	n := scene.Box(vb.boxSpec()).SetSize2(w, h)
+	if vb.Underline {
+		addVariantUnderline(n, w, h, vb.UnderlineCol)
+	}
+	clockX := w - 26
+	fb := t.formFeedbackNode(ctx)
+	if fb != nil {
+		clockX = w - 26 - 8 - 14
+		fb.SetStackPosition(geom.Pt(w-26, (h-14)/2))
+		n.Add(fb)
+	}
+	avail := clockX - 11 - 6
+	if avail < 16 {
+		avail = 16
+	}
+	layout := text.LayoutText(display, font, text.Options{MaxWidth: avail, MaxLines: 1, Ellipsis: "…"})
+	label := scene.Text(scene.TextSpec{Src: display, Layout: layout, Color: txtColor, MaxWidth: avail, MaxLines: 1, Ellipsis: "…"})
 	label.SetMargin(geom.InLTRB(11, (h-layout.Size.H)/2, 0, 0))
 	n.Add(label)
-	ic := ctx.Build((&Icon{Name: "clock", Size: 14, Color: th.Color.TextFaint}))
-	ic.SetPositionKeepSize(true)
-	ic.SetStackPosition(geom.Pt(w-11-14, (h-14)/2))
-	n.Add(ic)
-	n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "time-picker", Cursor: scene.CursorPointer})
+	clearVisible := (t.AllowClear == nil || *t.AllowClear) && !t.Value.IsZero() && !t.Disabled && t.triggerHover
+	if clearVisible {
+		addClearButton(ctx, n, th, 12, clockX+1, (h-12)/2, "time-clear", t.instanceKey()+"|clear", t.clearValue)
+	} else {
+		ic := ctx.Build((&Icon{Name: "clock", Size: 14, Color: statusIconColor(th, t.Status)}))
+		ic.SetPositionKeepSize(true)
+		ic.SetStackPosition(geom.Pt(clockX, (h-14)/2))
+		n.Add(ic)
+	}
+	tpHit := "time-picker"
+	if t.HitLabel != "" {
+		tpHit = t.HitLabel
+	}
+	n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: tpHit, Cursor: scene.CursorPointer, Disabled: t.Disabled})
 	n.SetKey(t.instanceKey())
 
 	if ctx.Input != nil {
 		anchor := n
 		g := &ui.GestureDetector{OnTap: func(geom.Point) {
+			if t.Disabled {
+				return
+			}
 			if t.panelOpen {
 				t.closePanel(ctx)
 				return
 			}
 			t.openPanel(ctx, anchor, th)
 		}}
-		ctx.Input.Set(n, g.Handler())
+		h := g.Handler()
+		if !t.Disabled {
+			h.Enter = func(*input.PointerEvent) {
+				if !t.triggerHover {
+					t.triggerHover = true
+					ctx.RefreshSlot()
+				}
+			}
+			h.Leave = func(*input.PointerEvent) {
+				if t.triggerHover {
+					t.triggerHover = false
+					ctx.RefreshSlot()
+				}
+			}
+		}
+		ctx.Input.Set(n, h)
 	}
 	t.childNode = n
 	return n
+}
+
+// clearValue 清空时间值（allowClear ×）。
+func (t *TimePicker) clearValue() {
+	if t.Value.IsZero() {
+		return
+	}
+	t.Value = time.Time{}
+	t.closePanel(nil)
+	t.MarkDirty()
+	if t.OnClear != nil {
+		t.OnClear()
+	}
+	t.formNotifyChange()
 }
 
 // Show 程序化打开面板（锚=最近构建的触发框节点；测试/自动化用）。
@@ -279,6 +344,7 @@ func (t *TimePicker) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *the
 	}
 	_ = colN
 	t.handle = ctx.Overlay.Show(overlay.Entry{
+		Offset:    geom.Pt(0, 4),
 		Band:      theme.BandPopup,
 		Anchor:    overlay.NodeAnchor(anchor),
 		Placement: overlay.PlacementBottomStart,
@@ -409,6 +475,7 @@ func (t *TimePicker) buildPanel(ctx *ui.BuildContext, th *theme.Data) *scene.Nod
 		if t.OnChange != nil {
 			t.OnChange(now)
 		}
+		t.formNotifyChange()
 	}}
 	// footer 按钮包被动锚：Button 自带 hit label（"button"）会撞全页
 	// 按钮——审计锚唯一化（DatePicker 锚撞车同款处置）。
@@ -644,6 +711,7 @@ func (t *TimePicker) pick(colIdx, idx int) {
 	if t.OnChange != nil {
 		t.OnChange(nv)
 	}
+	t.formNotifyChange()
 	if t.OnValueChange != nil {
 		t.OnValueChange()
 	}

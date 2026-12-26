@@ -307,13 +307,15 @@ func (n *Node) LayoutDirty(rootConstraints Constraints) bool {
 	n.Walk(func(x *Node) bool {
 		if x.needsLayout && (x.parent == nil || !x.parent.needsLayout) {
 			roots = append(roots, x)
-			return false
 		}
 		return true
 	})
 	if len(roots) == 0 {
 		return false
 	}
+	// 不剪枝：外层边界（页面 Scroll）与嵌套边界（内部 Form 槽位等）可能同帧
+	// 变脏；祖先补排时命中中间节点的布局缓存会跳过嵌套脏边界，必须把嵌套
+	// 边界也作为独立根参与补排，已随祖先排完的（needsLayout 已消费）跳过。
 	// 重排前抓拍每个可见节点的根空间绘制包围盒（新插入/未布局节点不在
 	// 有效范围内，布局落定后按"新节点"记新范围）。快照切片走池复用。
 	old := make([][]layoutSnapEntry, len(roots))
@@ -337,7 +339,12 @@ func (n *Node) LayoutDirty(rootConstraints Constraints) bool {
 			layoutSnapPool.Put(sp)
 		}
 	}()
-	for _, r := range roots {
+	laid := make([]bool, len(roots))
+	for i, r := range roots {
+		if !r.needsLayout {
+			// 已被前面的祖先边界重排带走（同一帧嵌套脏边界）。
+			continue
+		}
 		c := r.lastConstraints
 		if !r.laidOut {
 			switch {
@@ -348,10 +355,14 @@ func (n *Node) LayoutDirty(rootConstraints Constraints) bool {
 			}
 		}
 		r.Layout(c)
+		laid[i] = true
 	}
 	var set damageSet
 	set.limit = maxDamageRects
 	for i, r := range roots {
+		if !laid[i] {
+			continue
+		}
 		diffPaintBounds(r, old[i], &set)
 	}
 	for _, d := range set.rects {

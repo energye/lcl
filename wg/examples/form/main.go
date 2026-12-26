@@ -1,127 +1,42 @@
 package main
 
 import (
-	"fmt"
-
 	"github.com/energye/lcl/wg/examples/doc"
 	"github.com/energye/lcl/wg/examples/internal/launcher"
-	"github.com/energye/lcl/wg/scene"
-	"github.com/energye/lcl/wg/ui"
-	"github.com/energye/lcl/wg/widgets"
 )
-
-var (
-	form       = widgets.NewForm()
-	formRule   = widgets.NewForm()
-	demoForm   = widgets.NewDemoForm()
-	formLayout = widgets.NewForm()
-	formList   = widgets.NewFormList("contacts", "name", "phone")
-	result     = widgets.NewButton("点提交查看校验结果")
-	// 规则集卡的提交结果按钮（与必填卡按钮同款文本协议，spec 文本断言用）。
-	resultRule = widgets.NewButton("点提交查看校验结果")
-)
-
-func init() {
-	form.Items = []widgets.FormItem{
-		{Label: "用户名", Child: widgets.NewInput("必填"), Required: true},
-		{Label: "邮箱", Child: widgets.NewInput("name@example.com")},
-	}
-	form.Rule("用户名", widgets.RequiredRule("用户名不能为空"))
-	result.OnClick = func() {
-		if form.Validate() {
-			result.Text = "校验通过"
-		} else {
-			result.Text = fmt.Sprintf("校验失败：%v", form.Errors)
-		}
-		result.MarkDirty()
-	}
-
-	// 动态项卡（antd Form.List）：动态行，Add/Remove 增删。
-	formList.RowLabels = []string{"姓名", "电话"}
-
-	// 布局卡（antd layout + labelCol）：vertical 标签在上、horizontal labelCol 栅格宽。
-	formLayout.Items = []widgets.FormItem{
-		{Label: "垂直标签", Child: widgets.NewInput("标签在上"), Layout: widgets.FormVertical, Required: true},
-		{Label: "栅格标签", Child: widgets.NewInput("labelCol span=6"), LabelColSpan: 6},
-		{Label: "默认水平", Child: widgets.NewInput("LabelW=80")},
-	}
-
-	// 规则集卡（antd rules 直译）：required/min/email/url/pattern/
-	// validator 全路径演示。
-	formRule.Items = []widgets.FormItem{
-		{Label: "用户名", Child: widgets.NewInput("2-10 字"), Required: true},
-		{Label: "邮箱", Child: widgets.NewInput("name@example.com")},
-		{Label: "主页", Child: widgets.NewInput("https://")},
-		{Label: "验证码", Child: widgets.NewInput("4 位数字")},
-		{Label: "密码", Child: widgets.NewInput("至少 6 位")},
-	}
-	formRule.Rules("用户名", widgets.FormRule{Required: true, Min: 2, Max: 10})
-	formRule.Rules("邮箱", widgets.FormRule{Required: true, Email: true})
-	formRule.Rules("主页", widgets.FormRule{URL: true})
-	formRule.Rules("验证码", widgets.FormRule{Pattern: `^\d{4}$`, Message: "验证码为 4 位数字"})
-	formRule.Rules("密码", widgets.FormRule{Validator: func(v string) string {
-		if len([]rune(v)) < 6 {
-			return "密码至少 6 位"
-		}
-		return ""
-	}})
-	resultRule.OnClick = func() {
-		if formRule.Validate() {
-			resultRule.Text = "校验通过"
-		} else {
-			resultRule.Text = fmt.Sprintf("校验失败：%v", formRule.Errors)
-		}
-		resultRule.MarkDirty()
-	}
-}
 
 func main() {
 	launcher.Main(doc.Meta{
 		ID: "form", Title: "Form 表单", Group: doc.GroupData,
 		What: []string{
-			"表单容器：FormItem{Label,Child,Required} 组装字段行，Validate 汇总校验",
-			"FormList 动态项：Add/Remove 增删行（antd Form.List），字段键 name[i].field 按行独立",
-			"过程式校验器（Rule/Validator）+ 声明式规则集（Rules/FormRule，antd rules 直译）",
-			"FormRule：required/whitespace/len/min/max/pattern/email/url/validator+message",
-			"集成表单页：NewDemoForm 组合 Input/Radio/Switch/Slider/Tabs/Tooltip/提交链路",
-			"计划（M12 尾）：横向布局、动态增删字段",
+			"antd 6.7.5 Form 全量对齐：Form/Form.Item/Form.List/Form.ErrorList/Form.Provider/FormRule/FormInstance/hooks 等价",
+			"示例卡对齐官方 44 个 demo：basic/inline-login/login/register/layout/dynamic-form-item(s)/validate-* 等逐卡复刻",
+			"布局：horizontal/vertical/inline、labelCol/wrapperCol span+offset+响应式 xs..xxxl、labelAlign/labelWrap/colon/requiredMark（true/false/optional/函数）、窄屏 ≤575 自动纵向（xs 例外）",
+			"校验：required/whitespace/len/min/max/pattern/type/enum/transform/validator/fields/defaultField/dynamic/warningOnly/validateFirst、validateTrigger/validateDebounce/dependencies、zh_CN 默认模板 + validateMessages/messageVariables",
+			"状态与方法：initialValues/fields 受控/preserve/clearOnDestroy、Get/Set/Validate/ValidateFieldsConfig/Submit/ScrollToFirstError、Form.Provider onFormChange/onFormFinish、FormFromContext/FormWatch/FormItemStatusOf",
+			"控件联动：disabled/size/variant(4 种含 underlined)/validateStatus/hasFeedback 图标、ValuePropName(checked)/Trigger(onBlur)/Normalize/GetValueFromEvent/GetValueProps、填充型控件按 control 列宽回填、自定义子控件经 FormFieldControl 协议接入",
+			"Form.List：稳定 Key、Add/AddWith/Remove/RemoveMany/Move、InitialValue、列表级 rules/ErrorList、RenderRow/RenderFooter 自定义行（antd render-prop 等价）、行字段键 name[i].field 注册与行级错误展示",
+			"错误布局：普通项按 antd margin-offset 恒定占位；inline 错误为覆盖层不改行宽/高；ReserveHelp 恒定提示槽位供动态行使用",
+			"N/A：CSS 类/DOM 属性（className/rootClassName/style/classNames/styles/prefixCls/id/htmlFor/component DOM 类型）、富 ReactNode（label/help/extra/tooltip 富内容可用 LabelWidget/Widget 组合近似）",
 		},
-		Demos: []doc.Demo{
-			{Title: "必填校验", Note: "用户名留空提交 → 报错；填任意值 → 通过", Build: func(ctx *ui.BuildContext) ui.Widget {
-				col := scene.Flex(scene.Vertical, 12)
-				col.Add(ctx.Build(form))
-				col.Add(ctx.Build(result))
-				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
-			}},
-			{Title: "规则集", Note: "声明式 FormRule：required+min/max、email、url、pattern（4 位数字）、validator 自定义（密码≥6 位）", Build: func(ctx *ui.BuildContext) ui.Widget {
-				col := scene.Flex(scene.Vertical, 12)
-				col.Add(ctx.Build(formRule))
-				col.Add(ctx.Build(resultRule))
-				return doc.Node(func(*ui.BuildContext) *scene.Node { return col })
-			}},
-			{Title: "表单布局", Note: "Layout：vertical 标签在上 / horizontal+labelCol span=6 栅格宽 / 默认水平", Build: func(ctx *ui.BuildContext) ui.Widget {
-				return formLayout
-			}},
-			{Title: "动态增删行", Note: "FormList：每行姓名+电话+删除，底部添加；字段键 contacts[i].name/phone", Build: func(ctx *ui.BuildContext) ui.Widget {
-				return formList
-			}},
-			{Title: "集成表单页", Note: "NewDemoForm：中文输入、Radio、Switch、Slider、Tabs、Tooltip 与提交状态联动", Build: func(ctx *ui.BuildContext) ui.Widget {
-				return demoForm
-			}},
-		},
-		API: []doc.APIRow{
-			{Name: "NewForm", Type: "func() *Form", Desc: "构造"},
-			{Name: "Items", Type: "[]FormItem{Label,Child,Required,Error,LabelW}", Desc: "字段行"},
-			{Name: "FormItem.Layout", Type: "FormLayout", Default: "FormHorizontal", Desc: "horizontal 标签左 / vertical 标签上 / inline 紧凑"},
-			{Name: "NewFormList", Type: "func(name string, fields ...string) *FormList", Desc: "动态行容器：Add/Remove/Values，字段键 name[i].field"},
-			{Name: "FormItem.LabelColSpan", Type: "int", Desc: "标签占 24 栅格数（antd labelCol.span），>0 覆盖 LabelW"},
-			{Name: "Values", Type: "map[string]string", Desc: "字段名 → 值"},
-			{Name: "Rule", Type: "func(field string, v ...Validator)", Desc: "按字段注册过程式校验器"},
-			{Name: "Rules", Type: "func(field string, r ...FormRule)", Desc: "按字段注册声明式规则集（antd rules 直译）"},
-			{Name: "FormRule", Type: "struct{Required,Whitespace,Len,Min,Max,Pattern,Email,URL,Validator,Message}", Desc: "声明式规则（首个失败即停）"},
-			{Name: "Validate", Type: "func() bool", Desc: "全部校验；失败信息进 Errors"},
-			{Name: "Errors", Type: "map[string]string", Desc: "校验失败信息"},
-			{Name: "RequiredRule", Type: "func(msg string) Validator", Desc: "非空校验器"},
-		},
+		Demos: buildFormDemos(),
+		API:   formAPIRows(),
 	})
+}
+
+func formAPIRows() []doc.APIRow {
+	return []doc.APIRow{
+		{Name: "NewForm / UseForm", Type: "func() *Form", Desc: "创建表单实例（antd Form.useForm）；Form 同时是 FormInstance"},
+		{Name: "Form 配置", Type: "Layout/LabelCol/WrapperCol/LabelAlign/LabelWrap/Colon/RequiredMark/RequiredMarkFunc", Desc: "布局与标签：labelCol/wrapperCol span+offset+响应式 xs..xxxl；requiredMark true/false/optional/函数"},
+		{Name: "Form 上下文", Type: "Disabled/Size/Variant/Tooltip/FeedbackIcons/Name", Desc: "disabled/size/variant(含 InputUnderlined)/tooltip/自定义反馈图标/Provider 名称"},
+		{Name: "Form 值模型", Type: "InitialValues/Fields/Preserve/ClearOnDestroy", Desc: "initialValues 展开为规范路径；Fields 受控；preserve 移除保留；卸载清理"},
+		{Name: "Form 校验", Type: "Rules(field,...FormRule)/ValidateMessages/ValidateTrigger", Desc: "声明式规则注册 + 扁平 validateMessages 覆盖（zh_CN 默认模板）"},
+		{Name: "Form 回调", Type: "OnValuesChange/OnFieldsChange/OnFinish/OnFinishFailed", Desc: "值/元数据变化与提交结果回调（FormErrorInfo：Values/ErrorFields/OutOfDate）"},
+		{Name: "Form 方法", Type: "Get/Set/Validate/ValidateFieldsConfig/Submit/ScrollToField/ResetFields", Desc: "GetFieldValue/GetFieldsValue(+All/Of/Filter)、GetFieldError(s)/Warning、IsField(s)Touched/Validating、SetFields(Value)、GetFieldInstance"},
+		{Name: "Form.Item", Type: "Name/Label/LabelNull/LabelWidget/Child/Required/Rules", Desc: "name path（user.name / items[0].title）；label=null 列偏移；Child 内置控件自动绑定 + FormFieldControl 自定义协议"},
+		{Name: "Form.Item 布局展示", Type: "Layout/LabelAlign/LabelCol/WrapperCol/Colon/Tooltip/Help/Extra/Hidden/NoStyle/ReserveHelp/AutoWidth", Desc: "单项覆盖布局列；ReserveHelp 恒定错误位；AutoWidth 行内收缩；hidden 仍注册校验；noStyle 去包装保留状态上下文"},
+		{Name: "Form.Item 值/校验", Type: "InitialValue/Dependencies/ValuePropName/Trigger/ValidateTrigger/ValidateFirst/ValidateDebounce/ValidateStatus/HasFeedback/Normalize/GetValueFromEvent/GetValueProps/MessageVariables", Desc: "布尔控件 ValuePropName=checked；Trigger=onBlur；值双向变换；防抖/首错/依赖/反馈图标"},
+		{Name: "FormRule", Type: "Required/Whitespace/Len/Min/Max/Pattern/Type/Enum/Transform/Validator/Message/WarningOnly/DefaultField/Fields/ValidateTrigger/Dynamic", Desc: "antd Rule 直译；validator 同步返回 string；warningOnly 排最后且进 Warnings；类型含 string/number/integer/float/boolean/array/object/url/email/tel/date/hex/enum"},
+		{Name: "Form.List / ErrorList / Provider / Hooks", Type: "NewFormList/Add/AddWith/Remove/RemoveMany/Move/RenderRow/RenderFooter/Values/Rules + FormErrorList + FormProvider + FormFromContext/FormWatch/FormWatchOn/FormItemStatusOf", Desc: "稳定 Key、InitialValue、自定义行渲染、列表错误/警告；Provider onFormChange/onFormFinish；hooks 等价；CSS 类/DOM/富 Node N/A"},
+	}
 }

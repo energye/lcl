@@ -19,7 +19,7 @@ type fmCap struct {
 
 func (c *fmCap) Build(ctx *ui.BuildContext) *scene.Node { c.ctx = ctx; return c.child.Build(ctx) }
 
-// TestProbeFormLayout 三布局 100 表单项批量 mount 耗时。
+// TestProbeFormLayout 三形态 100 表单项批量 mount 耗时。
 func TestProbeFormLayout(t *testing.T) {
 	c := wg.NewHeadless(wg.DefaultOptions())
 	defer c.Close()
@@ -27,12 +27,12 @@ func TestProbeFormLayout(t *testing.T) {
 	col := scene.Flex(scene.Vertical, 6)
 	cap := &fmCap{child: skelWidget(func(ctx *ui.BuildContext) *scene.Node {
 		for i := 0; i < 33; i++ {
-			v := widgets.FormItem{Label: "垂直", Child: widgets.NewInput(""), Layout: widgets.FormVertical, Required: true}
+			v := widgets.FormItem{Label: "垂直", Child: widgets.NewInput(""), Layout: widgets.FormItemLayoutVertical}
 			col.Add(v.Build(ctx))
-			h := widgets.FormItem{Label: "水平", Child: widgets.NewInput(""), LabelColSpan: 6}
+			h := widgets.FormItem{Label: "水平", Child: widgets.NewInput(""), LabelCol: widgets.FormColSpan(6), WrapperCol: widgets.FormColSpan(18)}
 			col.Add(h.Build(ctx))
-			in := widgets.FormItem{Label: "行内", Child: widgets.NewInput(""), Layout: widgets.FormInline}
-			col.Add(in.Build(ctx))
+			fb := widgets.FormItem{Label: "反馈", Child: widgets.NewInput(""), ValidateStatus: widgets.FormValidateSuccess, HasFeedback: true}
+			col.Add(fb.Build(ctx))
 		}
 		return col
 	})}

@@ -9,7 +9,83 @@ import (
 // registerLayoutHook 登记布局落定结算（每帧布局后执行；重建时重登记）。
 func (s *Scroll) registerLayoutHook(ctx *ui.BuildContext) {
 	if ctx != nil && ctx.AfterLayout != nil {
-		ctx.AfterLayout(s, s.settleFixed)
+		ctx.AfterLayout(s, s.onAfterLayout)
+	}
+}
+
+func (s *Scroll) onAfterLayout() {
+	s.syncExtents()
+	s.settleFixed()
+}
+
+// syncExtents 每帧布局后按实时内容尺寸刷新滚动量程（Max/Viewport/滑块比例）。
+//
+// Build 期算出的 max 只是构建时内容高度；后续子槽位/卡片内容变高（如动态
+// Form.List 增行、示例卡增高）不会重建 Scroll 根组件，滚轮与滑块会继续按旧
+// 量程钳制，页面滚不到新增内容（真窗 audit 末页目标"不可见"根因）。轮子
+// 与 ScrollTo 都读 bar.Max，因此这里同步更新即同时生效。
+func (s *Scroll) syncExtents() {
+	if s.Axis == scene.Both {
+		if s.view == nil || s.viewX == nil {
+			return
+		}
+		csH := s.view.ScrollContentSize().H
+		vpH := s.view.Size().H
+		if vpH <= 0 {
+			vpH = s.Height
+		}
+		maxV := csH - vpH
+		if maxV < 0 {
+			maxV = 0
+		}
+		csW := s.viewX.ScrollContentSize().W
+		vpW := s.viewX.Size().W
+		if vpW <= 0 {
+			vpW = s.Width
+		}
+		maxH := csW - vpW
+		if maxH < 0 {
+			maxH = 0
+		}
+		if s.Offset > maxV {
+			s.Offset = maxV
+			s.view.SetScrollOffset(maxV)
+		}
+		if s.bar != nil {
+			s.bar.UpdateExtent(maxV, vpH, s.Offset)
+		}
+		if s.OffsetX > maxH {
+			s.OffsetX = maxH
+			s.viewX.SetScrollOffset(maxH)
+		}
+		if s.barX != nil {
+			s.barX.UpdateExtent(maxH, vpW, s.OffsetX)
+		}
+		return
+	}
+	if s.view == nil {
+		return
+	}
+	cs := s.view.ScrollContentSize()
+	vp := s.view.Size()
+	var max, view, val float32
+	if s.Axis == scene.Vertical {
+		max, view, val = cs.H-vp.H, vp.H, s.Offset
+	} else {
+		max, view, val = cs.W-vp.W, vp.W, s.Offset
+	}
+	if max < 0 {
+		max = 0
+	}
+	if val > max {
+		val = max
+		if s.Offset != val {
+			s.Offset = val
+			s.view.SetScrollOffset(val)
+		}
+	}
+	if s.bar != nil {
+		s.bar.UpdateExtent(max, view, val)
 	}
 }
 

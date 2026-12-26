@@ -568,6 +568,8 @@ func (n *Node) placeWrap() {
 		baseInner float32
 		fillW     float32
 		loose     bool
+		mainLo    float32
+		mainHi    float32
 	}
 	type wrapRun struct {
 		items    []wrapItem
@@ -591,7 +593,7 @@ func (n *Node) placeWrap() {
 			continue
 		}
 		var m, cr float32
-		it := wrapItem{ch: ch}
+		it := wrapItem{ch: ch, mainHi: Inf}
 		if useCSS {
 			grow, shrink, mode, basis, loose := cssFlexItemSpec(ch)
 			it.grow, it.shrink, it.loose = grow, shrink, loose
@@ -676,6 +678,7 @@ func (n *Node) placeWrap() {
 				if it.loose {
 					lo = 0
 				}
+				it.mainLo, it.mainHi = lo, hi
 				var cs Constraints
 				if n.axis == Horizontal {
 					cs = NewConstraints(lo, hi, 0, Inf)
@@ -762,9 +765,9 @@ func (n *Node) placeWrap() {
 				target := maxf(0, slot-marginCross(n.axis, ch))
 				var cs Constraints
 				if n.axis == Horizontal {
-					cs = NewConstraints(0, Inf, target, target)
+					cs = NewConstraints(it.mainLo, it.mainHi, target, target)
 				} else {
-					cs = NewConstraints(target, target, 0, Inf)
+					cs = NewConstraints(target, target, it.mainLo, it.mainHi)
 				}
 				cs = fillWidthCons(ch, cs, inner)
 				ch.Layout(cs)

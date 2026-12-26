@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "form-antd-parity",
+  "treeHash": "63f8d5efba3c3d79e62e5fcaabc8f69525809470",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "form-antd-parity-100",
+      "status": "PASS",
+      "durationMs": 4216,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\form-antd-parity\\logs\\63f8d5efba3c3d79e62e5fcaabc8f69525809470\\probe_form-antd-parity-100.log"
+    }
+  ]
+}

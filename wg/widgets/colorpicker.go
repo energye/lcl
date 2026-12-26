@@ -96,6 +96,8 @@ type ColorPicker struct {
 	Size ColorPickerSize
 	// Disabled 禁用（不可开面板）。
 	Disabled bool
+	// Status 校验态（antd ColorPicker status）。
+	Status InputStatus
 	// AllowClear 允许清除（面板操作栏清除钮 + cleared 语义）。
 	AllowClear bool
 	// DisabledAlpha 禁用透明度（隐藏 alpha 滑条/步进，提交强制 alpha=1）。
@@ -531,6 +533,17 @@ func (c *ColorPicker) triggerBoxSpec(th *theme.Data) scene.BoxSpec {
 	} else if c.triggerHover {
 		border = th.Color.PrimaryHover
 	}
+	if !c.Disabled && c.Status == InputStatusError {
+		border = th.Color.Danger
+		if c.triggerHover && !c.panelOpen {
+			border = th.Color.DangerHover
+		}
+	} else if !c.Disabled && c.Status == InputStatusWarning {
+		border = th.Color.Warning
+		if c.triggerHover && !c.panelOpen {
+			border = th.Color.WarningHover
+		}
+	}
 	return scene.BoxSpec{
 		Fill:   scene.Solid(fill),
 		Border: scene.Stroke(border, 1),
@@ -807,6 +820,7 @@ func (c *ColorPicker) clearValue() {
 	if c.OnChange != nil {
 		c.OnChange("")
 	}
+	c.formNotifyChange()
 	if c.OnClear != nil {
 		c.OnClear()
 	}
@@ -826,6 +840,7 @@ func (c *ColorPicker) commitValue() {
 	if c.OnChange != nil {
 		c.OnChange(c.Value)
 	}
+	c.formNotifyChange()
 }
 
 // buildPickArea 取色区：SV 面板 + 滑条容器（预览 + 色相/alpha）。
@@ -996,6 +1011,7 @@ func (c *ColorPicker) buildInputRow(ctx *ui.BuildContext, th *theme.Data) *scene
 	arrow.SetStackPosition(geom.Pt(fmtW-12, (cpRowH-12)/2))
 	fmtNode.Add(arrow)
 	fmtNode.SetMargin(geom.InLTRB(0, 0, 8, 0))
+	fmtNode.SetKey(c.instanceKey() + "|format")
 	fmtNode.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "color-format", Cursor: scene.CursorPointer})
 	if ctx.Input != nil {
 		ctx.Input.Set(fmtNode, input.Handler{Pointer: func(ev *input.PointerEvent) bool {

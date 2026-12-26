@@ -1,6 +1,7 @@
 package widgets
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -54,10 +55,14 @@ func TestInputBorderHoverHitAtPaintedRow(t *testing.T) {
 		}
 		b := node.BoundsInRoot()
 		cx, cy := (b.Min.X+b.Max.X)/2, (b.Min.Y+b.Max.Y)/2
-		// 描边行/列 = floor(edge-1)：与 recordBox 的 snapMax 一致
-		// （路径 floor(edge-1)+0.5，描边覆盖该整行）。
-		bottomRow := float32(int(b.Max.Y - 1))
-		rightCol := float32(int(b.Max.X - 1))
+		// 描边框按盒中心取整到整像素并保留盒宽高（recordBox 吸附公式）：
+		// 外框整像素行 = round(center-half) .. +size，描边覆盖末行/末列。
+		iw := float32(math.Round(float64(b.W())))
+		ih := float32(math.Round(float64(b.H())))
+		ox := float32(math.Round(float64(b.Min.X + b.W()*0.5 - iw*0.5)))
+		oy := float32(math.Round(float64(b.Min.Y + b.H()*0.5 - ih*0.5)))
+		bottomRow := oy + ih - 1
+		rightCol := ox + iw - 1
 		// 平台指针坐标是像素**行号**（WM_MOUSEMOVE 整数 → DIP），不是行中心。
 		pts := map[string]geom.Point{
 			"下边框行": {X: cx, Y: bottomRow},

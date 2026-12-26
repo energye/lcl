@@ -78,6 +78,7 @@ func (u *Upload) notify() {
 	if u.OnChange != nil {
 		u.OnChange(u.Files)
 	}
+	u.formNotifyChange()
 }
 
 // AddFile 追加文件项并回调。
@@ -144,9 +145,13 @@ func (u *Upload) Build(ctx *ui.BuildContext) *scene.Node {
 		if u.trigger == nil {
 			u.trigger = &Button{Icon: &Icon{Name: "upload", Size: 14}}
 		}
-		// 字段同步（持久实例跨 Build 复用——按压态不丢）。
-		u.trigger.Text = u.ButtonText
-		u.trigger.Disabled = u.Disabled
+		// 字段同步（持久实例跨 Build 复用——按压态不丢）。值变化必须标脏
+		// 子槽位，否则同实例复用时子槽位命中缓存（disabled 不生效/视觉不更新）。
+		if u.trigger.Text != u.ButtonText || u.trigger.Disabled != u.Disabled {
+			u.trigger.Text = u.ButtonText
+			u.trigger.Disabled = u.Disabled
+			u.trigger.MarkDirty()
+		}
 		u.trigger.OnClick = func() {
 			if u.OnPick != nil {
 				u.OnPick()
@@ -155,7 +160,7 @@ func (u *Upload) Build(ctx *ui.BuildContext) *scene.Node {
 		btnWrap := scene.Flex(scene.Horizontal, 0)
 		btnWrap.Add(ctx.Build(u.trigger))
 		// 被动锚：Button 自带 hit label 会撞全页 button（锚唯一化）。
-		btnWrap.SetHit(scene.HitSpec{Label: "upload-trigger"})
+		btnWrap.SetHit(scene.HitSpec{Label: "upload-trigger", Disabled: u.Disabled})
 		row.Add(btnWrap)
 		if u.Hint != "" {
 			hl := text.LayoutText(u.Hint, ui.FontOf(th, th.Font.SizeBase), text.Options{})
@@ -189,18 +194,20 @@ func (u *Upload) buildDragger(ctx *ui.BuildContext, th *theme.Data, w float32) *
 	iconCol := scene.Flex(scene.Vertical, 4).SetCrossAlign(scene.CrossCenter)
 	ic := ctx.Build((&Icon{Name: "upload", Size: 28, Color: th.Color.TextFaint}))
 	iconCol.Add(ic)
-	ml := text.LayoutText(main, ui.FontOf(th, th.Font.SizeBase), text.Options{})
-	mt := scene.Text(scene.TextSpec{Src: main, Layout: ml, Color: th.Color.Text})
+	innerW := w - 32
+	if innerW < 48 {
+		innerW = 48
+	}
+	ml := text.LayoutText(main, ui.FontOf(th, th.Font.SizeBase), text.Options{MaxWidth: innerW})
+	mt := scene.Text(scene.TextSpec{Src: main, Layout: ml, Color: th.Color.Text, MaxWidth: innerW})
 	iconCol.Add(mt)
 	if u.Hint != "" {
-		hl := text.LayoutText(u.Hint, ui.FontOf(th, th.Font.SizeXS), text.Options{})
-		ht := scene.Text(scene.TextSpec{Src: u.Hint, Layout: hl, Color: th.Color.TextFaint})
+		hl := text.LayoutText(u.Hint, ui.FontOf(th, th.Font.SizeXS), text.Options{MaxWidth: innerW})
+		ht := scene.Text(scene.TextSpec{Src: u.Hint, Layout: hl, Color: th.Color.TextFaint, MaxWidth: innerW})
 		iconCol.Add(ht)
 	}
-	// 居中内容：图标列 Stack 定位框中心。
-	iconCol.SetPositionKeepSize(true)
-	cw, ch := iconCol.Size().W, iconCol.Size().H
-	iconCol.SetStackPosition(geom.Pt((w-cw)/2, (104-ch)/2))
+	// 居中内容：由 Box 对齐计算（布局前 Size()=0，不能手工按内容尺寸定位）。
+	box.SetAlign(scene.Center)
 	box.Add(iconCol)
 	box.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "upload-dragger", Cursor: scene.CursorPointer, Disabled: u.Disabled})
 	u.draggerTaps = u.draggerTaps[:0]

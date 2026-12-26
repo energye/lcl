@@ -31,6 +31,115 @@ type controlBase struct {
 	pressed bool
 	tap     *ui.GestureDetector
 	ctlKey  string // 跨重建稳定的实例身份（悬停差分认"换节点不换控件"用）
+	// formChanged 是 Form 字段绑定的内部变更钩子（nil=未绑定）。
+	// 控件在用户改值路径的公开回调之后调用 formNotifyChange()。
+	formChanged func()
+	// formFeedback* 是 Form.Item hasFeedback 的反馈图标（内部钩子；
+	// 颜色/旋转由 Form 状态写入，控件在自己的后缀区渲染，antd 语义）。
+	formFeedbackIcon  string
+	formFeedbackColor geom.Color
+	formFeedbackSpin  bool
+}
+
+func (b *controlBase) setFormFeedback(icon string, color geom.Color, spin bool) {
+	if b == nil {
+		return
+	}
+	b.formFeedbackIcon, b.formFeedbackColor, b.formFeedbackSpin = icon, color, spin
+}
+
+func (b *controlBase) hasFormFeedback() bool {
+	return b != nil && b.formFeedbackIcon != ""
+}
+
+// formFeedbackNode 构建反馈图标节点（已设置 keepSize/命中标签）。
+//
+// 直接 Build 图标节点而不经 ctx.Build 子槽位：Icon 无状态，槽位包装会在控件
+// 重建换指针时 ResetSlotDecorations 清掉外层槽位的命中标签（反馈锚丢失），
+// 且图标内部把命中标签设为 "icon"；直接产出节点并覆盖标签最稳定。
+func (b *controlBase) formFeedbackNode(ctx *ui.BuildContext) *scene.Node {
+	if b == nil || b.formFeedbackIcon == "" || ctx == nil {
+		return nil
+	}
+	n := (&Icon{Name: b.formFeedbackIcon, Size: 14, Color: b.formFeedbackColor, Spin: b.formFeedbackSpin}).Build(ctx)
+	if n != nil {
+		n.SetPositionKeepSize(true)
+		n.SetHit(scene.HitSpec{Label: "form-feedback"})
+	}
+	return n
+}
+
+// ForegroundColorable 可选接口：装饰控件跟随宿主前景色着色（antd Input
+// prefix/suffix 继承输入框文字色/状态色/禁用色）。
+type ForegroundColorable interface {
+	WithForeground(color geom.Color) ui.Widget
+}
+
+// tintForeground 按宿主前景色重建/着色常见装饰控件（Label/Icon/自定义实现）。
+func tintForeground(w ui.Widget, color geom.Color) ui.Widget {
+	if w == nil || color == (geom.Color{}) {
+		return w
+	}
+	switch x := w.(type) {
+	case Label:
+		x.Color = color
+		return x
+	case *Label:
+		if x == nil {
+			return w
+		}
+		cp := *x
+		cp.Color = color
+		return &cp
+	case *Icon:
+		if x == nil {
+			return w
+		}
+		cp := *x
+		cp.Color = color
+		return &cp
+	case ForegroundColorable:
+		return x.WithForeground(color)
+	}
+	return w
+}
+
+// builtNodeSize 返回刚构建出的节点尺寸：子槽位包装在布局前自身尺寸为 0，
+// 需沿单子槽位下钻到内容节点取已设置的尺寸（Icon/Text 构建期即有尺寸）。
+func builtNodeSize(n *scene.Node) geom.Size {
+	for n != nil && n.Kind() == scene.KindSlot {
+		ch := n.Children()
+		if len(ch) != 1 {
+			break
+		}
+		n = ch[0]
+	}
+	if n == nil {
+		return geom.Size{}
+	}
+	return n.IntrinsicSize()
+}
+
+// formNotifyChange 通知 Form 字段绑定值已变更（内部钩子；无公开语义）。
+func (b *controlBase) formNotifyChange() {
+	if b != nil && b.formChanged != nil {
+		b.formChanged()
+	}
+}
+
+// setFormChangeHook 注入 Form 值变更钩子（Form 适配器统一接线入口）。
+func (b *controlBase) setFormChangeHook(fn func()) {
+	if b != nil {
+		b.formChanged = fn
+	}
+}
+
+// formFocusNode 返回控件焦点节点（Form 适配器统一接线入口）。
+func (b *controlBase) formFocusNode() *input.FocusNode {
+	if b == nil {
+		return nil
+	}
+	return b.focus
 }
 
 // Node 返回最近一次构建出的场景节点（诊断/自动化点击用）。
@@ -316,6 +425,7 @@ func (b *Checkbox) Build(ctx *ui.BuildContext) *scene.Node {
 		if b.OnChange != nil {
 			b.OnChange(b.Checked)
 		}
+		b.formNotifyChange()
 	}
 	h := b.tapHandler(ctx, b.Disabled, toggle)
 	h.Key = func(e *input.KeyEvent) bool {
@@ -411,6 +521,7 @@ func (b *Radio) Build(ctx *ui.BuildContext) *scene.Node {
 		if b.OnChange != nil {
 			b.OnChange(true)
 		}
+		b.formNotifyChange()
 	}
 	h := b.tapHandler(ctx, b.Disabled, selectIt)
 	b.attach(ctx, root, h, !b.Disabled)
@@ -535,6 +646,7 @@ func (b *RadioButtons) Build(ctx *ui.BuildContext) *scene.Node {
 				if b.OnChange != nil {
 					b.OnChange(idx)
 				}
+				b.formNotifyChange()
 			}}
 			h := g.Handler()
 			h.Enter = func(*input.PointerEvent) {
@@ -647,6 +759,7 @@ func (b *Switch) Build(ctx *ui.BuildContext) *scene.Node {
 		if b.OnChange != nil {
 			b.OnChange(b.On)
 		}
+		b.formNotifyChange()
 	}
 	// 点击波纹在加载中也出现（antd 语义），toggle 内部自行拦截。
 	h := b.tapHandler(ctx, b.Disabled, func() {

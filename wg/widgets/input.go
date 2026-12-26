@@ -22,7 +22,8 @@ import (
 // 视觉对齐：outlined 边框 #D9D9D9、hover/focus 转主色 + 主色光晕；
 // filled 灰底无边框；borderless 纯文本；status 用 error/warning 边框色；
 // 控件高 24/32/40；禁用底 #FAFAFA、文字 #BFBFBF。
-// 未实现（如实标注）：status 的反馈图标、textarea 的 showCount 行、autosize。
+// antd 语义：status 仅改边框色，不绘制状态图标；反馈图标仅由 Form.Item
+// hasFeedback 提供。未实现（如实标注）：textarea 的 showCount 行。
 
 // InputVariant 是输入框形态（antd Input.variant）。
 type InputVariant uint8
@@ -34,6 +35,8 @@ const (
 	InputFilled
 	// InputBorderless 无边框形态。
 	InputBorderless
+	// InputUnderlined 仅下边框形态（antd variant="underlined"）。
+	InputUnderlined
 )
 
 // InputStatus 是校验状态（antd Input.status）。
@@ -234,51 +237,73 @@ func (w *Input) ensureEditor() *input.TextEditor {
 	return w.editor
 }
 
-// statusBorder 折算边框/底色（antd 状态语义）。
-func (w *Input) statusBorder(th *theme.Data, hover bool, focused bool) (geom.Color, geom.Color, float32) {
-	c := th.Color
-	// antd disabled：边框仍 colorBorder，底转 colorBgContainerDisabled，
-	// 无 hover/focus 反馈（光晕也不画）。
-	if w.Disabled {
-		switch w.Variant {
-		case InputFilled:
-			return geom.Color{}, c.SurfaceDisabled, 1
-		case InputBorderless:
-			return geom.Color{}, geom.Color{}, 0
-		}
-		return c.Border, c.SurfaceDisabled, 1
+// variantBox 折算输入框形态/状态外观。filled 错误/警告沿用 antd 的 1px
+// 状态描边语义（variantBoxFor 默认无描边，这里恢复描边宽度并着色）。
+func (w *Input) variantBox(th *theme.Data, hover, focused bool) variantBoxStyle {
+	vb := formVariantBox(th, w.Variant, w.Disabled, hover, focused, w.Status)
+	if w.Variant == InputOutlined || w.Variant == InputFilled {
+		vb.Radius = st2radius(w.Size, th)
 	}
-	border, bg := c.Border, c.Surface
-	switch w.Variant {
-	case InputFilled:
-		border, bg = geom.Color{}, c.SurfaceSunken // #FAFAFA
-		if hover {
-			bg = c.SurfaceActive // #F0F0F0
-		}
-		if focused {
-			bg = c.Surface
-		}
-	case InputBorderless:
-		return geom.Color{}, geom.Color{}, 0
-	}
-	if w.Status == InputStatusError {
-		border = c.Danger
-		if hover {
-			border = c.DangerHover
-		}
-	} else if w.Status == InputStatusWarning {
-		border = c.Warning
-		if hover {
-			border = c.WarningHover // antd colorWarningHover #FFC53D
+	if !w.Disabled && w.Variant == InputFilled {
+		switch w.Status {
+		case InputStatusError:
+			vb.BorderW = 1
+			vb.Border = th.Color.Danger
+			if hover {
+				vb.Border = th.Color.DangerHover
+			}
+		case InputStatusWarning:
+			vb.BorderW = 1
+			vb.Border = th.Color.Warning
+			if hover {
+				vb.Border = th.Color.WarningHover
+			}
 		}
 	}
-	if hover && w.Status == StatusOK {
-		border = c.PrimaryHover // antd hover #4096FF
+	return vb
+}
+
+// hostInputProps 是宿主组件（AutoComplete/Mentions）转发给内嵌 Input 的属性。
+type hostInputProps struct {
+	width           float32
+	height          float32
+	placeholder     string
+	keepPlaceholder bool // true：空 placeholder 不覆盖（保留构造默认占位）
+	disabled        bool
+	allowClear      bool
+	hitLabel        string
+	size            ui.Size
+	variant         InputVariant
+	status          InputStatus
+	fbIcon          string
+	fbColor         geom.Color
+	fbSpin          bool
+}
+
+// syncHostProps 把宿主属性同步到内嵌 Input，返回是否有变化（调用方据此标脏
+// 子槽位：同实例复用时槽位命中缓存不重建）。
+func (w *Input) syncHostProps(p hostInputProps) bool {
+	changed := false
+	set := func(diff bool, apply func()) {
+		if diff {
+			apply()
+			changed = true
+		}
 	}
-	if focused && w.Status == StatusOK {
-		border = c.Primary
+	set(w.Width != p.width, func() { w.Width = p.width })
+	set(w.Height != p.height, func() { w.Height = p.height })
+	if !p.keepPlaceholder || p.placeholder != "" {
+		set(w.Placeholder != p.placeholder, func() { w.Placeholder = p.placeholder })
 	}
-	return border, bg, 1
+	set(w.Disabled != p.disabled, func() { w.Disabled = p.disabled })
+	set(w.AllowClear != p.allowClear, func() { w.AllowClear = p.allowClear })
+	set(w.HitLabel != p.hitLabel, func() { w.HitLabel = p.hitLabel })
+	set(w.Size != p.size, func() { w.Size = p.size })
+	set(w.Variant != p.variant, func() { w.Variant = p.variant })
+	set(w.Status != p.status, func() { w.Status = p.status })
+	set(w.formFeedbackIcon != p.fbIcon || w.formFeedbackColor != p.fbColor || w.formFeedbackSpin != p.fbSpin,
+		func() { w.setFormFeedback(p.fbIcon, p.fbColor, p.fbSpin) })
+	return changed
 }
 
 // Build 实现 ui.Widget。
@@ -290,20 +315,34 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	w.refresh = nil
 	w.textNode, w.caretNode, w.countNode = nil, nil, nil
 	if w.Value != e.Value().Text {
+		// 受控值同步走程序回填：不得复用上一帧的 OnChanged 触发用户回调
+		// 与 Form 校验（否则 ResetFields/SetFieldsValue 重建时会虚假校验）。
+		e.OnChanged = nil
 		v := input.EditingValue{Text: w.Value, Selection: input.RangeAt(input.RuneLen(w.Value))}
 		e.SetValue(v)
 	}
+	lastText := e.Value().Text
+	lastSel := e.Value().Selection
 	e.OnChanged = func(v input.EditingValue) {
+		textChanged := v.Text != lastText
+		selChanged := v.Selection != lastSel
+		lastText = v.Text
+		lastSel = v.Selection
 		w.Value = v.Text
-		if w.OnChanged != nil {
-			w.OnChanged(v.Text)
+		if textChanged {
+			if w.OnChanged != nil {
+				w.OnChanged(v.Text)
+			}
+			w.formNotifyChange()
 		}
 		// 单行（含 Count 行）：原地更新文本/光标/字数，不整页重建。
 		if w.refresh != nil && !w.Multiline {
 			w.refresh()
 			return
 		}
-		w.MarkDirty()
+		if textChanged || selChanged {
+			w.MarkDirty()
+		}
 	}
 	e.OnAction = func(a input.Action) {
 		if a == input.ActionDone && w.OnSubmit != nil {
@@ -326,40 +365,105 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	focused := w.focus != nil && w.focus.Focused()
 	hover := w.hover
-	border, bg, bw := w.statusBorder(th, hover && !w.Disabled, focused)
+	vb := w.variantBox(th, hover, focused)
+	bg := vb.Fill
 
-	// 框内两侧的装饰宽度（prefix/suffix/clear）。
-	sideW := float32(0)
+	// 前景/装饰色（antd Input prefix 继承文字/状态/禁用色；addon 同款）。
+	prefixColor := th.Color.Text
+	addonFg := th.Color.Text
+	addonBorder := th.Color.Border
+	addonBg := th.Color.SurfaceSunken
+	if w.Disabled {
+		prefixColor = th.Color.TextDisabled
+		addonFg = th.Color.TextDisabled
+		addonBg = th.Color.SurfaceDisabled
+	} else if w.Status == InputStatusError {
+		prefixColor = th.Color.Danger
+		addonFg = th.Color.Danger
+		addonBorder = th.Color.Danger
+	} else if w.Status == InputStatusWarning {
+		prefixColor = th.Color.Warning
+		addonFg = th.Color.Warning
+		addonBorder = th.Color.Warning
+	}
+
+	// 构建装饰节点（先构建以取得真实宽高；槽位包装布局前尺寸为 0，用
+	// builtNodeSize 下钻）。prefix/suffix/addon 任意自定义控件都能按真实
+	// 宽度让位，不再用 18px 常量导致 RMB 等宽前缀与文本重叠。
+	var prefixNode *scene.Node
+	var prefixW float32
 	if w.Prefix != nil {
-		sideW += 18
+		prefixNode = ctx.Build(tintForeground(w.Prefix, prefixColor))
+		if sz := builtNodeSize(prefixNode); sz.W > 0 {
+			prefixW = sz.W
+		} else {
+			prefixW = 14
+		}
+	}
+	var suffixNode *scene.Node
+	var suffixW float32
+	if w.Suffix != nil {
+		suffixNode = ctx.Build(w.Suffix)
+		if sz := builtNodeSize(suffixNode); sz.W > 0 {
+			suffixW = sz.W
+		} else {
+			suffixW = 14
+		}
 	}
 	showClear := w.AllowClear && w.Value != "" && !w.Disabled && !w.ReadOnly
-	sideSuffix := float32(0)
-	if w.Suffix != nil {
-		sideSuffix += 18
+	showPwd := w.Password && w.VisibilityToggle && !w.Disabled
+	fbNode := w.formFeedbackNode(ctx)
+
+	// addon 宽度从总宽扣除（Width 语义=含 addon 的整体宽；无 addon 时即框宽）。
+	var abChild, aaChild *scene.Node
+	abW, aaW := float32(0), float32(0)
+	if w.AddonBefore != nil {
+		abChild = ctx.Build(tintForeground(w.AddonBefore, addonFg))
+		abW = addonBoxWidth(abChild)
+	}
+	if w.AddonAfter != nil {
+		aaChild = ctx.Build(tintForeground(w.AddonAfter, addonFg))
+		aaW = addonBoxWidth(aaChild)
+	}
+	boxW := width - abW - aaW
+	if boxW < 24 {
+		boxW = 24
+	}
+
+	// 后缀项自右向左排布（antd 顺序：feedback 最右，密码眼/清除钮在其左，
+	// 自定义 suffix 最左；项间距 8，右内距 12）。
+	const suffixRightInset = float32(12)
+	const suffixGap = float32(8)
+	suffixCount := 0
+	suffixTotal := float32(0)
+	if fbNode != nil {
+		suffixCount++
+		suffixTotal += 14
+	}
+	if showPwd {
+		suffixCount++
+		suffixTotal += 14
 	}
 	if showClear {
-		sideSuffix += 16
+		suffixCount++
+		suffixTotal += 12
 	}
-	showPwd := w.Password && w.VisibilityToggle && !w.Disabled
-	if showPwd {
-		sideSuffix += 18
+	if suffixNode != nil {
+		suffixCount++
+		suffixTotal += suffixW
 	}
-	// status 反馈图标（antd status 图标：error 红 close-circle /
-	// warning 黄 warning-circle，右侧覆盖在 suffix 区前）。
-	statusIcon := ""
-	statusIconColor := geom.Color{}
-	if w.Status == InputStatusError {
-		statusIcon, statusIconColor = "close-circle", th.Color.Danger
-	} else if w.Status == InputStatusWarning {
-		statusIcon, statusIconColor = "warning-circle", th.Color.Warning
+	if suffixCount > 1 {
+		suffixTotal += float32(suffixCount-1) * suffixGap
 	}
-	if statusIcon != "" {
-		sideSuffix += 18
+	textRight := boxW - 11
+	if suffixCount > 0 {
+		textRight = boxW - suffixRightInset - suffixTotal - 4
 	}
-	sideW += sideSuffix
-
-	innerW := width - 22 - sideW // 22 = 左右基础内边距
+	textX := float32(11)
+	if prefixNode != nil {
+		textX += prefixW + 4
+	}
+	innerW := textRight - textX
 	if innerW < 24 {
 		innerW = 24
 	}
@@ -381,9 +485,9 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 		// 上下内边距 ≈ (控件高 - 单行高)/2 的两倍；用 8px 近似 antd padding。
 		height = float32(lines)*lineH + 16
 	}
-	spec := scene.BoxSpec{Fill: scene.Solid(bg), Radius: st2radius(w.Size, th)}
-	if bw > 0 {
-		spec.Border = scene.Stroke(border, bw)
+	spec := scene.BoxSpec{Fill: scene.Solid(bg), Radius: vb.Radius}
+	if vb.BorderW > 0 && !vb.Underline {
+		spec.Border = scene.Stroke(vb.Border, vb.BorderW)
 	}
 	if focused && w.Variant == InputOutlined && w.Status == StatusOK {
 		// antd 焦点光晕 = `0 0 0 2px` 主色 10%：零模糊 + 2px spread 硬阴影。
@@ -394,8 +498,11 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	if w.Disabled {
 		spec.Shadow = nil
 	}
-	n := scene.Box(spec).SetSize2(width, height)
+	n := scene.Box(spec).SetSize2(boxW, height)
 	n.SetOpacity(1)
+	if vb.Underline {
+		addVariantUnderline(n, boxW, height, vb.UnderlineCol)
+	}
 
 	v := e.Value()
 	src := w.displayText(v.Text)
@@ -425,9 +532,17 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	} else {
 		w.scrollX = 0
 	}
-	layout := text.LayoutText(src, font, text.Options{
-		MaxWidth: innerW, MaxLines: w.MaxLines, Ellipsis: "…",
-	})
+	// 单行始终单行省略（antd input 不换行；长 placeholder 折行会撑出框）。
+	maxLines := w.MaxLines
+	ellipsis := ""
+	if !w.Multiline {
+		maxLines = 1
+		ellipsis = "…"
+	} else if maxLines > 0 {
+		ellipsis = "…"
+	}
+	layoutOpts := text.Options{MaxWidth: innerW, MaxLines: maxLines, Ellipsis: ellipsis}
+	layout := text.LayoutText(src, font, layoutOpts)
 	t := scene.Text(scene.TextSpec{
 		Src: src, Layout: layout, Color: color,
 		SelectionColor: th.Color.Primary.WithAlpha(0x40),
@@ -436,47 +551,43 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 		ComposingClauses: sceneTextClauses(v.ComposingClauses),
 		// 重排元数据必须与本次排版一致：缺 LayoutFont 时场景会用零值字体
 		// 重排（字号变大、基线偏移），真窗表现为"重建后文字右下偏移"。
-		MaxWidth: innerW, LayoutFont: font, LayoutW: innerW,
+		MaxWidth: innerW, MaxLines: maxLines, Ellipsis: ellipsis, LayoutFont: font, LayoutW: innerW,
 	})
-	textX := float32(11)
-	if w.Prefix != nil {
-		textX += 18
-		pn := ctx.Build(w.Prefix)
-		pn.SetPositionKeepSize(true)
-		pn.SetStackPosition(geom.Pt(11, (height-pn.Bounds().H())/2))
-		n.Add(pn)
+	if prefixNode != nil {
+		ph := builtNodeSize(prefixNode).H
+		prefixNode.SetPositionKeepSize(true)
+		prefixNode.SetStackPosition(geom.Pt(11, (height-ph)/2))
+		n.Add(prefixNode)
 	}
-	// 垂直位置：autosize 多行从顶部对齐（内容增高时向下生长）；其余垂直居中。
+	// 垂直位置：多行从顶部内边距排（antd textarea padding 4px；autosize
+	// 沿用 8）；单行垂直居中。
 	textY := (height - layout.Size.H) / 2
-	if w.Multiline && w.AutoSize {
-		textY = 8 // 顶部内边距（与高度公式的 16 上下对称）
+	if w.Multiline {
+		textY = 5
+		if w.AutoSize {
+			textY = 8
+		}
 	}
 	t.SetMargin(geom.InLTRB(textX-w.scrollX, textY, 0, 0))
 	n.Add(t)
 
-	sx := width - 11 - sideSuffix
-	if statusIcon != "" {
-		si := ctx.Build((&Icon{Name: statusIcon, Size: 14, Color: statusIconColor}))
-		si.SetPositionKeepSize(true)
-		si.SetStackPosition(geom.Pt(sx, (height-14)/2))
-		n.Add(si)
-		sx += 18
-	}
-	if w.Suffix != nil {
-		sn := ctx.Build(w.Suffix)
-		sn.SetPositionKeepSize(true)
-		sn.SetStackPosition(geom.Pt(sx, (height-sn.Bounds().H())/2))
-		n.Add(sn)
-		sx += 18
+	// 后缀自右向左放置。
+	right := boxW - suffixRightInset
+	if fbNode != nil {
+		fx := right - 14
+		fbNode.SetStackPosition(geom.Pt(fx, (height-14)/2))
+		n.Add(fbNode)
+		right = fx - suffixGap
 	}
 	if showPwd {
+		eyeX := right - 14
 		iconName := "eye"
 		if !w.passwordVisible {
 			iconName = "eye-invisible"
 		}
 		eye := ctx.Build((&Icon{Name: iconName, Size: 14, Color: th.Color.TextFaint}))
 		eye.SetPositionKeepSize(true)
-		eye.SetStackPosition(geom.Pt(sx, (height-14)/2))
+		eye.SetStackPosition(geom.Pt(eyeX, (height-14)/2))
 		eye.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "input-password-toggle", Cursor: scene.CursorPointer})
 		if ctx.Input != nil {
 			ctx.Input.Set(eye, input.Handler{
@@ -491,14 +602,17 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 			})
 		}
 		n.Add(eye)
-		sx += 18
+		right = eyeX - suffixGap
 	}
 	if showClear {
-		clear := ctx.Build((&Icon{Name: "close-circle", Size: 14,
-			Color: th.Color.TextFaint}))
-
+		clearX := right - 12
+		clear := dpCloseCircleIcon(th, 12)
 		clear.SetPositionKeepSize(true)
-		clear.SetStackPosition(geom.Pt(width-11-16, (height-14)/2))
+		clearY := (height - 12) / 2
+		if w.Multiline {
+			clearY = 8
+		}
+		clear.SetStackPosition(geom.Pt(clearX, clearY))
 		// 清除图标自己吃点击：挂在同一 Box 上的独立命中区。
 		clear.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "input-clear", Cursor: scene.CursorPointer})
 		if ctx.Input != nil {
@@ -527,6 +641,14 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 			})
 		}
 		n.Add(clear)
+		right = clearX - suffixGap
+	}
+	if suffixNode != nil {
+		sz := builtNodeSize(suffixNode)
+		sx := right - suffixW
+		suffixNode.SetPositionKeepSize(true)
+		suffixNode.SetStackPosition(geom.Pt(sx, (height-sz.H)/2))
+		n.Add(suffixNode)
 	}
 	hitLabel := w.HitLabel
 	if hitLabel == "" {
@@ -536,8 +658,11 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 
 	// 光标（自绘）：聚焦时显示，位置由选区末端决定。
 	caretY := (height - lineH) / 2
-	if w.Multiline && w.AutoSize {
-		caretY = 8
+	if w.Multiline {
+		caretY = 5
+		if w.AutoSize {
+			caretY = 8
+		}
 	}
 	caretLocal := geom.RectXYWH(textX+caretX-w.scrollX, caretY, 2, lineH)
 	w.textNode = t
@@ -571,7 +696,7 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	// 原地刷新（单行）：编辑后只更新文本/光标/字数/锚点并请求一帧。
 	// 这是"打字/连发不卡"的关键——全树 Build 每键一次在复杂页面上是几十 ms。
 	if !w.Multiline {
-		opts := text.Options{MaxWidth: innerW, MaxLines: w.MaxLines, Ellipsis: "…"}
+		opts := text.Options{MaxWidth: innerW, MaxLines: maxLines, Ellipsis: ellipsis}
 		req := ctx.RequestFrame
 		w.refresh = func() {
 			if w.textNode == nil {
@@ -591,7 +716,8 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 				SelStart:       vv.Selection.Start, SelEnd: vv.Selection.End,
 				ComposingStart: vv.Composing.Start, ComposingEnd: vv.Composing.End,
 				ComposingClauses: sceneTextClauses(vv.ComposingClauses),
-				MaxWidth:         innerW, LayoutFont: font, LayoutW: innerW,
+				MaxWidth:         innerW, MaxLines: maxLines, Ellipsis: ellipsis,
+				LayoutFont: font, LayoutW: innerW,
 			})
 			cx := textWidth(w.displayText(vv.Text), int(e.FocusPosition()), font)
 			if cx-w.scrollX > innerW-2 {
@@ -625,6 +751,9 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 					Src: cnt, Layout: cl, Color: w.countColor, LayoutFont: w.countFont,
 					MaxWidth: w.countMaxW, LayoutW: w.countMaxW,
 				})
+				if w.Multiline {
+					w.countNode.SetStackPositionPaint(geom.Pt(width-cl.Size.W-1, height+2))
+				}
 				if p := w.countNode.Parent(); p != nil {
 					p.MarkNeedsPaint()
 				}
@@ -749,14 +878,14 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 
 	// 外层组合：addon 块 + 输入框 (+ count 行)。
 	var root *scene.Node
-	if w.AddonBefore != nil || w.AddonAfter != nil {
+	if abChild != nil || aaChild != nil {
 		row := scene.Flex(scene.Horizontal, 0).SetCrossAlign(scene.CrossStretch)
-		if w.AddonBefore != nil {
-			row.Add(addonBox(ctx, w.AddonBefore, height))
+		if abChild != nil {
+			row.Add(addonBoxNode(ctx, abChild, height, addonBorder, addonBg))
 		}
 		row.Add(n)
-		if w.AddonAfter != nil {
-			row.Add(addonBox(ctx, w.AddonAfter, height))
+		if aaChild != nil {
+			row.Add(addonBoxNode(ctx, aaChild, height, addonBorder, addonBg))
 		}
 		root = row
 	} else {
@@ -766,19 +895,38 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 		cnt := fmt.Sprintf("%d", runeLen(e.Value().Text))
 		cf := ui.FontOf(th, th.Font.SizeXS)
 		cl := text.LayoutText(cnt, cf, text.Options{LineHeight: th.Font.LineHeight})
-		// MaxWidth 钉住自然宽度：否则文本节点会按父级可用宽度撑满，
-		// 字数行随页面版心变宽（原地刷新时脏区跟着放大）。
-		cn := scene.Text(scene.TextSpec{
-			Src: cnt, Layout: cl, Color: th.Color.TextFaint, LayoutFont: cf,
-			MaxWidth: width, LayoutW: width,
-		})
-		col := scene.Flex(scene.Vertical, 2)
-		col.Add(root)
-		col.Add(cn)
-		root = col
-		// 字数行参与原地刷新（每键只改文本，不整页重建）。
-		w.countNode, w.countFont, w.countColor = cn, cf, th.Color.TextFaint
-		w.countLH, w.countMaxW = th.Font.LineHeight, width
+		if w.Multiline {
+			// antd textarea showCount：字数贴右下方、绝对定位不占行高（位于
+			// 表单 additional 区右侧；帮助文案在其下同一区）。
+			stage := scene.Box(scene.BoxSpec{}).SetSize2(width, height)
+			root.SetPositionKeepSize(true)
+			stage.Add(root)
+			cn := scene.Text(scene.TextSpec{
+				Src: cnt, Layout: cl, Color: th.Color.TextFaint, LayoutFont: cf,
+				MaxWidth: width, LayoutW: width,
+			})
+			cn.SetPositionKeepSize(true)
+			cn.SetSize2(cl.Size.W, cl.Size.H)
+			cn.SetStackPosition(geom.Pt(width-cl.Size.W-1, height+2))
+			stage.Add(cn)
+			root = stage
+			w.countNode, w.countFont, w.countColor = cn, cf, th.Color.TextFaint
+			w.countLH, w.countMaxW = th.Font.LineHeight, width
+		} else {
+			// MaxWidth 钉住自然宽度：否则文本节点会按父级可用宽度撑满，
+			// 字数行随页面版心变宽（原地刷新时脏区跟着放大）。
+			cn := scene.Text(scene.TextSpec{
+				Src: cnt, Layout: cl, Color: th.Color.TextFaint, LayoutFont: cf,
+				MaxWidth: width, LayoutW: width,
+			})
+			col := scene.Flex(scene.Vertical, 2)
+			col.Add(root)
+			col.Add(cn)
+			root = col
+			// 字数行参与原地刷新（每键只改文本，不整页重建）。
+			w.countNode, w.countFont, w.countColor = cn, cf, th.Color.TextFaint
+			w.countLH, w.countMaxW = th.Font.LineHeight, width
+		}
 	}
 	// 处理器与焦点必须挂在输入框本体 n 上：分发器只把 Pointer 投给命中的
 	// 最深节点，挂在 addon 的 row / count 的 col 上时点击输入框命中 n，
@@ -801,19 +949,30 @@ func (w *Input) Build(ctx *ui.BuildContext) *scene.Node {
 	return root
 }
 
-// addonBox 是 addon 前后缀的灰块容器。
-func addonBox(ctx *ui.BuildContext, w ui.Widget, height float32) *scene.Node {
+// addonBoxWidth 是 addon 灰块外宽（内容宽 + 左右内距 11×2）。
+func addonBoxWidth(child *scene.Node) float32 {
+	if child == nil {
+		return 0
+	}
+	return builtNodeSize(child).W + 22
+}
+
+// addonBoxNode 是 addon 前后缀的灰块容器（垂直居中；状态/禁用色由调用方
+// 按 antd 语义传入）。
+func addonBoxNode(ctx *ui.BuildContext, child *scene.Node, height float32, border, fill geom.Color) *scene.Node {
 	th := ctx.ThemeOr()
 	box := scene.Box(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.SurfaceSunken),
-		Border: scene.Stroke(th.Color.Border, 1),
+		Fill:   scene.Solid(fill),
+		Border: scene.Stroke(border, 1),
 		Radius: th.Radius.Base,
 	})
 	box.SetPadding(geom.InLTRB(11, 0, 11, 0))
 	box.SetHeight(height)
-	box.Add(ctx.Build(w))
+	box.SetAlign(scene.Center)
+	if child != nil {
+		box.Add(child)
+	}
 	box.SetOpacity(1)
-	// addon 文字置灰
 	return box
 }
 

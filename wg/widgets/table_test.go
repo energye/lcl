@@ -142,30 +142,30 @@ func TestTreeExpand(t *testing.T) {
 
 func TestFormValidation(t *testing.T) {
 	f := NewForm()
-	f.Rule("姓名", RequiredRule("请输入姓名"))
-	f.Rule("城市", RequiredRule("请输入城市"))
+	f.Rules("姓名", FormRule{Required: true, Message: "请输入姓名"})
+	f.Rules("城市", FormRule{Required: true, Message: "请输入城市"})
 	if f.Validate() {
 		t.Fatal("空表单应校验失败")
 	}
 	if f.Errors["姓名"] != "请输入姓名" {
 		t.Fatalf("错误提示 = %q", f.Errors["姓名"])
 	}
-	f.Values["姓名"] = "张三"
-	f.Values["城市"] = "深圳"
+	f.SetFieldsValue(map[string]any{"姓名": "张三", "城市": "深圳"})
 	if !f.Validate() {
 		t.Fatalf("填写完整应通过: %v", f.Errors)
 	}
 }
 
 func TestFormRuleSet(t *testing.T) {
-	// 声明式规则集：required/min/email/url/pattern/validator 全路径。
+	// 声明式规则集：required/min/type(email/url)/pattern/validator 全路径。
 	f := NewForm()
 	f.Rules("用户名", FormRule{Required: true, Min: 2}, FormRule{Whitespace: true, Message: "此项必填"})
-	f.Rules("邮箱", FormRule{Required: true, Email: true})
-	f.Rules("网址", FormRule{URL: true})
+	f.Rules("邮箱", FormRule{Required: true, Type: "email"})
+	f.Rules("网址", FormRule{Type: "url"})
 	f.Rules("验证码", FormRule{Pattern: `^\d{4}$`, Message: "验证码为 4 位数字"})
-	f.Rules("密码", FormRule{Validator: func(v string) string {
-		if len([]rune(v)) < 6 {
+	f.Rules("密码", FormRule{Validator: func(rule FormRule, value any) string {
+		s, _ := value.(string)
+		if len([]rune(s)) < 6 {
 			return "密码至少 6 位"
 		}
 		return ""
@@ -173,24 +173,22 @@ func TestFormRuleSet(t *testing.T) {
 	if f.Validate() {
 		t.Fatal("空表单应校验失败")
 	}
-	if f.Errors["用户名"] != "此项必填" || f.Errors["邮箱"] != "此项必填" {
+	if f.Errors["用户名"] != "请输入用户名" || f.Errors["邮箱"] != "请输入邮箱" {
 		t.Fatalf("required 报错 = %v", f.Errors)
 	}
-	f.Values["用户名"] = "w"  // min 2 触发
-	f.Values["邮箱"] = "bad" // email 触发
-	f.Values["网址"] = "notaurl"
-	f.Values["验证码"] = "12ab" // pattern 触发
-	f.Values["密码"] = "123"   // validator 触发
+	f.SetFieldsValue(map[string]any{
+		"用户名": "w", "邮箱": "bad", "网址": "notaurl", "验证码": "12ab", "密码": "123",
+	})
 	if f.Validate() {
 		t.Fatal("非法值应校验失败")
 	}
-	if f.Errors["用户名"] != "长度不能少于 2" {
+	if f.Errors["用户名"] != "用户名最少2个字符" {
 		t.Fatalf("min 报错 = %q", f.Errors["用户名"])
 	}
-	if f.Errors["邮箱"] != "邮箱格式不正确" {
+	if f.Errors["邮箱"] != "邮箱不是一个有效的email" {
 		t.Fatalf("email 报错 = %q", f.Errors["邮箱"])
 	}
-	if f.Errors["网址"] != "网址格式不正确" {
+	if f.Errors["网址"] != "网址不是一个有效的url" {
 		t.Fatalf("url 报错 = %q", f.Errors["网址"])
 	}
 	if f.Errors["验证码"] != "验证码为 4 位数字" {
@@ -200,29 +198,27 @@ func TestFormRuleSet(t *testing.T) {
 		t.Fatalf("validator 报错 = %q", f.Errors["密码"])
 	}
 	// 合法值全通过（含 whitespace/len 边界）。
-	f.Values["用户名"] = "wg用户"
-	f.Values["邮箱"] = "name@example.com"
-	f.Values["网址"] = "https://example.com"
-	f.Values["验证码"] = "1234"
-	f.Values["密码"] = "secret"
+	f.SetFieldsValue(map[string]any{
+		"用户名": "wg用户", "邮箱": "name@example.com", "网址": "https://example.com",
+		"验证码": "1234", "密码": "secret",
+	})
 	if !f.Validate() {
 		t.Fatalf("合法值应通过: %v", f.Errors)
 	}
 	// whitespace：显式开启的规则里纯空白算空（antd whitespace opt-in）。
-	f.Values["用户名"] = "   "
+	f.SetFieldsValue(map[string]any{"用户名": "   "})
 	if f.Validate() {
 		t.Fatal("纯空白应校验失败")
 	}
 	if f.Errors["用户名"] != "此项必填" {
 		t.Fatalf("whitespace 报错 = %q", f.Errors["用户名"])
 	}
-	// 声明式规则与过程式校验器并存：首错即停。
+	// 多条规则全部收集（validateFirst=false），首错视图取首条。
 	f2 := NewForm()
-	f2.Rules("字段", FormRule{Required: true, Message: "规则报错"})
-	f2.Rule("字段", func(v string) string { return "校验器报错" })
+	f2.Rules("字段", FormRule{Required: true, Message: "规则报错"}, FormRule{Min: 2, Message: "太短"})
 	f2.Validate()
 	if f2.Errors["字段"] != "规则报错" {
-		t.Fatalf("首错即停 = %q", f2.Errors["字段"])
+		t.Fatalf("首错 = %q", f2.Errors["字段"])
 	}
 }
 

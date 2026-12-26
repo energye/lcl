@@ -23,7 +23,21 @@ type CheckboxGroup struct {
 	Disabled bool
 	OnChange func([]string)
 
-	boxes map[string]*Checkbox
+	boxes       map[string]*Checkbox
+	formChanged func()
+}
+
+// formNotifyChange 通知 Form 字段绑定值已变更（内部钩子）。
+func (g *CheckboxGroup) formNotifyChange() {
+	if g != nil && g.formChanged != nil {
+		g.formChanged()
+	}
+}
+
+func (g *CheckboxGroup) setFormChangeHook(fn func()) {
+	if g != nil {
+		g.formChanged = fn
+	}
 }
 
 func (g *CheckboxGroup) has(v string) bool {
@@ -60,6 +74,7 @@ func (g *CheckboxGroup) toggle(v string, on bool) {
 	if g.OnChange != nil {
 		g.OnChange(ordered)
 	}
+	g.formNotifyChange()
 }
 
 // Build 实现 ui.Widget。
@@ -157,11 +172,18 @@ func (g *RadioGroup) Build(ctx *ui.BuildContext) *scene.Node {
 				if g.OnChange != nil {
 					g.OnChange(choice)
 				}
+				g.formNotifyChange()
 			}
 		}
-		r.Label = opt
-		r.Checked = g.Value == opt
-		r.Disabled = g.Disabled
+		want := g.Value == opt
+		if r.Label != opt || r.Checked != want || r.Disabled != g.Disabled {
+			r.Label = opt
+			r.Checked = want
+			r.Disabled = g.Disabled
+			// 子槽位按同实例缓存 Build：不标脏则外部 disabled/受控 value
+			// 变化不落到子项（禁用表单里 RadioGroup 子项仍可点/未变灰）。
+			r.MarkDirty()
+		}
 		row.Add(ctx.Build(r))
 	}
 	return row
@@ -226,6 +248,7 @@ func (g *RadioGroup) buildButtons(ctx *ui.BuildContext) *scene.Node {
 				if g.OnChange != nil {
 					g.OnChange(choice)
 				}
+				g.formNotifyChange()
 			}}
 			ctx.Input.Set(n, g2.Handler())
 			g.attach(ctx, n, g2.Handler(), false)

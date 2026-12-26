@@ -105,7 +105,7 @@ func main() {
 			"单行/多行文本输入：TextEditor 持有文本/选区/撤销栈，跨重建不丢",
 			"对齐 antd：variant（outlined/filled/borderless）、status（error/warning）、prefix/suffix、addonBefore/addonAfter、count、allowClear、三档尺寸",
 			"IME 走 C28 链路：组合串提交时替换选区；编辑键由 TextKeyHandler 统一处理",
-			"未实现：status 反馈图标、autosize；多行内核已支持（换行/组合/撤销），按行定位与内部滚动待补",
+			"未实现：textarea 的 showCount 行；多行内核已支持（换行/组合/撤销），按行定位与内部滚动待补",
 		},
 		Demos: []doc.Demo{
 			{Title: "受控输入与 IME", Note: "真窗里点输入框并切换中文输入法；OnChanged 实时回显", Build: func(ctx *ui.BuildContext) ui.Widget {

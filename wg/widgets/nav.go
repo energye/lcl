@@ -375,6 +375,17 @@ func (t *Tooltip) wrapNode(ctx *ui.BuildContext, child *scene.Node) *scene.Node 
 	if child == nil {
 		return scene.Empty()
 	}
+	// 裸 Icon/Label 子节点的命中原为 DeferToChild（无深层命中区），悬停
+	// 事件会穿透到父级（如 Form 的 form-label 整行）导致 Tooltip 永不触发；
+	// 无命中子节点时把包装节点升为 HitOpaque（不占已有命中锚标签）。
+	if child.HitSpec().Behavior != scene.HitOpaque && !nodeHasOpaqueHit(child) {
+		hs := child.HitSpec()
+		hs.Behavior = scene.HitOpaque
+		if hs.Label == "" {
+			hs.Label = "tooltip-trigger"
+		}
+		child.SetHit(hs)
+	}
 	// 合并而不是覆盖：子组件（比如 Button）已经注册了指针处理器。
 	h := input.Handler{}
 	if ctx.Input != nil {
@@ -401,6 +412,27 @@ func (t *Tooltip) wrapNode(ctx *ui.BuildContext, child *scene.Node) *scene.Node 
 		ctx.Input.Set(child, h)
 	}
 	return child
+}
+
+// nodeHasOpaqueHit 判断节点子树内是否存在独立命中区（不含自身）。
+func nodeHasOpaqueHit(n *scene.Node) bool {
+	if n == nil {
+		return false
+	}
+	found := false
+	for _, ch := range n.Children() {
+		ch.Walk(func(x *scene.Node) bool {
+			if x.HitSpec().Behavior == scene.HitOpaque {
+				found = true
+				return false
+			}
+			return !found
+		})
+		if found {
+			break
+		}
+	}
+	return found
 }
 
 func (t *Tooltip) show(ctx *ui.BuildContext, anchor *scene.Node) {

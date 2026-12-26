@@ -70,9 +70,11 @@ func defaultOptions() Options {
 		ReportDir:      ".shots/gates",
 		ProbeFile:      "wg/gate.probes.json",
 		DefaultTimeout: 10 * time.Minute,
-		AuditTimeout:   3 * time.Minute,
-		Stdout:         os.Stdout,
-		Stderr:         os.Stderr,
+		// 单窗审计 6m：44 卡 110 用例的 Form 窗实测 305.6s 全绿（无挂死），
+		// 3m 会把正常长页窗口截成 TIMEOUT（host build 10→20m 同款余量）。
+		AuditTimeout: 6 * time.Minute,
+		Stdout:       os.Stdout,
+		Stderr:       os.Stderr,
 	}
 }
 

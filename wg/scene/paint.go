@@ -166,6 +166,27 @@ func (n *Node) recordSelf(c render.Canvas) {
 	}
 }
 
+// deviceAlignedRect 在纯平移（scale=1）录制矩阵下把盒外框对齐到整像素：
+// 按盒中心取整外框左上边界，保留四舍五入后的整像素宽高；圆角填充与描边
+// 共用同一公式，保证圆环/内圆点在任意小数布局偏移下同心且墨迹尺寸不丢。
+func (n *Node) deviceAlignedRect(c render.Canvas) (geom.Rect, bool) {
+	rc, ok := c.(*render.Recorder)
+	if !ok {
+		return geom.Rect{}, false
+	}
+	m := rc.Matrix()
+	if !(m.A == 1 && m.B == 0 && m.C == 0 && m.D == 1) {
+		return geom.Rect{}, false
+	}
+	iw := maxf(1, float32(math.Round(float64(n.size.W))))
+	ih := maxf(1, float32(math.Round(float64(n.size.H))))
+	cx := m.E + n.size.W*0.5
+	cy := m.F + n.size.H*0.5
+	ox := float32(math.Round(float64(cx - iw*0.5)))
+	oy := float32(math.Round(float64(cy - ih*0.5)))
+	return geom.RectXYWH(ox-m.E, oy-m.F, iw, ih), true
+}
+
 func (n *Node) recordBox(c render.Canvas) {
 	b := n.box
 	if b == nil {
@@ -213,7 +234,16 @@ func (n *Node) recordBox(c render.Canvas) {
 			c.FillPath(render.NewPath().AddCornerRRect(r,
 				b.Corners.TL, b.Corners.TR, b.Corners.BR, b.Corners.BL), b.Fill)
 		case b.Radius > 0:
-			c.FillRRect(r, b.Radius, b.Fill)
+			rf := r
+			// 整圆（半径覆盖短边一半，如 Radio 选中圆点/圆点徽标）与描边
+			// 共用像素吸附以保持同心；大圆角面板/卡片保持原始小数边界，
+			// 避免吸附扩张离屏层边界破坏 contents_opaque/LCD 文字判定。
+			if b.Radius*2 >= minf(n.size.W, n.size.H) {
+				if aligned, ok := n.deviceAlignedRect(c); ok {
+					rf = aligned
+				}
+			}
+			c.FillRRect(rf, b.Radius, b.Fill)
 		default:
 			c.FillRect(r, b.Fill)
 		}
@@ -232,30 +262,12 @@ func (n *Node) recordBox(c render.Canvas) {
 		// tol，饱和色（主色/红/黄）墨量被白底稀释到断言必失败。
 		// 描边以路径为中心覆盖 [p-0.5, p+0.5]：路径对齐到**半整数**设备
 		// 像素，描边才正好铺满一个像素行（整数路径仍会跨行各半）。
-		// 四条边都必须各自对齐：原先只对 Min 取整再沿用原宽高，且 Min
-		// 公式多偏了 +1 行——整圈边框被推到右下，右/下边画在盒**外**，
-		// 命中区不含那条可见边框线，悬停下/右边框没有任何反馈（真窗
-		// input hover 实证）。Min 取包含盒起点的像素行；Max 取
-		// floor(edge-0.5)+0.5，保证描边整行留在盒内。
-		// 仅在纯平移矩阵（scale=1）下取整；带缩放的 HiDPI 路径不动。
-		if rc, ok := c.(*render.Recorder); ok {
-			if m := rc.Matrix(); m.A == 1 && m.B == 0 && m.C == 0 && m.D == 1 {
-				snapMin := func(v, off float32) float32 {
-					return float32(math.Floor(float64(v+off))) + 0.5 - off
-				}
-				snapMax := func(v, off float32) float32 {
-					return float32(math.Floor(float64(v+off)-0.5)) + 0.5 - off
-				}
-				x0, y0 := snapMin(r2.Min.X, m.E), snapMin(r2.Min.Y, m.F)
-				x1, y1 := snapMax(r2.Max.X, m.E), snapMax(r2.Max.Y, m.F)
-				if x1 < x0 {
-					x1 = x0
-				}
-				if y1 < y0 {
-					y1 = y0
-				}
-				r2 = geom.RectXYWH(x0, y0, x1-x0, y1-y0)
-			}
+		// 四条边必须整体对齐且保持外框墨迹尺寸不变（与圆角填充共用
+		// deviceAlignedRect）；仅在纯平移矩阵（scale=1）下取整，带缩放的
+		// HiDPI 路径不动。
+		if aligned, ok := n.deviceAlignedRect(c); ok {
+			r2 = geom.RectXYWH(aligned.Min.X+inset, aligned.Min.Y+inset,
+				maxf(0, aligned.W()-2*inset), maxf(0, aligned.H()-2*inset))
 		}
 		if b.Corners != nil {
 			shrink := func(v float32) float32 {

@@ -136,10 +136,9 @@ func (b *Binder) InvokeAsync(fn func()) {
 	if fn == nil {
 		return
 	}
-	if b.OnUIThread() {
-		fn()
-		return
-	}
+	// 与 win32 壳一致：Post 恒异步，UI 线程调用也入队，避免回调重入当前
+	// 消息处理（帧内构建/事件分发）造成交叉状态或卡死；由 wmRequestInvoke
+	// 统一排空。
 	b.invokeMu.Lock()
 	b.invokeQ = append(b.invokeQ, fn)
 	b.invokeMu.Unlock()

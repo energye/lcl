@@ -105,6 +105,7 @@ func (t *Transfer) notify(dir TransferDirection, moveKeys []string) {
 	if t.OnChange != nil {
 		t.OnChange(append([]string(nil), t.TargetKeys...), dir, moveKeys)
 	}
+	t.formNotifyChange()
 }
 
 // move 把勾选项从 dir 侧移到对侧（勾选态清空）。
@@ -311,13 +312,13 @@ func (t *Transfer) buildOps(ctx *ui.BuildContext, th *theme.Data, nSource, nTarg
 		btn.SetDirtyOnly()
 		wrap := scene.Flex(scene.Horizontal, 0)
 		wrap.Add(ctx.Build(btn))
-		wrap.SetHit(scene.HitSpec{Label: label})
+		wrap.SetHit(scene.HitSpec{Label: label, Disabled: disabled})
 		col.Add(wrap)
 	}
-	mk("transfer-btn-right", ">", nSource == 0, func() { t.move(TransferRight) })
-	mk("transfer-btn-left", "<", nTarget == 0, func() { t.move(TransferLeft) })
-	mk("transfer-btn-right-all", "»", nSource == 0, func() { t.moveAll(TransferRight) })
-	mk("transfer-btn-left-all", "«", nTarget == 0, func() { t.moveAll(TransferLeft) })
+	mk("transfer-btn-right", ">", t.Disabled || nSource == 0, func() { t.move(TransferRight) })
+	mk("transfer-btn-left", "<", t.Disabled || nTarget == 0, func() { t.move(TransferLeft) })
+	mk("transfer-btn-right-all", "»", t.Disabled || nSource == 0, func() { t.moveAll(TransferRight) })
+	mk("transfer-btn-left-all", "«", t.Disabled || nTarget == 0, func() { t.moveAll(TransferLeft) })
 	return col
 }
 

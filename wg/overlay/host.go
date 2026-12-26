@@ -85,7 +85,7 @@ func (a Anchor) Resolve() geom.Rect {
 		if a.Node == nil {
 			return geom.ZeroRect
 		}
-		return a.Node.BoundsInRoot()
+		return a.Node.LiveNode().BoundsInRoot()
 	case AnchorRect:
 		return a.Rect
 	case AnchorPoint:
@@ -932,7 +932,7 @@ func (h *Host) anchorGone(e *Entry) bool {
 	if e.Anchor.Node == nil {
 		return true
 	}
-	return !e.Anchor.Node.VisibleInTree()
+	return !e.Anchor.Node.LiveNode().VisibleInTree()
 }
 
 // SetPaused 设置某个浮层的计时暂停（hover 暂停 Toast）。

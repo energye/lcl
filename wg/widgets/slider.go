@@ -208,6 +208,7 @@ func (b *Slider) Build(ctx *ui.BuildContext) *scene.Node {
 			if b.OnChange != nil {
 				b.OnChange(raw)
 			}
+			b.formNotifyChange()
 			return
 		}
 		if lock && activeEnd == 0 {
@@ -237,6 +238,7 @@ func (b *Slider) Build(ctx *ui.BuildContext) *scene.Node {
 			if b.OnChange2 != nil {
 				b.OnChange2(raw)
 			}
+			b.formNotifyChange()
 			return
 		}
 		if raw > b.Value2 {
@@ -250,6 +252,7 @@ func (b *Slider) Build(ctx *ui.BuildContext) *scene.Node {
 		if b.OnChange != nil {
 			b.OnChange(raw)
 		}
+		b.formNotifyChange()
 	}
 	g := &ui.GestureDetector{
 		// antd 语义：点击轨道/滑块直接跳到该位置（不必拖动）。

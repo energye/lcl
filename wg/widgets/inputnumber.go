@@ -28,6 +28,10 @@ type InputNumber struct {
 	Disabled bool
 	Size     ui.Size
 	Width    float32
+	// Status 校验状态（antd InputNumber status；Form.Item 校验联动用）。
+	Status InputStatus
+	// Variant 形态（antd InputNumber variant）。
+	Variant InputVariant
 	// Precision 小数位（antd precision）：>=0 时按固定位数四舍五入显示；
 	// -1 = 不限制（默认）。
 	Precision int
@@ -81,6 +85,7 @@ func (w *InputNumber) stepBy(dir float32) {
 	if w.OnChange != nil {
 		w.OnChange(next)
 	}
+	w.formNotifyChange()
 }
 
 // Build 实现 ui.Widget。
@@ -108,6 +113,7 @@ func (w *InputNumber) Build(ctx *ui.BuildContext) *scene.Node {
 				if w.OnChange != nil {
 					w.OnChange(nv)
 				}
+				w.formNotifyChange()
 			}
 			return
 		}
@@ -126,21 +132,14 @@ func (w *InputNumber) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	// antd disabled：底 colorBgContainerDisabled、文字/步进器转灰
 	// （colorTextDisabled），无 hover/focus 反馈。
-	border, bg := th.Color.Border, th.Color.Surface
+	focused := w.focus != nil && w.focus.Focused()
+	vb := formVariantBox(th, w.Variant, w.Disabled, w.hover, focused, w.Status)
 	textColor, iconColor := th.Color.Text, th.Color.TextMuted
 	if w.Disabled {
-		border, bg = th.Color.Border, th.Color.SurfaceDisabled
 		textColor, iconColor = th.Color.BorderStrong, th.Color.BorderStrong
-	} else {
-		if w.hover {
-			border = th.Color.PrimaryHover
-		}
-		if w.focus != nil && w.focus.Focused() {
-			border = th.Color.Primary
-		}
 	}
 	const stepW = float32(18)
-	radius := th.Radius.Base
+	radius := vb.Radius
 	padLeft := float32(11)
 	stepWc := stepW
 	if w.Compact {
@@ -149,8 +148,12 @@ func (w *InputNumber) Build(ctx *ui.BuildContext) *scene.Node {
 		stepWc = 16
 		height = 24 // antd color-picker steppers（controlHeightSM）
 	}
-	box := scene.Box(scene.BoxSpec{Fill: scene.Solid(bg), Border: scene.Stroke(border, 1), Radius: radius}).
-		SetSize2(width, height)
+	spec := vb.boxSpec()
+	spec.Radius = radius
+	box := scene.Box(spec).SetSize2(width, height)
+	if vb.Underline {
+		addVariantUnderline(box, width, height, vb.UnderlineCol)
+	}
 
 	font := text.DefaultFont(m.Font)
 	if w.Compact {
@@ -160,43 +163,70 @@ func (w *InputNumber) Build(ctx *ui.BuildContext) *scene.Node {
 	if label == "" {
 		label = "input-number"
 	}
-	maxTextW := width - 24 - stepWc
-	if w.Compact {
-		maxTextW = width - padLeft - stepWc
+	fb := w.formFeedbackNode(ctx)
+	// antd 6 InputNumber：步进器默认隐藏（宽度 0/透明），hover 或聚焦才展开；
+	// Compact 形态（ColorPicker 内部步进）常显。隐藏时只保留反馈图标贴右，
+	// 否则静态表单里多出上下箭头与反馈图标重叠。
+	showSteps := w.Compact || (!w.Disabled && (w.hover || focused))
+	stepAreaW := stepWc
+	fbX := width - 26
+	textRight := width - 11
+	if showSteps {
+		textRight = width - stepAreaW - 4
+		if fb != nil {
+			fbX = width - stepAreaW - 8 - 14
+			textRight = fbX - 4
+		}
+	} else if fb != nil {
+		textRight = fbX - 4
 	}
-	layout := text.LayoutText(e.Value().Text, font, text.Options{MaxWidth: maxTextW})
-	t := scene.Text(scene.TextSpec{Src: e.Value().Text, Layout: layout, Color: textColor})
+	maxTextW := textRight - padLeft
+	if maxTextW < 24 {
+		maxTextW = 24
+	}
+	if fb != nil {
+		fb.SetStackPosition(geom.Pt(fbX, (height-14)/2))
+		box.Add(fb)
+	}
+	layout := text.LayoutText(e.Value().Text, font, text.Options{MaxWidth: maxTextW, MaxLines: 1, Ellipsis: "…"})
+	t := scene.Text(scene.TextSpec{Src: e.Value().Text, Layout: layout, Color: textColor, MaxWidth: maxTextW, MaxLines: 1, Ellipsis: "…"})
 	t.SetMargin(geom.InLTRB(padLeft, (height-layout.Size.H)/2, 0, 0))
 	box.Add(t)
 	box.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: label, Cursor: scene.CursorText, Disabled: w.Disabled})
 
-	// 右侧步进器：上/下两个半区。
-	for i, name := range []string{"up", "down"} {
-		ic := ctx.Build((&Icon{Name: name, Size: 10, Color: iconColor}))
-		ic.SetPositionKeepSize(true)
-		ic.SetStackPosition(geom.Pt(width-stepWc+3, float32(i)*(height/2)+(height/2-10)/2))
-		ic.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: label + "-" + name, Cursor: scene.CursorPointer})
-		dir := float32(1)
-		if i == 1 {
-			dir = -1
+	// 右侧步进器：上/下两个半区（仅展开时创建节点，避免静态态多图标/重叠）。
+	if showSteps {
+		icSize := float32(8)
+		if w.Compact {
+			icSize = 10
 		}
-		if ctx.Input != nil {
-			ctx.Input.Set(ic, input.Handler{
-				Pointer: func(ev *input.PointerEvent) bool {
-					if w.Disabled || !ev.Down() {
-						return false
-					}
-					w.stepBy(dir)
-					return true
-				},
-			})
+		for i, name := range []string{"up", "down"} {
+			ic := ctx.Build((&Icon{Name: name, Size: icSize, Color: iconColor}))
+			ic.SetPositionKeepSize(true)
+			ic.SetStackPosition(geom.Pt(width-stepAreaW+(stepAreaW-icSize)/2, float32(i)*(height/2)+(height/2-icSize)/2))
+			ic.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: label + "-" + name, Cursor: scene.CursorPointer})
+			dir := float32(1)
+			if i == 1 {
+				dir = -1
+			}
+			if ctx.Input != nil {
+				ctx.Input.Set(ic, input.Handler{
+					Pointer: func(ev *input.PointerEvent) bool {
+						if w.Disabled || !ev.Down() {
+							return false
+						}
+						w.stepBy(dir)
+						return true
+					},
+				})
+			}
+			box.Add(ic)
 		}
-		box.Add(ic)
+		// 分隔线
+		sep := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Border)}).SetSize2(1, height-8)
+		sep.SetPositionKeepSize(true).SetStackPosition(geom.Pt(width-stepAreaW, 4))
+		box.Add(sep)
 	}
-	// 分隔线
-	sep := scene.Box(scene.BoxSpec{Fill: scene.Solid(th.Color.Border)}).SetSize2(1, height-8)
-	sep.SetPositionKeepSize(true).SetStackPosition(geom.Pt(width-stepW-1, 4))
-	box.Add(sep)
 
 	h := input.Handler{
 		Enter: func(*input.PointerEvent) { w.hover = true; w.MarkDirty() },

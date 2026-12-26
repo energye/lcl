@@ -199,7 +199,25 @@ func (s *Slot) MarkDirty() { s.markDirty() }
 // 槽位（独立 overlay 单测）时退回调用方捕获的页面上下文。
 func OverlayCtx(c any, fallback *BuildContext) *BuildContext {
 	if ctx, ok := c.(*BuildContext); ok && ctx != nil {
-		return ctx
+		if fallback == nil || fallback.Inherited == nil {
+			return ctx
+		}
+		// 浮层面板槽位模板来自容器级模板，会丢调用点组件链上的 Inherited
+		// （Form.Provider / 表单上下文等）。按 React Portal 语义：浮层内容
+		// 保留调用点上下文，fallback 未命中再回到槽位自身（容器全局）链。
+		slotInherited := ctx.Inherited
+		outer := fallback.Inherited
+		cp := *ctx
+		cp.Inherited = func(k any) any {
+			if v := outer(k); v != nil {
+				return v
+			}
+			if slotInherited != nil {
+				return slotInherited(k)
+			}
+			return nil
+		}
+		return &cp
 	}
 	return fallback
 }

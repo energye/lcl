@@ -1,584 +1,1623 @@
 {
   "id": "form",
   "structure": {
-    "apiRows": 9,
+    "apiRows": 12,
     "sections": [
-      "必填校验",
-      "规则集",
-      "表单布局",
-      "动态增删行",
-      "集成表单页"
+      "basic · 基本使用",
+      "inline-login · 内联登录",
+      "login · 登录框",
+      "layout · 表单布局",
+      "dynamic-form-item · 动态增删表单项",
+      "dynamic-form-items · 动态增删行",
+      "dynamic-form-items-no-style · 无样式动态表单",
+      "dynamic-form-items-complex · 嵌套 Form.List",
+      "dynamic-form-items-drag-sorting · 拖拽排序",
+      "ref-item · 字段聚焦",
+      "layout-can-wrap · 标签换行",
+      "layout-multiple · 一表单多布局",
+      "required-mark · 必选样式",
+      "style-class · 语义化样式",
+      "component-token · 组件 Token",
+      "size · 组件尺寸",
+      "variant · 组件变体",
+      "disabled · 表单禁用",
+      "disabled-input-debug · 禁用校验态",
+      "label-debug · 标签省略",
+      "col-24-debug · 列宽调试",
+      "validate-only · 仅校验",
+      "validate-other · 其余控件校验",
+      "validate-scroll-to-field · 滚动到字段",
+      "validate-static · 校验状态",
+      "validate-trigger · 校验触发时机",
+      "warning-only · 仅警告",
+      "without-form-create · 自行校验",
+      "custom-feedback-icons · 自定义反馈图标",
+      "customized-form-controls · 自定义表单控件",
+      "dynamic-rule · 动态规则",
+      "form-dependencies · 表单联动",
+      "useWatch · 字段监听",
+      "global-state · 全局状态",
+      "nest-messages · 嵌套值",
+      "getValueProps-normalize · 值转换",
+      "form-item-path · 字段路径",
+      "advanced-search · 高级搜索",
+      "complex-form-control · 复杂表单控件",
+      "control-hooks · 表单方法",
+      "form-context · 表单上下文",
+      "form-in-modal · 弹框中表单",
+      "register · 帐号设置",
+      "time-related-controls · 时间相关控件"
     ]
   },
   "sections": [
     {
-      "name": "必填校验",
+      "name": "basic · 基本使用",
       "cases": [
         {
-          "name": "空表单提交报校验失败",
-          "target": {
-            "label": "button",
-            "index": 0
-          },
+          "name": "点击空输入框不立即报错",
+          "target": { "label": "basic-username" },
           "when": [
-            {
-              "click": {}
-            }
+            { "click": {} },
+            { "wait": 150 }
           ],
           "then": [
-            {
-              "kind": "text",
-              "target": {
-                "label": "button",
-                "index": 0
-              },
-              "text": "校验失败"
-            },
-            {
-              "kind": "borderColor",
-              "target": {
-                "label": "input",
-                "index": 0
-              },
-              "expect": {
-                "token": "Danger"
-              },
-              "tol": 24
-            },
-            {
-              "kind": "colorRatio",
-              "target": {
-                "label": "form-error",
-                "text": "用户名不能为空"
-              },
-              "frac": [
-                0.1,
-                0.2,
-                0.8,
-                0.6
-              ],
-              "expect": {
-                "token": "Danger"
-              },
-              "minRatio": 0.02,
-              "tol": 24
-            }
+            { "kind": "absent", "target": { "label": "form-error", "text": "Please input your username!" } },
+            { "kind": "absent", "target": { "label": "form-error", "text": "Please input your password!" } }
           ]
         },
         {
-          "name": "填入用户名后提交通过",
-          "target": {
-            "label": "input",
-            "index": 0
-          },
+          "name": "空提交显示必填错误",
+          "target": { "label": "basic-submit" },
           "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "input",
-                  "index": 0
-                }
-              }
-            },
-            {
-              "typeText": "wg"
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "button",
-                  "index": 0
-                }
-              }
-            }
+            { "click": {} },
+            { "wait": 250 }
           ],
           "then": [
-            {
-              "kind": "text",
-              "target": {
-                "label": "button",
-                "index": 0
-              },
-              "text": "校验通过"
-            },
-            {
-              "kind": "borderColor",
-              "target": {
-                "label": "input",
-                "index": 0
-              },
-              "expect": {
-                "token": "Border"
-              },
-              "tol": 24
-            }
+            { "kind": "text", "target": { "label": "basic-status" }, "text": "Failed:" },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please input your username!" } },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please input your password!" } }
+          ]
+        },
+        {
+          "name": "填写后提交成功",
+          "target": { "label": "basic-username" },
+          "when": [
+            { "click": { "target": { "label": "basic-username" } } },
+            { "typeText": "alice" },
+            { "click": { "target": { "label": "basic-password" } } },
+            { "typeText": "secret" },
+            { "click": { "target": { "label": "basic-submit" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "basic-status" }, "text": "Success:" },
+            { "kind": "text", "target": { "label": "basic-status" }, "text": "alice" },
+            { "kind": "absent", "target": { "label": "form-error", "text": "Please input your username!" } },
+            { "kind": "absent", "target": { "label": "form-error", "text": "Please input your password!" } }
           ]
         }
       ]
     },
     {
-      "name": "规则集",
+      "name": "inline-login · 内联登录",
       "cases": [
         {
-          "name": "空规则集卡提交：required 报错（用户名+邮箱）",
-          "target": {
-            "label": "button",
-            "index": 1
-          },
+          "name": "空态提交按钮禁用点击无错误",
+          "target": { "label": "inline-submit", "disabled": true },
           "when": [
-            {
-              "click": {}
-            },
-            {
-              "wait": 200
-            }
+            { "click": {} },
+            { "wait": 150 }
           ],
           "then": [
-            {
-              "kind": "text",
-              "target": {
-                "label": "button",
-                "index": 1
-              },
-              "text": "校验失败"
-            },
-            {
-              "kind": "exists",
-              "target": {
-                "label": "form-error",
-                "text": "此项必填"
-              },
-              "count": 2
-            }
+            { "kind": "absent", "target": { "label": "form-error", "text": "Please input your username!" } }
           ]
         },
         {
-          "name": "min 触发：用户名 1 字提交报长度错误",
-          "target": {
-            "label": "input",
-            "index": 2
-          },
+          "name": "错误提示为覆盖层不改变同行布局",
+          "target": { "label": "inline-username" },
           "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "input",
-                  "index": 2
-                }
-              }
-            },
-            {
-              "typeText": "w"
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "input",
-                  "index": 3
-                }
-              }
-            },
-            {
-              "typeText": "name@example.com"
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "button",
-                  "index": 1
-                }
-              }
-            },
-            {
-              "wait": 200
-            }
+            { "click": {} },
+            { "typeText": "x" },
+            { "clear": { "label": "inline-username" } },
+            { "wait": 250 }
           ],
           "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "form-error",
-                "text": "长度不能少于 2"
-              }
-            }
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please input your username!" } },
+            { "kind": "vAlign", "target": { "label": "inline-username" }, "ref": { "label": "inline-password" }, "tol": 2 }
           ]
         },
         {
-          "name": "pattern 触发：验证码非 4 位数字提交报自定义错误",
-          "target": {
-            "label": "input",
-            "index": 5
-          },
+          "name": "填入合法值提交成功",
+          "target": { "label": "inline-username" },
           "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "input",
-                  "index": 5
-                }
-              }
-            },
-            {
-              "typeText": "12ab"
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "button",
-                  "index": 1
-                }
-              }
-            },
-            {
-              "wait": 200
-            }
+            { "click": { "target": { "label": "inline-username" } } },
+            { "typeText": "bob" },
+            { "click": { "target": { "label": "inline-password" } } },
+            { "typeText": "pw123" },
+            { "wait": 200 },
+            { "click": { "target": { "label": "inline-submit" } } },
+            { "wait": 250 }
           ],
           "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "form-error",
-                "text": "验证码为 4 位数字"
-              }
-            }
-          ]
-        },
-        {
-          "name": "validator 触发：密码 3 位提交报至少 6 位",
-          "target": {
-            "label": "input",
-            "index": 6
-          },
-          "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "input",
-                  "index": 6
-                }
-              }
-            },
-            {
-              "typeText": "123"
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "button",
-                  "index": 1
-                }
-              }
-            },
-            {
-              "wait": 200
-            }
-          ],
-          "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "form-error",
-                "text": "密码至少 6 位"
-              }
-            }
-          ]
-        },
-        {
-          "name": "全字段填合法值提交通过",
-          "target": {
-            "label": "input",
-            "index": 2
-          },
-          "when": [
-            {
-              "clear": {
-                "label": "input",
-                "index": 2
-              }
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "input",
-                  "index": 2
-                }
-              }
-            },
-            {
-              "typeText": "wg用户"
-            },
-            {
-              "clear": {
-                "label": "input",
-                "index": 3
-              }
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "input",
-                  "index": 3
-                }
-              }
-            },
-            {
-              "typeText": "name@example.com"
-            },
-            {
-              "clear": {
-                "label": "input",
-                "index": 4
-              }
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "input",
-                  "index": 4
-                }
-              }
-            },
-            {
-              "typeText": "https://example.com"
-            },
-            {
-              "clear": {
-                "label": "input",
-                "index": 5
-              }
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "input",
-                  "index": 5
-                }
-              }
-            },
-            {
-              "typeText": "1234"
-            },
-            {
-              "clear": {
-                "label": "input",
-                "index": 6
-              }
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "input",
-                  "index": 6
-                }
-              }
-            },
-            {
-              "typeText": "secret"
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "button",
-                  "index": 1
-                }
-              }
-            },
-            {
-              "wait": 200
-            }
-          ],
-          "then": [
-            {
-              "kind": "text",
-              "target": {
-                "label": "button",
-                "index": 1
-              },
-              "text": "校验通过"
-            }
+            { "kind": "text", "target": { "label": "inline-status" }, "text": "Finish:" },
+            { "kind": "text", "target": { "label": "inline-status" }, "text": "bob" }
           ]
         }
       ]
     },
     {
-      "name": "表单布局",
+      "name": "login · 登录框",
       "cases": [
         {
-          "name": "垂直布局标签在控件上方",
-          "target": {
-            "label": "input",
-            "index": 7
-          },
+          "name": "空提交报必填错误",
+          "target": { "label": "login-submit" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
           "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "input",
-                "text": "标签在上"
-              }
-            }
+            { "kind": "text", "target": { "label": "login-status" }, "text": "Failed" },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please input your Username!" } },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please input your Password!" } }
+          ]
+        },
+        {
+          "name": "忘记密码链接可点击",
+          "target": { "label": "login-forgot" },
+          "when": [
+            { "click": {} },
+            { "wait": 150 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "login-link-status" }, "text": "Forgot password" }
+          ]
+        },
+        {
+          "name": "填写后提交成功",
+          "target": { "label": "login-username" },
+          "when": [
+            { "click": { "target": { "label": "login-username" } } },
+            { "typeText": "u1" },
+            { "click": { "target": { "label": "login-password" } } },
+            { "typeText": "p1" },
+            { "click": { "target": { "label": "login-submit" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "login-status" }, "text": "Received values of form:" },
+            { "kind": "text", "target": { "label": "login-status" }, "text": "u1" }
           ]
         }
       ]
     },
     {
-      "name": "动态增删行",
+      "name": "layout · 表单布局",
       "cases": [
         {
-          "name": "动态行初始 1 行（姓名+电话）",
-          "target": {
-            "label": "form-list"
-          },
+          "name": "切换 vertical 布局",
+          "target": { "label": "radio-button", "text": "Vertical" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
           "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "form-list-row"
-              },
-              "count": 1
-            },
-            {
-              "kind": "exists",
-              "target": {
-                "label": "form-list-add"
-              }
-            }
+            { "kind": "text", "target": { "label": "layout-status" }, "text": "layout: \"vertical\"" },
+            { "kind": "geometry", "target": { "label": "layout-b" }, "below": { "label": "layout-a" } }
           ]
         },
         {
-          "name": "点添加新增一行",
-          "target": {
-            "label": "form-list-add"
-          },
+          "name": "切换 inline 布局",
+          "target": { "label": "radio-button", "text": "Inline" },
           "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "form-list-add"
-                }
-              }
-            },
-            {
-              "wait": 300
-            }
+            { "click": {} },
+            { "wait": 250 }
           ],
           "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "form-list-row"
-              },
-              "count": 2
-            }
+            { "kind": "text", "target": { "label": "layout-status" }, "text": "layout: \"inline\"" },
+            { "kind": "geometry", "target": { "label": "layout-b" }, "rightOf": { "label": "layout-a" } }
           ]
         },
         {
-          "name": "点删除移除一行",
-          "target": {
-            "label": "form-list-remove"
-          },
+          "name": "切回 horizontal 布局",
+          "target": { "label": "radio-button", "text": "Horizontal" },
           "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "form-list-add"
-                }
-              }
-            },
-            {
-              "wait": 250
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "form-list-remove"
-                }
-              }
-            },
-            {
-              "wait": 300
-            }
+            { "click": {} },
+            { "wait": 250 }
           ],
           "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "form-list-row"
-              },
-              "count": 1
-            }
+            { "kind": "text", "target": { "label": "layout-status" }, "text": "layout: \"horizontal\"" }
           ]
         }
       ]
     },
     {
-      "name": "集成表单页",
+      "name": "dynamic-form-item · 动态增删表单项",
       "cases": [
         {
-          "name": "空表单提交提示填写姓名",
-          "target": {
-            "label": "button",
-            "text": "提 交"
-          },
+          "name": "零行提交报列表级规则",
+          "target": { "label": "dyn-item-submit" },
           "when": [
-            {
-              "click": {}
-            }
+            { "click": {} },
+            { "wait": 250 }
           ],
           "then": [
-            {
-              "kind": "text",
-              "target": {
-                "text": "请填写姓名"
-              },
-              "text": "请填写姓名"
-            }
+            { "kind": "exists", "target": { "label": "form-list-error", "text": "At least 2 passengers" } }
           ]
         },
         {
-          "name": "切换偏好设置页签",
-          "target": {
-            "label": "tab",
-            "text": "偏好设置"
-          },
+          "name": "添加两行并填写提交",
+          "target": { "label": "dyn-item-add" },
           "when": [
-            {
-              "click": {}
-            }
+            { "click": {} },
+            { "wait": 150 },
+            { "click": {} },
+            { "wait": 150 },
+            { "click": { "target": { "label": "dyn-item-input", "index": 0 } } },
+            { "typeText": "Alice" },
+            { "click": { "target": { "label": "dyn-item-input", "index": 1 } } },
+            { "typeText": "Bob" },
+            { "click": { "target": { "label": "dyn-item-submit" } } },
+            { "wait": 250 }
           ],
           "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "text": "深色模式"
-              }
-            }
+            { "kind": "exists", "target": { "label": "dyn-item-input" }, "count": 2 },
+            { "kind": "text", "target": { "label": "dyn-item-status" }, "text": "Received values of form:" },
+            { "kind": "text", "target": { "label": "dyn-item-status" }, "text": "Alice" }
           ]
         },
         {
-          "name": "深色模式开关可切换",
-          "target": {
-            "label": "switch",
-            "index": 0
-          },
+          "name": "点击删除图标减少一行",
+          "target": { "label": "dyn-item-remove", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 200 }
+          ],
           "then": [
-            {
-              "kind": "template",
-              "template": "toggle"
-            }
+            { "kind": "exists", "target": { "label": "dyn-item-input" }, "count": 1 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dynamic-form-items · 动态增删行",
+      "cases": [
+        {
+          "name": "添加一行并填写提交",
+          "target": { "label": "dyn-items-add" },
+          "when": [
+            { "click": {} },
+            { "wait": 150 },
+            { "click": { "target": { "label": "dyn-items-first", "index": 0 } } },
+            { "typeText": "A" },
+            { "click": { "target": { "label": "dyn-items-last", "index": 0 } } },
+            { "typeText": "B" },
+            { "click": { "target": { "label": "dyn-items-submit" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "dyn-items-status" }, "text": "Received values of form:" },
+            { "kind": "text", "target": { "label": "dyn-items-status" }, "text": "A" }
           ]
         },
         {
-          "name": "音量滑块可点击跳转",
-          "target": {
-            "label": "slider",
-            "index": 0
-          },
+          "name": "点击删除图标删除该行",
+          "target": { "label": "dyn-items-remove", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 200 }
+          ],
           "then": [
-            {
-              "kind": "template",
-              "template": "slider-jump"
-            }
+            { "kind": "absent", "target": { "label": "dyn-items-first" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dynamic-form-items-no-style · 无样式动态表单",
+      "cases": [
+        {
+          "name": "添加一行并填写提交",
+          "target": { "label": "no-style-add" },
+          "when": [
+            { "click": {} },
+            { "wait": 150 },
+            { "click": { "target": { "label": "no-style-first", "index": 0 } } },
+            { "typeText": "X" },
+            { "click": { "target": { "label": "no-style-last", "index": 0 } } },
+            { "typeText": "Y" },
+            { "click": { "target": { "label": "no-style-submit" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "no-style-first" } },
+            { "kind": "text", "target": { "label": "no-style-status" }, "text": "Received values of form:" }
+          ]
+        },
+        {
+          "name": "点击删除图标删除该行",
+          "target": { "label": "no-style-remove", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 200 }
+          ],
+          "then": [
+            { "kind": "absent", "target": { "label": "no-style-first" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dynamic-form-items-complex · 嵌套 Form.List",
+      "cases": [
+        {
+          "name": "初始一项与 JSON 预览",
+          "target": { "label": "complex-name-input" },
+          "then": [
+            { "kind": "exists", "target": { "label": "complex-name-input" }, "count": 1 },
+            { "kind": "exists", "target": { "label": "complex-json" } }
+          ]
+        },
+        {
+          "name": "添加子项",
+          "target": { "label": "complex-add-sub" },
+          "when": [
+            { "click": {} },
+            { "wait": 200 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "complex-first" } },
+            { "kind": "exists", "target": { "label": "complex-second" } }
+          ]
+        },
+        {
+          "name": "添加外层项",
+          "target": { "label": "complex-add-item" },
+          "when": [
+            { "click": {} },
+            { "wait": 200 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "complex-name-input" }, "count": 2 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dynamic-form-items-drag-sorting · 拖拽排序",
+      "cases": [
+        {
+          "name": "添加行并填写提交",
+          "target": { "label": "drag-add" },
+          "when": [
+            { "click": {} },
+            { "wait": 150 },
+            { "click": { "target": { "label": "drag-first", "index": 0 } } },
+            { "typeText": "A" },
+            { "click": { "target": { "label": "drag-last", "index": 0 } } },
+            { "typeText": "B" },
+            { "click": { "target": { "label": "drag-submit" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "drag-handle" } },
+            { "kind": "text", "target": { "label": "drag-status" }, "text": "Received values of form:" }
+          ]
+        },
+        {
+          "name": "点击删除图标删除该行",
+          "target": { "label": "drag-remove", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 200 }
+          ],
+          "then": [
+            { "kind": "absent", "target": { "label": "drag-first" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ref-item · 字段聚焦",
+      "cases": [
+        {
+          "name": "Focus Form.Item 聚焦 test",
+          "target": { "label": "ref-focus-item" },
+          "when": [
+            { "click": {} },
+            { "wait": 200 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "ref-status" }, "text": "focused: test" },
+            { "kind": "focus", "target": { "label": "ref-test" } }
+          ]
+        },
+        {
+          "name": "Focus Form.List 聚焦 list[0]",
+          "target": { "label": "ref-focus-list" },
+          "when": [
+            { "click": {} },
+            { "wait": 200 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "ref-status" }, "text": "focused: list[0]" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "layout-can-wrap · 标签换行",
+      "cases": [
+        {
+          "name": "长标签折行与字段纵向排列",
+          "target": { "label": "wrap-submit" },
+          "then": [
+            { "kind": "exists", "target": { "label": "form-label", "text": "A super long label text" } },
+            { "kind": "geometry", "target": { "label": "wrap-password" }, "below": { "label": "wrap-username" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "layout-multiple · 一表单多布局",
+      "cases": [
+        {
+          "name": "两张表单共 6 个输入框",
+          "target": { "label": "mul-input" },
+          "then": [
+            { "kind": "exists", "target": { "label": "mul-input" }, "count": 6 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "required-mark · 必选样式",
+      "cases": [
+        {
+          "name": "初始 Optional 模式显示可选与 tooltip",
+          "target": { "label": "req-submit" },
+          "then": [
+            { "kind": "exists", "target": { "label": "form-label", "text": "（可选）" } },
+            { "kind": "exists", "target": { "label": "form-tooltip" }, "count": 2 }
+          ]
+        },
+        {
+          "name": "切换 Customize 渲染自定义标签",
+          "target": { "label": "radio-button", "text": "Customize" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-label", "text": "Required" } },
+            { "kind": "exists", "target": { "label": "form-label", "text": "optional" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "style-class · 语义化样式",
+      "cases": [
+        {
+          "name": "两张样式表单渲染",
+          "target": { "label": "style-submit", "index": 0 },
+          "then": [
+            { "kind": "exists", "target": { "label": "style-username" }, "count": 2 },
+            { "kind": "exists", "target": { "label": "style-submit" }, "count": 2 }
+          ]
+        },
+        {
+          "name": "空提交报必填错误",
+          "target": { "label": "style-submit", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please enter username!" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "component-token · 组件 Token",
+      "cases": [
+        {
+          "name": "清空必填字段后报错",
+          "target": { "label": "token-username" },
+          "when": [
+            { "click": {} },
+            { "typeText": "x" },
+            { "clear": { "label": "token-username" } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please input your username!" } },
+            { "kind": "geometry", "target": { "label": "token-password" }, "below": { "label": "token-username" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "size · 组件尺寸",
+      "cases": [
+        {
+          "name": "Small 控件高 24",
+          "target": { "label": "radio-button", "text": "Small" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "geometry", "target": { "label": "size-input" }, "heightBetween": [22, 26] }
+          ]
+        },
+        {
+          "name": "Large 控件高 40",
+          "target": { "label": "radio-button", "text": "Large" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "geometry", "target": { "label": "size-input" }, "heightBetween": [38, 42] }
+          ]
+        },
+        {
+          "name": "Medium 控件高 32",
+          "target": { "label": "radio-button", "text": "Medium" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "geometry", "target": { "label": "size-input" }, "heightBetween": [30, 34] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "variant · 组件变体",
+      "cases": [
+        {
+          "name": "空提交报必填错误",
+          "target": { "label": "var-submit" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please input!" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "disabled · 表单禁用",
+      "cases": [
+        {
+          "name": "初始表单可编辑",
+          "target": { "label": "disabled-toggle" },
+          "then": [
+            { "kind": "exists", "target": { "label": "disabled-btn", "disabled": false } }
+          ]
+        },
+        {
+          "name": "勾选后表单禁用",
+          "target": { "label": "disabled-toggle" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "disabled-btn", "disabled": true } }
+          ]
+        },
+        {
+          "name": "取消勾选恢复可编辑",
+          "target": { "label": "disabled-toggle" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "disabled-btn", "disabled": false } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "disabled-input-debug · 禁用校验态",
+      "cases": [
+        {
+          "name": "三态叠加渲染",
+          "target": { "label": "dbg-fail-disabled" },
+          "then": [
+            { "kind": "exists", "target": { "label": "dbg-fail" } },
+            { "kind": "exists", "target": { "label": "dbg-fail-disabled" } },
+            { "kind": "exists", "target": { "label": "dbg-normal" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "label-debug · 标签省略",
+      "cases": [
+        {
+          "name": "标签与密码眼睛渲染",
+          "target": { "label": "label-user" },
+          "then": [
+            { "kind": "exists", "target": { "label": "label-user" } },
+            { "kind": "exists", "target": { "label": "label-pass" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "col-24-debug · 列宽调试",
+      "cases": [
+        {
+          "name": "列宽调试表单渲染",
+          "target": { "label": "col24-submit-a" },
+          "then": [
+            { "kind": "exists", "target": { "label": "col24-user" } },
+            { "kind": "exists", "target": { "label": "col24-submit-a" } },
+            { "kind": "exists", "target": { "label": "col24-submit-b" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "validate-only · 仅校验",
+      "cases": [
+        {
+          "name": "初始 Submit 禁用",
+          "target": { "label": "vo-submit", "disabled": true },
+          "then": [
+            { "kind": "exists", "target": { "label": "vo-submit", "disabled": true } }
+          ]
+        },
+        {
+          "name": "填写必填项后 Submit 启用",
+          "target": { "label": "vo-name" },
+          "when": [
+            { "click": {} },
+            { "typeText": "n" },
+            { "click": { "target": { "label": "vo-age" } } },
+            { "typeText": "a" },
+            { "wait": 200 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "vo-submit", "disabled": false } }
+          ]
+        },
+        {
+          "name": "Reset 清空后 Submit 恢复禁用",
+          "target": { "label": "vo-reset" },
+          "when": [
+            { "click": {} },
+            { "wait": 200 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "vo-submit", "disabled": true } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "validate-other · 其余控件校验",
+      "cases": [
+        {
+          "name": "空提交报各控件必填错误",
+          "target": { "label": "vo2-submit" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "vo2-status" }, "text": "Failed:" },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please select your country!" } },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please select your favourite colors!" } },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please pick an item!" } },
+            { "kind": "exists", "target": { "label": "form-error", "text": "color is required!" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "validate-scroll-to-field · 滚动到字段",
+      "cases": [
+        {
+          "name": "Scroll to Bio 滚动内层容器",
+          "target": { "label": "vsf-jump" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "innerScroll", "target": { "label": "vsf-bio" }, "minDelta": 50 }
+          ]
+        },
+        {
+          "name": "空提交滚动并聚焦首个错误字段",
+          "target": { "label": "vsf-submit" },
+          "when": [
+            { "wheel": -10, "wheelAt": { "target": { "label": "vsf-bio" }, "frac": [0.5, 0.5] } },
+            { "wait": 250 },
+            { "click": { "target": { "label": "vsf-submit" } } },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-error", "text": "请输入UserName" } },
+            { "kind": "focus", "target": { "label": "vsf-username" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "validate-static · 校验状态",
+      "cases": [
+        {
+          "name": "静态错误帮助文案矩阵",
+          "target": { "label": "vs-fail" },
+          "then": [
+            { "kind": "exists", "target": { "label": "form-help", "text": "Should be combination of numbers & alphabets" }, "count": 2 }
+          ]
+        },
+        {
+          "name": "allowClear 点击清空已输入文本",
+          "target": { "label": "vs-clear" },
+          "when": [
+            { "click": {} },
+            { "typeText": "hello" },
+            { "wait": 200 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "input-clear" } }
+          ]
+        },
+        {
+          "name": "点击清除图标后文本清空",
+          "target": { "label": "input-clear" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "vs-clear" }, "text": "hello", "notContains": true }
+          ]
+        },
+        {
+          "name": "OTP Success 可点击键入",
+          "target": { "label": "vs-otp-success" },
+          "when": [
+            { "click": { "frac": [0.1, 0.5] } },
+            { "typeText": "12" },
+            { "wait": 200 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "vs-otp-success" }, "text": "12" }
+          ]
+        },
+        {
+          "name": "OTP Warning 可点击键入",
+          "target": { "label": "vs-otp-warning" },
+          "when": [
+            { "click": { "frac": [0.1, 0.5] } },
+            { "typeText": "34" },
+            { "wait": 200 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "vs-otp-warning" }, "text": "34" }
+          ]
+        },
+        {
+          "name": "OTP Error 可点击键入",
+          "target": { "label": "vs-otp-error" },
+          "when": [
+            { "click": { "frac": [0.1, 0.5] } },
+            { "typeText": "56" },
+            { "wait": 200 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "vs-otp-error" }, "text": "56" }
+          ]
+        },
+        {
+          "name": "Select allowClear 清空选项",
+          "target": { "label": "select", "text": "Option 1" },
+          "when": [
+            { "hover": {} },
+            { "wait": 200 },
+            { "click": { "target": { "label": "select-clear" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "select", "text": "I'm Select" }, "text": "I'm Select" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "validate-trigger · 校验触发时机",
+      "cases": [
+        {
+          "name": "Field A 仅失焦时校验",
+          "target": { "label": "vt-a" },
+          "when": [
+            { "click": {} },
+            { "typeText": "abcd" },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "absent", "target": { "label": "form-error", "text": "Field A最多3个字符" } }
+          ]
+        },
+        {
+          "name": "失焦后 Field A 报错",
+          "target": { "label": "vt-b" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-error", "text": "Field A最多3个字符" } }
+          ]
+        },
+        {
+          "name": "Field C validateFirst 只报首条",
+          "target": { "label": "vt-c" },
+          "when": [
+            { "click": {} },
+            { "typeText": "abcdefg" },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-error", "text": "Field C最多6个字符" } },
+            { "kind": "absent", "target": { "label": "form-error", "text": "Continue input to exceed 6 chars" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "warning-only · 仅警告",
+      "cases": [
+        {
+          "name": "空提交必填阻塞",
+          "target": { "label": "wo-submit" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "wo-status" }, "text": "Submit failed!" }
+          ]
+        },
+        {
+          "name": "非 URL 仅警告且提交成功",
+          "target": { "label": "wo-url" },
+          "when": [
+            { "click": {} },
+            { "typeText": "abcdefg" },
+            { "click": { "target": { "label": "wo-submit" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-warning" } },
+            { "kind": "text", "target": { "label": "wo-status" }, "text": "Submit success!" }
+          ]
+        },
+        {
+          "name": "Fill 填入合法 URL 后无警告",
+          "target": { "label": "wo-fill" },
+          "when": [
+            { "click": {} },
+            { "wait": 150 },
+            { "click": { "target": { "label": "wo-submit" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "wo-status" }, "text": "Submit success!" },
+            { "kind": "absent", "target": { "label": "form-warning" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "without-form-create · 自行校验",
+      "cases": [
+        {
+          "name": "初始 11 显示素数成功帮助",
+          "target": { "label": "form-help" },
+          "then": [
+            { "kind": "exists", "target": { "label": "form-help", "text": "A prime is a natural number" } }
+          ]
+        },
+        {
+          "name": "改为 9 后切换错误帮助",
+          "target": { "label": "input-number", "text": "11" },
+          "when": [
+            { "click": {} },
+            { "clear": { "label": "input-number", "text": "11" } },
+            { "typeText": "9" },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-help", "text": "The prime between 8 and 12 is 11!" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "custom-feedback-icons · 自定义反馈图标",
+      "cases": [
+        {
+          "name": "空提交报错",
+          "target": { "label": "cf-submit" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-error" } }
+          ]
+        },
+        {
+          "name": "填写合法值后保存成功",
+          "target": { "label": "cf-input1" },
+          "when": [
+            { "click": {} },
+            { "typeText": "abcdef@mail.com" },
+            { "click": { "target": { "label": "cf-input2" } } },
+            { "typeText": "ghijkl@mail.com" },
+            { "click": { "target": { "label": "cf-submit" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "cf-status" }, "text": "Data Saved!" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "customized-form-controls · 自定义表单控件",
+      "cases": [
+        {
+          "name": "未填价格提交失败",
+          "target": { "label": "price-submit" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-error", "text": "Price must be greater than zero!" } },
+            { "kind": "text", "target": { "label": "price-status" }, "text": "Failed:" }
+          ]
+        },
+        {
+          "name": "填入价格后提交成功",
+          "target": { "label": "price-number" },
+          "when": [
+            { "clear": { "label": "price-number" } },
+            { "click": { "target": { "label": "price-number" } } },
+            { "typeText": "12" },
+            { "click": { "target": { "label": "price-submit" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "price-status" }, "text": "Received values from form:" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dynamic-rule · 动态规则",
+      "cases": [
+        {
+          "name": "勾选后昵称必填生效",
+          "target": { "label": "dr-check" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please input your nickname" } }
+          ]
+        },
+        {
+          "name": "取消勾选后昵称错误消失",
+          "target": { "label": "dr-check" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "absent", "target": { "label": "form-error", "text": "Please input your nickname" } }
+          ]
+        },
+        {
+          "name": "Check 校验用户名必填",
+          "target": { "label": "dr-check-btn" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "dr-status" }, "text": "Failed:" },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please input your name" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "form-dependencies · 表单联动",
+      "cases": [
+        {
+          "name": "两次密码不一致报错",
+          "target": { "label": "fd-password" },
+          "when": [
+            { "click": {} },
+            { "typeText": "abc123" },
+            { "click": { "target": { "label": "fd-password2" } } },
+            { "typeText": "abc124" },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-error", "text": "The new password that you entered do not match!" } }
+          ]
+        },
+        {
+          "name": "修正确认密码后错误消失",
+          "target": { "label": "fd-password2" },
+          "when": [
+            { "clear": { "label": "fd-password2" } },
+            { "click": { "target": { "label": "fd-password2" } } },
+            { "typeText": "abc123" },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "absent", "target": { "label": "form-error", "text": "The new password that you entered do not match!" } },
+            { "kind": "text", "target": { "label": "fd-json" }, "text": "abc123" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "useWatch · 字段监听",
+      "cases": [
+        {
+          "name": "键入 Name 实时刷新两行输出",
+          "target": { "label": "uw-name" },
+          "when": [
+            { "click": {} },
+            { "typeText": "hello" },
+            { "wait": 200 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "uw-name-line" }, "text": "Name Value: hello" },
+            { "kind": "text", "target": { "label": "uw-custom-line" }, "text": "Custom Value: name: hello" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "global-state · 全局状态",
+      "cases": [
+        {
+          "name": "修改用户名刷新字段状态 JSON",
+          "target": { "label": "gs-username" },
+          "when": [
+            { "clear": { "label": "gs-username" } },
+            { "click": { "target": { "label": "gs-username" } } },
+            { "typeText": "Bob" },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "gs-json" }, "text": "Bob" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "nest-messages · 嵌套值",
+      "cases": [
+        {
+          "name": "空提交套用 ValidateMessages 模板",
+          "target": { "label": "nm-submit" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "nm-status" }, "text": "Failed" },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Name is required!" } }
+          ]
+        },
+        {
+          "name": "填写合法值提交输出嵌套 JSON",
+          "target": { "label": "nm-name" },
+          "when": [
+            { "click": {} },
+            { "typeText": "Bob" },
+            { "click": { "target": { "label": "nm-email" } } },
+            { "typeText": "bob@example.com" },
+            { "click": { "target": { "label": "nm-submit" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "nm-status" }, "text": "Bob" },
+            { "kind": "text", "target": { "label": "nm-status" }, "text": "bob@example.com" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "getValueProps-normalize · 值转换",
+      "cases": [
+        {
+          "name": "提交输出毫秒时间戳",
+          "target": { "label": "gvp-submit" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "gvp-status" }, "text": "Success:" },
+            { "kind": "text", "target": { "label": "gvp-status" }, "text": "1704067200000" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "form-item-path · 字段路径",
+      "cases": [
+        {
+          "name": "路径字段提交为嵌套对象",
+          "target": { "label": "fip-first" },
+          "when": [
+            { "click": {} },
+            { "typeText": "Ada" },
+            { "click": { "target": { "label": "fip-last" } } },
+            { "typeText": "Lovelace" },
+            { "click": { "target": { "label": "fip-age" } } },
+            { "typeText": "36" },
+            { "click": { "target": { "label": "fip-submit" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "fip-status" }, "text": "\"firstName\":\"Ada\"" },
+            { "kind": "text", "target": { "label": "fip-status" }, "text": "\"lastName\":\"Lovelace\"" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "advanced-search · 高级搜索",
+      "cases": [
+        {
+          "name": "初始 6 字段",
+          "target": { "label": "as-field-0" },
+          "then": [
+            { "kind": "exists", "target": { "label": "as-field-0" } },
+            { "kind": "exists", "target": { "label": "as-field-5" } },
+            { "kind": "absent", "target": { "label": "as-field-6" } },
+            { "kind": "exists", "target": { "label": "as-result", "text": "Search Result List" } }
+          ]
+        },
+        {
+          "name": "展开 10 字段",
+          "target": { "label": "as-collapse" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "as-field-6" } },
+            { "kind": "exists", "target": { "label": "as-field-9" } }
+          ]
+        },
+        {
+          "name": "空提交报 Input something!",
+          "target": { "label": "as-search" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-error", "text": "Input something!" } },
+            { "kind": "text", "target": { "label": "as-status" }, "text": "Failed:" }
+          ]
+        },
+        {
+          "name": "Clear 重置并清除错误",
+          "target": { "label": "as-clear" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "absent", "target": { "label": "form-error", "text": "Input something!" } },
+            { "kind": "text", "target": { "label": "as-status" }, "text": "Cleared" }
+          ]
+        },
+        {
+          "name": "收起恢复 6 字段",
+          "target": { "label": "as-collapse" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "absent", "target": { "label": "as-field-6" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "complex-form-control · 复杂表单控件",
+      "cases": [
+        {
+          "name": "帮助链接位于输入框右侧",
+          "target": { "label": "cfc-help" },
+          "then": [
+            { "kind": "sideIn", "target": { "label": "cfc-help" }, "ref": { "label": "cfc-username" }, "side": "right" }
+          ]
+        },
+        {
+          "name": "点击帮助链接回显",
+          "target": { "label": "cfc-help" },
+          "when": [
+            { "click": {} },
+            { "wait": 150 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "cfc-status" }, "text": "Useful information" }
+          ]
+        },
+        {
+          "name": "空提交报嵌套必填错误",
+          "target": { "label": "cfc-submit" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-error", "text": "Username is required" } },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Province is required" } },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Street is required" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "control-hooks · 表单方法",
+      "cases": [
+        {
+          "name": "Fill form 回填 Note",
+          "target": { "label": "ch-fill" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "ch-note" }, "text": "Hello world!" }
+          ]
+        },
+        {
+          "name": "Reset 清空回填",
+          "target": { "label": "ch-reset-btn" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "ch-note" }, "text": "Hello world!", "notContains": true }
+          ]
+        },
+        {
+          "name": "空提交报必填错误",
+          "target": { "label": "ch-submit" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-error", "text": "请输入Note" } },
+            { "kind": "text", "target": { "label": "ch-status" }, "text": "Failed:" }
+          ]
+        },
+        {
+          "name": "选择 other 显示 Customize Gender",
+          "target": { "label": "select", "text": "Select a option and change input text above" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 },
+            { "click": { "target": { "label": "select-option", "text": "other" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "ch-customize" } },
+            { "kind": "text", "target": { "label": "ch-note" }, "text": "Hi there!" }
+          ]
+        },
+        {
+          "name": "提交报 Customize Gender 必填",
+          "target": { "label": "ch-submit" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-error", "text": "请输入Customize Gender" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "form-context · 表单上下文",
+      "cases": [
+        {
+          "name": "初始用户列表为空态",
+          "target": { "label": "fc-empty" },
+          "then": [
+            { "kind": "text", "target": { "label": "fc-empty" }, "text": "( No user yet. )" }
+          ]
+        },
+        {
+          "name": "Add User 打开表单且空提交校验不关闭",
+          "target": { "label": "fc-add-user" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 },
+            { "click": { "target": { "label": "fc-ok" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "modal", "count": 1 },
+            { "kind": "exists", "target": { "label": "form-error", "text": "请输入User Name" } },
+            { "kind": "exists", "target": { "label": "fc-cancel" } }
+          ]
+        },
+        {
+          "name": "填写并提交后用户追加到列表",
+          "target": { "label": "fc-add-user" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 },
+            { "click": { "target": { "label": "fc-user-name" } } },
+            { "typeText": "Ada" },
+            { "clear": { "label": "fc-user-age" } },
+            { "click": { "target": { "label": "fc-user-age" } } },
+            { "typeText": "30" },
+            { "click": { "target": { "label": "fc-ok" } } },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "modal", "count": 0 },
+            { "kind": "text", "target": { "label": "fc-user-row" }, "text": "Ada - 30" }
+          ]
+        },
+        {
+          "name": "重开表单已重置",
+          "target": { "label": "fc-add-user" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "modal", "count": 1 },
+            { "kind": "text", "target": { "label": "fc-user-name" }, "text": "Ada", "notContains": true }
+          ]
+        },
+        {
+          "name": "Cancel 关闭 Modal",
+          "target": { "label": "fc-add-user" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 },
+            { "click": { "target": { "label": "fc-cancel" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "modal", "count": 0 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "form-in-modal · 弹框中表单",
+      "cases": [
+        {
+          "name": "New Collection 打开且空提交不关闭",
+          "target": { "label": "fim-open" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 },
+            { "click": { "target": { "label": "fim-ok" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "modal", "count": 1 },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please input the title of collection!" } },
+            { "kind": "exists", "target": { "label": "fim-cancel" } }
+          ]
+        },
+        {
+          "name": "填写提交后关闭并回显 JSON",
+          "target": { "label": "fim-open" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 },
+            { "click": { "target": { "label": "fim-title" } } },
+            { "typeText": "My Collection" },
+            { "click": { "target": { "label": "fim-ok" } } },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "modal", "count": 0 },
+            { "kind": "text", "target": { "label": "fim-status" }, "text": "My Collection" },
+            { "kind": "text", "target": { "label": "fim-json" }, "text": "My Collection" }
+          ]
+        },
+        {
+          "name": "重开已重置",
+          "target": { "label": "fim-open" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "modal", "count": 1 },
+            { "kind": "text", "target": { "label": "fim-title" }, "text": "My Collection", "notContains": true }
+          ]
+        },
+        {
+          "name": "Cancel 关闭 Modal",
+          "target": { "label": "fim-open" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 },
+            { "click": { "target": { "label": "fim-cancel" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "modal", "count": 0 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "register · 帐号设置",
+      "cases": [
+        {
+          "name": "点击空输入框不立即报错",
+          "target": { "label": "reg-email" },
+          "when": [
+            { "click": {} },
+            { "wait": 150 }
+          ],
+          "then": [
+            { "kind": "absent", "target": { "label": "form-error", "text": "Please input your E-mail!" } }
+          ]
+        },
+        {
+          "name": "空提交显示必填错误",
+          "target": { "label": "reg-submit" },
+          "when": [
+            { "click": {} },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "reg-stat" }, "text": "Failed:" },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please input your E-mail!" } },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please input your password!" } },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please confirm your password!" } },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please input your nickname!" } },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please input website!" } },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please input Intro" } },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please input the captcha you got!" } },
+            { "kind": "exists", "target": { "label": "form-error", "text": "Should accept agreement" } }
+          ]
+        },
+        {
+          "name": "勾选协议后协议错误消失",
+          "target": { "label": "reg-agreement" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "absent", "target": { "label": "form-error", "text": "Should accept agreement" } }
+          ]
+        },
+        {
+          "name": "两次密码不一致报错",
+          "target": { "label": "reg-password" },
+          "when": [
+            { "click": {} },
+            { "typeText": "abc123" },
+            { "click": { "target": { "label": "reg-confirm" } } },
+            { "typeText": "abc124" },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-error", "text": "The new password that you entered do not match!" } }
+          ]
+        },
+        {
+          "name": "修正确认密码后错误消失",
+          "target": { "label": "reg-confirm" },
+          "when": [
+            { "clear": { "label": "reg-confirm" } },
+            { "click": { "target": { "label": "reg-confirm" } } },
+            { "typeText": "abc123" },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "absent", "target": { "label": "form-error", "text": "The new password that you entered do not match!" } }
+          ]
+        },
+        {
+          "name": "Website 输入提供 AutoComplete 候选",
+          "target": { "label": "reg-website", "text": "website" },
+          "when": [
+            { "click": {} },
+            { "typeText": "ant" },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "autocomplete-item", "text": "ant.com" } }
+          ]
+        },
+        {
+          "name": "补全必填项后提交成功",
+          "target": { "label": "reg-email" },
+          "when": [
+            { "key": "escape" },
+            { "wait": 200 },
+            { "click": { "target": { "label": "reg-email" } } },
+            { "typeText": "a@b.com" },
+            { "click": { "target": { "label": "reg-nickname" } } },
+            { "typeText": "bob" },
+            { "click": { "target": { "label": "reg-intro" } } },
+            { "typeText": "hi" },
+            { "click": { "target": { "label": "reg-captcha" } } },
+            { "typeText": "1234" },
+            { "click": { "target": { "label": "reg-submit" } } },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "reg-stat" }, "text": "Received values of form:" },
+            { "kind": "text", "target": { "label": "reg-stat" }, "text": "a@b.com" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "time-related-controls · 时间相关控件",
+      "cases": [
+        {
+          "name": "空提交六项均报 Please select time!",
+          "target": { "label": "trc-submit" },
+          "when": [
+            { "click": {} },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "exists", "target": { "label": "form-error", "text": "Please select time!" }, "count": 6 },
+            { "kind": "text", "target": { "label": "trc-status" }, "text": "Failed:" }
+          ]
+        },
+        {
+          "name": "DatePicker 面板选择今天并关闭",
+          "target": { "label": "trc-date" },
+          "when": [
+            { "click": {} },
+            { "wait": 300 },
+            { "click": { "target": { "label": "date-footer-today" } } },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "overlay", "band": "popup", "count": 0 }
           ]
         }
       ]

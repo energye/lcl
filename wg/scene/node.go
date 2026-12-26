@@ -322,6 +322,10 @@ type Node struct {
 	kind   Kind
 	key    string
 	parent *Node
+	// replacedBy 记录子槽位/容器重建时本节点被替换成的新节点。事件闭包
+	// 与浮层锚点可能仍持有旧节点引用（指针捕获跨重建完成手势），定位/锚点
+	// 解析沿该链回到当前活节点，避免旧节点脱离树后按 (0,0) 定位。
+	replacedBy *Node
 	// children 的顺序就是绘制顺序（后面的画在上面）；命中按逆序。
 	children []*Node
 
@@ -688,6 +692,85 @@ func (n *Node) SetKey(k string) *Node { n.key = k; return n }
 // Parent 返回父节点。
 func (n *Node) Parent() *Node { return n.parent }
 
+// ReplacedBy 返回本节点被替换后的新节点（未被替换为 nil）。
+func (n *Node) ReplacedBy() *Node { return n.replacedBy }
+
+// LiveNode 沿重建替换链返回当前仍挂在父级上的节点；未被替换或仍挂树
+// 时返回自身。用于事件闭包/浮层锚点在跨重建后取实时几何。锚点可能位于
+// 被整体替换的子树内部（如浮层面板刷新时的嵌套控件）：沿旧子树根找到
+// 替换后的新根，再按稳定 Key（优先）或结构路径映射到新子树对应节点。
+func (n *Node) LiveNode() *Node {
+	cur := n
+	for i := 0; cur != nil && i < 64; i++ {
+		root := cur
+		for root.parent != nil {
+			root = root.parent
+		}
+		if root.replacedBy == nil {
+			return cur
+		}
+		if cur == root {
+			cur = root.replacedBy
+			continue
+		}
+		next := mapReplacedNode(root, root.replacedBy, cur)
+		if next == nil {
+			return cur
+		}
+		cur = next
+	}
+	return cur
+}
+
+// mapReplacedNode 在 newRoot 子树中寻找 oldRoot 子树内 oldNode 的对应节点。
+func mapReplacedNode(oldRoot, newRoot, oldNode *Node) *Node {
+	if oldNode == nil || newRoot == nil {
+		return nil
+	}
+	if key := oldNode.Key(); key != "" {
+		var found *Node
+		newRoot.Walk(func(x *Node) bool {
+			if found != nil {
+				return false
+			}
+			if x.Key() == key {
+				found = x
+				return false
+			}
+			return true
+		})
+		if found != nil {
+			return found
+		}
+	}
+	var path []int
+	for x := oldNode; x != nil && x != oldRoot; x = x.parent {
+		p := x.parent
+		if p == nil {
+			return nil
+		}
+		idx := -1
+		for i, ch := range p.children {
+			if ch == x {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return nil
+		}
+		path = append(path, idx)
+	}
+	cur := newRoot
+	for i := len(path) - 1; i >= 0; i-- {
+		if path[i] < 0 || path[i] >= len(cur.children) {
+			return nil
+		}
+		cur = cur.children[path[i]]
+	}
+	return cur
+}
+
 // Children 返回子节点切片（只读视图，不要修改）。
 func (n *Node) Children() []*Node { return n.children }
 
@@ -704,6 +787,7 @@ func (n *Node) Add(children ...*Node) *Node {
 			c.parent.Remove(c)
 		}
 		c.parent = n
+		c.replacedBy = nil
 		n.children = append(n.children, c)
 		added = true
 	}
@@ -764,6 +848,7 @@ func (n *Node) ReplaceChild(old, new *Node) *Node {
 			n.RecordDamage(r)
 		}
 		old.parent = nil
+		old.replacedBy = new
 	}
 	if new != nil && new.parent != nil && new.parent != n {
 		new.parent.Remove(new)
@@ -771,6 +856,7 @@ func (n *Node) ReplaceChild(old, new *Node) *Node {
 	n.children = n.children[:0]
 	if new != nil {
 		new.parent = n
+		new.replacedBy = nil
 		n.children = append(n.children, new)
 	}
 	if !sameFixedExtent(ow, nw) || !sameFixedExtent(oh, nh) {
@@ -813,6 +899,7 @@ func (n *Node) ReplaceChildren(children ...*Node) *Node {
 			continue
 		}
 		c.parent = n
+		c.replacedBy = nil
 		n.children = append(n.children, c)
 	}
 	if !old.IsEmpty() {
@@ -868,6 +955,22 @@ func (n *Node) Count() int {
 
 // Size 返回布局得到的尺寸。
 func (n *Node) Size() geom.Size { return n.size }
+
+// IntrinsicSize 返回构建期即可确定的尺寸：优先已落定 size，否则取显式
+// SetSize2/SetWidth/SetHeight 的固定尺寸（布局前 size 仍为 0）。
+func (n *Node) IntrinsicSize() geom.Size {
+	if n == nil {
+		return geom.Size{}
+	}
+	w, h := n.size.W, n.size.H
+	if w <= 0 && isSet(n.fixedW) {
+		w = n.fixedW
+	}
+	if h <= 0 && isSet(n.fixedH) {
+		h = n.fixedH
+	}
+	return geom.Sz(w, h)
+}
 
 // LaidOut 报告本节点是否已完成过一次布局（尺寸/offset 已算定）。
 func (n *Node) LaidOut() bool { return n.laidOut }
@@ -947,14 +1050,12 @@ func (n *Node) isRelayoutBoundary() bool {
 	if n.layoutBoundary {
 		return true
 	}
+	// 只有显式固定双轴尺寸（或显式边界）才是布局边界：紧约束可能来自父级
+	// 单遍布局的"按内容测量后回填"（CSS flex 的 auto basis、Slot 透传等），
+	// 此时父级尺寸仍依赖本节点内容，内容变高必须继续向上冒泡重排，否则
+	// 父容器保持旧高、子内容溢出（动态 Form.List 行增加后示例卡不增高）。
 	fw, fh := fixedSizeThroughSlots(n)
-	if isSet(fw) && isSet(fh) {
-		return true
-	}
-	if n.laidOut && n.lastConstraints.IsTightWidth() && n.lastConstraints.IsTightHeight() {
-		return true
-	}
-	return false
+	return isSet(fw) && isSet(fh)
 }
 
 func (n *Node) markLayout(stopHere bool) {

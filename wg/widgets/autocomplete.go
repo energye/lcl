@@ -66,6 +66,7 @@ type AutoComplete struct {
 	FilterOption func(input string, opt AutoCompleteOption) bool // nil=不过滤（antd combobox 缺省）
 	Value        string
 	Width        float32
+	HitLabel     string
 	Disabled     bool
 	Placeholder  string
 	// NotFoundContent 非空时：过滤结果为空仍显示浮层与该文案（antd
@@ -207,19 +208,17 @@ func (a *AutoComplete) Build(ctx *ui.BuildContext) *scene.Node {
 	if w <= 0 {
 		w = 240
 	}
-	a.input.Width = w
 	// 高度按 Size 度量（ui.Size 零值=Small：构造缺省 Medium 已在上层兜底，
 	// NewInput 的 32 固定高会盖掉 large/small，这里显式同步）。
-	a.input.Height = ui.MetricsFor(ctx.ThemeOr(), a.Size).Height
-	if a.Placeholder != "" {
-		// 仅在显式设置时覆盖：空值会抹掉构造默认占位。
-		a.input.Placeholder = a.Placeholder
+	if a.input.syncHostProps(hostInputProps{
+		width: w, height: ui.MetricsFor(ctx.ThemeOr(), a.Size).Height,
+		placeholder: a.Placeholder, keepPlaceholder: true,
+		disabled: a.Disabled, allowClear: a.AllowClear, hitLabel: a.HitLabel,
+		size: a.Size, variant: a.Variant, status: a.Status,
+		fbIcon: a.formFeedbackIcon, fbColor: a.formFeedbackColor, fbSpin: a.formFeedbackSpin,
+	}) {
+		a.input.MarkDirty()
 	}
-	a.input.Disabled = a.Disabled
-	a.input.AllowClear = a.AllowClear
-	a.input.Size = a.Size
-	a.input.Variant = a.Variant
-	a.input.Status = a.Status
 	// 重建时放弃临时回填显示，恢复提交值（否则 Value→编辑器同步会把
 	// 回填文本当成用户输入写进 Value）。
 	if a.backfillActive {
@@ -251,6 +250,7 @@ func (a *AutoComplete) Build(ctx *ui.BuildContext) *scene.Node {
 		if a.OnChanged != nil {
 			a.OnChanged(s)
 		}
+		a.formNotifyChange()
 		if a.OnSearch != nil {
 			a.OnSearch(s)
 		}
@@ -507,6 +507,7 @@ func (a *AutoComplete) present(ctx *ui.BuildContext) {
 	}
 	a.replacing = false
 	a.handle = ctx.Overlay.Show(overlay.Entry{
+		Offset:    geom.Pt(0, 4),
 		Band:      theme.BandPopup,
 		Anchor:    overlay.NodeAnchor(a.input.node),
 		Placement: overlay.PlacementBottomStart,
@@ -774,6 +775,9 @@ func (a *AutoComplete) pick(ctx *ui.BuildContext, opt AutoCompleteOption) {
 	a.MarkDirty()
 	if changed && a.OnChanged != nil {
 		a.OnChanged(opt.Value)
+	}
+	if changed {
+		a.formNotifyChange()
 	}
 	if a.OnSelect != nil {
 		a.OnSelect(opt.Value, opt)

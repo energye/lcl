@@ -81,6 +81,7 @@ func (r *Rate) Build(ctx *ui.BuildContext) *scene.Node {
 					if r.OnChange != nil {
 						r.OnChange(next)
 					}
+					r.formNotifyChange()
 					return true
 				},
 			})

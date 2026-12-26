@@ -1,6 +1,7 @@
 package widgets
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -151,8 +152,12 @@ func TestDatePickerTriggerPixels(t *testing.T) {
 	if b.W() < 148 || b.W() > 150 || b.H() != 32 {
 		t.Fatalf("触发框=%v×%v，应 149×32", b.W(), b.H())
 	}
-	// 右边框 1px。
-	bx := int(b.Max.X) - 1
+	// 右边框 1px（按 recordBox 整像素吸附：按盒中心取整外框并保留宽高）。
+	iw := float32(math.Round(float64(b.W())))
+	ih := float32(math.Round(float64(b.H())))
+	ox := float32(math.Round(float64(b.Min.X + b.W()*0.5 - iw*0.5)))
+	_ = ih
+	bx := int(ox + iw - 1)
 	by := int(b.Center().Y)
 	if r, g, bb := pxRGB(img, bx, by); !near(r, 0xD9, 3) || !near(g, 0xD9, 3) || !near(bb, 0xD9, 3) {
 		t.Fatalf("边框色=(%d,%d,%d)，应 #D9D9D9", r, g, bb)

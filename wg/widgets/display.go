@@ -1522,6 +1522,7 @@ func (s *segmentItem) Build(ctx *ui.BuildContext) *scene.Node {
 		if parent.OnChange != nil {
 			parent.OnChange(index)
 		}
+		parent.formNotifyChange()
 	})
 	s.attach(ctx, item, hnd, false)
 	return item

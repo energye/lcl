@@ -53,17 +53,24 @@ type TreeSelect struct {
 	MaxTagCount int
 	Placeholder string
 	Width       float32
-	OnChange    func(key string)
+	// Disabled 禁用（不可开面板/删 tag）。
+	Disabled   bool
+	AllowClear bool
+	Size       *ui.Size
+	Variant    InputVariant
+	Status     InputStatus
+	OnChange   func(key string)
 	// OnValuesChange 多选值变化回调（antd onChange 在 multiple 下返回数组）。
 	OnValuesChange func(keys []string)
 
-	tree      *Tree
-	handle    overlay.Handle
-	fb        feedbackHost
-	childNode *scene.Node
-	anchor    *scene.Node
-	panelOpen bool
-	panelCtx  *ui.BuildContext // 浮层槽位上下文
+	tree         *Tree
+	handle       overlay.Handle
+	fb           feedbackHost
+	childNode    *scene.Node
+	anchor       *scene.Node
+	panelOpen    bool
+	triggerHover bool
+	panelCtx     *ui.BuildContext // 浮层槽位上下文
 }
 
 // NewTreeSelect 创建树选择器（默认占位"请选择"）。
@@ -166,6 +173,7 @@ func (s *TreeSelect) toggleValue(key string, ctx *ui.BuildContext) {
 	if s.OnValuesChange != nil {
 		s.OnValuesChange(s.Values)
 	}
+	s.formNotifyChange()
 	// 树行高亮变化在浮层子树上——down 分发内不重建（真窗教训），
 	// AfterFunc(0) 推迟到分发后刷新浮层 Slot（Cascader 搜索轮同款）。
 	uiPost(ctx, func() { s.refreshPanel() })
@@ -180,6 +188,7 @@ func (s *TreeSelect) removeValue(key string, ctx *ui.BuildContext) {
 	if s.OnValuesChange != nil {
 		s.OnValuesChange(s.Values)
 	}
+	s.formNotifyChange()
 	if s.handle != 0 {
 		uiPost(ctx, func() { s.refreshPanel() })
 	}
@@ -199,46 +208,118 @@ func (s *TreeSelect) Build(ctx *ui.BuildContext) *scene.Node {
 	} else {
 		n = s.buildSingleTrigger(ctx, th, w)
 	}
-	n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "tree-select", Cursor: scene.CursorPointer})
+	n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "tree-select", Cursor: scene.CursorPointer, Disabled: s.Disabled})
 	if ctx.Input != nil {
 		anchor := n
 		s.anchor = n
 		g := &ui.GestureDetector{OnTap: func(geom.Point) {
+			if s.Disabled {
+				return
+			}
 			if s.panelOpen {
 				s.closePanel(ctx)
 				return
 			}
 			s.openPanel(ctx, anchor, th)
 		}}
-		ctx.Input.Set(n, g.Handler())
+		h := g.Handler()
+		if !s.Disabled {
+			h.Enter = func(*input.PointerEvent) {
+				if !s.triggerHover {
+					s.triggerHover = true
+					ctx.RefreshSlot()
+				}
+			}
+			h.Leave = func(*input.PointerEvent) {
+				if s.triggerHover {
+					s.triggerHover = false
+					ctx.RefreshSlot()
+				}
+			}
+		}
+		ctx.Input.Set(n, h)
 	}
 	s.childNode = n
 	return n
 }
 
+// clearValue 清空选择（allowClear ×）。
+func (s *TreeSelect) clearValue(ctx *ui.BuildContext) {
+	if s.Multiple {
+		if len(s.Values) == 0 {
+			return
+		}
+		s.Values = nil
+		s.syncTreeSelection()
+		s.MarkDirty()
+		if s.OnValuesChange != nil {
+			s.OnValuesChange(nil)
+		}
+		s.formNotifyChange()
+		if s.handle != 0 {
+			uiPost(ctx, func() { s.refreshPanel() })
+		}
+		return
+	}
+	if s.Value == "" {
+		return
+	}
+	s.Value = ""
+	s.syncTreeSelection()
+	s.MarkDirty()
+	if s.OnChange != nil {
+		s.OnChange("")
+	}
+	s.formNotifyChange()
+	if s.handle != 0 {
+		uiPost(ctx, func() { s.refreshPanel() })
+	}
+}
+
 // buildSingleTrigger 单选触发框（原形态：文本+down 图标）。
 func (s *TreeSelect) buildSingleTrigger(ctx *ui.BuildContext, th *theme.Data, w float32) *scene.Node {
-	h := ui.MetricsFor(th, ui.SizeMedium).Height
+	m := ui.MetricsFor(th, widgetEffSize(s.Size))
+	h := m.Height
 	display := s.Placeholder
 	txtColor := th.Color.TextPlaceholder
 	if s.Value != "" {
 		display, txtColor = s.findLabel(s.Value), th.Color.Text
 	}
-	font := ui.FontOf(th, th.Font.SizeBase)
-	layout := text.LayoutText(display, font, text.Options{})
-
-	n := scene.Box(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Border: scene.Stroke(th.Color.Border, 1),
-		Radius: th.Radius.Base,
-	}).SetSize2(w, h)
-	label := scene.Text(scene.TextSpec{Src: display, Layout: layout, Color: txtColor})
+	arrowCol := th.Color.TextPlaceholder
+	if s.Disabled {
+		txtColor = th.Color.TextDisabled
+		arrowCol = th.Color.TextDisabled
+	}
+	font := ui.FontOf(th, m.Font)
+	vb := formVariantBox(th, s.Variant, s.Disabled, s.triggerHover, s.panelOpen, s.Status)
+	n := scene.Box(vb.boxSpec()).SetSize2(w, h)
+	if vb.Underline {
+		addVariantUnderline(n, w, h, vb.UnderlineCol)
+	}
+	arrowX := w - 11 - 12
+	fb := s.formFeedbackNode(ctx)
+	if fb != nil {
+		arrowX = w - 11 - 12 - 23
+		fb.SetStackPosition(geom.Pt(w-26, (h-14)/2))
+		n.Add(fb)
+	}
+	avail := arrowX - 11 - 6
+	if avail < 16 {
+		avail = 16
+	}
+	layout := text.LayoutText(display, font, text.Options{MaxWidth: avail, MaxLines: 1, Ellipsis: "…"})
+	label := scene.Text(scene.TextSpec{Src: display, Layout: layout, Color: txtColor, MaxWidth: avail, MaxLines: 1, Ellipsis: "…"})
 	label.SetMargin(geom.InLTRB(11, (h-layout.Size.H)/2, 0, 0))
 	n.Add(label)
-	ic := ctx.Build((&Icon{Name: "down", Size: 12, Color: th.Color.TextFaint}))
-	ic.SetPositionKeepSize(true)
-	ic.SetStackPosition(geom.Pt(w-11-12, (h-12)/2))
-	n.Add(ic)
+	showClear := s.AllowClear && s.Value != "" && !s.Disabled && s.triggerHover
+	if showClear {
+		addClearButton(ctx, n, th, 12, arrowX, (h-12)/2, "treeselect-clear", s.instanceKey()+"|clear", func() { s.clearValue(ctx) })
+	} else {
+		ic := ctx.Build((&Icon{Name: "down", Size: 12, Color: arrowCol}))
+		ic.SetPositionKeepSize(true)
+		ic.SetStackPosition(geom.Pt(arrowX, (h-12)/2))
+		n.Add(ic)
+	}
 	return n
 }
 
@@ -252,11 +333,8 @@ func (s *TreeSelect) buildMultiTrigger(ctx *ui.BuildContext, th *theme.Data, w f
 		innerPad  = float32(6)
 		arrowZone = float32(26)
 	)
-	n := scene.Box(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Border: scene.Stroke(th.Color.Border, 1),
-		Radius: th.Radius.Base,
-	})
+	vb := formVariantBox(th, s.Variant, s.Disabled, s.triggerHover, s.panelOpen, s.Status)
+	n := scene.Box(vb.boxSpec())
 	avail := w - innerPad*2 - arrowZone
 	x, y := innerPad, innerPad
 	shown, overflow := s.tagShown()
@@ -283,7 +361,7 @@ func (s *TreeSelect) buildMultiTrigger(ctx *ui.BuildContext, th *theme.Data, w f
 		if ctx.Input != nil {
 			ctx.Input.Set(xx, input.Handler{
 				Pointer: func(ev *input.PointerEvent) bool {
-					if !ev.Down() {
+					if !ev.Down() || s.Disabled {
 						return false
 					}
 					s.removeValue(removed, buildCtx)
@@ -316,10 +394,28 @@ func (s *TreeSelect) buildMultiTrigger(ctx *ui.BuildContext, th *theme.Data, w f
 		h = 34
 	}
 	n.SetSize2(w, h)
-	ic := ctx.Build((&Icon{Name: "down", Size: 12, Color: th.Color.TextFaint}))
-	ic.SetPositionKeepSize(true)
-	ic.SetStackPosition(geom.Pt(w-11-12, (h-12)/2))
-	n.Add(ic)
+	if vb.Underline {
+		addVariantUnderline(n, w, h, vb.UnderlineCol)
+	}
+	arrowCol := th.Color.TextPlaceholder
+	if s.Disabled {
+		arrowCol = th.Color.TextDisabled
+	}
+	arrowX := w - 11 - 12
+	if fb := s.formFeedbackNode(ctx); fb != nil {
+		arrowX -= 23
+		fb.SetStackPosition(geom.Pt(w-26, (h-14)/2))
+		n.Add(fb)
+	}
+	showClear := s.AllowClear && len(s.Values) > 0 && !s.Disabled && s.triggerHover
+	if showClear {
+		addClearButton(ctx, n, th, 12, arrowX, (h-12)/2, "treeselect-clear", s.instanceKey()+"|clear", func() { s.clearValue(ctx) })
+	} else {
+		ic := ctx.Build((&Icon{Name: "down", Size: 12, Color: arrowCol}))
+		ic.SetPositionKeepSize(true)
+		ic.SetStackPosition(geom.Pt(arrowX, (h-12)/2))
+		n.Add(ic)
+	}
 	return n
 }
 
@@ -343,7 +439,7 @@ func (s *TreeSelect) Close() {
 
 // openPanel 打开树面板（Tree 组件原样内嵌——组合复用）。
 func (s *TreeSelect) openPanel(ctx *ui.BuildContext, anchor *scene.Node, _ *theme.Data) {
-	if s.handle != 0 || ctx == nil || ctx.Overlay == nil {
+	if s.Disabled || s.handle != 0 || ctx == nil || ctx.Overlay == nil {
 		return
 	}
 	s.fb = captureHost(ctx)
@@ -377,6 +473,7 @@ func (s *TreeSelect) openPanel(ctx *ui.BuildContext, anchor *scene.Node, _ *them
 		if s.OnChange != nil {
 			s.OnChange(key)
 		}
+		s.formNotifyChange()
 	}
 	// 树展开/收起改变行数：OnToggle 经 UI 线程投递刷新面板 Slot
 	// （槽位宿主只重建浮层 Slot 并按新高度重定位）。
@@ -390,6 +487,7 @@ func (s *TreeSelect) openPanel(ctx *ui.BuildContext, anchor *scene.Node, _ *them
 	s.tree.Width = w - 2
 	s.panelCtx = nil
 	s.handle = ctx.Overlay.Show(overlay.Entry{
+		Offset:    geom.Pt(0, 4),
 		Band:      theme.BandPopup,
 		Anchor:    overlay.NodeAnchor(anchor),
 		Placement: overlay.PlacementBottomStart,

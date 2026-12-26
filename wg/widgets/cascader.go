@@ -79,6 +79,10 @@ type Cascader struct {
 	Value       []string // 选中路径（叶子链的 Value 链）
 	Placeholder string
 	Width       float32
+	Disabled    bool
+	Size        *ui.Size
+	Variant     InputVariant
+	Status      InputStatus
 	OnChange    func(path []string)
 
 	// ShowSearch 搜索框（antd showSearch）：触发框变输入框，输入按
@@ -261,7 +265,8 @@ func (c *Cascader) Build(ctx *ui.BuildContext) *scene.Node {
 // buildSingleTrigger 单选触发框（Select 单行形态）。
 func (c *Cascader) buildSingleTrigger(ctx *ui.BuildContext, th *theme.Data) *scene.Node {
 	w := c.triggerWidth()
-	n := scene.Box(c.triggerBoxSpec(th)).SetSize2(w, cascaderHeight)
+	h := ui.MetricsFor(th, widgetEffSize(c.Size)).Height
+	_, n := formTriggerBox(th, c.Variant, c.Disabled, c.triggerHover, c.panelOpen, c.Status, w, h)
 
 	display := c.displayText()
 	picked := len(c.Value) > 0
@@ -270,22 +275,34 @@ func (c *Cascader) buildSingleTrigger(ctx *ui.BuildContext, th *theme.Data) *sce
 	if !picked || c.panelOpen {
 		fg = th.Color.TextPlaceholder
 	}
-	font := ui.FontOf(th, th.Font.SizeBase)
-	shown := ellipsizeCascader(display, font, w-cascaderTextReserve)
+	arrowColor := th.Color.TextPlaceholder
+	if c.Disabled {
+		fg, arrowColor = th.Color.TextDisabled, th.Color.TextDisabled
+	}
+	font := ui.FontOf(th, ui.MetricsFor(th, widgetEffSize(c.Size)).Font)
+	reserve := cascaderTextReserve
+	arrowX := w - cascaderArrowRight - cascaderArrowSize
+	if fb := c.formFeedbackNode(ctx); fb != nil {
+		reserve += 23
+		arrowX -= 23
+		fb.SetStackPosition(geom.Pt(w-26, (h-14)/2))
+		n.Add(fb)
+	}
+	shown := ellipsizeCascader(display, font, w-reserve)
 	l := text.LayoutText(shown, font, text.Options{})
 	// Src 保留全文（诊断/审计读数），Layout 用省略串（视觉 antd textEllipsis）。
 	tv := scene.Text(scene.TextSpec{Src: display, Layout: l, Color: fg})
 	tv.SetPositionKeepSize(true)
-	tv.SetStackPosition(geom.Pt(cascaderTextLeft, (cascaderHeight-l.Size.H)/2))
+	tv.SetStackPosition(geom.Pt(cascaderTextLeft, (h-l.Size.H)/2))
 	n.Add(tv)
 
-	ic := ctx.Build((&Icon{Name: "down", Size: cascaderArrowSize, Color: th.Color.TextPlaceholder}))
+	ic := ctx.Build((&Icon{Name: "down", Size: cascaderArrowSize, Color: arrowColor}))
 	ic.SetPositionKeepSize(true)
-	ic.SetStackPosition(geom.Pt(w-cascaderArrowRight-cascaderArrowSize, (cascaderHeight-cascaderArrowSize)/2))
+	ic.SetStackPosition(geom.Pt(arrowX, (h-cascaderArrowSize)/2))
 	n.Add(ic)
 
-	if picked {
-		c.addClearIcon(ctx, th, n, w, cascaderHeight, c.triggerHover)
+	if picked && !c.Disabled {
+		c.addClearIcon(ctx, th, n, w, h, c.triggerHover)
 	} else {
 		c.clearNode = nil
 	}
@@ -299,20 +316,12 @@ func (c *Cascader) buildSingleTrigger(ctx *ui.BuildContext, th *theme.Data) *sce
 // triggerBoxSpec 触发框底板：悬停/开态边框（antd hover=colorPrimaryHover；
 // 开=colorPrimary + 0 0 0 2px colorPrimaryOutline）。
 func (c *Cascader) triggerBoxSpec(th *theme.Data) scene.BoxSpec {
-	border := th.Color.Border
-	var shadow *scene.ShadowSpec
-	if c.panelOpen {
-		border = th.Color.Primary
-		shadow = &scene.ShadowSpec{Spread: 2, Color: th.Color.ControlOutline}
-	} else if c.triggerHover {
-		border = th.Color.PrimaryHover
+	vb := formVariantBox(th, c.Variant, c.Disabled, c.triggerHover, c.panelOpen, c.Status)
+	spec := vb.boxSpec()
+	if c.panelOpen && c.Variant == InputOutlined && !c.Disabled {
+		spec.Shadow = &scene.ShadowSpec{Spread: 2, Color: th.Color.ControlOutline}
 	}
-	return scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.Surface),
-		Border: scene.Stroke(border, 1),
-		Radius: th.Radius.Base,
-		Shadow: shadow,
-	}
+	return spec
 }
 
 // cascaderTriggerBox 触发框底板（Select 形态）。
@@ -718,7 +727,7 @@ func (c *Cascader) buildSearchTrigger(ctx *ui.BuildContext, th *theme.Data) *sce
 func (c *Cascader) wireTrigger(ctx *ui.BuildContext, n *scene.Node) {
 	handler := input.Handler{
 		Pointer: func(ev *input.PointerEvent) bool {
-			if !ev.Down() {
+			if !ev.Down() || c.Disabled {
 				return false
 			}
 			if c.panelOpen {
@@ -728,10 +737,14 @@ func (c *Cascader) wireTrigger(ctx *ui.BuildContext, n *scene.Node) {
 			}
 			return true
 		},
-		Enter: func(*input.PointerEvent) { c.setTriggerHover(ctx, true) },
+		Enter: func(*input.PointerEvent) {
+			if !c.Disabled {
+				c.setTriggerHover(ctx, true)
+			}
+		},
 		Leave: func(*input.PointerEvent) { c.setTriggerHover(ctx, false) },
 	}
-	n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "cascader", Cursor: scene.CursorPointer})
+	n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "cascader", Cursor: scene.CursorPointer, Disabled: c.Disabled})
 	c.attach(ctx, n, handler, false)
 }
 
@@ -770,7 +783,11 @@ func (c *Cascader) addClearIcon(ctx *ui.BuildContext, th *theme.Data, parent *sc
 		cv.StrokePath(x, render.Stroke(th.Color.Surface, 1.2).WithCap(render.CapRound))
 	}).SetSize2(cascaderArrowSize, cascaderArrowSize)
 	icon.SetPositionKeepSize(true)
-	icon.SetStackPosition(geom.Pt(w-cascaderArrowRight-cascaderArrowSize, (hgt-cascaderArrowSize)/2))
+	clearX := w - cascaderArrowRight - cascaderArrowSize
+	if c.hasFormFeedback() {
+		clearX -= 20
+	}
+	icon.SetStackPosition(geom.Pt(clearX, (hgt-cascaderArrowSize)/2))
 	icon.SetVisible(visible)
 	icon.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "cascader-clear", Cursor: scene.CursorPointer})
 	icon.SetKey(c.instanceKey() + "|clear")
@@ -813,6 +830,7 @@ func (c *Cascader) clearValues(ctx *ui.BuildContext) {
 		if c.OnValuesChange != nil {
 			c.OnValuesChange(nil)
 		}
+		c.formNotifyChange()
 		if c.panelOpen {
 			c.refreshPanel()
 		}
@@ -827,6 +845,7 @@ func (c *Cascader) clearValues(ctx *ui.BuildContext) {
 	if c.OnChange != nil {
 		c.OnChange(nil)
 	}
+	c.formNotifyChange()
 	if c.panelOpen {
 		c.refreshPanel()
 	}
@@ -852,7 +871,7 @@ func (c *Cascader) Close() {
 
 // openPanel 打开级联面板：单选活动路径=当前值；多选仅第一列。
 func (c *Cascader) openPanel(ctx *ui.BuildContext, anchor *scene.Node, th *theme.Data) {
-	if c.handle != 0 || ctx == nil || ctx.Overlay == nil || anchor == nil {
+	if c.Disabled || c.handle != 0 || ctx == nil || ctx.Overlay == nil || anchor == nil {
 		return
 	}
 	if !c.Multiple && !c.ShowSearch {
@@ -1473,6 +1492,7 @@ func (c *Cascader) selectSearchPath(ctx *ui.BuildContext, path []string) {
 	if c.OnChange != nil {
 		c.OnChange(c.Value)
 	}
+	c.formNotifyChange()
 }
 
 // selectPath 选中匹配的完整路径（单测/程序化入口）：设 Value+清搜索+关面板+回调。
@@ -1493,6 +1513,7 @@ func (c *Cascader) selectPath(ctx *ui.BuildContext, path []*CascaderOption) {
 	if c.OnChange != nil {
 		c.OnChange(values)
 	}
+	c.formNotifyChange()
 }
 
 // pick 选中某列某项：含子级→活动路径替换并原地刷新列（不关面板）；
@@ -1520,6 +1541,7 @@ func (c *Cascader) pick(ctx *ui.BuildContext, th *theme.Data, d, i int, opt *Cas
 	if c.OnChange != nil {
 		c.OnChange(c.Value)
 	}
+	c.formNotifyChange()
 }
 
 // ── 多选 conduction（rc-tree 语义）──────────────────────────────────
@@ -1755,6 +1777,7 @@ func (c *Cascader) togglePath(ctx *ui.BuildContext, path []string) {
 		if c.OnValuesChange != nil {
 			c.OnValuesChange(c.Values)
 		}
+		c.formNotifyChange()
 		if c.panelOpen {
 			uiPost(ctx, func() { c.refreshPanel() })
 		}
@@ -1780,6 +1803,7 @@ func (c *Cascader) togglePath(ctx *ui.BuildContext, path []string) {
 	if c.OnValuesChange != nil {
 		c.OnValuesChange(c.Values)
 	}
+	c.formNotifyChange()
 	// 面板开着时刷新浮层勾选态。分发内直接改浮层子树会扰动指针捕获，
 	// 投递到 UI 线程（定时器统一契约）。
 	if c.panelOpen {

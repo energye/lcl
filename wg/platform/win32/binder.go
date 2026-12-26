@@ -348,12 +348,13 @@ func (b *Binder) InvokeSync(fn func()) {
 }
 
 // InvokeAsync 把回调异步投递到 UI 线程（窗口已销毁时丢弃）。
+//
+// 即使在 UI 线程调用也走队列：Post 的契约是异步，内联执行会让定时器/
+// uiPost 回调重入当前消息处理（甚至帧内持容器锁时的构建回调），与后续
+// 容器/浮层状态交叉造成偶发卡死。队列在 wmRequestInvoke 的 drainInvoke
+// 中统一排空。
 func (b *Binder) InvokeAsync(fn func()) {
 	if fn == nil {
-		return
-	}
-	if b.OnUIThread() {
-		fn()
 		return
 	}
 	b.invokeMu.Lock()

@@ -175,6 +175,33 @@ var iconPainters = map[string]iconDef{
 	"loading": {stroke: func(b iconBrush) {
 		b.p.AddArc(geom.RectXYWH(4.5, 4.5, 15, 15), 0, 4.2)
 	}},
+	"minus-circle": {stroke: func(b iconBrush) {
+		b.circle(12, 12, 8.5)
+		b.seg(7.5, 12, 16.5, 12)
+	}},
+	"holder": {fill: func(b iconBrush) {
+		b.circle(8.5, 7, 1.5)
+		b.circle(15.5, 7, 1.5)
+		b.circle(8.5, 12, 1.5)
+		b.circle(15.5, 12, 1.5)
+		b.circle(8.5, 17, 1.5)
+		b.circle(15.5, 17, 1.5)
+	}},
+	"inbox": {stroke: func(b iconBrush) {
+		b.seg(3.5, 13.5, 7.5, 13.5, 9, 16.5, 15, 16.5, 16.5, 13.5, 20.5, 13.5)
+		b.seg(3.5, 13.5, 5.5, 4.5, 18.5, 4.5, 20.5, 13.5)
+		b.seg(5, 13.5, 5, 19.5, 19, 19.5, 19, 13.5)
+	}},
+	"alert-fill": {stroke: func(b iconBrush) {
+		b.circle(12, 12, 8.5)
+		b.seg(12, 7, 12, 13.5)
+		b.seg(12, 16.4, 12, 16.8)
+	}},
+	"close-square-fill": {stroke: func(b iconBrush) {
+		b.seg(4, 4, 20, 4, 20, 20, 4, 20, 4, 4)
+		b.seg(8.5, 8.5, 15.5, 15.5)
+		b.seg(15.5, 8.5, 8.5, 15.5)
+	}},
 
 	// ── 第一百零九轮扩展（26 → 84）：方向 ─────────────────────────
 	"up-circle": {stroke: func(b iconBrush) {

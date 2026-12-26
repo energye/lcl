@@ -908,13 +908,14 @@ func (s *Scroll) buildBoth(ctx *ui.BuildContext) *scene.Node {
 	if ctx.Input != nil {
 		ctx.Input.Set(stack, input.Handler{Wheel: func(ev *input.WheelEvent) bool {
 			consumed := false
-			// 任一轴动了就算消费；两轴都到边界才交给外层滚动。
-			if ev.Delta.Y != 0 && scrollClamped(&s.Offset, ev.Delta.Y, maxV) {
+			// 任一轴动了就算消费；两轴都到边界才交给外层滚动。量程读
+			// bar.Max（布局后 syncExtents 刷新），不能用 Build 期闭包快照。
+			if ev.Delta.Y != 0 && scrollClamped(&s.Offset, ev.Delta.Y, barV.Max) {
 				viewV.SetScrollOffset(s.Offset)
 				barV.SetValue(s.Offset)
 				consumed = true
 			}
-			if ev.Delta.X != 0 && scrollClamped(&s.OffsetX, ev.Delta.X, maxH) {
+			if ev.Delta.X != 0 && scrollClamped(&s.OffsetX, ev.Delta.X, barH.Max) {
 				viewH.SetScrollOffset(s.OffsetX)
 				barH.SetValue(s.OffsetX)
 				consumed = true

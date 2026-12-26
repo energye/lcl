@@ -195,6 +195,8 @@ type Base struct {
 	// slots 是持有本组件实例的槽位集合：同一实例多槽复用时，状态变化
 	// 必须让每一处槽位都重建（单槽场景也走此表，避免后构建覆盖前槽位）。
 	slots map[*Slot]bool
+	// onDetach 在最后一个持有槽位释放（组件从场景树卸载）时回调一次。
+	onDetach func()
 }
 
 // attachSlot 登记持有本组件实例的槽位（Slot 构建期调用）。
@@ -216,8 +218,18 @@ func (b *Base) detachSlot(s *Slot) {
 	delete(b.slots, s)
 	if len(b.slots) == 0 {
 		b.slots = nil
+		if b.onDetach != nil {
+			fn := b.onDetach
+			b.onDetach = nil
+			fn()
+		}
 	}
 }
+
+// SetOnDetach 登记组件从所有槽位卸载时的回调（nil 清除）。
+// 语义等价于组件 unmount：Form.clearOnDestroy / Provider 注销等生命周期
+// 收尾用；每个卸载周期最多触发一次，重新挂载后可再次登记。
+func (b *Base) SetOnDetach(fn func()) { b.onDetach = fn }
 
 func (b *Base) markHostDirty() {
 	if len(b.slots) > 0 {

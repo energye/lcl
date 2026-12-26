@@ -50,6 +50,10 @@ type Select struct {
 	MaxHeight   float32
 	Placeholder string
 	Disabled    bool
+	AllowClear  bool
+	Size        *ui.Size
+	Variant     InputVariant
+	Status      InputStatus
 	OnChange    func(int)      // 单选回调
 	OnValues    func([]string) // 多选回调
 
@@ -105,6 +109,7 @@ func (s *Select) SetSelected(i int) {
 	if s.OnChange != nil {
 		s.OnChange(i)
 	}
+	s.formNotifyChange()
 }
 
 // Value 返回单选选中项的提交值（label-value 分离）：Value 字段优先，
@@ -165,6 +170,7 @@ func (s *Select) SetValues(vs []string) {
 	if s.OnValues != nil {
 		s.OnValues(vs)
 	}
+	s.formNotifyChange()
 }
 
 // Close 关闭下拉（若已展开）。
@@ -192,58 +198,62 @@ func (s *Select) caption() (string, bool) {
 // Build 实现 ui.Widget。
 func (s *Select) Build(ctx *ui.BuildContext) *scene.Node {
 	th := ctx.ThemeOr()
-	border := th.Color.Border
-	if s.handle != 0 {
-		border = th.Color.Primary
-	} else if s.triggerHover {
-		border = th.Color.PrimaryHover
+	vb := formVariantBox(th, s.Variant, s.Disabled, s.triggerHover, s.handle != 0, s.Status)
+	n := scene.Box(vb.boxSpec())
+	m := ui.MetricsFor(th, widgetEffSize(s.Size))
+	h := m.Height
+	hasValue := len(s.Values) > 0
+	if !s.Multiple {
+		hasValue = s.Selected >= 0 && s.Selected < len(s.labels())
 	}
-	n := scene.Box(scene.BoxSpec{
-		Fill: scene.Solid(th.Color.Surface), Border: scene.Stroke(border, 1),
-		Radius: th.Radius.Base,
-	})
-	arrow := "▾"
-	if s.handle != 0 {
-		arrow = "▴"
-	}
+	showClear := s.AllowClear && hasValue && !s.Disabled && s.triggerHover
 
-	// 多选：触发框内渲染可删除 tag（视觉对齐 antd select-demo-multiple：
-	// 灰底圆角 tag + × 删除；按宽度换行、触发框高度自适应）。MaxTagCount
-	// 超出折叠 "+N" chip（antd maxTagCount——TreeSelect 同款语义）。
+	// 多选：触发框内渲染可删除 tag（antd select-demo-multiple：24 高灰底
+	// 圆角 tag + 12px × 删除；单行时触发框高与单选一致 32，超出换行增高）。
+	// MaxTagCount 超出折叠 "+N" chip（antd maxTagCount——TreeSelect 同款）。
 	if s.Multiple && len(s.Values) > 0 {
-		const (
-			tagH      = float32(22)
-			tagPad    = float32(6)
-			tagGap    = float32(6)
-			innerPad  = float32(6)
-			arrowZone = float32(26)
-		)
+		tagH := h - 8
+		if tagH < 14 {
+			tagH = 14
+		}
+		const innerPad = float32(4)
+		const tagGap = float32(4)
+		const arrowZone = float32(26)
 		avail := s.Width - innerPad*2 - arrowZone
+		if avail < 24 {
+			avail = 24
+		}
 		x, y := innerPad, innerPad
-		rows := 1
 		shown, overflow := s.Values, 0
 		if s.MaxTagCount > 0 && len(s.Values) > s.MaxTagCount {
 			shown, overflow = s.Values[:s.MaxTagCount], len(s.Values)-s.MaxTagCount
 		}
+		font := ui.FontOf(th, m.Font)
 		for _, v := range shown {
-			lv := text.LayoutText(v, ui.FontOf(th, th.Font.SizeXS), text.Options{})
-			tagW := lv.Size.W + tagPad*2 + 12            // 文本 + 左右内边距 + ×
+			lv := text.LayoutText(v, font, text.Options{MaxWidth: avail - 32, MaxLines: 1, Ellipsis: "…"})
+			tagW := lv.Size.W + 32 // 左 8 + 间距 8 + × 12 + 右 4
+			if tagW > avail {
+				tagW = avail
+			}
+			if tagW < 16 {
+				tagW = 16
+			}
 			if x+tagW > innerPad+avail && x > innerPad { // 换行（首个超宽 tag 强放首行）
 				x = innerPad
-				y += tagH + 4
-				rows++
+				y += tagH + tagGap
 			}
 			tag := scene.Box(scene.BoxSpec{
-				Fill:   scene.Solid(th.Color.SurfaceSunken),
+				Fill:   scene.Solid(th.Color.BgTextHover),
 				Radius: th.Radius.SM,
 			}).SetSize2(tagW, tagH)
 			tag.SetPositionKeepSize(true).SetStackPosition(geom.Pt(x, y))
-			tv := scene.Text(scene.TextSpec{Src: v, Layout: lv, Color: th.Color.TextMuted})
-			tv.SetMargin(geom.InLTRB(tagPad, (tagH-lv.Size.H)/2, 0, 0))
+			tv := scene.Text(scene.TextSpec{Src: v, Layout: lv, Color: th.Color.Text})
+			tv.SetPositionKeepSize(true)
+			tv.SetStackPosition(geom.Pt(8, (tagH-lv.Size.H)/2))
 			tag.Add(tv)
 			// × 删除（可点击的独立命中区）。
-			xx := ctx.Build((&Icon{Name: "close", Size: 10, Color: th.Color.TextFaint}))
-			xx.SetPositionKeepSize(true).SetStackPosition(geom.Pt(tagW-14, (tagH-10)/2))
+			xx := ctx.Build((&Icon{Name: "close", Size: 12, Color: th.Color.TextDescription}))
+			xx.SetPositionKeepSize(true).SetStackPosition(geom.Pt(tagW-16, (tagH-12)/2))
 			xx.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "select-tag-x", Cursor: scene.CursorPointer})
 			removed := v
 			if ctx.Input != nil {
@@ -270,28 +280,44 @@ func (s *Select) Build(ctx *ui.BuildContext) *scene.Node {
 		}
 		if overflow > 0 {
 			chipText := fmt.Sprintf("+%d", overflow)
-			cl := text.LayoutText(chipText, ui.FontOf(th, th.Font.SizeXS), text.Options{})
-			chipW := cl.Size.W + tagPad*2
+			cl := text.LayoutText(chipText, font, text.Options{})
+			chipW := cl.Size.W + 16
 			chip := scene.Box(scene.BoxSpec{
-				Fill:   scene.Solid(th.Color.SurfaceSunken),
+				Fill:   scene.Solid(th.Color.BgTextHover),
 				Radius: th.Radius.SM,
 			}).SetSize2(chipW, tagH)
 			chip.SetPositionKeepSize(true).SetStackPosition(geom.Pt(x, y))
-			ct := scene.Text(scene.TextSpec{Src: chipText, Layout: cl, Color: th.Color.TextMuted})
-			ct.SetMargin(geom.InLTRB(tagPad, (tagH-cl.Size.H)/2, 0, 0))
+			ct := scene.Text(scene.TextSpec{Src: chipText, Layout: cl, Color: th.Color.Text})
+			ct.SetPositionKeepSize(true)
+			ct.SetStackPosition(geom.Pt(8, (tagH-cl.Size.H)/2))
 			chip.Add(ct)
 			chip.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "select-tag-more", Cursor: scene.CursorPointer})
 			n.Add(chip)
 		}
-		h := y + tagH + innerPad
-		if h < 34 {
-			h = 34
+		if needH := y + tagH + innerPad; needH > h {
+			h = needH
 		}
 		n.SetSize2(s.Width, h)
-		al := text.LayoutText(arrow, ui.FontOf(th, th.Font.SizeSM), text.Options{})
-		at := scene.Text(scene.TextSpec{Src: arrow, Layout: al, Color: th.Color.BorderStrong})
-		at.SetPositionKeepSize(true).SetStackPosition(geom.Pt(s.Width-20, 8))
-		n.Add(at)
+		if vb.Underline {
+			addVariantUnderline(n, s.Width, h, vb.UnderlineCol)
+		}
+		arrowCol := th.Color.TextPlaceholder
+		if s.Disabled {
+			arrowCol = th.Color.TextDisabled
+		}
+		arrowX := s.Width - 23
+		if fb := s.formFeedbackNode(ctx); fb != nil {
+			arrowX = s.Width - 46
+			fb.SetStackPosition(geom.Pt(s.Width-26, (h-14)/2))
+			n.Add(fb)
+		}
+		if showClear {
+			addClearButton(ctx, n, th, 12, arrowX, (h-12)/2, "select-clear", s.instanceKey()+"|clear", s.clearValue)
+		} else {
+			ic := ctx.Build((&Icon{Name: "down", Size: 12, Color: arrowCol}))
+			ic.SetPositionKeepSize(true).SetStackPosition(geom.Pt(arrowX, (h-12)/2))
+			n.Add(ic)
+		}
 		n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "select", Cursor: scene.CursorPointer, Disabled: s.Disabled})
 		g := &ui.GestureDetector{OnTap: func(geom.Point) {
 			if !s.Disabled {
@@ -300,14 +326,17 @@ func (s *Select) Build(ctx *ui.BuildContext) *scene.Node {
 		}}
 		s.taps = append(s.taps[:0], g)
 		s.attach(ctx, n, g.Handler(), false)
+		s.bindHover(ctx, n)
 		s.node = n
 		return n
 	}
 
 	// antd Select 单行触发框：高 32、内距 0 11、文字 14/22 左对齐、
 	// 箭头 chevron-down 12×12 colorTextQuaternary 右 11 垂直居中。
-	h := float32(32)
 	n.SetSize2(s.Width, h)
+	if vb.Underline {
+		addVariantUnderline(n, s.Width, h, vb.UnderlineCol)
+	}
 	caption, picked := s.caption()
 	fg := th.Color.Text
 	if !picked {
@@ -315,14 +344,37 @@ func (s *Select) Build(ctx *ui.BuildContext) *scene.Node {
 		// 不是 TextFaint（偏深）。
 		fg = th.Color.TextPlaceholder
 	}
-	l := text.LayoutText(caption, ui.FontOf(th, th.Font.SizeBase), text.Options{})
-	tv := scene.Text(scene.TextSpec{Src: caption, Layout: l, Color: fg})
+	arrowCol := th.Color.TextPlaceholder
+	if s.Disabled {
+		fg = th.Color.TextDisabled
+		arrowCol = th.Color.TextDisabled
+	}
+	// 反馈图标占最右后缀位（antd FormItemInputContext.feedbackIcon）；
+	// 箭头左移让位，文本按可用宽单行省略并裁剪（不越出触发框）。
+	arrowX := s.Width - 23
+	fb := s.formFeedbackNode(ctx)
+	if fb != nil {
+		arrowX = s.Width - 46
+		fb.SetStackPosition(geom.Pt(s.Width-26, (h-14)/2))
+		n.Add(fb)
+	}
+	avail := arrowX - 12 - 6
+	if avail < 16 {
+		avail = 16
+	}
+	l := text.LayoutText(caption, ui.FontOf(th, m.Font), text.Options{MaxWidth: avail, MaxLines: 1, Ellipsis: "…"})
+	tv := scene.Text(scene.TextSpec{Src: caption, Layout: l, Color: fg, MaxWidth: avail, MaxLines: 1, Ellipsis: "…"})
 	tv.SetMargin(geom.InLTRB(12, (h-l.Size.H)/2, 0, 0))
 	n.Add(tv)
-	// 箭头 chevron-down（antd anticon-down 12px，colorTextQuaternary #BFBFBF）。
-	ic := ctx.Build((&Icon{Name: "down", Size: 12, Color: th.Color.TextPlaceholder}))
-	ic.SetPositionKeepSize(true).SetStackPosition(geom.Pt(s.Width-23, (h-12)/2))
-	n.Add(ic)
+	// 箭头 chevron-down（antd anticon-down 12px，colorTextQuaternary #BFBFBF）；
+	// allowClear 有值时 hover 显示灰色实心 × 清空钮（替换箭头）。
+	if showClear {
+		addClearButton(ctx, n, th, 12, arrowX, (h-12)/2, "select-clear", s.instanceKey()+"|clear", s.clearValue)
+	} else {
+		ic := ctx.Build((&Icon{Name: "down", Size: 12, Color: arrowCol}))
+		ic.SetPositionKeepSize(true).SetStackPosition(geom.Pt(arrowX, (h-12)/2))
+		n.Add(ic)
+	}
 
 	n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "select", Cursor: scene.CursorPointer, Disabled: s.Disabled})
 	g := &ui.GestureDetector{OnTap: func(geom.Point) {
@@ -332,26 +384,56 @@ func (s *Select) Build(ctx *ui.BuildContext) *scene.Node {
 	}}
 	s.taps = append(s.taps[:0], g)
 	s.attach(ctx, n, g.Handler(), false)
-	// 悬停/展开边框（antd：hover=colorPrimaryHover、开=colorPrimary）：
-	// 状态驱动，指针进出只重建本组件 Slot。
-	if ctx.Input != nil && !s.Disabled {
-		h0, _ := ctx.Input.Handler(n)
-		h0.Enter = func(*input.PointerEvent) {
-			if !s.triggerHover {
-				s.triggerHover = true
-				ctx.RefreshSlot()
-			}
-		}
-		h0.Leave = func(*input.PointerEvent) {
-			if s.triggerHover {
-				s.triggerHover = false
-				ctx.RefreshSlot()
-			}
-		}
-		ctx.Input.Set(n, h0)
-	}
+	s.bindHover(ctx, n)
 	s.node = n
 	return n
+}
+
+// clearValue 清空当前选择（allowClear ×）：单选 Selected=-1 / 多选 Values=nil。
+func (s *Select) clearValue() {
+	if s.Multiple {
+		if len(s.Values) == 0 {
+			return
+		}
+		s.Values = nil
+		s.MarkDirty()
+		if s.OnValues != nil {
+			s.OnValues(nil)
+		}
+		s.formNotifyChange()
+		return
+	}
+	if s.Selected < 0 {
+		return
+	}
+	s.Selected = -1
+	s.MarkDirty()
+	if s.OnChange != nil {
+		s.OnChange(-1)
+	}
+	s.formNotifyChange()
+}
+
+// bindHover 注册悬停/展开边框（antd：hover=colorPrimaryHover、开=colorPrimary）：
+// 状态驱动，指针进出只重建本组件 Slot。
+func (s *Select) bindHover(ctx *ui.BuildContext, n *scene.Node) {
+	if ctx.Input == nil || s.Disabled {
+		return
+	}
+	h0, _ := ctx.Input.Handler(n)
+	h0.Enter = func(*input.PointerEvent) {
+		if !s.triggerHover {
+			s.triggerHover = true
+			ctx.RefreshSlot()
+		}
+	}
+	h0.Leave = func(*input.PointerEvent) {
+		if s.triggerHover {
+			s.triggerHover = false
+			ctx.RefreshSlot()
+		}
+	}
+	ctx.Input.Set(n, h0)
 }
 
 // visibleIndexes 过滤后的可见项下标（ShowSearch 时 contains 匹配）。
@@ -435,6 +517,7 @@ func (s *Select) show(ctx *ui.BuildContext, anchor *scene.Node) {
 		Child: nodeFn(func(ctx *ui.BuildContext) *scene.Node { return s.optionsColumn(ctx, rowH) })}
 	s.filter = ""
 	s.handle = ctx.Overlay.Show(overlay.Entry{
+		Offset:    geom.Pt(0, 4),
 		Band:      theme.BandPopup,
 		Anchor:    overlay.NodeAnchor(anchor),
 		Placement: overlay.PlacementBottomStart,
@@ -560,13 +643,10 @@ func (s *Select) optionsColumn(ctx *ui.BuildContext, rowH float32) *scene.Node {
 			indent = 24
 		}
 		if s.Multiple {
-			cb := ctx.Build((&Icon{Name: "check", Size: 13, Color: th.Color.Primary}))
+			cb := (&Icon{Name: "check", Size: 13, Color: th.Color.Primary}).Build(ctx)
 			cb.SetPositionKeepSize(true)
-			vis := geom.Point{X: -20, Y: 0} // 未选中不显示
-			if selected {
-				vis.X = indent
-			}
-			cb.SetStackPosition(vis)
+			cb.SetStackPosition(geom.Pt(indent, (rowH-13)/2))
+			cb.SetVisible(selected)
 			item.Add(cb)
 			indent += 16
 		}
@@ -596,7 +676,9 @@ func (s *Select) optionsColumn(ctx *ui.BuildContext, rowH float32) *scene.Node {
 				if s.OnValues != nil {
 					s.OnValues(next)
 				}
-				return // 多选选中不收起（antd 语义）
+				s.formNotifyChange()
+				ctx.RefreshSlot() // 浮层选项勾选态/高亮立即刷新（多选不收起）
+				return            // 多选选中不收起（antd 语义）
 			}
 			s.SetSelected(idx)
 			if ctx.Overlay != nil {
