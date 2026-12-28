@@ -40,8 +40,12 @@ type FixedItem struct {
 	Content      *scene.Node
 	OffsetTop    *float32
 	OffsetBottom *float32
-	Affixed      bool
-	OnChange     func(affixed bool)
+	// Bound 非 nil 时限定顶部固定项的活动容器（CSS position:sticky 的包含块）：
+	// 固定内容不越过 Bound 底边（y 钳到 Bound.Max.Y - Content.H），容器滚出后
+	// 固定内容随容器一起离开视口。
+	Bound    *scene.Node
+	Affixed  bool
+	OnChange func(affixed bool)
 	// Key 是跨重建稳定的固定项身份（通常传组件自身）：结算用它保存
 	// 进入固定时的水平锚点（官方 fixed 无 left，水平滚动不跟随）。
 	// nil = 每次按占位当前位置锚定（Pin 项退化为按节点身份）。

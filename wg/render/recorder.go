@@ -138,7 +138,10 @@ func (r *Recorder) Restart() (*DisplayList, bool) {
 	m, clip, hasClip := r.matrix, r.clip, r.clipValid
 	stack := r.stack[:len(r.stack):len(r.stack)]
 	frozen := r.dl.Freeze()
-	r.dl = NewDisplayList(cap(frozen.cmds))
+	// 新表容量按已交出表的实际指令数，而不是其增长后的 cap：动画帧
+	// 每帧会多次 Restart 分段（子树缓存命中/层边界），用 cap 会让每段
+	// 都继承上一段放大后的容量（实测单帧 600KB+ 垃圾、GC 占 30%）。
+	r.dl = NewDisplayList(len(frozen.cmds))
 	r.matrix, r.clip, r.clipValid = m, clip, hasClip
 	r.stack = stack
 	// 新表表头：逐级重建祖先裁剪状态，再叠当前裁剪。

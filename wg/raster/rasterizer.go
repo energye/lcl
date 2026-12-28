@@ -78,6 +78,19 @@ type ScaledBackend interface {
 	DrawScaled(dst *Backing, dl *render.DisplayList, clip geom.Rect, scale float32, dx, dy int) Stats
 }
 
+// OrderedTextFunc 由支持按指令流顺序绘制文字的后端在遇到 OpDrawText 时回调。
+// cmd 是未做设备缩放/平移的 DIP 指令（回调按 scale/dx/dy 自行变换，与
+// PaintTextScaled 契约一致）；clip 是当前设备空间裁剪矩形（已含 OpClipRect）。
+type OrderedTextFunc func(dst *Backing, dl *render.DisplayList, cmd render.Command, clip geom.Rect, opaqueDest bool, scale float32, dx, dy int) int
+
+// OrderedTextBackend 是可选能力接口：后端在指令流中按顺序回调文字，
+// 使文字与后续形状保持正确 painter's order（避免统一文字二遍把早先文字
+// 叠到后画的填充之上）。
+type OrderedTextBackend interface {
+	DrawOrdered(dst *Backing, dl *render.DisplayList, clip geom.Rect, opaqueDest bool, text OrderedTextFunc) Stats
+	DrawScaledOrdered(dst *Backing, dl *render.DisplayList, clip geom.Rect, scale float32, dx, dy int, opaqueDest bool, text OrderedTextFunc) Stats
+}
+
 // Hit 判断矩形区域是否含有非透明像素（golden/矩阵断言用）。
 //
 // 只扫 alpha 通道，遇到第一个非零即返回。

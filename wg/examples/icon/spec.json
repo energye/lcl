@@ -1,29 +1,430 @@
 {
-  "id": "icon", 
+  "id": "icon",
+  "structure": {
+    "apiRows": 12,
+    "sections": [
+      "图标列表",
+      "基本用法",
+      "多色图标",
+      "自定义图标",
+      "使用 iconfont.cn",
+      "使用 iconfont.cn 的多个资源"
+    ]
+  },
   "sections": [
     {
+      "name": "基本用法",
       "cases": [
         {
-          "name": "图标集存在（≥84——第一百零九轮扩展）", 
-          "target": {
-            "label": "icon"
-          }, 
+          "name": "HomeOutlined 默认 1em(14) 与文字色",
+          "target": { "label": "icon-home", "index": 0 },
           "then": [
-            {
-              "count": 84, 
-              "kind": "exists"
-            }
+            { "kind": "exists" },
+            { "kind": "geometry", "widthBetween": [14, 14], "heightBetween": [14, 14] },
+            { "kind": "colorRatio", "expect": { "token": "Text" }, "minRatio": 0.05, "tol": 24 }
+          ]
+        },
+        {
+          "name": "SettingFilled 实心主题",
+          "target": { "label": "icon-setting", "index": 0 },
+          "then": [
+            { "kind": "exists" },
+            { "kind": "colorRatio", "expect": { "token": "Text" }, "minRatio": 0.25, "tol": 24 }
+          ]
+        },
+        {
+          "name": "SmileOutlined rotate=180 尺寸不变",
+          "target": { "label": "icon-smile-rot", "index": 0 },
+          "then": [
+            { "kind": "exists" },
+            { "kind": "geometry", "widthBetween": [14, 14], "heightBetween": [14, 14] }
+          ]
+        },
+        {
+          "name": "SyncOutlined spin 持续旋转",
+          "target": { "label": "icon-sync", "index": 0 },
+          "then": [
+            { "kind": "exists" },
+            { "kind": "template", "template": "animate", "tol": 400, "minRatio": 0.2 }
+          ]
+        },
+        {
+          "name": "LoadingOutlined 无 spin 自动旋转",
+          "target": { "label": "icon-loading", "index": 0 },
+          "then": [
+            { "kind": "exists" },
+            { "kind": "template", "template": "animate", "tol": 400, "minRatio": 0.2 }
+          ]
+        },
+        {
+          "name": "图标行顺序（Setting 在 Home 右侧）",
+          "target": { "label": "icon-setting", "index": 0 },
+          "then": [
+            { "kind": "geometry", "rightOf": { "label": "icon-home", "index": 0 } }
           ]
         }
-      ], 
-      "name": "全部内置图标"
+      ]
+    },
+    {
+      "name": "多色图标",
+      "cases": [
+        {
+          "name": "SmileTwoTone 默认主色 #1677ff",
+          "target": { "label": "icon-smile-two", "index": 0 },
+          "then": [
+            { "kind": "exists" },
+            { "kind": "colorRatio", "expect": "#1677ff", "minRatio": 0.08, "tol": 24 }
+          ]
+        },
+        {
+          "name": "SmileTwoTone 默认次色 #e6f4ff",
+          "target": { "label": "icon-smile-two", "index": 0 },
+          "then": [
+            { "kind": "colorRatio", "expect": "#e6f4ff", "minRatio": 0.15, "tol": 8 }
+          ]
+        },
+        {
+          "name": "HeartTwoTone #eb2f96 / #fff0f6",
+          "target": { "label": "icon-heart-two", "index": 0 },
+          "then": [
+            { "kind": "exists" },
+            { "kind": "colorRatio", "expect": "#eb2f96", "minRatio": 0.08, "tol": 24 },
+            { "kind": "colorRatio", "expect": "#fff0f6", "minRatio": 0.15, "tol": 8 }
+          ]
+        },
+        {
+          "name": "CheckCircleTwoTone #52c41a / #f6ffed",
+          "target": { "label": "icon-check-two", "index": 0 },
+          "then": [
+            { "kind": "exists" },
+            { "kind": "colorRatio", "expect": "#52c41a", "minRatio": 0.08, "tol": 24 },
+            { "kind": "colorRatio", "expect": "#f6ffed", "minRatio": 0.15, "tol": 8 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自定义图标",
+      "cases": [
+        {
+          "name": "HeartSvg hotpink（currentColor）",
+          "target": { "label": "icon-custom-heart", "index": 0 },
+          "then": [
+            { "kind": "exists" },
+            { "kind": "geometry", "widthBetween": [14, 14], "heightBetween": [14, 14] },
+            { "kind": "colorRatio", "expect": "#ff69b4", "minRatio": 0.2, "tol": 24 }
+          ]
+        },
+        {
+          "name": "PandaSvg 32px 多色固定 fill",
+          "target": { "label": "icon-custom-panda", "index": 0 },
+          "then": [
+            { "kind": "exists" },
+            { "kind": "geometry", "widthBetween": [32, 32], "heightBetween": [32, 32] },
+            { "kind": "colorRatio", "expect": "#ffebd2", "minRatio": 0.2, "tol": 24 },
+            { "kind": "colorRatio", "expect": "#6b676e", "minRatio": 0.05, "tol": 24 },
+            { "kind": "colorRatio", "expect": "#464655", "minRatio": 0.02, "tol": 24 }
+          ]
+        },
+        {
+          "name": "内置 Home 对照（component 等价）",
+          "target": { "label": "icon-custom-home" },
+          "then": [
+            { "kind": "exists", "count": 2 },
+            { "kind": "geometry", "widthBetween": [14, 14], "heightBetween": [14, 14] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "使用 iconfont.cn",
+      "cases": [
+        {
+          "name": "icon-tuichu 宿主符号（LogoutOutlined）",
+          "target": { "label": "iconfont-tuichu", "index": 0 },
+          "then": [
+            { "kind": "exists" },
+            { "kind": "colorRatio", "expect": { "token": "Text" }, "minRatio": 0.15, "tol": 24 }
+          ]
+        },
+        {
+          "name": "icon-facebook #1877F2（FacebookFilled）",
+          "target": { "label": "iconfont-facebook", "index": 0 },
+          "then": [
+            { "kind": "exists" },
+            { "kind": "colorRatio", "expect": "#1877f2", "minRatio": 0.1, "tol": 24 }
+          ]
+        },
+        {
+          "name": "icon-twitter 宿主符号（TwitterOutlined）",
+          "target": { "label": "iconfont-twitter", "index": 0 },
+          "then": [
+            { "kind": "exists" },
+            { "kind": "colorRatio", "expect": { "token": "Text" }, "minRatio": 0.25, "tol": 24 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "使用 iconfont.cn 的多个资源",
+      "cases": [
+        {
+          "name": "icon-javascript（第一资源，JavaScriptOutlined）",
+          "target": { "label": "iconfont-javascript", "index": 0 },
+          "then": [
+            { "kind": "exists" },
+            { "kind": "colorRatio", "expect": { "token": "Text" }, "minRatio": 0.35, "tol": 24 }
+          ]
+        },
+        {
+          "name": "icon-java（第一资源，JavaOutlined）",
+          "target": { "label": "iconfont-java", "index": 0 },
+          "then": [
+            { "kind": "exists" },
+            { "kind": "colorRatio", "expect": { "token": "Text" }, "minRatio": 0.2, "tol": 24 }
+          ]
+        },
+        {
+          "name": "icon-shoppingcart 后者覆盖前者（ShoppingCartOutlined）",
+          "target": { "label": "iconfont-shoppingcart", "index": 0 },
+          "then": [
+            { "kind": "exists" },
+            { "kind": "colorRatio", "expect": { "token": "Text" }, "minRatio": 0.25, "tol": 24 }
+          ]
+        },
+        {
+          "name": "icon-python（第二资源，PythonOutlined）",
+          "target": { "label": "iconfont-python", "index": 0 },
+          "then": [
+            { "kind": "exists" },
+            { "kind": "colorRatio", "expect": { "token": "Text" }, "minRatio": 0.25, "tol": 24 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "图标列表",
+      "cases": [
+        {
+          "name": "线框风格 Outlined 全量（447）",
+          "target": { "label": "icon-outlined" },
+          "then": [
+            { "kind": "exists", "count": 447 }
+          ]
+        },
+        {
+          "name": "实底风格 Filled 全量（251）",
+          "target": { "label": "icon-filled" },
+          "then": [
+            { "kind": "exists", "count": 251 }
+          ]
+        },
+        {
+          "name": "双色风格 TwoTone 全量（150）",
+          "target": { "label": "icon-twotone" },
+          "then": [
+            { "kind": "exists", "count": 150 }
+          ]
+        },
+        {
+          "name": "列表项几何（项高 100/随窗口等分 6 列；图标 36；名称盒）",
+          "target": { "label": "icon-outlined", "index": 0 },
+          "then": [
+            { "kind": "geometry", "widthAtLeast": 110, "heightBetween": [100, 100] },
+            { "kind": "geometry", "target": { "label": "icon-glyph", "index": 0 }, "widthBetween": [35, 37], "heightBetween": [35, 37] },
+            { "kind": "geometry", "target": { "label": "icon-name", "index": 0 }, "widthAtLeast": 100 }
+          ]
+        },
+        {
+          "name": "组件名完整且 848 项齐全（非单字母截断）",
+          "target": { "label": "icon-name", "index": 0 },
+          "then": [
+            { "kind": "text", "text": "StepBackwardOutlined" },
+            { "kind": "exists", "target": { "label": "icon-name" }, "count": 848 }
+          ]
+        },
+        {
+          "name": "官方 6 分类标题齐全",
+          "target": { "label": "gallery-category", "text": "方向性图标" },
+          "then": [
+            { "kind": "exists" },
+            { "kind": "exists", "target": { "label": "gallery-category", "text": "提示建议性图标" } },
+            { "kind": "exists", "target": { "label": "gallery-category", "text": "编辑类图标" } },
+            { "kind": "exists", "target": { "label": "gallery-category", "text": "数据类图标" } },
+            { "kind": "exists", "target": { "label": "gallery-category", "text": "品牌和标识" } },
+            { "kind": "exists", "target": { "label": "gallery-category", "text": "网站通用图标" } }
+          ]
+        },
+        {
+          "name": "官方 6 分类顺序",
+          "target": { "label": "gallery-category", "text": "提示建议性图标" },
+          "then": [
+            { "kind": "geometry", "below": { "label": "gallery-category", "text": "方向性图标" } },
+            { "kind": "geometry", "target": { "label": "gallery-category", "text": "编辑类图标" }, "below": { "label": "gallery-category", "text": "提示建议性图标" } },
+            { "kind": "geometry", "target": { "label": "gallery-category", "text": "数据类图标" }, "below": { "label": "gallery-category", "text": "编辑类图标" } },
+            { "kind": "geometry", "target": { "label": "gallery-category", "text": "品牌和标识" }, "below": { "label": "gallery-category", "text": "数据类图标" } },
+            { "kind": "geometry", "target": { "label": "gallery-category", "text": "网站通用图标" }, "below": { "label": "gallery-category", "text": "品牌和标识" } }
+          ]
+        },
+        {
+          "name": "Segmented 过滤：线框风格",
+          "when": [
+            { "click": { "target": { "label": "gallery-filter", "text": "线框风格" } } }
+          ],
+          "target": { "label": "gallery-filter", "text": "线框风格" },
+          "then": [
+            { "kind": "exists", "target": { "label": "icon-outlined" }, "count": 447 },
+            { "kind": "absent", "target": { "label": "icon-filled" } },
+            { "kind": "absent", "target": { "label": "icon-twotone" } }
+          ]
+        },
+        {
+          "name": "Segmented 过滤：实底风格",
+          "when": [
+            { "click": { "target": { "label": "gallery-filter", "text": "实底风格" } } }
+          ],
+          "target": { "label": "gallery-filter", "text": "实底风格" },
+          "then": [
+            { "kind": "exists", "target": { "label": "icon-filled" }, "count": 251 },
+            { "kind": "absent", "target": { "label": "icon-outlined" } },
+            { "kind": "absent", "target": { "label": "icon-twotone" } }
+          ]
+        },
+        {
+          "name": "Segmented 过滤：双色风格",
+          "when": [
+            { "click": { "target": { "label": "gallery-filter", "text": "双色风格" } } }
+          ],
+          "target": { "label": "gallery-filter", "text": "双色风格" },
+          "then": [
+            { "kind": "exists", "target": { "label": "icon-twotone" }, "count": 150 },
+            { "kind": "absent", "target": { "label": "icon-outlined" } },
+            { "kind": "absent", "target": { "label": "icon-filled" } }
+          ]
+        },
+        {
+          "name": "Segmented 恢复全部",
+          "when": [
+            { "click": { "target": { "label": "gallery-filter", "text": "全部" } } }
+          ],
+          "target": { "label": "gallery-filter", "text": "全部" },
+          "then": [
+            { "kind": "exists", "target": { "label": "icon-outlined" }, "count": 447 },
+            { "kind": "exists", "target": { "label": "icon-filled" }, "count": 251 },
+            { "kind": "exists", "target": { "label": "icon-twotone" }, "count": 150 }
+          ]
+        },
+        {
+          "name": "搜索按基名过滤（smile）",
+          "when": [
+            { "click": { "target": { "label": "gallery-search" } } },
+            { "clear": { "label": "gallery-search" } },
+            { "typeText": "smile" },
+            { "wait": 300 }
+          ],
+          "target": { "label": "gallery-search" },
+          "then": [
+            { "kind": "exists", "target": { "label": "icon-outlined" }, "count": 1 },
+            { "kind": "exists", "target": { "label": "icon-filled" }, "count": 1 },
+            { "kind": "exists", "target": { "label": "icon-twotone" }, "count": 1 },
+            { "kind": "absent", "target": { "label": "icon-outlined", "text": "StarOutlined" } },
+            { "kind": "absent", "target": { "label": "gallery-category", "text": "方向性图标" } }
+          ]
+        },
+        {
+          "name": "搜索按组件名过滤（HeartFilled）",
+          "when": [
+            { "clear": { "label": "gallery-search" } },
+            { "typeText": "HeartFilled" },
+            { "wait": 300 }
+          ],
+          "target": { "label": "gallery-search" },
+          "then": [
+            { "kind": "exists", "target": { "label": "icon-filled", "text": "HeartFilled" }, "count": 1 },
+            { "kind": "absent", "target": { "label": "icon-outlined" } },
+            { "kind": "absent", "target": { "label": "icon-twotone" } }
+          ]
+        },
+        {
+          "name": "清空搜索恢复全量",
+          "when": [
+            { "clear": { "label": "gallery-search" } },
+            { "wait": 300 }
+          ],
+          "target": { "label": "gallery-search" },
+          "then": [
+            { "kind": "exists", "target": { "label": "icon-outlined" }, "count": 447 },
+            { "kind": "exists", "target": { "label": "icon-filled" }, "count": 251 },
+            { "kind": "exists", "target": { "label": "icon-twotone" }, "count": 150 }
+          ]
+        },
+        {
+          "name": "hover 主色底与 0.3s 过渡",
+          "when": [
+            { "hover": { "target": { "label": "icon-outlined", "index": 0 } } },
+            { "wait": 400 }
+          ],
+          "target": { "label": "icon-outlined", "index": 0 },
+          "then": [
+            { "kind": "colorRatio", "expect": "#1677ff", "minRatio": 0.5, "tol": 24 }
+          ]
+        },
+        {
+          "name": "hover 移出恢复",
+          "when": [
+            { "moveOut": true },
+            { "wait": 400 }
+          ],
+          "target": { "label": "icon-outlined", "index": 0 },
+          "then": [
+            { "kind": "colorRatio", "expect": { "token": "Surface" }, "minRatio": 0.5, "tol": 8 }
+          ]
+        },
+        {
+          "name": "hover TwoTone 底色 #8ecafe",
+          "when": [
+            { "hover": { "target": { "label": "icon-twotone", "index": 0 } } },
+            { "wait": 400 }
+          ],
+          "target": { "label": "icon-twotone", "index": 0 },
+          "then": [
+            { "kind": "colorRatio", "expect": "#8ecafe", "minRatio": 0.5, "tol": 24 }
+          ]
+        },
+        {
+          "name": "hover TwoTone 移出恢复",
+          "when": [
+            { "moveOut": true },
+            { "wait": 400 }
+          ],
+          "target": { "label": "icon-twotone", "index": 0 },
+          "then": [
+            { "kind": "colorRatio", "expect": { "token": "Surface" }, "minRatio": 0.5, "tol": 8 }
+          ]
+        },
+        {
+          "name": "点击项复制并显示 Copied!",
+          "when": [
+            { "click": { "target": { "label": "icon-outlined", "index": 0 } } }
+          ],
+          "target": { "label": "icon-outlined", "index": 0 },
+          "then": [
+            { "kind": "text", "text": "Copied!" },
+            { "kind": "exists", "target": { "label": "icon-outlined", "text": "Copied!" }, "count": 1 },
+            { "kind": "exists", "target": { "label": "icon-copied" }, "count": 1 },
+            { "kind": "centeredIn", "target": { "label": "icon-copied" }, "ref": { "label": "icon-outlined", "index": 0 }, "tol": 2 }
+          ]
+        },
+        {
+          "name": "Copied! 2s 后恢复",
+          "when": [
+            { "wait": 2300 }
+          ],
+          "then": [
+            { "kind": "absent", "target": { "label": "icon-outlined", "text": "Copied!" } }
+          ]
+        }
+      ]
     }
-  ], 
-  "structure": {
-    "apiRows": 5, 
-    "sections": [
-      "全部内置图标", 
-      "语义色与旋转"
-    ]
-  }
+  ]
 }

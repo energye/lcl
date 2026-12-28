@@ -60,6 +60,20 @@ func TestResolveFlipsAtBottomEdge(t *testing.T) {
 	}
 }
 
+// TestResolveKeepsOffscreenAnchorAttached 锁定：锚点滚出视口上方时，
+// bottom-start 浮层必须跟随锚点停在视口外（负 y），不得被挤压粘到视口顶。
+func TestResolveKeepsOffscreenAnchorAttached(t *testing.T) {
+	anchor := geom.RectXYWH(100, -672, 148, 32)
+	p := Resolve(PlacementBottomStart, anchor, geom.Sz(288, 348), geom.Point{Y: 4}, vp())
+	if p.Flipped || p.Shifted {
+		t.Fatalf("锚点滚出视口不应翻转/挤压: %+v", p)
+	}
+	want := geom.RectXYWH(100, -640+4, 288, 348)
+	if !near(p.Rect, want) {
+		t.Fatalf("浮层未跟随锚点离开视口: got %v want %v", p.Rect, want)
+	}
+}
+
 func TestResolveShiftsWhenBothSidesFail(t *testing.T) {
 	// 视口只有 300 高、内容 240 高：锚点居中时两侧都放不下 → 挤压进视口。
 	anchor := geom.RectXYWH(100, 140, 80, 20)

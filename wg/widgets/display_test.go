@@ -146,6 +146,63 @@ func TestSegmentedClick(t *testing.T) {
 	}
 }
 
+func TestSegmentedOptionIcons(t *testing.T) {
+	r := newControlRig()
+	seg := NewSegmented("全部", "线框")
+	seg.Icons = []string{"appstore"}
+	seg.OptionIcons = []ui.Widget{
+		nil,
+		&Icon{Custom: &IconShape{
+			ViewBox: geom.RectXYWH(0, 0, 1024, 1024),
+			Paths:   []IconPath{{D: "M0 0h1024v1024H0z"}},
+		}, Size: 14, HitLabel: "seg-opt-icon"},
+	}
+	r.mount(seg)
+	builtin, custom := 0, 0
+	seg.Node().Walk(func(n *scene.Node) bool {
+		switch n.HitSpec().Label {
+		case "icon":
+			builtin++
+		case "seg-opt-icon":
+			custom++
+		}
+		return true
+	})
+	if builtin != 1 || custom != 1 {
+		t.Fatalf("图标节点计数 builtin=%d custom=%d，want 1/1", builtin, custom)
+	}
+	// 图标与文字不得重叠，且内容相对分段盒左右对称：图标+间距 6（antd
+	// margin-sm/2）+文字；旧实现 label 固定 margin-left 压在图标上。
+	item := seg.Node().Children()[0].Children()[1]
+	if len(item.Children()) != 2 {
+		t.Fatalf("自定义图标分段子节点 = %d，应为 2（图标+文字）", len(item.Children()))
+	}
+	ib := item.Children()[0].BoundsInRoot()
+	lb := item.Children()[1].BoundsInRoot()
+	tb := item.BoundsInRoot()
+	if gap := lb.Min.X - ib.Max.X; gap < 5.5 || gap > 6.5 {
+		t.Fatalf("分段图标→文字间距 = %.2f，应 6", gap)
+	}
+	if left, right := ib.Min.X-tb.Min.X, tb.Max.X-lb.Max.X; left < 0 || right < 0 || absf(left-right) > 1 {
+		t.Fatalf("分段内容未左右居中：左 %.2f 右 %.2f", left, right)
+	}
+	// 自定义图标项仍需可点击切换（与 Icons 同名项行为一致）。
+	second := item.Bounds()
+	r.click((second.Min.X+second.Max.X)/2, (second.Min.Y+second.Max.Y)/2)
+	if seg.Selected != 1 {
+		t.Fatalf("自定义图标分段点击失败: selected=%d", seg.Selected)
+	}
+	// 带图标段宽于纯文字段（图标占位计入轨道宽度）。
+	base := NewSegmented("全部", "线框")
+	bn := base.Build(testCtx())
+	bn.Layout(scene.Unbounded())
+	withIconW := seg.Node().Children()[0].Children()[0].Bounds().W()
+	plainW := bn.Children()[0].Children()[0].Bounds().W()
+	if withIconW <= plainW {
+		t.Fatalf("带图标段宽 %.0f 应大于纯文字段 %.0f", withIconW, plainW)
+	}
+}
+
 func TestPaginationPagesAndClick(t *testing.T) {
 	p := NewPagination(1, 20)
 	// ellipsis 语义：首末恒显 + 窗口 ±2 + 间隙省略号（pageCell）。

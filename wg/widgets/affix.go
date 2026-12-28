@@ -29,6 +29,9 @@ type Affix struct {
 	OffsetBottom *float32
 	// OnAffixChange 固定态翻转回调（每次翻转一次）。
 	OnAffixChange func(affixed bool)
+	// Bound 非 nil 时是固定项的活动容器（CSS position:sticky 包含块）：
+	// 顶部固定内容不会越过该节点底边，随容器一起滚出视口。
+	Bound *scene.Node
 
 	affixed bool
 	// lastW/lastH 是流内实测尺寸：固定帧用它生成等高占位与固定宽。
@@ -62,7 +65,7 @@ func (a *Affix) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	scope.RegisterFixed(ui.FixedItem{
 		Placeholder: child, OffsetTop: a.OffsetTop, OffsetBottom: a.OffsetBottom,
-		Affixed: false, Key: a, OnChange: a.onAffixed,
+		Bound: a.Bound, Affixed: false, Key: a, OnChange: a.onAffixed,
 	})
 	if ctx.AfterLayout != nil {
 		ctx.AfterLayout(a, func() {
@@ -104,7 +107,7 @@ func (a *Affix) buildFixed(ctx *ui.BuildContext, scope ui.ScrollScope) *scene.No
 	scope.RegisterFixed(ui.FixedItem{
 		Placeholder: ph, Content: wrap,
 		OffsetTop: a.OffsetTop, OffsetBottom: a.OffsetBottom,
-		Affixed: true, Key: a, OnChange: a.onAffixed,
+		Bound: a.Bound, Affixed: true, Key: a, OnChange: a.onAffixed,
 	})
 	if ctx.AfterLayout != nil {
 		ctx.AfterLayout(a, func() {

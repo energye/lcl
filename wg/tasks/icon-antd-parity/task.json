@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "icon-antd-parity",
+  "title": "Icon antd 6.7.5 现有实现对齐",
+  "component": "Icon",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "按 antd 6.7.5 / @ant-design/icons 6.x 对齐现有 Icon 语义：Outlined/Filled/TwoTone 三主题、rotate/spin（1s linear + loading 自动旋转）、twoToneColor 与全局 get/setTwoToneColor（次色 generate）、1em/currentColor、自定义 component 等价、createFromIconfontCN（scriptUrl 多源覆盖）等价；官方 5 demo 映射",
+    "API 全量梳理：仅 CSS 类/DOM 类属性与富 Node 记 N/A，其余全部实现或语义等价并留证",
+    "示例/spec/单测/像素/§6A 100 实例探针/全量门禁 PASS；文档 parity/coverage/对齐卡同步；真窗复验与提交授权停点"
+  ],
+  "specs": [
+    "wg/examples/icon/spec.json"
+  ],
+  "probes": [
+    "icon-antd-parity-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/icon-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-bcb7439f15f09271f7f26c6f64c32dcc903ba9b3.json",
+    "verifiedTree": "f6ebc09e32a41e0de5e152d083fbbcac835d6f69"
+  },
+  "createdAt": "2026-12-26T23:45:55.5610573+08:00",
+  "updatedAt": "2026-12-28T07:45:51.6913805+08:00",
+  "closedAt": "2026-12-28T07:45:51.6908639+08:00"
+}

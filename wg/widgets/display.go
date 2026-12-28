@@ -1396,6 +1396,9 @@ type Segmented struct {
 	Block bool
 	// Icons 与 Options 对齐的图标名（antd options item icon；空=无图标）。
 	Icons []string
+	// OptionIcons 与 Options 对齐的自定义图标控件（antd options icon
+	// 为 ReactNode，非仅内置图标名；非空项优先于 Icons 同名项）。
+	OptionIcons []ui.Widget
 	// Width 轨道宽（Block=true 时必设——父列默认不拉伸交叉轴）。
 	Width float32
 	// HitLabel 自定义命中标签前缀（空 = "segment"/"segmented"）。
@@ -1424,8 +1427,13 @@ func (s *Segmented) Build(ctx *ui.BuildContext) *scene.Node {
 	for i, opt := range s.Options {
 		it := s.items[i]
 		it.label = opt
+		it.icon = ""
+		it.iconWidget = nil
 		if i < len(s.Icons) {
 			it.icon = s.Icons[i]
+		}
+		if i < len(s.OptionIcons) {
+			it.iconWidget = s.OptionIcons[i]
 		}
 		// 选中态由父级同步到子项状态（子项是独立 Slot，属性变化需标脏
 		// 才会重建，否则切换选中后滑块留在旧段）。
@@ -1466,11 +1474,12 @@ func (s *Segmented) Build(ctx *ui.BuildContext) *scene.Node {
 // segmentItem 是单个分段（内部组件）。
 type segmentItem struct {
 	controlBase
-	index    int
-	label    string
-	icon     string // 非空=左侧图标（组合复用 Icon）
-	selected bool   // 父级同步的选中态（跨 Slot 局部重建保持）
-	parent   *Segmented
+	index      int
+	label      string
+	icon       string    // 非空=左侧图标（组合复用 Icon）
+	iconWidget ui.Widget // 非空=左侧自定义图标控件（优先于 icon）
+	selected   bool      // 父级同步的选中态（跨 Slot 局部重建保持）
+	parent     *Segmented
 }
 
 func (s *segmentItem) Build(ctx *ui.BuildContext) *scene.Node {
@@ -1489,23 +1498,58 @@ func (s *segmentItem) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	font := ui.FontOf(th, th.Font.SizeBase)
 	layout := text.LayoutText(s.label, font, text.Options{})
-	w := layout.Size.W + th.Space.LG
-	if s.icon != "" {
-		w += 18 // 图标宽+间距
+	iconW, iconH := float32(14), float32(14)
+	var customIcon *scene.Node
+	if s.iconWidget != nil {
+		customIcon = ctx.Build(s.iconWidget)
+		isz := builtNodeSize(customIcon)
+		if isz.W > 0 {
+			iconW = isz.W
+		}
+		if isz.H > 0 {
+			iconH = isz.H
+		}
 	}
+	hasIcon := s.icon != "" || customIcon != nil
+	iconGap := float32(0)
+	if hasIcon {
+		iconGap = th.Space.LG / 2 // antd margin-sm/2：图标与文字间距
+	}
+	contentW := layout.Size.W
+	if hasIcon {
+		contentW += iconW + iconGap
+	}
+	// 水平内距对称（旧实现 label 固定 margin-left，图标项文字会压在图标上）。
+	w := contentW + th.Space.LG
 	const h = float32(26)
+	if s.parent != nil && s.parent.Block && s.parent.Width > 0 && len(s.parent.Options) > 0 {
+		if bw := (s.parent.Width - 4) / float32(len(s.parent.Options)); bw > 0 {
+			w = bw
+		}
+	}
+	left := (w - contentW) / 2
+	if left < 0 {
+		left = 0
+	}
 	item := scene.Box(scene.BoxSpec{Fill: scene.Solid(fill), Radius: th.Radius.SM, Shadow: shadow}).SetSize2(w, h)
-	if s.icon != "" {
+	x := left
+	if customIcon != nil {
+		customIcon.SetMargin(geom.InLTRB(x, (h-iconH)/2, 0, 0))
+		item.Add(customIcon)
+		x += iconW + iconGap
+	} else if s.icon != "" {
 		ic := ctx.Build((&Icon{Name: s.icon, Size: 14, Color: fg}))
-		ic.SetMargin(geom.InLTRB(th.Space.SM, (h-14)/2, 0, 0))
+		ic.SetMargin(geom.InLTRB(x, (h-14)/2, 0, 0))
 		item.Add(ic)
+		x += iconW + iconGap
 	}
-	label := scene.Text(scene.TextSpec{Src: s.label, Layout: layout, Color: fg})
-	if s.icon != "" {
-		label.SetMargin(geom.InLTRB(th.Space.XS, (h-layout.Size.H)/2, 0, 0))
-	} else {
-		label.SetMargin(geom.InLTRB(th.Space.SM, (h-layout.Size.H)/2, 0, 0))
-	}
+	// 文本盒固定为自然宽：Box 有界约束下不设 MaxWidth/LayoutW 会把文本节点
+	// 拉成整项宽（旧实现与图标重叠且无法真正居中/测量内容宽）。
+	label := scene.Text(scene.TextSpec{
+		Src: s.label, Layout: layout, Color: fg,
+		MaxWidth: layout.Size.W, LayoutW: layout.Size.W, LayoutFont: font,
+	})
+	label.SetMargin(geom.InLTRB(x, (h-layout.Size.H)/2, 0, 0))
 	item.Add(label)
 	itemLabel := "segment"
 	if s.parent.HitLabel != "" {

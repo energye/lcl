@@ -181,6 +181,9 @@ func (p *Presenter) Submit(b *raster.Backing, damage geom.Rect) {
 	if p.staged == nil || p.sw != w || p.sh != h {
 		p.staged = make([]byte, w*3*h)
 		p.sw, p.sh = w, h
+		// 新尺寸的新缓冲必须整帧拷贝：只拷部分 damage 会让其余区域留零
+		// （窗口移出屏幕/拖回可视区后露出黑块）。
+		damage = geom.Rect{}
 	}
 	x0, y0, x1, y1 := 0, 0, w, h
 	if !damage.IsEmpty() {

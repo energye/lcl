@@ -1159,30 +1159,7 @@ func (d *Dropdown) liveSubAnchor(path string, fallback *scene.Node) *scene.Node 
 // dropdownIconNode 是菜单内图标（12px）：颜色经指针读取，hover 变色
 // 只需改 *color + MarkNeedsPaint（不重建节点）。
 func dropdownIconNode(name string, size float32, color *geom.Color) *scene.Node {
-	def := iconPainters[name]
-	n := scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
-		c := *color
-		if def.stroke == nil && def.fill == nil {
-			cv.FillRect(geom.RectXYWH(0, 0, sz.W, sz.H), render.Fill(geom.RGBA(250, 173, 20)))
-			return
-		}
-		k := sz.W / 24
-		m := geom.Scale(k, k)
-		if def.stroke != nil {
-			p := render.NewPath()
-			def.stroke(iconBrush{p})
-			p = p.Transform(m)
-			cv.StrokePath(p, render.Stroke(c, 2*k).WithCap(render.CapRound).WithJoin(render.JoinRound))
-		}
-		if def.fill != nil {
-			p := render.NewPath()
-			def.fill(iconBrush{p})
-			p = p.Transform(m)
-			cv.FillPath(p, render.Fill(c))
-		}
-	}).SetSize2(size, size)
-	n.SetHit(scene.HitSpec{Label: "icon"})
-	return n
+	return iconGlyphNode(name, IconOutlined, size, color, "icon")
 }
 
 // dropdownArrowNode 构造 16×8 可见圆角三角箭头（antd rounded arrow 近似）。

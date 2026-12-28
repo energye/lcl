@@ -118,6 +118,46 @@ func (c *Compositor) paintText(dst *raster.Backing, dl *render.DisplayList, clip
 	return 0
 }
 
+// orderedTextReady 返回可按指令流顺序回放文字的后端与文字通道。
+// 未同时具备两种可选能力时返回 false，调用方回退到“形状后统一文字二遍”。
+func (c *Compositor) orderedTextReady() (raster.OrderedTextBackend, OrderedTextPainter, bool) {
+	if c.text == nil || c.backend == nil {
+		return nil, nil, false
+	}
+	ob, ok := c.backend.(raster.OrderedTextBackend)
+	if !ok {
+		return nil, nil, false
+	}
+	tp, ok := c.text.(OrderedTextPainter)
+	if !ok {
+		return nil, nil, false
+	}
+	return ob, tp, true
+}
+
+// drawOrdered 让后端在指令流遇到 OpDrawText 时按顺序回调文字，
+// 保持文字与形状的 painter's order；返回形状统计与文字耗时。
+func (c *Compositor) drawOrdered(ob raster.OrderedTextBackend, tp OrderedTextPainter, dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, dx, dy int, opaqueDest bool) (raster.Stats, time.Duration) {
+	var lines int
+	var textDur time.Duration
+	cb := func(dst *raster.Backing, dl *render.DisplayList, cmd render.Command, clip geom.Rect, opaqueDest bool, scale float32, dx, dy int) int {
+		t := time.Now()
+		n := tp.PaintCommand(dst, dl, cmd, clip, opaqueDest, scale, dx, dy)
+		textDur += time.Since(t)
+		lines += n
+		return n
+	}
+	var st raster.Stats
+	if c.scale == 1 {
+		st = ob.DrawOrdered(dst, dl, clip, opaqueDest, cb)
+	} else {
+		st = ob.DrawScaledOrdered(dst, dl, clip, c.scale, dx, dy, opaqueDest, cb)
+	}
+	c.st.textLines += lines
+	c.st.textTime += textDur
+	return st, textDur
+}
+
 // drawPicture 回放一段指令（形状走光栅后端，文字走 textdraw）。
 // dx/dy 是层局部 DIP 坐标到 dst 局部设备像素的平移（可带亚像素小数）。
 //
@@ -152,6 +192,13 @@ func (c *Compositor) drawPicture(dst *raster.Backing, dl *render.DisplayList, dx
 		}
 	}
 	tRaster := time.Now()
+	if ob, tp, ok := c.orderedTextReady(); ok {
+		st, textDur := c.drawOrdered(ob, tp, dst, dl, clip, dxI, dyI, opaqueText)
+		if elapsed := time.Since(tRaster); elapsed > textDur {
+			c.st.rasterTime += elapsed - textDur
+		}
+		return st
+	}
 	st := c.drawCommands(dst, dl, clip, dxI, dyI)
 	c.st.rasterTime += time.Since(tRaster)
 	if dl.HasText() && c.text != nil {

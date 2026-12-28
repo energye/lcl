@@ -269,6 +269,12 @@ func (s *Scroll) settleFixed() {
 		var y float32
 		if wantTop {
 			y = vp.Min.Y + *top - lr.Y
+			if it.Bound != nil {
+				// CSS position:sticky 包含块约束：贴顶但不得越过容器底边。
+				if maxY := it.Bound.BoundsInRoot().Max.Y - it.Content.Size().H - lr.Y; y > maxY {
+					y = maxY
+				}
+			}
 		} else {
 			y = vp.Max.Y - *bottom - it.Content.Size().H - lr.Y
 		}

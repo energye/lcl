@@ -75,7 +75,7 @@ app 型示例窗（[app](./app) / [app-container](./app-container)）顶部常�
 | [grid-wrap](./grid-wrap) | Grid 网格 / Wrap 流式 | 栅格布局与流式换行 |
 | [hit-path](./hit-path) | 命中路径 | 自定义命中区域与命中判定 |
 | [host-dpi](./host-dpi) | DPI 与坐标换算 | DIP 与设备像素对齐 |
-| [icon](./icon) | Icon 图标 | 内置图标集、语义色与旋转 |
+| [icon](./icon) | Icon 图标 | antd 6.7.5 全量：498 基名/848 定义（Outlined 447/Filled 251/TwoTone 150）、rotate/spin(1s+loading 自动)、twoToneColor/全局、自定义 IconShape、iconfont 多源；官方 5 demo 效果对齐 + 图标列表对齐官方 IconSearch（列表默认在前、Segmented 三风格过滤/搜索框精确贴合不溢出/官方 6 分类 848 项响应式 6 列网格/工具栏滚动 sticky 吸附视口顶/项高 100·图标 36 上下 margin8·组件名居中完整/hover 主色 scale1.3/点击复制 <ComponentName /> + 居中 Copied! 2s）；旋转动画按可见性启停（不可见 0 帧泵）+ 修 WM_PAINT 自激帧循环；浅色白画布与官方一致 |
 | [image](./image) | Image 图片 | 预览、多图切换与加载失败占位 |
 | [ime](./ime) | IME 组合与选区 | 输入法组合串替换选区 |
 | [canvas-editor](./canvas-editor) | 自绘文本输入 | 非 Input 的自绘编辑器：BuildContext.TextInput + textinput.Client 公开契约接入 |

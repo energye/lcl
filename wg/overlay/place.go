@@ -197,25 +197,59 @@ func Resolve(p Placement, anchor geom.Rect, size geom.Size, offset geom.Point, v
 	if viewport.IsEmpty() {
 		return out
 	}
-	// 第一步：放不下就翻到对侧。
-	if !fits(out.Rect, viewport, p) {
-		alt := p.Opposite()
-		if alt != p {
-			altRect := Place(alt, anchor, size, offset)
-			if fits(altRect, viewport, alt) {
-				out.Rect = altRect
-				out.Placement = alt
-				out.Flipped = true
-				return out
+	// 第一步：首选方位主边界放得下 → 只夹副轴（横向越界等），主轴不夹：
+	// 锚点滚出视口时浮层应跟随锚点离开屏幕，而不是被粘到视口边缘拦住点击。
+	if fits(out.Rect, viewport, p) {
+		if shifted := shiftCross(out.Rect, viewport, p); shifted != out.Rect {
+			out.Rect = shifted
+			out.Shifted = true
+		}
+		return out
+	}
+	// 第二步：主边界放不下就翻到对侧。
+	alt := p.Opposite()
+	if alt != p {
+		altRect := Place(alt, anchor, size, offset)
+		if fits(altRect, viewport, alt) {
+			out.Rect = altRect
+			out.Placement = alt
+			out.Flipped = true
+			if shifted := shiftCross(out.Rect, viewport, alt); shifted != out.Rect {
+				out.Rect = shifted
+				out.Shifted = true
 			}
+			return out
 		}
 	}
-	// 第二步：两侧都放不下 → 沿主轴挤压到边界内（尽量不翻转）。
+	// 第三步：两侧都放不下 → 沿主轴挤压到边界内（尽量不翻转）。
 	if shifted := shift(out.Rect, viewport); shifted != out.Rect {
 		out.Rect = shifted
 		out.Shifted = true
 	}
 	return out
+}
+
+// shiftCross 沿副轴把矩形平移进视口（垂直方位只夹 X、水平方位只夹 Y）。
+// 主轴已由 fits 判定，不在这里夹回视口。
+func shiftCross(r, v geom.Rect, p Placement) geom.Rect {
+	vertical, horizontal := p.Along()
+	dx, dy := float32(0), float32(0)
+	if vertical {
+		if r.Max.X > v.Max.X {
+			dx = v.Max.X - r.Max.X
+		}
+		if r.Min.X+dx < v.Min.X {
+			dx = v.Min.X - r.Min.X
+		}
+	} else if horizontal {
+		if r.Max.Y > v.Max.Y {
+			dy = v.Max.Y - r.Max.Y
+		}
+		if r.Min.Y+dy < v.Min.Y {
+			dy = v.Min.Y - r.Min.Y
+		}
+	}
+	return r.Offset(dx, dy)
 }
 
 // fits 判断矩形在该方位下是否完全落在视口内。

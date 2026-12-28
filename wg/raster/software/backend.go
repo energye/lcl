@@ -135,7 +135,20 @@ func (b *Backend) CoverageBytes() int { return cap(b.fill.cov) * 2 }
 
 // Draw 实现 raster.Backend。
 func (b *Backend) Draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect) raster.Stats {
-	return b.draw(dst, dl, clip, 1, 0, 0)
+	return b.draw(dst, dl, clip, 1, 0, 0, false, nil)
+}
+
+// DrawOrdered 实现 raster.OrderedTextBackend：在指令流顺序中回调文字。
+func (b *Backend) DrawOrdered(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, opaqueDest bool, text raster.OrderedTextFunc) raster.Stats {
+	return b.draw(dst, dl, clip, 1, 0, 0, opaqueDest, text)
+}
+
+// DrawScaledOrdered 实现 raster.OrderedTextBackend 的缩放路径。
+func (b *Backend) DrawScaledOrdered(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, scale float32, dx, dy int, opaqueDest bool, text raster.OrderedTextFunc) raster.Stats {
+	if scale <= 0 {
+		scale = 1
+	}
+	return b.draw(dst, dl, clip, scale, dx, dy, opaqueDest, text)
 }
 
 // DrawScaled 实现 raster.ScaledBackend：把 DIP 录制的指令表按
@@ -149,11 +162,13 @@ func (b *Backend) DrawScaled(dst *raster.Backing, dl *render.DisplayList, clip g
 	if scale <= 0 {
 		scale = 1
 	}
-	return b.draw(dst, dl, clip, scale, dx, dy)
+	return b.draw(dst, dl, clip, scale, dx, dy, false, nil)
 }
 
-// draw 是 Draw/DrawScaled 的共同实现。S=1 且无平移时逐位等价于旧路径。
-func (b *Backend) draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, scale float32, dx, dy int) raster.Stats {
+// draw 是 Draw/DrawScaled/DrawOrdered/DrawScaledOrdered 的共同实现。
+// S=1 且无平移时逐位等价于旧路径；textFn 非 nil 时在遇到 OpDrawText 的
+// 指令流位置回调文字（保持与后续填充的 painter's order）。
+func (b *Backend) draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, scale float32, dx, dy int, opaqueDest bool, textFn raster.OrderedTextFunc) raster.Stats {
 	var total raster.Stats
 	if dst == nil || dl == nil || dl.Empty() {
 		return total
@@ -178,6 +193,14 @@ func (b *Backend) draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Re
 	b.maskStack = b.maskStack[:0]
 
 	for _, cmd := range dl.Commands() {
+		if cmd.Op == render.OpDrawText {
+			total.Ops++
+			b.textOps++
+			if textFn != nil {
+				textFn(dst, dl, cmd, cur, opaqueDest, scale, dx, dy)
+			}
+			continue
+		}
 		if scaled {
 			cmd.Rect = dev.MapRectSubpixel(cmd.Rect)
 			cmd.Matrix = dev.Concat(cmd.Matrix)
@@ -256,7 +279,7 @@ func (b *Backend) draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Re
 			total.Add(st)
 
 		case render.OpDrawText:
-			b.textOps++
+			// 已在循环顶部按指令顺序处理（保留分支避免将来重构遗漏）。
 
 		case render.OpDrawImage:
 			img := dl.Image(cmd.Image)

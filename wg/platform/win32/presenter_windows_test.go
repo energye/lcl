@@ -67,3 +67,30 @@ func TestPresenterExactFillRegion(t *testing.T) {
 		}
 	}
 }
+
+// TestPresenterNewStagedCopiesFullFrame 锁定“超出显示器区域拖回变黑”：
+// 帧尺寸变化重建 staged 时即使本帧 damage 只有局部，也必须整帧拷贝，
+// 不能把新缓冲未覆盖区留成零（黑）。
+func TestPresenterNewStagedCopiesFullFrame(t *testing.T) {
+	p := newPresenter(0, func() geom.Size { return geom.Size{W: 20, H: 10} })
+	defer p.Close()
+	b := raster.NewBacking(20, 10)
+	raw := b.Bytes()
+	for i := 0; i+3 < len(raw); i += 4 {
+		raw[i], raw[i+1], raw[i+2], raw[i+3] = 0x11, 0x22, 0x33, 0xFF
+	}
+	// 首帧只报局部 damage（模拟尺寸变化后的局部帧）。
+	p.Submit(b, geom.RectXYWH(0, 0, 2, 2))
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if len(p.staged) != 20*3*10 {
+		t.Fatalf("staged 长度 = %d", len(p.staged))
+	}
+	for _, pt := range [][2]int{{0, 0}, {19, 0}, {0, 9}, {19, 9}} {
+		off := (pt[1]*20 + pt[0]) * 3
+		if p.staged[off] != 0x11 || p.staged[off+1] != 0x22 || p.staged[off+2] != 0x33 {
+			t.Fatalf("像素 %v = (%02X,%02X,%02X)，应整帧拷贝 (11,22,33)",
+				pt, p.staged[off], p.staged[off+1], p.staged[off+2])
+		}
+	}
+}

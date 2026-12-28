@@ -235,6 +235,11 @@ func (b *Binder) handle(msg uint32, wParam, lParam uintptr, def func() uintptr) 
 			uintptr(uint32(r.Right-r.Left)), uintptr(uint32(r.Bottom-r.Top)),
 			swpNoZOrder|swpNoActivate)
 	}
+	// 窗口移动可能把原在显示器外的区域移入可视区：立即把客户区标脏，
+	// 由 Presenter 从完整 staged 帧补齐（否则 DWM 保留未绘制黑块）。
+	if msg == host.WMMove && b.hwnd != 0 && b.presenter != nil {
+		procInvalidateRect.Call(b.hwnd, 0, 0)
+	}
 	return res
 }
 

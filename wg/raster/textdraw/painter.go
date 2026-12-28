@@ -163,6 +163,29 @@ func (p *Painter) paint(dst *raster.Backing, dl *render.DisplayList, clip geom.R
 	if dst == nil || dl == nil || !dl.HasText() {
 		return 0
 	}
+	drawn := 0
+	for _, cmd := range dl.Commands() {
+		if cmd.Op != render.OpDrawText {
+			continue
+		}
+		drawn += p.paintCmd(dst, dl, cmd, clip, opaqueDest, scale, dx, dy)
+	}
+	return drawn
+}
+
+// PaintCommand 按指令流顺序绘制单条 OpDrawText 指令（供
+// raster.OrderedTextFunc 回调，保持文字与形状的 painter's order）。
+func (p *Painter) PaintCommand(dst *raster.Backing, dl *render.DisplayList, cmd render.Command, clip geom.Rect, opaqueDest bool, scale float32, dx, dy int) int {
+	if dst == nil || dl == nil || cmd.Op != render.OpDrawText {
+		return 0
+	}
+	if scale <= 0 {
+		scale = 1
+	}
+	return p.paintCmd(dst, dl, cmd, clip, opaqueDest, scale, dx, dy)
+}
+
+func (p *Painter) paintCmd(dst *raster.Backing, dl *render.DisplayList, cmd render.Command, clip geom.Rect, opaqueDest bool, scale float32, dx, dy int) int {
 	scaled := scale != 1 || dx != 0 || dy != 0
 	// 字号缩放源：录制已乘 S 的路径用 S 替换平台 dpi（zoom 模拟时平台
 	// dpi=1 而 S=zoom——不替换文字不放大；真实窗口 S==dpi，行为一致）。
@@ -178,127 +201,122 @@ func (p *Painter) paint(dst *raster.Backing, dl *render.DisplayList, clip geom.R
 		dev = geom.Translate(float32(dx), float32(dy)).Concat(geom.ScaleUniform(scale))
 	}
 	drawn := 0
-	for _, cmd := range dl.Commands() {
-		if cmd.Op != render.OpDrawText {
-			continue
-		}
-		item := dl.Text(cmd.Text)
-		if item == nil || item.Layout.Empty() {
-			continue
-		}
-		area := cmd.Rect
-		if scaled {
-			area = dev.MapRectSubpixel(area)
-		}
-		area = area.Intersect(clip)
-		if area.IsEmpty() {
-			continue
-		}
-		l := item.Layout
-		sizePx := l.Font.Size * pxScale
-		base := item.Color.PremulBGRA()
-		sa := base >> 24
-		sr := (base >> 16) & 0xFF
-		sg := (base >> 8) & 0xFF
-		sb := base & 0xFF
-		pre := p.preblendFor(sr, sg, sb, sa)
+	item := dl.Text(cmd.Text)
+	if item == nil || item.Layout.Empty() {
+		return 0
+	}
+	area := cmd.Rect
+	if scaled {
+		area = dev.MapRectSubpixel(area)
+	}
+	area = area.Intersect(clip)
+	if area.IsEmpty() {
+		return 0
+	}
+	l := item.Layout
+	sizePx := l.Font.Size * pxScale
+	base := item.Color.PremulBGRA()
+	sa := base >> 24
+	sr := (base >> 16) & 0xFF
+	sg := (base >> 8) & 0xFF
+	sb := base & 0xFF
+	pre := p.preblendFor(sr, sg, sb, sa)
 
-		// 位置用设备线性部分（缩放模式下 ×S），字形栅格仍用 DIP 矩阵。
-		ax, bx, cx, dyy := cmd.Matrix.A, cmd.Matrix.B, cmd.Matrix.C, cmd.Matrix.D
-		ox, oy := item.Origin.X, item.Origin.Y
-		if scaled {
-			ax, bx, cx, dyy = ax*scale, bx*scale, cx*scale, dyy*scale
-			ox, oy = ox*scale+float32(dx), oy*scale+float32(dy)
+	// 位置用设备线性部分（缩放模式下 ×S），字形栅格仍用 DIP 矩阵。
+	ax, bx, cx, dyy := cmd.Matrix.A, cmd.Matrix.B, cmd.Matrix.C, cmd.Matrix.D
+	ox, oy := item.Origin.X, item.Origin.Y
+	if scaled {
+		ax, bx, cx, dyy = ax*scale, bx*scale, cx*scale, dyy*scale
+		ox, oy = ox*scale+float32(dx), oy*scale+float32(dy)
+	}
+	axis := bx == 0 && cx == 0 && ax > 0 && ax == dyy
+	for i, line := range l.Lines {
+		if len(line.Glyphs) == 0 && line.Text == "" {
+			continue
 		}
-		axis := bx == 0 && cx == 0 && ax > 0 && ax == dyy
-		for i, line := range l.Lines {
-			if len(line.Glyphs) == 0 && line.Text == "" {
+		lineDX := l.LineX(i)
+		x0 := ox + ax*lineDX + cx*line.Baseline
+		y0 := oy + bx*lineDX + dyy*line.Baseline
+		drew := false
+		// 轴对齐时只回放与脏区相交的字形：长行（数千字符）逐字形查缓存
+		// ×多个脏矩形是 O(行宽×脏矩形数) 的隐形大项（拖滑块 107ms 实证）。
+		gs := line.Glyphs
+		lo, hi := 0, len(gs)
+		if axis && len(gs) > 0 {
+			margin := sizePx * ax
+			xLine := ox + lineDX*ax
+			lo = sort.Search(len(gs), func(k int) bool { return gs[k].X*ax >= area.Min.X-xLine-margin })
+			hi = sort.Search(len(gs), func(k int) bool { return gs[k].X*ax > area.Max.X-xLine+margin })
+		}
+		for _, g := range gs[lo:hi] {
+			if g.Face == nil {
 				continue
 			}
-			lineDX := l.LineX(i)
-			x0 := ox + ax*lineDX + cx*line.Baseline
-			y0 := oy + bx*lineDX + dyy*line.Baseline
-			drew := false
-			// 轴对齐时只回放与脏区相交的字形：长行（数千字符）逐字形查缓存
-			// ×多个脏矩形是 O(行宽×脏矩形数) 的隐形大项（拖滑块 107ms 实证）。
-			gs := line.Glyphs
-			lo, hi := 0, len(gs)
-			if axis && len(gs) > 0 {
-				margin := sizePx * ax
-				xLine := ox + lineDX*ax
-				lo = sort.Search(len(gs), func(k int) bool { return gs[k].X*ax >= area.Min.X-xLine-margin })
-				hi = sort.Search(len(gs), func(k int) bool { return gs[k].X*ax > area.Max.X-xLine+margin })
+			// 布局内偏移 (行偏移+g.X, baseline+g.Y) 经矩阵线性部分映射到设备
+			// 空间；Origin 已完成原点映射（recorder 的 C24 口径）。
+			lx := lineDX + g.X
+			ly := line.Baseline + g.Y
+			gx := ox + ax*lx + cx*ly
+			gy := oy + bx*lx + dyy*ly
+			// 笔位按 1/4 像素分桶（LCD/轮廓光栅都支持亚像素笔位）。
+			baseX := math.Floor(float64(gx))
+			frac := int8(math.Round((float64(gx) - baseX) * 4))
+			if frac >= 4 {
+				baseX++
+				frac = 0
 			}
-			for _, g := range gs[lo:hi] {
-				if g.Face == nil {
-					continue
-				}
-				// 布局内偏移 (行偏移+g.X, baseline+g.Y) 经矩阵线性部分映射到设备
-				// 空间；Origin 已完成原点映射（recorder 的 C24 口径）。
-				lx := lineDX + g.X
-				ly := line.Baseline + g.Y
-				gx := ox + ax*lx + cx*ly
-				gy := oy + bx*lx + dyy*ly
-				// 笔位按 1/4 像素分桶（LCD/轮廓光栅都支持亚像素笔位）。
-				baseX := math.Floor(float64(gx))
-				frac := int8(math.Round((float64(gx) - baseX) * 4))
-				if frac >= 4 {
-					baseX++
-					frac = 0
-				}
-				e := p.glyph(g.Face, g.GID, sizePx, cmd.Matrix, frac, !opaqueDest)
-				if e == nil || e.empty {
-					continue
-				}
-				px := int(baseX) + e.xoff
-				py := int(math.Floor(float64(gy)+0.5)) + e.yoff
-				if e.rgb {
-					p.blendLCD(dst, e, px, py, area, sr, sg, sb, sa, pre)
-				} else if e.color {
-					p.blendColor(dst, e, px, py, area, sa)
-				} else {
-					p.blend(dst, e, px, py, area, sr, sg, sb, sa, pre.lum)
-				}
-				drew = true
+			e := p.glyph(g.Face, g.GID, sizePx, cmd.Matrix, frac, !opaqueDest)
+			if e == nil || e.empty {
+				continue
 			}
-			if l.Font.Underline && line.Text != "" {
-				// 下划线只在轴对齐（平移/缩放）下绘制；旋转/斜切的
-				// 下划线属于后续能力（不影响文字本体变换）。
-				if cmd.Matrix.B == 0 && cmd.Matrix.C == 0 {
-					aPos := cmd.Matrix.A
-					if aPos <= 0 {
-						aPos = 1
-					}
-					sMul := float32(1)
-					if scaled {
-						sMul = scale
-					}
-					ux, uw := x0, line.Width*aPos*sMul
-					if axis {
-						// 只画与脏区相交的那段（长行下划线整段遍历同为大项）。
-						if ux+uw < area.Min.X || ux > area.Max.X {
-							uw = 0
-						} else {
-							l := ux
-							if l < area.Min.X {
-								l = area.Min.X
-							}
-							rr := ux + uw
-							if rr > area.Max.X {
-								rr = area.Max.X
-							}
-							ux, uw = l, rr-l
+			px := int(baseX) + e.xoff
+			py := int(math.Floor(float64(gy)+0.5)) + e.yoff
+			if e.rgb {
+				p.blendLCD(dst, e, px, py, area, sr, sg, sb, sa, pre)
+			} else if e.color {
+				p.blendColor(dst, e, px, py, area, sa)
+			} else {
+				p.blend(dst, e, px, py, area, sr, sg, sb, sa, pre.lum)
+			}
+			drew = true
+		}
+		if l.Font.Underline && line.Text != "" {
+			// 下划线只在轴对齐（平移/缩放）下绘制；旋转/斜切的
+			// 下划线属于后续能力（不影响文字本体变换）。
+			if cmd.Matrix.B == 0 && cmd.Matrix.C == 0 {
+				aPos := cmd.Matrix.A
+				if aPos <= 0 {
+					aPos = 1
+				}
+				sMul := float32(1)
+				if scaled {
+					sMul = scale
+				}
+				ux, uw := x0, line.Width*aPos*sMul
+				if axis {
+					// 只画与脏区相交的那段（长行下划线整段遍历同为大项）。
+					if ux+uw < area.Min.X || ux > area.Max.X {
+						uw = 0
+					} else {
+						l := ux
+						if l < area.Min.X {
+							l = area.Min.X
 						}
-					}
-					if uw > 0 {
-						p.underline(dst, ux, y0, uw, sizePx*aPos, area, sr, sg, sb, sa)
-						drew = true
+						rr := ux + uw
+						if rr > area.Max.X {
+							rr = area.Max.X
+						}
+						ux, uw = l, rr-l
 					}
 				}
+				if uw > 0 {
+					p.underline(dst, ux, y0, uw, sizePx*aPos, area, sr, sg, sb, sa)
+					drew = true
+				}
 			}
-			if drew {
-				drawn++
-			}
+		}
+		if drew {
+			drawn++
 		}
 	}
 	return drawn

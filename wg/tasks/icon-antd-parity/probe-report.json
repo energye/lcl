@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "taskId": "icon-antd-parity",
+  "treeHash": "f6ebc09e32a41e0de5e152d083fbbcac835d6f69",
+  "status": "PASS",
+  "results": [
+    {
+      "probeId": "icon-antd-parity-100",
+      "status": "PASS",
+      "durationMs": 11894,
+      "detail": "exit 0",
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\icon-antd-parity\\logs\\f6ebc09e32a41e0de5e152d083fbbcac835d6f69\\probe_icon-antd-parity-100.log"
+    }
+  ]
+}

@@ -203,9 +203,10 @@ func (r *Router) Handle(m Message) bool {
 		return true
 
 	case WMPaint:
-		if r.sink != nil {
-			r.sink.RequestFrame()
-		}
+		// 系统重绘只消费 Presenter 已提交的 staged 帧，不得再 RequestFrame：
+		// Present 同步 Invalidate+Update 本身会触发 WM_PAINT，若这里再申请帧
+		// 就形成「帧→呈现→WM_PAINT→帧」忙循环（动画时单核 100%，静止窗也
+		// 多渲染一帧）。新内容由状态变更/动画 Ticker 申请帧。
 		return true
 	}
 

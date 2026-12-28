@@ -252,14 +252,18 @@ func (p *Presenter) Submit(b *raster.Backing, damage geom.Rect) {
 	}
 
 	p.mu.Lock()
+	copyDamage := damage
 	if p.staged == nil || p.sw != w || p.sh != h {
 		p.staged = make([]byte, w*3*h)
 		p.sw, p.sh = w, h
+		// 新尺寸的新缓冲必须整帧转换：只拷部分 damage 会让其余区域留零
+		// （窗口移出屏幕/拖回可视区后露出黑块）。记账仍保留本帧原始 damage。
+		copyDamage = geom.Rect{}
 	}
-	// 只转换脏区（damage 为空则整帧）。
+	// 只转换脏区（copyDamage 为空则整帧）。
 	x0, y0, x1, y1 := 0, 0, w, h
-	if !damage.IsEmpty() {
-		r := damage.Intersect(b.Bounds())
+	if !copyDamage.IsEmpty() {
+		r := copyDamage.Intersect(b.Bounds())
 		if r.IsEmpty() {
 			p.mu.Unlock()
 			return

@@ -53,6 +53,18 @@ func contentWidth(ctx *ui.BuildContext) float32 {
 	return w
 }
 
+// pageCanvas 是文档页画布底色：对齐 antd 官网文档页（浅色 body/内容区
+// #FFFFFF 白底；暗色沿用主题窗口底 colorBgLayout=#000）。
+func pageCanvas(th *theme.Data) geom.Color {
+	if th == nil {
+		th = theme.Default()
+	}
+	if th.Color.Background.R < 128 { // 暗色
+		return th.Color.Background
+	}
+	return th.Color.Surface
+}
+
 // page 是文档页渲染器：把 Meta 渲染成"说明 → 演示块 → API 表"三段式页面。
 type page struct {
 	ui.Base
@@ -86,7 +98,7 @@ func (p *page) Build(ctx *ui.BuildContext) *scene.Node {
 	p.pane.Child = Node(func(c *ui.BuildContext) *scene.Node { return p.buildContent(c, w) })
 	p.pane.Width = vp.W
 	p.pane.Height = vp.H
-	root := scene.Box(scene.BoxSpec{}, ctx.Build(p.pane))
+	root := scene.Box(scene.BoxSpec{Fill: scene.Solid(pageCanvas(ctx.ThemeOr()))}, ctx.Build(p.pane))
 	root.SetFillWidth(true)
 	return root
 }
@@ -170,7 +182,8 @@ func (s demoSlot) Build(ctx *ui.BuildContext) *scene.Node {
 	return ctx.Build(w)
 }
 
-// demoCard 渲染一个演示块。舞台底色用 SurfaceSunken，与页面背景区分开。
+// demoCard 渲染一个演示块。舞台底色对齐 antd 官网 code-box-demo
+// （浅色 #FFFFFF / 暗色容器底色 Surface），外围由描边与页面区分。
 //
 // 注意：Demo.Build 在每次页面重建时都会重新执行（产出全新节点树）。
 // 需要跨重建保状态的 demo（输入焦点/文本、开关勾选……）必须把控件
@@ -198,7 +211,7 @@ func (p *page) demoCard(ctx *ui.BuildContext, d Demo) *scene.Node {
 
 	// 舞台：内嵌 demo 的浅底容器。demo 为 nil 时只出说明（纯文字演示位）。
 	stage := scene.Box(scene.BoxSpec{
-		Fill:   scene.Solid(th.Color.SurfaceSunken),
+		Fill:   scene.Solid(th.Color.Surface),
 		Border: scene.Stroke(th.Color.Border, 1),
 		Radius: th.Radius.Base,
 	})
@@ -206,11 +219,14 @@ func (p *page) demoCard(ctx *ui.BuildContext, d Demo) *scene.Node {
 	if d.Build != nil {
 		row := scene.Flex(scene.Horizontal, 12)
 		row.SetCrossAlign(scene.CrossCenter)
+		row.SetFillWidth(true)
 		row.Add(ctx.Build(demoSlot{d: d}))
 		stage.Add(row)
 	}
 
 	card := scene.Flex(scene.Vertical, 12)
+	// 卡片内容随版心拉伸（标题/说明/舞台铺满卡片宽，窗口 resize 重排）。
+	card.SetCrossAlign(scene.CrossStretch)
 	// 卡片外盒带 16×2 内边距：内列最小宽 = 版心宽 − 32，外盒恰为版心宽
 	//（固定宽 demo 超出时内列自然宽撑开，外盒随之加宽并触发页面横滚）。
 	card.SetMinSize(w-32, 0)

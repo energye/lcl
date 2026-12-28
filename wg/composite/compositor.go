@@ -33,6 +33,12 @@ type ScaledTextPainter interface {
 	PaintTextScaled(dst *raster.Backing, dl *render.DisplayList, clip geom.Rect, opaqueDest bool, scale float32, dx, dy int) int
 }
 
+// OrderedTextPainter 是可选能力接口：文字通道支持按命令顺序绘制单条文字
+// 指令（配合 raster.OrderedTextBackend 保持文字/形状的 painter's order）。
+type OrderedTextPainter interface {
+	PaintCommand(dst *raster.Backing, dl *render.DisplayList, cmd render.Command, clip geom.Rect, opaqueDest bool, scale float32, dx, dy int) int
+}
+
 // Options 是合成器选项。
 type Options struct {
 	// Backend 是形状光栅后端（必填）。
@@ -349,21 +355,30 @@ func (c *Compositor) Draw(dl *render.DisplayList) (Stats, error) {
 		c.dst.FillRect(clip, c.bg)
 		clearDur += time.Since(tClear)
 
-		// 2) 形状光栅（S≠1：后端按 DIP→物理统一缩放回放）
+		// 2) 形状与文字（S≠1：后端按 DIP→物理统一缩放回放）
 		if dl != nil && !dl.Empty() {
 			tRaster := time.Now()
-			st.Raster.Add(c.drawCommands(c.dst, dl, clip, 0, 0))
-			rasterDur += time.Since(tRaster)
-		}
-
-		// 3) 文字回放（像素已就位，设备空间）
-		if dl != nil && dl.HasText() {
-			if c.text != nil {
-				tText := time.Now()
-				c.st.textLines += c.paintText(c.dst, dl, clip, true, 0, 0)
-				textDur += time.Since(tText)
+			if ob, tp, ok := c.orderedTextReady(); ok {
+				drawSt, td := c.drawOrdered(ob, tp, c.dst, dl, clip, 0, 0, true)
+				st.Raster.Add(drawSt)
+				textDur += td
+				if elapsed := time.Since(tRaster); elapsed > td {
+					rasterDur += elapsed - td
+				}
 			} else {
-				c.st.textSkipped = true
+				st.Raster.Add(c.drawCommands(c.dst, dl, clip, 0, 0))
+				rasterDur += time.Since(tRaster)
+
+				// 3) 文字回放（像素已就位，设备空间）
+				if dl.HasText() {
+					if c.text != nil {
+						tText := time.Now()
+						c.st.textLines += c.paintText(c.dst, dl, clip, true, 0, 0)
+						textDur += time.Since(tText)
+					} else {
+						c.st.textSkipped = true
+					}
+				}
 			}
 		}
 	}

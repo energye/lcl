@@ -21,6 +21,7 @@ import (
 
 	"github.com/energye/lcl/wg"
 	"github.com/energye/lcl/wg/geom"
+	"github.com/energye/lcl/wg/host"
 	"github.com/energye/lcl/wg/input"
 	"github.com/energye/lcl/wg/platform/windows"
 	"github.com/energye/lcl/wg/scene"
@@ -558,11 +559,35 @@ func (r *specRunner) ensureVisible(t SpecTarget) bool {
 		}
 		last = b
 		pt := points[pointIdx]
+		// 按距目标距离折算滚轮档位（锚到 margin），长页（Icon 列表 848 项
+		// 在代码演示之前）也能一两拍到位，避免固定 3 档×40 拍滚不到底。
+		sign := float32(1)
+		var need float32
 		if b.Min.Y < margin {
-			injectWheel(r.c, pt.X, pt.Y, 3) // 上缘出界：向上滚
+			if b.H() > vh-2*margin {
+				need = margin - b.Max.Y + 1
+				if need <= 0 {
+					need = 1
+				}
+			} else {
+				need = margin - b.Min.Y
+			}
 		} else {
-			injectWheel(r.c, pt.X, pt.Y, -3) // 下缘出界：向下滚
+			sign = -1
+			if b.H() <= vh-2*margin {
+				need = b.Min.Y - margin
+			} else {
+				need = b.Max.Y - (vh - margin)
+			}
+			if need <= 0 {
+				need = 1
+			}
 		}
+		notch := need / host.WheelStep
+		if notch < 3 {
+			notch = 3 // 保留最小 3 档，避免小增量被注入点吞掉
+		}
+		injectWheel(r.c, pt.X, pt.Y, sign*notch)
 		time.Sleep(170 * time.Millisecond)
 	}
 	n, ok := r.locate(t)

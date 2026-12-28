@@ -20,13 +20,52 @@ func nodeTicker(ctx *ui.BuildContext, owner any, nodes []*scene.Node) {
 	if ctx == nil || owner == nil {
 		return
 	}
-	if ctx.Ticker != nil {
-		ctx.Ticker(owner, func(time.Duration) {
+	visible := func() bool {
+		for _, n := range nodes {
+			if n == nil || !n.VisibleInTree() {
+				continue
+			}
+			if !n.ClipRectInRoot().IsEmpty() {
+				return true
+			}
+		}
+		return false
+	}
+	if ctx.Ticker != nil && ctx.AfterLayout != nil {
+		// 可见性门控：静止视口无动态内容时注销 Ticker（帧泵停机 → 空闲 CPU 0%），
+		// 滚动/重建帧的布局后钩子发现重新进入视口再登记。节点被裁剪出视口时
+		// 不再 60Hz 空转；可见时逐帧只标节点脏（伤害区=节点矩形）。
+		active := false
+		tick := func(time.Duration) {
 			for _, n := range nodes {
-				if n == nil || !n.VisibleInTree() {
+				if n == nil || !n.VisibleInTree() || n.ClipRectInRoot().IsEmpty() {
 					continue
 				}
-				if r := n.ClipRectInRoot(); r.IsEmpty() {
+				n.MarkNeedsPaint()
+			}
+		}
+		ctx.AfterLayout(owner, func() {
+			if visible() {
+				if !active {
+					active = true
+					ctx.Ticker(owner, tick)
+				}
+				return
+			}
+			if active {
+				active = false
+				ctx.Ticker(owner, nil)
+			}
+		})
+		return
+	}
+	if ctx.Ticker != nil {
+		ctx.Ticker(owner, func(time.Duration) {
+			if !visible() {
+				return
+			}
+			for _, n := range nodes {
+				if n == nil || !n.VisibleInTree() || n.ClipRectInRoot().IsEmpty() {
 					continue
 				}
 				n.MarkNeedsPaint()
@@ -46,6 +85,9 @@ func nodeTickerOff(ctx *ui.BuildContext, owner any) {
 	}
 	if ctx.Ticker != nil {
 		ctx.Ticker(owner, nil)
+	}
+	if ctx.AfterLayout != nil {
+		ctx.AfterLayout(owner, nil)
 	}
 	if ctx.SetAnimating != nil {
 		ctx.SetAnimating(owner, false)
