@@ -1,15 +1,15 @@
 {
   "version": 1,
   "taskId": "image-antd-parity",
-  "treeHash": "4e66f5b2c4b8edd078f1a3a3f61a786736ad1814",
+  "treeHash": "3b678505cdefa8629a8dd2c855658cceb353d5b1",
   "status": "PASS",
   "results": [
     {
       "probeId": "image-antd-parity-100",
       "status": "PASS",
-      "durationMs": 3724,
+      "durationMs": 3980,
       "detail": "exit 0",
-      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\image-antd-parity\\logs\\4e66f5b2c4b8edd078f1a3a3f61a786736ad1814\\probe_image-antd-parity-100.log"
+      "logFile": "E:\\app\\workspace\\lcl\\wg\\tasks\\image-antd-parity\\logs\\3b678505cdefa8629a8dd2c855658cceb353d5b1\\probe_image-antd-parity-100.log"
     }
   ]
 }

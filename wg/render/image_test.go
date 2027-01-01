@@ -135,6 +135,59 @@ func TestImageFromFallbackCustom(t *testing.T) {
 	}
 }
 
+func TestDownscaleImageAreaAverage(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 200, 100))
+	for y := 0; y < 100; y++ {
+		for x := 0; x < 200; x++ {
+			c := color.NRGBA{R: 220, G: 30, B: 30, A: 255}
+			if x >= 100 {
+				c = color.NRGBA{R: 30, G: 60, B: 220, A: 255}
+			}
+			src.SetNRGBA(x, y, c)
+		}
+	}
+	ref := DownscaleImage(src, 50, 25)
+	if ref == nil || ref.W != 50 || ref.H != 25 || len(ref.Pix) != 50*25 {
+		t.Fatalf("DownscaleImage 尺寸异常: %+v", ref)
+	}
+	if p := ref.Pix[12*ref.Stride+10]; p != packPremul(220, 30, 30, 255) {
+		t.Fatalf("左半采样=%08X want %08X", p, packPremul(220, 30, 30, 255))
+	}
+	if p := ref.Pix[12*ref.Stride+40]; p != packPremul(30, 60, 220, 255) {
+		t.Fatalf("右半采样=%08X want %08X", p, packPremul(30, 60, 220, 255))
+	}
+	// 半透明源：输出预乘 alpha/颜色平均。
+	alpha := image.NewNRGBA(image.Rect(0, 0, 8, 8))
+	for y := 0; y < 8; y++ {
+		for x := 0; x < 8; x++ {
+			alpha.SetNRGBA(x, y, color.NRGBA{R: 200, G: 100, B: 50, A: 128})
+		}
+	}
+	ar := DownscaleImage(alpha, 2, 2)
+	if ar == nil {
+		t.Fatal("半透明缩略图失败")
+	}
+	got := ar.Pix[0]
+	if a := got >> 24; a < 120 || a > 136 {
+		t.Fatalf("缩略 alpha=%d want≈128", a)
+	}
+}
+
+func TestSharedDownscaleImageReusesRef(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 400, 300))
+	for i := range src.Pix {
+		src.Pix[i] = 255
+	}
+	r1 := SharedDownscaleImage(src, 50, 38)
+	r2 := SharedDownscaleImage(src, 50, 38)
+	if r1 == nil || r1 != r2 {
+		t.Fatal("同源同尺寸降采样应复用 ImageRef")
+	}
+	if r3 := SharedDownscaleImage(src, 60, 45); r3 == r1 {
+		t.Fatal("不同目标尺寸不应命中同一引用")
+	}
+}
+
 func TestSharedImageFromReusesRef(t *testing.T) {
 	a := image.NewNRGBA(image.Rect(0, 0, 8, 8))
 	b := image.NewNRGBA(image.Rect(0, 0, 8, 8))

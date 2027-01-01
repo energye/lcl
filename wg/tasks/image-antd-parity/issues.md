@@ -7,10 +7,6 @@
 - OPEN-IMG-MOTION：cover opacity 0.3s、preview fade/scale 0.3s 未做逐帧过渡（即时状态切换）；
   占位水墨已按 5 层径向渐变 + 相位（3s/5s/3.5s/4.5s/5.5s，延迟 -1/-2/-3/-2.5s）近似（无 CSS blur 卷积）。
   属动效细节，不影响 API/几何/交互。
-- OPEN-IMG-PERF-P1（后续优化候选，非本轮 P0）：预览 hover/zoom/切图重建整层导致 blur 重复
-  （1080×1100 161–179ms/+9.7MB）；占位水墨 160×160 P95 5–8ms；ImageGroup `previewItems` O(N²)
-  分配；缩略图仍缓存全分辨率 ImageRef（4K≈33MB）；拖拽帧剩余成本为整屏遮罩 fillRect/整层重绘
-  （1080p ~23–29ms）。需单独确认后实施。
 
 ## CLOSED
 
@@ -74,6 +70,14 @@
   SV 提交帧 30.988ms > 20ms；隔离 5 次 PASS（10–14ms），根因 `cpBatchPage` 直接 `w.Build(ctx)`
   令单实例提交经根槽重建整页 100 实例 → 改 `ctx.Build(w)` 槽位承载（与 Image 探针同口径），
   阈值不变；连续 8 次 PASS（commit 2.9–14.8ms）。
+- ~~IMG-PERF-P1~~（P1 优化轮）：预览 hover/zoom/切图整层重建导致 blur 重算（161–200ms）→
+  mask/body/chrome 子槽位 + 按钮 normal/hover/disabled 原地切换 + blurKey 缓存（两次交互
+  zoom 164–190→8–9ms、+9.8→+0.2MB；根/遮罩节点不重建）；占位水墨逐帧 5 层全尺寸径向 shader
+  （P95 5–8ms）→ 低分辨率合成 + DrawImage 放大（1.0ms）；ImageGroup 每 thumb 分配预览列表
+  O(N²) → previewCache + 一次索引 map；缩略图缓存全分辨率 ImageRef（4K 33.2MB）→ 按显示
+  物理尺寸 SharedDownscaleImage 降采样（4K→192×108 83KB；100 共享 4K 缩略图 mount 15.3ms/
+  heap +5.1MB）。回归 `render/image_test.go`、`software/image_fast_test.go`（含缓存键）、
+  `widgets/image_p1_test.go`（hover/缩放原地/模糊缓存交互/缩略图降采样/组缓存）。
 
 ## 保留差异（非缺陷，入对齐卡）
 

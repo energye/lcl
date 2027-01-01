@@ -273,6 +273,166 @@ func copyYCbCr(out *ImageRef, p *image.YCbCr, b image.Rectangle) {
 	}
 }
 
+// DownscaleImage 把源位图缩到 dstW×dstH（预乘 BGRA），用于缩略图显示
+// 而无需保留/转换全分辨率 ImageRef。每目标像素 4×4 子采样求平均（预乘
+// 空间），兼顾抗锯齿与一次性转换成本。
+func DownscaleImage(src image.Image, dstW, dstH int) *ImageRef {
+	if src == nil || dstW <= 0 || dstH <= 0 {
+		return nil
+	}
+	b := src.Bounds()
+	sw, sh := b.Dx(), b.Dy()
+	if sw <= 0 || sh <= 0 {
+		return nil
+	}
+	out := NewImageRef(dstW, dstH)
+	if out == nil {
+		return nil
+	}
+	const sub = 4
+	const samples = sub * sub
+	fw, fh := float64(sw), float64(sh)
+	for dy := 0; dy < dstH; dy++ {
+		sy0 := float64(dy) * fh / float64(dstH)
+		sy1 := float64(dy+1) * fh / float64(dstH)
+		row := out.Pix[dy*out.Stride : dy*out.Stride+dstW]
+		for dx := 0; dx < dstW; dx++ {
+			sx0 := float64(dx) * fw / float64(dstW)
+			sx1 := float64(dx+1) * fw / float64(dstW)
+			var ar, ag, ab, aa uint64
+			for iy := 0; iy < sub; iy++ {
+				fy := sy0 + (float64(iy)+0.5)*(sy1-sy0)/sub
+				y := b.Min.Y + int(fy)
+				if y < b.Min.Y {
+					y = b.Min.Y
+				}
+				if y >= b.Max.Y {
+					y = b.Max.Y - 1
+				}
+				for ix := 0; ix < sub; ix++ {
+					fx := sx0 + (float64(ix)+0.5)*(sx1-sx0)/sub
+					x := b.Min.X + int(fx)
+					if x < b.Min.X {
+						x = b.Min.X
+					}
+					if x >= b.Max.X {
+						x = b.Max.X - 1
+					}
+					r, g, bl, a := src.At(x, y).RGBA()
+					ar += uint64(r)
+					ag += uint64(g)
+					ab += uint64(bl)
+					aa += uint64(a)
+				}
+			}
+			a := uint32(aa/samples) >> 8
+			if a == 0 {
+				row[dx] = 0
+				continue
+			}
+			r := uint32(ar/samples) >> 8
+			g := uint32(ag/samples) >> 8
+			bl := uint32(ab/samples) >> 8
+			if r > a {
+				r = a
+			}
+			if g > a {
+				g = a
+			}
+			if bl > a {
+				bl = a
+			}
+			row[dx] = a<<24 | r<<16 | g<<8 | bl
+		}
+	}
+	return out
+}
+
+type downscaleKey struct {
+	src  image.Image
+	w, h int
+}
+
+type downscaleEntry struct {
+	ref   *ImageRef
+	bytes int64
+	elem  *list.Element
+	key   downscaleKey
+}
+
+const (
+	downscaleCacheMaxBytes   = 32 << 20
+	downscaleCacheMaxEntries = 32
+)
+
+var downscaleRefs = struct {
+	mu      sync.Mutex
+	entries map[downscaleKey]*downscaleEntry
+	order   *list.List
+	bytes   int64
+}{
+	entries: make(map[downscaleKey]*downscaleEntry),
+	order:   list.New(),
+}
+
+// SharedDownscaleImage 与 DownscaleImage 相同，但按 (源位图, 目标尺寸) 做
+// 有界 LRU 共享：同一张大图在多个缩略图复用同一份小尺寸 ImageRef。
+// 缓存字节预算同时计入源图近似像素内存，避免常驻大量解码原图。
+func SharedDownscaleImage(src image.Image, dstW, dstH int) *ImageRef {
+	if src == nil || dstW <= 0 || dstH <= 0 {
+		return nil
+	}
+	comparable := false
+	if t := reflect.TypeOf(src); t != nil && t.Comparable() {
+		comparable = true
+	}
+	key := downscaleKey{src: src, w: dstW, h: dstH}
+	if comparable {
+		downscaleRefs.mu.Lock()
+		if e := downscaleRefs.entries[key]; e != nil {
+			downscaleRefs.order.MoveToFront(e.elem)
+			ref := e.ref
+			downscaleRefs.mu.Unlock()
+			return ref
+		}
+		downscaleRefs.mu.Unlock()
+	}
+	ref := DownscaleImage(src, dstW, dstH)
+	if ref == nil || !comparable {
+		return ref
+	}
+	b := src.Bounds()
+	weight := int64(b.Dx()*b.Dy()*4 + len(ref.Pix)*4)
+	if weight > downscaleCacheMaxBytes {
+		return ref
+	}
+	downscaleRefs.mu.Lock()
+	defer downscaleRefs.mu.Unlock()
+	if e := downscaleRefs.entries[key]; e != nil {
+		downscaleRefs.order.MoveToFront(e.elem)
+		return e.ref
+	}
+	e := &downscaleEntry{ref: ref, bytes: weight, key: key}
+	e.elem = downscaleRefs.order.PushFront(key)
+	downscaleRefs.entries[key] = e
+	downscaleRefs.bytes += weight
+	for len(downscaleRefs.entries) > 1 && (len(downscaleRefs.entries) > downscaleCacheMaxEntries ||
+		downscaleRefs.bytes > downscaleCacheMaxBytes) {
+		back := downscaleRefs.order.Back()
+		if back == nil {
+			break
+		}
+		k := back.Value.(downscaleKey)
+		old := downscaleRefs.entries[k]
+		if old != nil {
+			delete(downscaleRefs.entries, k)
+			downscaleRefs.bytes -= old.bytes
+		}
+		downscaleRefs.order.Remove(back)
+	}
+	return ref
+}
+
 // SharedImageFrom 与 ImageFrom 相同，但对值可比较的源位图使用有界 LRU
 // 共享 ImageRef：同一张照片被多个 Image/缩略图与预览复用时只转换/占一份
 // 像素内存。缓存只保存只读引用，调用方不得修改返回的 Pix。
@@ -299,6 +459,11 @@ func SharedImageFrom(src image.Image) *ImageRef {
 		return ref
 	}
 	nbytes := int64(len(ref.Pix) * 4)
+	if nbytes > sharedRefCacheMaxBytes {
+		// 单张已超缓存预算（如 4K 全图）：不进缓存，调用方（预览会话）
+		// 关闭后即可释放，避免常驻大块像素。
+		return ref
+	}
 	sharedRefs.mu.Lock()
 	defer sharedRefs.mu.Unlock()
 	if e, ok := sharedRefs.entries[src]; ok {

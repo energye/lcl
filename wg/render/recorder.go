@@ -455,6 +455,12 @@ func (r *Recorder) DrawImage(img *ImageRef, dst geom.Rect, q ImageQuality) {
 // 矩阵缩放系数折算（设备缩放由 ScaledBackend 再补）；后端在指令流位置
 // 对已绘制背景做卷积，因此必须位于本节点自身填充之前。
 func (r *Recorder) BackdropBlur(rect geom.Rect, radius, sigma float32) {
+	r.BackdropBlurKey(rect, radius, sigma, 0)
+}
+
+// BackdropBlurKey 同 BackdropBlur，并带稳定的缓存键（非 0 时后端可在
+// 背景/尺寸不变期间复用模糊结果；调用方在背景或尺寸变化时更换键）。
+func (r *Recorder) BackdropBlurKey(rect geom.Rect, radius, sigma float32, key uint64) {
 	if rect.IsEmpty() || sigma <= 0 {
 		return
 	}
@@ -467,7 +473,7 @@ func (r *Recorder) BackdropBlur(rect geom.Rect, radius, sigma float32) {
 		sc = 1
 	}
 	r.dl.append(Command{
-		Op: OpBackdropBlur, Rect: dev, Radius: radius * sc, Blur: sigma * sc,
+		Op: OpBackdropBlur, Rect: dev, Radius: radius * sc, Blur: sigma * sc, BlurKey: key,
 		Matrix: r.matrix, Path: -1, Paint: -1, Text: -1, Image: -1,
 	})
 }

@@ -152,7 +152,18 @@ func (n *Node) recordSelf(c render.Canvas) {
 		if n.box != nil {
 			radius = n.box.Radius
 		}
-		c.BackdropBlur(geom.RectXYWH(0, 0, n.size.W, n.size.H), radius, n.backdropBlur)
+		rect := geom.RectXYWH(0, 0, n.size.W, n.size.H)
+		if n.backdropBlurKey != 0 {
+			if kc, ok := c.(interface {
+				BackdropBlurKey(geom.Rect, float32, float32, uint64)
+			}); ok {
+				kc.BackdropBlurKey(rect, radius, n.backdropBlur, n.backdropBlurKey)
+			} else {
+				c.BackdropBlur(rect, radius, n.backdropBlur)
+			}
+		} else {
+			c.BackdropBlur(rect, radius, n.backdropBlur)
+		}
 	}
 	switch n.kind {
 	case KindBox, KindStack, KindFlex:

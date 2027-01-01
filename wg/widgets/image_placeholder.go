@@ -73,8 +73,9 @@ func (im *Image) buildProgressWrapper(ctx *ui.BuildContext, th *theme.Data, w, h
 
 	tok := resolveImageTokens(im.Tokens)
 	animDur := tok.animDur
+	inkState := &imageInkState{}
 	ink := scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
-		drawImageInk(cv, sz, ui.Now(ctx), animDur)
+		inkState.draw(cv, sz, ui.Now(ctx), animDur)
 	}).SetSize2(w, h)
 	ink.SetHit(scene.HitSpec{Behavior: scene.HitDeferToChild, Label: base + "-ink"})
 	root.Add(ink)
@@ -205,10 +206,59 @@ func smooth01(t float32) float32 {
 	return t * t * (3 - 2*t)
 }
 
-// drawImageInk 绘制 5 层水墨（近似 CSS filter:blur 的柔化径向渐变）。
-func drawImageInk(cv render.Canvas, sz geom.Size, now time.Duration, baseDur time.Duration) {
+// imageInkState 保存单个水墨占位节点的低分辨率合成缓冲（不逐帧分配）。
+//
+// 原实现每帧对 5 层径向渐变做逐像素 shader 求值（160×160 约 8ms/帧）。
+// 水墨是极低频柔和渐变，改为在 ≤96 边长的低分辨率缓冲里逐像素解析同一
+// 椭圆径向渐变并按 source-over 合成，再一次性双线性放大到组件尺寸：
+// 每帧只算几千个像素 + 一次小图绘制（P95 目标 <1ms），视觉几乎一致。
+type imageInkState struct {
+	pix []uint32
+	ref *render.ImageRef
+}
+
+func inkLowDims(sz geom.Size) (int, int) {
+	div := float32(4)
+	mx := sz.W
+	if sz.H > mx {
+		mx = sz.H
+	}
+	if mx/div > 96 {
+		div = mx / 96
+	}
+	if div < 1 {
+		div = 1
+	}
+	lw := int(math.Ceil(float64(sz.W / div)))
+	lh := int(math.Ceil(float64(sz.H / div)))
+	if lw < 1 {
+		lw = 1
+	}
+	if lh < 1 {
+		lh = 1
+	}
+	return lw, lh
+}
+
+func (st *imageInkState) draw(cv render.Canvas, sz geom.Size, now time.Duration, baseDur time.Duration) {
 	if sz.W <= 0 || sz.H <= 0 {
 		return
+	}
+	lw, lh := inkLowDims(sz)
+	n := lw * lh
+	if cap(st.pix) < n {
+		st.pix = make([]uint32, n)
+	} else {
+		st.pix = st.pix[:n]
+		for i := range st.pix {
+			st.pix[i] = 0
+		}
+	}
+	if st.ref == nil || st.ref.W != lw || st.ref.H != lh {
+		st.ref = &render.ImageRef{W: lw, H: lh, Stride: lw, Pix: st.pix}
+	} else {
+		st.ref.Stride = lw
+		st.ref.Pix = st.pix
 	}
 	if baseDur <= 0 {
 		baseDur = 3 * time.Second
@@ -218,6 +268,8 @@ func drawImageInk(cv render.Canvas, sz geom.Size, now time.Duration, baseDur tim
 	if now < 0 {
 		now = 0
 	}
+	sx := sz.W / float32(lw)
+	sy := sz.H / float32(lh)
 	for _, l := range imageInkLayers {
 		dur := time.Duration(float64(baseDur) * l.durMul)
 		if dur <= 0 {
@@ -235,24 +287,85 @@ func drawImageInk(cv render.Canvas, sz geom.Size, now time.Duration, baseDur tim
 		dx := cx + (l.midTx*p/100)*boxW
 		dy := cy + (l.midTy*p/100)*boxH
 		op := l.startOp + (l.midOp-l.startOp)*p
-		col := l.color.WithAlpha(uint8(float32(l.color.A) * op))
-		alpha0 := geom.Color{R: col.R, G: col.G, B: col.B, A: 0}
+		if op <= 0 {
+			continue
+		}
 		gcx := (l.gx - 0.5) * boxW
 		gcy := (l.gy - 0.5) * boxH
-		rx := l.grx * boxW
-		ry := l.gry * boxH
-		sh := render.NewRadialGradient(geom.Pt(0, 0), 1,
-			render.Stop{Offset: 0, Color: col},
-			render.Stop{Offset: l.fade, Color: alpha0},
-			render.Stop{Offset: 1, Color: alpha0},
-		)
-		cv.Save()
-		cv.ClipRect(geom.RectXYWH(0, 0, sz.W, sz.H))
-		cv.Translate(dx, dy)
-		cv.Scale(scale, scale)
-		cv.Translate(gcx, gcy)
-		cv.Scale(rx, ry)
-		cv.FillOval(geom.RectXYWH(-1, -1, 2, 2), render.FillWith(sh))
-		cv.Restore()
+		ecx := dx + scale*gcx
+		ecy := dy + scale*gcy
+		erx := scale * l.grx * boxW
+		ery := scale * l.gry * boxH
+		fade := l.fade
+		if erx <= 0 || ery <= 0 || fade <= 0 {
+			continue
+		}
+		// 只在椭圆外接框内做低分辨率求值。
+		x0 := int(math.Floor(float64((ecx - erx*fade) / sx)))
+		x1 := int(math.Ceil(float64((ecx + erx*fade) / sx)))
+		y0 := int(math.Floor(float64((ecy - ery*fade) / sy)))
+		y1 := int(math.Ceil(float64((ecy + ery*fade) / sy)))
+		if x0 < 0 {
+			x0 = 0
+		}
+		if y0 < 0 {
+			y0 = 0
+		}
+		if x1 > lw {
+			x1 = lw
+		}
+		if y1 > lh {
+			y1 = lh
+		}
+		if x0 >= x1 || y0 >= y1 {
+			continue
+		}
+		fade2 := fade * fade
+		baseA := float32(l.color.A) * op
+		rr, gg, bb := float32(l.color.R), float32(l.color.G), float32(l.color.B)
+		for ly := y0; ly < y1; ly++ {
+			py := (float32(ly) + 0.5) * sy
+			vy := (py - ecy) / ery
+			row := st.pix[ly*lw:]
+			for lx := x0; lx < x1; lx++ {
+				px := (float32(lx) + 0.5) * sx
+				ux := (px - ecx) / erx
+				d2 := ux*ux + vy*vy
+				if d2 >= fade2 {
+					continue
+				}
+				f := 1 - float32(math.Sqrt(float64(d2)))/fade
+				sa := uint32(baseA*f + 0.5)
+				if sa == 0 {
+					continue
+				}
+				if sa > 255 {
+					sa = 255
+				}
+				sr := uint32(rr*float32(sa)/255 + 0.5)
+				sg := uint32(gg*float32(sa)/255 + 0.5)
+				sb := uint32(bb*float32(sa)/255 + 0.5)
+				idx := lx
+				if sa >= 255 {
+					row[idx] = 0xFF000000 | sr<<16 | sg<<8 | sb
+					continue
+				}
+				d := row[idx]
+				inv := 255 - sa
+				da := d >> 24
+				dr := (d >> 16) & 0xFF
+				dg := (d >> 8) & 0xFF
+				db := d & 0xFF
+				oa := sa + da*inv/255
+				or := sr + dr*inv/255
+				og := sg + dg*inv/255
+				ob := sb + db*inv/255
+				if oa > 255 {
+					oa = 255
+				}
+				row[idx] = oa<<24 | or<<16 | og<<8 | ob
+			}
+		}
 	}
+	cv.DrawImage(st.ref, geom.RectXYWH(0, 0, sz.W, sz.H), render.ImageBilinear)
 }

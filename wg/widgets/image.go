@@ -13,6 +13,7 @@ package widgets
 
 import (
 	"image"
+	"math"
 	"reflect"
 	"time"
 
@@ -364,11 +365,14 @@ type Image struct {
 	// HitLabel 自定义缩略图命中标签（wg 扩展；空 = "image"）。
 	HitLabel string
 
-	showCtx     *ui.BuildContext
-	sess        *previewSession
-	errNotified bool
-	thumbRefSrc image.Image
-	thumbRef    *render.ImageRef
+	showCtx      *ui.BuildContext
+	sess         *previewSession
+	errNotified  bool
+	thumbRefSrc  image.Image
+	thumbRef     *render.ImageRef
+	thumbRefW    int
+	thumbRefH    int
+	thumbRefFull bool
 }
 
 // NewImage 创建图片组件（默认预览开启；Src=nil 为加载失败态）。
@@ -475,21 +479,50 @@ func sameImage(a, b image.Image) bool {
 }
 
 // thumbImageRef 取缩略图位图缓存（避免每次重建逐像素转换）。
-func (im *Image) thumbImageRef(src image.Image) *render.ImageRef {
+//
+// 源分辨率远超显示尺寸时按显示物理像素缓存降采样 ImageRef（4K 缩略图
+// 从 ~33MB 降到百 KB 级，且不再为缩略图转换全图）；源与显示尺寸接近时
+// 复用 render 共享全分辨率引用，保持与历史一致的像素输出。
+func (im *Image) thumbImageRef(ctx *ui.BuildContext, src image.Image, w, h float32) *render.ImageRef {
 	if src == nil {
 		return nil
 	}
+	scale := float32(1)
+	if ctx != nil && ctx.Media.Scale > 0 {
+		scale = ctx.Media.Scale
+	}
+	tw := int(math.Ceil(float64(w * scale)))
+	th := int(math.Ceil(float64(h * scale)))
+	if tw < 1 {
+		tw = 1
+	}
+	if th < 1 {
+		th = 1
+	}
 	if im.thumbRef != nil && sameImage(im.thumbRefSrc, src) {
-		return im.thumbRef
+		if im.thumbRefFull || (im.thumbRefW == tw && im.thumbRefH == th) {
+			return im.thumbRef
+		}
+	}
+	b := src.Bounds()
+	sw, sh := b.Dx(), b.Dy()
+	if sw > 0 && sh > 0 && (sw > tw*3 || sh > th*3) {
+		if ref := render.SharedDownscaleImage(src, tw, th); ref != nil {
+			im.thumbRef, im.thumbRefSrc = ref, src
+			im.thumbRefW, im.thumbRefH, im.thumbRefFull = tw, th, false
+			return ref
+		}
 	}
 	im.thumbRef = render.SharedImageFrom(src)
 	im.thumbRefSrc = src
+	im.thumbRefW, im.thumbRefH, im.thumbRefFull = 0, 0, true
 	return im.thumbRef
 }
 
-// cachedThumbRef 返回与 src 匹配的缩略图引用（供预览复用，不触发转换）。
+// cachedThumbRef 返回可复用于预览的全分辨率引用（降采样缩略图不参与，
+// 避免预览清晰度下降；预览按需取共享全图引用并在关闭时释放）。
 func (im *Image) cachedThumbRef(src image.Image) *render.ImageRef {
-	if im == nil || src == nil || im.thumbRef == nil {
+	if im == nil || src == nil || im.thumbRef == nil || !im.thumbRefFull {
 		return nil
 	}
 	if sameImage(im.thumbRefSrc, src) {
@@ -541,7 +574,7 @@ func (im *Image) buildThumbNode(ctx *ui.BuildContext, th *theme.Data, canPreview
 	root := scene.Stack()
 	root.SetSize2(w, h)
 
-	ref := im.thumbImageRef(displaySrc)
+	ref := im.thumbImageRef(ctx, displaySrc, w, h)
 
 	if ref != nil {
 		r := im.Radius

@@ -222,3 +222,71 @@ placeholder wrapper 5 层水墨 + rail 6 高 + indicator 等）。
 - 未 commit / 未 push：停在真窗复验与提交授权。
 - 后续 P1 优化候选（不在本轮）：预览 hover/zoom/切图局部重建与 blur 缓存、占位水墨预渲染、
   ImageGroup previewItems 缓存、缩略图降采样 ImageRef。
+
+## 2027-01-01 · P1 性能/内存优化轮（用户确认）
+
+### 实施
+
+- **预览局部重建（image_preview.go）**：overlay 内容拆为静态遮罩 + `previewBodyWidget` /
+  `previewChromeWidget` 两个子槽位（widget 带 `blurKey` epoch，根槽重建时强制换新），
+  `refreshBody`/`refreshChrome` 只重建对应槽位；默认工具条与关闭/切换钮改为
+  normal/hover/disabled 预置层 + `chromeButtonState`，hover 与 zoom-out/zoom-in 禁用态
+  原地切换可见层/`SetHit`（不重建 chrome/根槽）；自定义 actionsRender 或 customImage 才
+  走槽位刷新；切图只重建 body+chrome 子槽位，遮罩不动。根槽重建（打开/resize/主题）时
+  `blurKey` 递增并传 `mask.SetBackdropBlurCached(4, key)`。
+- **backdrop blur 缓存与优化（render ops/recorder、scene node/paint、software backend/backdrop）**：
+  `Command.BlurKey` + `Recorder.BackdropBlurKey` + `Node.SetBackdropBlurCached`；软件后端
+  `blurCache`（最多 2 项/≤64MB，按 key+尺寸+rect+radius/sigma 校验，key 变即重算）缓存外扩 3σ
+  裁剪的模糊结果；命中时按 damage clip 写回（radius=0 且无蒙版直接 `copy`），不重跑卷积。
+  卷积改 16 位定点倒数（去掉逐像素浮点转换）+ 垂直通道 16 列分块去掉跨行缓存抖动（1080p V
+  通道 61%→约 38%）；还移除旧 `raster.NewBacking` 临时缓冲分配。
+- **占位水墨预渲染/低分辨率合成（image_placeholder.go）**：每节点 `imageInkState` 复用
+  ≤96 边长低分辨率预乘缓冲（160×160→40×40），每帧按同一椭圆径向几何解析求值 5 层并做
+  source-over，再一次性 `DrawImage(ImageBilinear)` 放大；不再逐帧跑 5 层全尺寸径向 shader。
+- **ImageGroup 缓存（imagegroup.go）**：新增 `previewCache` 快照（Build/Show/openPreviewAt
+  刷新）与 Build 内一次 `map[*Image]int` 索引；不再每个缩略图调用 `previewItems()` 分配列表。
+- **缩略图降采样（render/image.go、widgets/image.go）**：`render.DownscaleImage`（4×4 子采样
+  面积平均 + 单次预乘）与 `SharedDownscaleImage`（按 (src,w,h) 有界 LRU，权重计源+ref，
+  32MB/32 项）；`Image.thumbImageRef` 按显示尺寸×`ctx.Media.Scale` 计算目标像素，源尺寸 >
+  3×目标时降采样缓存，否则沿用 `SharedImageFrom`；降采样 ref 不参与预览复用
+  （`thumbRefFull=false`），预览仍取全分辨率引用并在关闭时释放；`SharedImageFrom` 单张
+  超 32MB 不入全局缓存，避免常驻 4K 全图。
+
+### 实测（P0→P1）
+
+- 1080×1100 blur 预览：首帧打开 161–200ms→约 90–100ms；zoom 帧 164–190ms（+9.8MB）→
+  **约 8–9ms（+0.2MB）**；hover/切图不再重建根/遮罩，blur 同键命中不重算；blur 预览
+  zoom/rotate/close hover 根、遮罩、默认图像节点 identity 不变（`TestImagePreviewBlurCacheAcrossInteractions`）。
+- §6A 探针：`zoom≈0–1ms`（P0 7–8ms）、`wheel≈0–1ms`（P0 6–7ms）、
+  `phAnimP95≈1.0ms`（P0 5–8ms）；mount/inval 维持 P0 水平（17.6ms/13–16ms）。
+- 占位水墨 160×160：帧 P95 5–8ms→**1.0ms**（彩色像素占比测试仍 PASS）。
+- 4K（3840×2160）→192×108 降采样：首次约 12ms、ImageRef 83KB（原全图 33.2MB）；
+  100 个共享该源的 4K 缩略图 mount 15.3ms、heap +5.1MB（全图引用旧约 +33MB/实例）。
+- 模糊 1080×1100 单次卷积（无缓存键）约 90–95ms（原 149–161ms）。
+
+### 回归
+
+- 新增 `render`：`TestDownscaleImageAreaAverage`、`TestSharedDownscaleImageReusesRef`；
+  `software`：`TestBackdropBlurCacheKeyedReuse`（同键复用、换键重算）；
+  `widgets/image_p1_test.go`：`TestImagePreviewChromeHoverAndZoomInPlace`（hover 像素/
+  缩放节点 identity/zoom-out 原地禁用切换）、`TestImagePreviewBlurCacheAcrossInteractions`
+  （blur 键不变/节点不重建/背景仍模糊/重开换键）、`TestImageThumbnailDownscaleAndPreviewFull`
+  （降采样尺寸/共享/像素/预览全图/关闭释放）、`TestImageGroupPreviewItemsCache`。
+- `go build/vet ./wg/...`、checkdeps、render/software/widgets 全测 PASS；
+  `image --audit` pages=30 failed=0 droppedInput=0；`--selfcheck` demos=16 apiRows=35
+  nodes=598 degraded=0 ok=true。
+
+### 下一步
+
+- stage → `task verify` → 全量 `wg-gate run --timeout=20m --audit-timeout=6m` → `task close`
+  → 停真窗复验/提交授权。
+
+## 2027-01-01 · P1 全量门禁 PASS 与任务关闭
+
+- 全量门禁 `go run ./wg/cmd/wg-gate run --timeout=20m --audit-timeout=6m`：
+  **PASS tree=`b3bc2ddd09c4a992998e674dc454a9da7620c931`**（17:27–19:01，
+  `report-b3bc2ddd09c4a992998e674dc454a9da7620c931.json`）；浅色审计 **110/110**、
+  暗色审计 **15/15**、`probe:image-antd-parity-100` 等全部探针 PASS，build/crossbuild/vet/test/
+  checkdeps 全 PASS。
+- `task close --id image-antd-parity` → **CLOSED**（`closedAt=2027-01-01T19:01:39+08:00`）。
+- 未 commit / 未 push：停在真窗复验与提交授权。

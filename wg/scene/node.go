@@ -427,14 +427,15 @@ type Node struct {
 	opacity     float32
 	// backdropBlur >0 时对节点 bounds 背后的已绘制内容做高斯模糊
 	// （CSS backdrop-filter: blur(sigma)，圆角取 box.Radius）。
-	backdropBlur float32
-	clip         *ClipSpec
-	box          *BoxSpec
-	text         *TextSpec
-	path         *PathSpec
-	image        *ImageSpec
-	effect       *EffectSpec
-	custom       CustomPaint
+	backdropBlur    float32
+	backdropBlurKey uint64
+	clip            *ClipSpec
+	box             *BoxSpec
+	text            *TextSpec
+	path            *PathSpec
+	image           *ImageSpec
+	effect          *EffectSpec
+	custom          CustomPaint
 
 	// paint 是本节点（含子树）的录制结果；nil 表示还没录。
 	paint *render.DisplayList
@@ -1415,6 +1416,26 @@ func (n *Node) SetBackdropBlur(sigma float32) *Node {
 
 // BackdropBlur 返回背景模糊 sigma（0=无）。
 func (n *Node) BackdropBlur() float32 { return n.backdropBlur }
+
+// SetBackdropBlurCached 设置背景模糊及稳定缓存键（非 0 时后端可复用模糊
+// 结果；调用方须在背景内容或尺寸变化时更换键，0 表示实时卷积）。
+func (n *Node) SetBackdropBlurCached(sigma float32, key uint64) *Node {
+	if sigma < 0 {
+		sigma = 0
+	}
+	if n.backdropBlur == sigma && n.backdropBlurKey == key {
+		return n
+	}
+	n.recordSubtreeDamage()
+	n.backdropBlur = sigma
+	n.backdropBlurKey = key
+	n.MarkNeedsPaint()
+	n.recordSubtreeDamage()
+	return n
+}
+
+// BackdropBlurKey 返回缓存键（0=无缓存）。
+func (n *Node) BackdropBlurKey() uint64 { return n.backdropBlurKey }
 
 // SetTransform 设置仿射变换（非轴对齐时合成阶段产生 TransformLayer）。
 func (n *Node) SetTransform(m geom.Matrix) *Node {

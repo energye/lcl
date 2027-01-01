@@ -119,6 +119,9 @@ type Command struct {
 	LocalRect geom.Rect
 	// Blur 是 OpBackdropBlur 的高斯 sigma（设备像素，已含节点/设备缩放）。
 	Blur float32
+	// BlurKey 非 0 时表示 OpBackdropBlur 的结果可按该键缓存（调用方负责
+	// 背景/尺寸变化时更换键；0 = 每次都实时卷积）。
+	BlurKey uint64
 }
 
 // hasPath 表示该指令引用路径。

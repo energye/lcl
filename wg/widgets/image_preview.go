@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"sync/atomic"
 
 	"github.com/energye/lcl/wg/geom"
 	"github.com/energye/lcl/wg/input"
@@ -72,9 +73,112 @@ type previewSession struct {
 	refSrc  image.Image
 	ref     *render.ImageRef
 
+	// 预览内容拆成 static mask + body/chrome 子槽位：交互（hover/缩放/
+	// 旋转/切图）只重建对应子槽位；根槽位仅在打开/视口变化/主题变化时
+	// 重建（同时换 blurKey，令背景模糊缓存失效重算）。
+	bodyCtx   *ui.BuildContext
+	chromeCtx *ui.BuildContext
+	blurKey   uint64
+	// 当前 chrome 槽位的按钮状态机：hover/禁用切换只改可见层与 HitSpec，
+	// 不重建 chrome/根槽（避免整屏重绘与 blur 重算）。
+	chromeButtons map[string]*chromeButtonState
+
 	silentClose bool
 	resizing    bool
 }
+
+// chromeButtonState 保存一个预览按钮的可见层（normal/hover/disabled）。
+type chromeButtonState struct {
+	node     *scene.Node
+	normal   *scene.Node
+	hover    *scene.Node
+	disabled *scene.Node
+	isOff    bool
+}
+
+func (s *previewSession) showChromeButton(st *chromeButtonState, hovered bool) {
+	if st == nil {
+		return
+	}
+	var show *scene.Node
+	switch {
+	case st.isOff:
+		show = st.disabled
+	case hovered:
+		show = st.hover
+	default:
+		show = st.normal
+	}
+	if st.normal != nil {
+		st.normal.SetVisible(show == st.normal)
+	}
+	if st.hover != nil {
+		st.hover.SetVisible(show == st.hover)
+	}
+	if st.disabled != nil {
+		st.disabled.SetVisible(show == st.disabled)
+	}
+}
+
+func (s *previewSession) registerChromeButton(label string, st *chromeButtonState) {
+	if s.chromeButtons == nil {
+		s.chromeButtons = make(map[string]*chromeButtonState, 8)
+	}
+	s.chromeButtons[label] = st
+	s.showChromeButton(st, s.hoverLabel == label)
+}
+
+func (s *previewSession) setHoverLabel(label string) {
+	if s.hoverLabel == label {
+		return
+	}
+	old := s.hoverLabel
+	s.hoverLabel = label
+	s.showChromeButton(s.chromeButtons[old], false)
+	s.showChromeButton(s.chromeButtons[label], true)
+	s.requestFrame()
+}
+
+// updateActionDisabled 只更新默认工具条 zoomOut/zoomIn 按钮的禁用态（原地
+// 切换可见层），避免每次缩放/复位重建 chrome 槽位。
+func (s *previewSession) updateActionDisabled() {
+	cfg := s.cfg()
+	minS, maxS := float32(1), float32(50)
+	if cfg != nil {
+		minS, maxS = cfg.minScale(), cfg.maxScale()
+	}
+	scale := s.transform.Scale
+	if scale <= 0 {
+		scale = 1
+	}
+	updates := []struct {
+		label string
+		off   bool
+	}{
+		{"image-zoom-out", scale <= minS},
+		{"image-zoom-in", scale == maxS},
+	}
+	for _, u := range updates {
+		st := s.chromeButtons[u.label]
+		if st == nil || st.isOff == u.off {
+			continue
+		}
+		st.isOff = u.off
+		hs := st.node.HitSpec()
+		hs.Disabled = u.off
+		if u.off {
+			hs.Cursor = scene.CursorNotAllowed
+		} else {
+			hs.Cursor = scene.CursorPointer
+		}
+		st.node.SetHit(hs)
+		s.showChromeButton(st, s.hoverLabel == u.label)
+	}
+}
+
+var previewBlurKeySeq atomic.Uint64
+
+func nextPreviewBlurKey() uint64 { return previewBlurKeySeq.Add(1) }
 
 func newPreviewSession(owner previewOwner) *previewSession {
 	return &previewSession{
@@ -252,6 +356,10 @@ func (s *previewSession) handleOverlayClosed() {
 	s.refItem = nil
 	s.refSrc = nil
 	s.ref = nil
+	s.bodyCtx = nil
+	s.chromeCtx = nil
+	s.chromeButtons = nil
+	s.blurKey = 0
 	s.resetTransform(ImageActionClose, false)
 	silent := s.silentClose
 	s.silentClose = false
@@ -322,7 +430,8 @@ func (s *previewSession) requestFrame() {
 	}
 }
 
-// refresh 重建预览内容（槽位局部重建；无槽位退回 Overlay.Refresh）。
+// refresh 重建预览根内容（浮层整体刷新：视口/主题等；常规交互走
+// refreshBody/refreshChrome 局部槽位）。
 func (s *previewSession) refresh() {
 	if s == nil || s.handle == 0 {
 		return
@@ -339,6 +448,33 @@ func (s *previewSession) refresh() {
 		return
 	}
 	s.requestFrame()
+}
+
+// refreshBody 只重建预览图区域（切图/自定义 imageRender/拖拽回弹等）。
+func (s *previewSession) refreshBody() {
+	if s == nil || s.handle == 0 {
+		return
+	}
+	if s.bodyCtx != nil && s.bodyCtx.InSlot() {
+		s.bodyCtx.RefreshSlot()
+		s.requestFrame()
+		return
+	}
+	s.refresh()
+}
+
+// refreshChrome 只重建按钮/工具条/footer（hover/缩放旋转等状态变化），
+// 不动静态遮罩与图片主体，避免整层重绘/重复背景模糊。
+func (s *previewSession) refreshChrome() {
+	if s == nil || s.handle == 0 {
+		return
+	}
+	if s.chromeCtx != nil && s.chromeCtx.InSlot() {
+		s.chromeCtx.RefreshSlot()
+		s.requestFrame()
+		return
+	}
+	s.refresh()
 }
 
 // ── 变换 ───────────────────────────────────────────────────────────
@@ -360,7 +496,8 @@ func imageTransformMatrix(t ImageTransform) geom.Matrix {
 	return m
 }
 
-// setTransform 应用变换并触发 OnTransform；refresh 控制是否重建浮层内容。
+// setTransform 应用变换并触发 OnTransform；refresh 控制是否刷新工具条
+// （引擎默认图直接更新节点变换；自定义 imageRender 另刷新 body 槽）。
 func (s *previewSession) setTransform(t ImageTransform, action ImageTransformAction, refresh bool) {
 	if s.transform == t {
 		return
@@ -370,8 +507,16 @@ func (s *previewSession) setTransform(t ImageTransform, action ImageTransformAct
 		s.imgNode.SetTransform(imageTransformMatrix(t))
 	}
 	s.requestFrame()
-	if refresh || s.customImage {
-		s.refresh()
+	if s.customImage {
+		s.refreshBody()
+	}
+	if refresh {
+		cfg := s.cfg()
+		if cfg != nil && cfg.actionsRenderer() != nil {
+			s.refreshChrome()
+		} else {
+			s.updateActionDisabled()
+		}
 	}
 	s.fireTransform(t, action)
 }
@@ -518,7 +663,8 @@ func (s *previewSession) step(delta int) {
 	if cfg := s.cfg(); cfg != nil && cfg.OnChange != nil {
 		cfg.OnChange(next, prev)
 	}
-	s.refresh()
+	s.refreshBody()
+	s.refreshChrome()
 }
 
 // ── 拖拽/滚轮回弹 ──────────────────────────────────────────────────
@@ -663,7 +809,7 @@ func (s *previewSession) onImagePointer(ev *input.PointerEvent) bool {
 			}
 			s.requestFrame()
 			if s.customImage {
-				s.refresh()
+				s.refreshBody()
 			}
 			s.fireTransform(t, ImageActionMove)
 		}
@@ -680,7 +826,7 @@ func (s *previewSession) onImagePointer(ev *input.PointerEvent) bool {
 				return true
 			}
 		}
-		s.refresh()
+		s.refreshChrome()
 		return true
 	}
 	return false
@@ -758,50 +904,52 @@ func (s *previewSession) attachPreviewFocus(ctx *ui.BuildContext, root *scene.No
 func previewBtnSize(tok imageTokenValues) float32 { return tok.opSize + 24 }
 
 // buildCircleButton 构建圆形操作钮（关闭/切换）：42×42 圆底，hover 加深。
+// normal/hover/disabled 为预置可见层，hover/禁用状态切换原地改可见性，
+// 不重建槽位。
 func (s *previewSession) buildCircleButton(ctx *ui.BuildContext, tok imageTokenValues,
 	label, iconName string, disabled bool, onClick func()) *scene.Node {
 
 	btnSize := previewBtnSize(tok)
-	bg := imageOpBgDefault
-	if s.hoverLabel == label && !disabled {
-		bg = imageOpBgHoverDefault
-	}
-	if disabled {
-		bg = geom.Color{}
-	}
-	iconColor := geom.RGBA(255, 255, 255)
-	if disabled {
-		iconColor = tok.opDisabled
-	}
 	btn := scene.Stack()
 	btn.SetSize2(btnSize, btnSize)
-	btn.SetBox(scene.BoxSpec{Fill: scene.Solid(bg), Radius: btnSize / 2})
 	cur := scene.CursorPointer
 	if disabled {
 		cur = scene.CursorNotAllowed
 	}
 	btn.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: label, Cursor: cur, Disabled: disabled})
-	ic := (&Icon{Name: iconName, Size: tok.opSize, Color: iconColor}).Build(ctx)
-	ic.SetPositionKeepSize(true)
-	ic.SetStackPosition(geom.Pt((btnSize-tok.opSize)/2, (btnSize-tok.opSize)/2))
-	btn.Add(ic)
+	mkLayer := func(bg, iconColor geom.Color) *scene.Node {
+		lay := scene.Stack()
+		lay.SetSize2(btnSize, btnSize)
+		if bg.A > 0 {
+			lay.SetBox(scene.BoxSpec{Fill: scene.Solid(bg), Radius: btnSize / 2})
+		}
+		lay.SetHit(scene.HitSpec{Behavior: scene.HitDeferToChild})
+		ic := (&Icon{Name: iconName, Size: tok.opSize, Color: iconColor}).Build(ctx)
+		ic.SetPositionKeepSize(true)
+		ic.SetStackPosition(geom.Pt((btnSize-tok.opSize)/2, (btnSize-tok.opSize)/2))
+		lay.Add(ic)
+		return lay
+	}
+	st := &chromeButtonState{node: btn, isOff: disabled}
+	st.normal = mkLayer(imageOpBgDefault, geom.RGBA(255, 255, 255))
+	st.hover = mkLayer(imageOpBgHoverDefault, geom.RGBA(255, 255, 255))
+	st.disabled = mkLayer(geom.Color{}, tok.opDisabled)
+	btn.Add(st.normal, st.hover, st.disabled)
 	if ctx.Input != nil {
 		ctx.Input.Set(btn, input.Handler{
 			Enter: func(*input.PointerEvent) {
-				if !disabled && s.hoverLabel != label {
-					s.hoverLabel = label
-					s.refresh()
+				if !st.isOff {
+					s.setHoverLabel(label)
 				}
 			},
 			Leave: func(*input.PointerEvent) {
 				if s.hoverLabel == label {
-					s.hoverLabel = ""
-					s.refresh()
+					s.setHoverLabel("")
 				}
 			},
 			Pointer: func(ev *input.PointerEvent) bool {
 				if ev != nil && ev.Down() {
-					if !disabled && onClick != nil {
+					if !st.isOff && onClick != nil {
 						onClick()
 					}
 					return true
@@ -810,6 +958,7 @@ func (s *previewSession) buildCircleButton(ctx *ui.BuildContext, tok imageTokenV
 			},
 		})
 	}
+	s.registerChromeButton(label, st)
 	return btn
 }
 
@@ -818,12 +967,6 @@ func (s *previewSession) buildActionButton(ctx *ui.BuildContext, tok imageTokenV
 	label, iconName string, iconRotate float32, disabled bool, onClick func()) *scene.Node {
 
 	btnSize := previewBtnSize(tok)
-	iconColor := tok.opColor
-	if disabled {
-		iconColor = tok.opDisabled
-	} else if s.hoverLabel == label {
-		iconColor = tok.opHover
-	}
 	btn := scene.Stack()
 	btn.SetSize2(btnSize, btnSize)
 	cur := scene.CursorPointer
@@ -831,27 +974,36 @@ func (s *previewSession) buildActionButton(ctx *ui.BuildContext, tok imageTokenV
 		cur = scene.CursorNotAllowed
 	}
 	btn.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: label, Cursor: cur, Disabled: disabled})
-	ic := (&Icon{Name: iconName, Size: tok.opSize, Color: iconColor, Rotate: iconRotate}).Build(ctx)
-	ic.SetPositionKeepSize(true)
-	ic.SetStackPosition(geom.Pt((btnSize-tok.opSize)/2, (btnSize-tok.opSize)/2))
-	btn.Add(ic)
+	mkLayer := func(iconColor geom.Color) *scene.Node {
+		lay := scene.Stack()
+		lay.SetSize2(btnSize, btnSize)
+		lay.SetHit(scene.HitSpec{Behavior: scene.HitDeferToChild})
+		ic := (&Icon{Name: iconName, Size: tok.opSize, Color: iconColor, Rotate: iconRotate}).Build(ctx)
+		ic.SetPositionKeepSize(true)
+		ic.SetStackPosition(geom.Pt((btnSize-tok.opSize)/2, (btnSize-tok.opSize)/2))
+		lay.Add(ic)
+		return lay
+	}
+	st := &chromeButtonState{node: btn, isOff: disabled}
+	st.normal = mkLayer(tok.opColor)
+	st.hover = mkLayer(tok.opHover)
+	st.disabled = mkLayer(tok.opDisabled)
+	btn.Add(st.normal, st.hover, st.disabled)
 	if ctx.Input != nil {
 		ctx.Input.Set(btn, input.Handler{
 			Enter: func(*input.PointerEvent) {
-				if !disabled && s.hoverLabel != label {
-					s.hoverLabel = label
-					s.refresh()
+				if !st.isOff {
+					s.setHoverLabel(label)
 				}
 			},
 			Leave: func(*input.PointerEvent) {
 				if s.hoverLabel == label {
-					s.hoverLabel = ""
-					s.refresh()
+					s.setHoverLabel("")
 				}
 			},
 			Pointer: func(ev *input.PointerEvent) bool {
 				if ev != nil && ev.Down() {
-					if !disabled && onClick != nil {
+					if !st.isOff && onClick != nil {
 						onClick()
 					}
 					return true
@@ -860,6 +1012,7 @@ func (s *previewSession) buildActionButton(ctx *ui.BuildContext, tok imageTokenV
 			},
 		})
 	}
+	s.registerChromeButton(label, st)
 	return btn
 }
 
@@ -992,13 +1145,90 @@ func (s *previewSession) syncViewport() {
 }
 
 func (s *previewSession) buildContent(ctx *ui.BuildContext, vp geom.Rect) *scene.Node {
-	th := ctx.ThemeOr()
 	s.panelCtx = ctx
 	s.vp = vp
 	s.rootOrigin = geom.Pt(0, 0)
+	s.bodyCtx = nil
+	s.chromeCtx = nil
+	// 根槽重建（打开/视口变化/主题/全量 Refresh）时换键：背景模糊缓存
+	// 失效重算；body/chrome 局部刷新沿用同一键命中缓存。
+	s.blurKey = nextPreviewBlurKey()
 	if ctx.AfterLayout != nil {
 		ctx.AfterLayout(s, s.syncViewport)
 	}
+	cfg := s.cfg()
+
+	root := scene.Stack()
+	root.SetSize2(vp.W(), vp.H())
+
+	maskEnabled := cfg.maskEnabled()
+	maskClosable := cfg.maskClosable()
+	if maskEnabled {
+		mask := scene.Box(scene.BoxSpec{Fill: scene.Solid(imageMaskDefault)})
+		mask.SetSize2(vp.W(), vp.H())
+		if cfg != nil && cfg.Mask != nil && cfg.Mask.Blur {
+			mask.SetBackdropBlurCached(4, s.blurKey) // antd .ant-image-preview-mask-blur backdrop-filter: blur(4px)
+		}
+		mask.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "image-preview-mask"})
+		if ctx.Input != nil {
+			ctx.Input.Set(mask, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
+				if ev != nil && ev.Down() && maskClosable {
+					s.closeFromUI()
+				}
+				return true
+			}})
+		}
+		root.Add(mask)
+	}
+
+	bodyNode := ctx.Build(previewBodyWidget{s: s, epoch: s.blurKey})
+	if bodyNode != nil {
+		bodyNode.SetPositionKeepSize(true)
+		bodyNode.SetStackPosition(geom.Pt(0, 0))
+		root.Add(bodyNode)
+	}
+	chromeNode := ctx.Build(previewChromeWidget{s: s, epoch: s.blurKey})
+	if chromeNode != nil {
+		chromeNode.SetPositionKeepSize(true)
+		chromeNode.SetStackPosition(geom.Pt(0, 0))
+		root.Add(chromeNode)
+	}
+
+	root.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "image-preview", Cursor: scene.CursorDefault})
+	if ctx.Input != nil {
+		ctx.Input.Set(root, input.Handler{
+			Pointer: func(ev *input.PointerEvent) bool { return true },
+			Key:     s.onRootKey,
+		})
+	}
+	s.attachPreviewFocus(ctx, root)
+	s.rootNode = root
+	return root
+}
+
+type previewBodyWidget struct {
+	s     *previewSession
+	epoch uint64
+}
+
+func (w previewBodyWidget) Build(ctx *ui.BuildContext) *scene.Node {
+	w.s.bodyCtx = ctx
+	return w.s.buildBody(ctx, w.s.vp)
+}
+
+type previewChromeWidget struct {
+	s     *previewSession
+	epoch uint64
+}
+
+func (w previewChromeWidget) Build(ctx *ui.BuildContext) *scene.Node {
+	w.s.chromeCtx = ctx
+	return w.s.buildChrome(ctx, w.s.vp)
+}
+
+// buildBody 构建预览图主体（独立子槽位：变换/切图只重建这一部分，
+// 静态遮罩与其背景模糊缓存不被重建）。
+func (s *previewSession) buildBody(ctx *ui.BuildContext, vp geom.Rect) *scene.Node {
 	cfg := s.cfg()
 	items := s.items()
 	n := len(items)
@@ -1007,8 +1237,6 @@ func (s *previewSession) buildContent(ctx *ui.BuildContext, vp geom.Rect) *scene
 	if n > 0 {
 		item = items[cur]
 	}
-	tok := resolveImageTokens(s.owner.previewTokens())
-
 	var src image.Image
 	if item != nil {
 		src = imagePreviewSrc(item)
@@ -1050,29 +1278,6 @@ func (s *previewSession) buildContent(ctx *ui.BuildContext, vp geom.Rect) *scene
 	s.drawW, s.drawH, s.baseX, s.baseY = drawW, drawH, baseX, baseY
 	if s.transform.Scale <= 0 {
 		s.transform.Scale = 1
-	}
-
-	root := scene.Stack()
-	root.SetSize2(vp.W(), vp.H())
-
-	maskEnabled := cfg.maskEnabled()
-	maskClosable := cfg.maskClosable()
-	if maskEnabled {
-		mask := scene.Box(scene.BoxSpec{Fill: scene.Solid(imageMaskDefault)})
-		mask.SetSize2(vp.W(), vp.H())
-		if cfg != nil && cfg.Mask != nil && cfg.Mask.Blur {
-			mask.SetBackdropBlur(4) // antd .ant-image-preview-mask-blur backdrop-filter: blur(4px)
-		}
-		mask.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "image-preview-mask"})
-		if ctx.Input != nil {
-			ctx.Input.Set(mask, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-				if ev != nil && ev.Down() && maskClosable {
-					s.closeFromUI()
-				}
-				return true
-			}})
-		}
-		root.Add(mask)
 	}
 
 	body := scene.Stack()
@@ -1134,7 +1339,31 @@ func (s *previewSession) buildContent(ctx *ui.BuildContext, vp geom.Rect) *scene
 			Wheel:   s.onImageWheel,
 		})
 	}
-	root.Add(body)
+	return body
+}
+
+// buildChrome 构建关闭/切换按钮、footer 工具条与进度（独立子槽位：
+// hover/缩放状态变化只重建这一部分，不触发整屏遮罩重绘）。
+func (s *previewSession) buildChrome(ctx *ui.BuildContext, vp geom.Rect) *scene.Node {
+	th := ctx.ThemeOr()
+	cfg := s.cfg()
+	items := s.items()
+	n := len(items)
+	cur := s.currentIndex()
+	var item *Image
+	if n > 0 {
+		item = items[cur]
+	}
+	tok := resolveImageTokens(s.owner.previewTokens())
+	var src image.Image
+	if item != nil {
+		src = imagePreviewSrc(item)
+	}
+
+	chrome := scene.Stack()
+	chrome.SetSize2(vp.W(), vp.H())
+	chrome.SetHit(scene.HitSpec{Behavior: scene.HitDeferToChild, Label: "image-preview-chrome"})
+	s.chromeButtons = make(map[string]*chromeButtonState, 8)
 
 	btnSize := previewBtnSize(tok)
 	if cfg == nil || !cfg.HideClose {
@@ -1145,7 +1374,7 @@ func (s *previewSession) buildContent(ctx *ui.BuildContext, vp geom.Rect) *scene
 		closeBtn := s.buildCircleButton(ctx, tok, "image-close", closeName, false, func() { s.closeFromUI() })
 		closeBtn.SetPositionKeepSize(true)
 		closeBtn.SetStackPosition(geom.Pt(vp.W()-12-btnSize, 12))
-		root.Add(closeBtn)
+		chrome.Add(closeBtn)
 	}
 
 	showSwitch := s.owner.isGroupPreview() && n > 1
@@ -1155,11 +1384,11 @@ func (s *previewSession) buildContent(ctx *ui.BuildContext, vp geom.Rect) *scene
 		prev := s.buildCircleButton(ctx, tok, "image-prev", "left", prevDisabled, func() { s.step(-1) })
 		prev.SetPositionKeepSize(true)
 		prev.SetStackPosition(geom.Pt(12, (vp.H()-btnSize)/2))
-		root.Add(prev)
+		chrome.Add(prev)
 		next := s.buildCircleButton(ctx, tok, "image-next", "right", nextDisabled, func() { s.step(1) })
 		next.SetPositionKeepSize(true)
 		next.SetStackPosition(geom.Pt(vp.W()-12-btnSize, (vp.H()-btnSize)/2))
-		root.Add(next)
+		chrome.Add(next)
 	}
 
 	// footer（组才显示进度文本；单图仅工具条）。
@@ -1208,19 +1437,9 @@ func (s *previewSession) buildContent(ctx *ui.BuildContext, vp geom.Rect) *scene
 		}
 		footer.SetPositionKeepSize(true)
 		footer.SetStackPosition(geom.Pt((vp.W()-fw)/2, vp.H()-32-fh))
-		root.Add(footer)
+		chrome.Add(footer)
 	}
-
-	root.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "image-preview", Cursor: scene.CursorDefault})
-	if ctx.Input != nil {
-		ctx.Input.Set(root, input.Handler{
-			Pointer: func(ev *input.PointerEvent) bool { return true },
-			Key:     s.onRootKey,
-		})
-	}
-	s.attachPreviewFocus(ctx, root)
-	s.rootNode = root
-	return root
+	return chrome
 }
 
 // nodeContains 报告 target 是否在 root 子树内（含 root 自身）。

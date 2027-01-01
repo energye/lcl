@@ -66,6 +66,56 @@ func bilinearReference(dstW, dstH int, img *render.ImageRef, m geom.Matrix, lr g
 	return out
 }
 
+func TestBackdropBlurCacheKeyedReuse(t *testing.T) {
+	be := New(Options{})
+	rect := geom.RectXYWH(8, 8, 32, 16)
+	buildDL := func(stripes bool) *render.DisplayList {
+		return rec(func(c *render.Recorder) {
+			if stripes {
+				for x := 0; x < 64; x += 4 {
+					col := geom.RGBA(255, 255, 255)
+					if (x/4)%2 == 0 {
+						col = geom.RGBA(0, 0, 0)
+					}
+					c.FillRect(geom.RectXYWH(float32(x), 0, 4, 32), render.Fill(col))
+				}
+			} else {
+				c.FillRect(geom.RectXYWH(0, 0, 64, 32), render.Fill(geom.RGBA(220, 40, 40)))
+			}
+			c.Save()
+			c.BackdropBlurKey(rect, 0, 3, 77)
+			c.Restore()
+		})
+	}
+	stripes := newDst(64, 32)
+	be.Draw(stripes, buildDL(true), stripes.Bounds())
+	// 同键重放：背景改成纯红，但尚未换键 → 复用上次模糊缓冲（条纹灰）。
+	hit := newDst(64, 32)
+	be.Draw(hit, buildDL(false), hit.Bounds())
+	pr, pg, pb := pixRGB(hit.Pix()[16*64+24])
+	if absI(pr-pg) > 20 || absI(pg-pb) > 20 {
+		t.Fatalf("同键缓存命中应复用条纹模糊（灰），实际=(%d,%d,%d)", pr, pg, pb)
+	}
+	// 换键：背景变化后必须重算，红色背景模糊后应明显偏红。
+	miss := newDst(64, 32)
+	dl := rec(func(c *render.Recorder) {
+		c.FillRect(geom.RectXYWH(0, 0, 64, 32), render.Fill(geom.RGBA(220, 40, 40)))
+		c.BackdropBlurKey(rect, 0, 3, 78)
+	})
+	be.Draw(miss, dl, miss.Bounds())
+	mr, mg, mb := pixRGB(miss.Pix()[16*64+24])
+	if mr-mb < 80 {
+		t.Fatalf("换键后应从红底重算模糊，实际=(%d,%d,%d)", mr, mg, mb)
+	}
+}
+
+func absI(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
 func TestDrawImageBilinearFastPathParity(t *testing.T) {
 	pi := float32(math.Pi)
 	cases := []struct {

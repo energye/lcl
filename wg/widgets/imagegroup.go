@@ -41,8 +41,9 @@ type ImageGroup struct {
 	// 缩略图为前缀 + "-thumb"）。
 	HitLabel string
 
-	showCtx *ui.BuildContext
-	sess    *previewSession
+	showCtx      *ui.BuildContext
+	sess         *previewSession
+	previewCache []*Image
 }
 
 // NewImageGroup 创建多图预览组。
@@ -52,7 +53,10 @@ func NewImageGroup(thumbs ...*Image) *ImageGroup {
 
 // previewOwner 实现。
 func (g *ImageGroup) previewConfig() *ImagePreview { return g.Preview }
-func (g *ImageGroup) previewItems() []*Image {
+
+// rebuildPreviewCache 生成当前预览项列表快照（Build 时刷新；预览会话/
+// 切图复用同一快照，避免每个缩略图重复分配列表）。
+func (g *ImageGroup) rebuildPreviewCache() []*Image {
 	if len(g.Items) > 0 {
 		out := make([]*Image, 0, len(g.Items))
 		for _, it := range g.Items {
@@ -60,6 +64,7 @@ func (g *ImageGroup) previewItems() []*Image {
 				out = append(out, it)
 			}
 		}
+		g.previewCache = out
 		return out
 	}
 	out := make([]*Image, 0, len(g.Thumbs))
@@ -68,7 +73,15 @@ func (g *ImageGroup) previewItems() []*Image {
 			out = append(out, t)
 		}
 	}
+	g.previewCache = out
 	return out
+}
+
+func (g *ImageGroup) previewItems() []*Image {
+	if g.previewCache == nil {
+		return g.rebuildPreviewCache()
+	}
+	return g.previewCache
 }
 func (g *ImageGroup) previewTokens() *ImageTokens { return g.Tokens }
 func (g *ImageGroup) previewFallback() image.Image {
@@ -108,8 +121,12 @@ func (g *ImageGroup) Build(ctx *ui.BuildContext) *scene.Node {
 	}
 	row := scene.Flex(scene.Horizontal, gap)
 	row.SetCrossAlign(scene.CrossCenter)
-	tapFor := func(idx int) func() {
-		return func() { g.openPreviewAt(ctx, idx) }
+	items := g.rebuildPreviewCache()
+	idxByPtr := make(map[*Image]int, len(items))
+	for i, it := range items {
+		if _, exists := idxByPtr[it]; !exists {
+			idxByPtr[it] = i
+		}
 	}
 	for _, t := range g.Thumbs {
 		if t == nil {
@@ -118,7 +135,11 @@ func (g *ImageGroup) Build(ctx *ui.BuildContext) *scene.Node {
 		canPreview := !g.NoPreview && !t.NoPreview
 		var tap func()
 		if canPreview {
-			tap = tapFor(g.previewIndexFor(t))
+			idx, ok := idxByPtr[t]
+			if !ok {
+				idx = g.previewIndexIn(t, items)
+			}
+			tap = func() { g.openPreviewAt(ctx, idx) }
 		}
 		n := t.buildThumbNode(ctx, th, canPreview, g.hitBase()+"-thumb", tap)
 		row.Add(n)
@@ -127,10 +148,9 @@ func (g *ImageGroup) Build(ctx *ui.BuildContext) *scene.Node {
 	return row
 }
 
-// previewIndexFor 返回缩略图在预览项列表中的索引（相册模式按源匹配，
+// previewIndexIn 返回缩略图在给定预览项列表中的索引（相册模式按源匹配，
 // 否则按指针相等；未匹配回退 0，与 rc-image onPreviewFromImage 一致）。
-func (g *ImageGroup) previewIndexFor(thumb *Image) int {
-	items := g.previewItems()
+func (g *ImageGroup) previewIndexIn(thumb *Image, items []*Image) int {
 	for i, it := range items {
 		if it == thumb {
 			return i
@@ -157,6 +177,7 @@ func (g *ImageGroup) openPreviewAt(ctx *ui.BuildContext, idx int) {
 	if ctx != nil {
 		g.showCtx = ctx
 	}
+	g.rebuildPreviewCache()
 	s := g.ensureSession()
 	if s.isOpen() {
 		return
@@ -179,6 +200,7 @@ func (g *ImageGroup) Show(ctx *ui.BuildContext) {
 	if ctx != nil {
 		g.showCtx = ctx
 	}
+	g.rebuildPreviewCache()
 	s := g.ensureSession()
 	if !s.isOpen() {
 		s.show(g.showCtx, 0, false)

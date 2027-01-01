@@ -69,6 +69,13 @@ type Backend struct {
 	imgIdx1 []int32
 	imgW    []uint32
 	imgOK   []bool
+
+	// backdrop blur 结果缓存：键由调用方（如 Image 预览遮罩）在背景或
+	// 尺寸变化时更换；同键的后续局部重绘直接复用模糊像素，避免整屏
+	// 卷积重算。最多保留 2 项且总字节 ≤64MB（单项超限也可保留）。
+	blurCache      map[uint64]*backdropBlurEntry
+	blurCacheBytes int
+	blurCacheSeq   uint64
 }
 
 // maskKey 是圆角裁剪蒙版的缓存键（设备空间）。
@@ -302,7 +309,7 @@ func (b *Backend) draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Re
 			total.Add(st)
 
 		case render.OpBackdropBlur:
-			st := b.backdropBlur(dst, cmd.Rect, cmd.Radius, cmd.Blur, cur)
+			st := b.backdropBlur(dst, cmd.Rect, cmd.Radius, cmd.Blur, cur, cmd.BlurKey)
 			total.Add(st)
 		}
 	}

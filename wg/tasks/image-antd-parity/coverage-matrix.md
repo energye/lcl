@@ -120,16 +120,21 @@
 | A41 | ComponentToken（6 项） | 已覆盖（zIndex 映射层带） | `ImageTokens`；zIndex = BandModal（同 Drawer 先例） | T4 |
 | A42 | wg 扩展（Radius/Loading/PreviewSrc/Tokens/HitLabel） | 已覆盖 | 文档/示例/API 表同步 | T1/T4 |
 
-## 性能/内存（P0 优化轮，2027-01-01）
+## 性能/内存（P0/P1 优化轮，2027-01-01）
 
 | 项 | 状态 | 证据 | 轮次 |
 |---|---|---|---|
 | ImageFrom 解码类型直读快路径（YCbCr 全子采样/NRGBA/RGBA/Gray/Paletted；单次预乘） | 已覆盖 | `render/image_test.go` 逐位/子图对照；4K YCbCr 353→77–88ms | P0 |
 | ImageRef 共享/预览复用/关闭与切图释放 | 已覆盖 | `render.SharedImageFrom` 32MB/16 项 LRU；`widgets/image_perf_test.go`；100 同源 mount 650→18ms、heap +97→+6.1MB | P0 |
 | 软件图片双线性/翻转/90°旋转快路径（≤1 色阶） | 已覆盖 | `raster/software/image_fast_test.go` 7 变换参考对照；拖拽 35.8→~23–29ms、rotate 82→~25–32ms | P0 |
+| 预览拆静态遮罩+body/chrome 槽位 + 按钮 hover/禁用原地显隐 | 已覆盖 | `widgets/image_p1_test.go`（hover 像素/缩放节点 identity/zoom-out 原地禁用）；blur zoom 164–190→8–9ms、+0.2MB；探针 zoom/wheel≈0–1ms | P1 |
+| backdrop blur 键控缓存 + 整数分块卷积 | 已覆盖 | `software/image_fast_test.go`（同键复用/换键重算）；`widgets/image_p1_test.go`（交互键不变/根遮罩不重建/重开换键）；1080p 单次模糊 161→90–95ms | P1 |
+| 占位水墨低分辨率合成 | 已覆盖 | `widgets/image_test.go` 彩色像素占比 + 探针 phAnimP95 5–8→1.0ms | P1 |
+| ImageGroup previewItems 缓存/索引 | 已覆盖 | `widgets/image_p1_test.go` cached slice；Build 一次 map 索引替代每 thumb 分配 | P1 |
+| 缩略图降采样 ImageRef（DPR 感知/共享） | 已覆盖 | `render/image_test.go`/`widgets/image_p1_test.go`；4K→192×108 83KB、预览取全图关闭释放；100 共享 4K 缩略图 mount 15.3ms/heap +5.1MB | P1 |
 
 ## 待办概览
 
-- T0–T8 完成；P0 性能/内存优化已完成；T9 全量门禁待跑（先 stage → task verify → wg-gate run 全量 → task close）。
-- 已知限制：OPEN-IMG-MOTION（动效细节）；OPEN-IMG-PERF-P1（后续优化候选：blur 重算/水墨/组分配/缩略图降采样）；停点：真窗复验 → 提交授权。
+- T0–T8 完成；P0/P1 性能/内存优化已完成；待 stage → task verify → 全量门禁 → task close。
+- 已知限制：OPEN-IMG-MOTION（动效细节）；停点：全量门禁 PASS 后真窗复验/提交授权。
 - 反馈轮已修：遮罩铺满/窗口 resize 同步、`mask.blur` 背景模糊、旋转/翻转/方向按钮像素生效。
