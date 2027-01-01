@@ -181,6 +181,8 @@ func (b *Backend) draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Re
 
 		case render.OpDrawImage:
 			st.Degraded++
+		case render.OpBackdropBlur:
+			st.Degraded++
 		}
 	}
 

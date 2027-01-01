@@ -127,6 +127,9 @@ type Entry struct {
 	NoMask bool
 	// TrapFocus 表示键鼠焦点限制在浮层内（Modal 通常为 true）。
 	TrapFocus bool
+	// FocusEscapable 与 TrapFocus 同用：仍创建焦点域让浮层内控件承接按键，
+	// 但 Tab 到边界时逃逸到外层（antd focusTrap=false 语义）。
+	FocusEscapable bool
 	// NoAutoFocus 进入焦点域但不迁移当前焦点（antd autoFocus=false）。
 	NoAutoFocus bool
 	// Duration 是 DismissTimeout 的时长。
@@ -366,6 +369,9 @@ func (h *Host) Show(e Entry) Handle {
 	// 之后再改 e.scope 只会改到栈上的临时变量，关闭时找不到要退出的域。
 	if e.TrapFocus && h.opts.Focus != nil {
 		e.scope = input.NewFocusScope(e.TagOr("overlay"), focusRoot(&e))
+		if e.FocusEscapable {
+			e.scope.SetTrap(false)
+		}
 		h.opts.Focus.BindSceneScope(content, e.scope)
 	}
 	ep := eptr(e)

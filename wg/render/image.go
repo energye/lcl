@@ -1,7 +1,18 @@
 package render
 
 import (
+	"container/list"
 	"image"
+	"image/color"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"os"
+	"reflect"
+	"sync"
+
+	_ "golang.org/x/image/webp"
 
 	"github.com/energye/lcl/wg/geom"
 )
@@ -22,8 +33,6 @@ const (
 //
 // 像素格式固定为**预乘 BGRA**（与 raster.Backing 一致），这样软件后端
 // 可以零转换直接混色。来源（PNG/JPEG/截图）在解码时统一转成这个格式。
-//
-// M1 只做类型与解码，软件后端的 DrawImage 在 M2 落地（当前计入 degraded）。
 type ImageRef struct {
 	W, H   int
 	Stride int
@@ -47,9 +56,26 @@ func (img *ImageRef) Bounds() geom.Rect {
 	return geom.RectXYWH(0, 0, float32(img.W), float32(img.H))
 }
 
+// DecodeImage 解码 PNG/JPEG/GIF 图片字节为标准库 image.Image。
+func DecodeImage(r io.Reader) (image.Image, error) {
+	img, _, err := image.Decode(r)
+	return img, err
+}
+
+// LoadImageFile 读取并解码图片文件（PNG/JPEG/GIF）。
+func LoadImageFile(path string) (image.Image, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return DecodeImage(f)
+}
+
 // ImageFrom 把标准库 image.Image 转成 ImageRef（预乘 BGRA）。
 //
-// 逐像素转换，属于一次性成本（解码后缓存 ImageRef 复用）。
+// 常见解码类型（YCbCr/NRGBA/RGBA/Gray/Paletted）走无接口分派的直读快路径；
+// 其余自定义类型回退通用路径。输出统一为单次预乘 BGRA，调用方缓存引用。
 func ImageFrom(src image.Image) *ImageRef {
 	if src == nil {
 		return nil
@@ -60,13 +86,275 @@ func ImageFrom(src image.Image) *ImageRef {
 	if out == nil {
 		return nil
 	}
+	switch p := src.(type) {
+	case *image.YCbCr:
+		if b.Min.X >= 0 && b.Min.Y >= 0 {
+			copyYCbCr(out, p, b)
+		} else {
+			copyGeneric(out, src, b)
+		}
+	case *image.NRGBA:
+		copyNRGBA(out, p, b)
+	case *image.RGBA:
+		copyRGBA(out, p, b)
+	case *image.Gray:
+		copyGray(out, p, b)
+	case *image.Paletted:
+		copyPaletted(out, p, b)
+	default:
+		copyGeneric(out, src, b)
+	}
+	return out
+}
+
+func copyGeneric(out *ImageRef, src image.Image, b image.Rectangle) {
+	w, h := b.Dx(), b.Dy()
 	for y := 0; y < h; y++ {
 		row := out.Pix[y*out.Stride : y*out.Stride+w]
 		for x := 0; x < w; x++ {
 			r, g, bl, a := src.At(b.Min.X+x, b.Min.Y+y).RGBA()
-			c := geom.Color{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(bl >> 8), A: uint8(a >> 8)}
-			row[x] = c.PremulBGRA()
+			row[x] = uint32(a>>8)<<24 | uint32(r>>8)<<16 | uint32(g>>8)<<8 | uint32(bl>>8)
 		}
 	}
-	return out
+}
+
+// packPremul 把非预乘 8 位 RGBA 打包成预乘 BGRA（与 geom.Color.PremulBGRA 同式）。
+func packPremul(r, g, b, a uint8) uint32 {
+	if a == 0 {
+		return 0
+	}
+	if a == 255 {
+		return uint32(r)<<16 | uint32(g)<<8 | uint32(b) | 0xFF000000
+	}
+	aa := uint32(a)
+	pr := (uint32(r)*aa + 128) / 255
+	pg := (uint32(g)*aa + 128) / 255
+	pb := (uint32(b)*aa + 128) / 255
+	return pr<<16 | pg<<8 | pb | aa<<24
+}
+
+func copyNRGBA(out *ImageRef, p *image.NRGBA, b image.Rectangle) {
+	w, h := b.Dx(), b.Dy()
+	start := p.PixOffset(b.Min.X, b.Min.Y)
+	for y := 0; y < h; y++ {
+		src := p.Pix[start+y*p.Stride:]
+		row := out.Pix[y*out.Stride : y*out.Stride+w]
+		for x := 0; x < w; x++ {
+			row[x] = packPremul(src[x*4], src[x*4+1], src[x*4+2], src[x*4+3])
+		}
+	}
+}
+
+func copyRGBA(out *ImageRef, p *image.RGBA, b image.Rectangle) {
+	w, h := b.Dx(), b.Dy()
+	start := p.PixOffset(b.Min.X, b.Min.Y)
+	for y := 0; y < h; y++ {
+		src := p.Pix[start+y*p.Stride:]
+		row := out.Pix[y*out.Stride : y*out.Stride+w]
+		for x := 0; x < w; x++ {
+			r, g, bl, a := src[x*4], src[x*4+1], src[x*4+2], src[x*4+3]
+			if a == 0 {
+				row[x] = 0
+				continue
+			}
+			if r > a {
+				r = a
+			}
+			if g > a {
+				g = a
+			}
+			if bl > a {
+				bl = a
+			}
+			row[x] = uint32(a)<<24 | uint32(r)<<16 | uint32(g)<<8 | uint32(bl)
+		}
+	}
+}
+
+func copyGray(out *ImageRef, p *image.Gray, b image.Rectangle) {
+	w, h := b.Dx(), b.Dy()
+	start := p.PixOffset(b.Min.X, b.Min.Y)
+	for y := 0; y < h; y++ {
+		src := p.Pix[start+y*p.Stride:]
+		row := out.Pix[y*out.Stride : y*out.Stride+w]
+		for x := 0; x < w; x++ {
+			v := uint32(src[x])
+			row[x] = 0xFF000000 | v<<16 | v<<8 | v
+		}
+	}
+}
+
+func copyPaletted(out *ImageRef, p *image.Paletted, b image.Rectangle) {
+	w, h := b.Dx(), b.Dy()
+	pal := make([]uint32, len(p.Palette))
+	for i, c := range p.Palette {
+		r, g, bl, a := c.RGBA()
+		pal[i] = uint32(a>>8)<<24 | uint32(r>>8)<<16 | uint32(g>>8)<<8 | uint32(bl>>8)
+	}
+	start := p.PixOffset(b.Min.X, b.Min.Y)
+	for y := 0; y < h; y++ {
+		src := p.Pix[start+y*p.Stride:]
+		row := out.Pix[y*out.Stride : y*out.Stride+w]
+		for x := 0; x < w; x++ {
+			row[x] = pal[src[x]]
+		}
+	}
+}
+
+func copyYCbCr(out *ImageRef, p *image.YCbCr, b image.Rectangle) {
+	w, h := b.Dx(), b.Dy()
+	srcX0, srcY0 := b.Min.X, b.Min.Y
+	yRow := (srcY0-p.Rect.Min.Y)*p.YStride + (srcX0 - p.Rect.Min.X)
+	chromaBase := p.COffset(srcX0, srcY0)
+	switch p.SubsampleRatio {
+	case image.YCbCrSubsampleRatio444:
+		for y := 0; y < h; y++ {
+			row := out.Pix[y*out.Stride : y*out.Stride+w]
+			yi := yRow + y*p.YStride
+			ci := chromaBase + y*p.CStride
+			for x := 0; x < w; x++ {
+				r, g, bl := color.YCbCrToRGB(p.Y[yi], p.Cb[ci], p.Cr[ci])
+				row[x] = 0xFF000000 | uint32(r)<<16 | uint32(g)<<8 | uint32(bl)
+				yi++
+				ci++
+			}
+		}
+	case image.YCbCrSubsampleRatio422:
+		for y := 0; y < h; y++ {
+			row := out.Pix[y*out.Stride : y*out.Stride+w]
+			yi := yRow + y*p.YStride
+			ci := chromaBase + y*p.CStride
+			for x := 0; x < w; x++ {
+				r, g, bl := color.YCbCrToRGB(p.Y[yi], p.Cb[ci], p.Cr[ci])
+				row[x] = 0xFF000000 | uint32(r)<<16 | uint32(g)<<8 | uint32(bl)
+				yi++
+				if (srcX0+x)&1 == 1 {
+					ci++
+				}
+			}
+		}
+	case image.YCbCrSubsampleRatio420:
+		for y := 0; y < h; y++ {
+			row := out.Pix[y*out.Stride : y*out.Stride+w]
+			yi := yRow + y*p.YStride
+			ci := p.COffset(srcX0, srcY0+y)
+			for x := 0; x < w; x++ {
+				r, g, bl := color.YCbCrToRGB(p.Y[yi], p.Cb[ci], p.Cr[ci])
+				row[x] = 0xFF000000 | uint32(r)<<16 | uint32(g)<<8 | uint32(bl)
+				yi++
+				if (srcX0+x)&1 == 1 {
+					ci++
+				}
+			}
+		}
+	case image.YCbCrSubsampleRatio440:
+		for y := 0; y < h; y++ {
+			row := out.Pix[y*out.Stride : y*out.Stride+w]
+			yi := yRow + y*p.YStride
+			ci := p.COffset(srcX0, srcY0+y)
+			for x := 0; x < w; x++ {
+				r, g, bl := color.YCbCrToRGB(p.Y[yi], p.Cb[ci], p.Cr[ci])
+				row[x] = 0xFF000000 | uint32(r)<<16 | uint32(g)<<8 | uint32(bl)
+				yi++
+				ci++
+			}
+		}
+	default:
+		for y := 0; y < h; y++ {
+			row := out.Pix[y*out.Stride : y*out.Stride+w]
+			yi := yRow + y*p.YStride
+			for x := 0; x < w; x++ {
+				ci := p.COffset(srcX0+x, srcY0+y)
+				r, g, bl := color.YCbCrToRGB(p.Y[yi], p.Cb[ci], p.Cr[ci])
+				row[x] = 0xFF000000 | uint32(r)<<16 | uint32(g)<<8 | uint32(bl)
+				yi++
+			}
+		}
+	}
+}
+
+// SharedImageFrom 与 ImageFrom 相同，但对值可比较的源位图使用有界 LRU
+// 共享 ImageRef：同一张照片被多个 Image/缩略图与预览复用时只转换/占一份
+// 像素内存。缓存只保存只读引用，调用方不得修改返回的 Pix。
+func SharedImageFrom(src image.Image) *ImageRef {
+	if src == nil {
+		return nil
+	}
+	comparable := false
+	if t := reflect.TypeOf(src); t != nil && t.Comparable() {
+		comparable = true
+	}
+	if comparable {
+		sharedRefs.mu.Lock()
+		if e, ok := sharedRefs.entries[src]; ok {
+			sharedRefs.order.MoveToFront(e.elem)
+			ref := e.ref
+			sharedRefs.mu.Unlock()
+			return ref
+		}
+		sharedRefs.mu.Unlock()
+	}
+	ref := ImageFrom(src)
+	if ref == nil || !comparable {
+		return ref
+	}
+	nbytes := int64(len(ref.Pix) * 4)
+	sharedRefs.mu.Lock()
+	defer sharedRefs.mu.Unlock()
+	if e, ok := sharedRefs.entries[src]; ok {
+		sharedRefs.order.MoveToFront(e.elem)
+		return e.ref
+	}
+	e := &sharedRefCacheEntry{ref: ref, bytes: nbytes}
+	e.elem = sharedRefs.order.PushFront(src)
+	sharedRefs.entries[src] = e
+	sharedRefs.bytes += nbytes
+	for sharedRefs.bytes > sharedRefCacheMaxBytes && len(sharedRefs.entries) > 1 {
+		back := sharedRefs.order.Back()
+		if back == nil {
+			break
+		}
+		key := back.Value.(image.Image)
+		old := sharedRefs.entries[key]
+		if old != nil {
+			delete(sharedRefs.entries, key)
+			sharedRefs.bytes -= old.bytes
+		}
+		sharedRefs.order.Remove(back)
+	}
+	for len(sharedRefs.entries) > sharedRefCacheMaxEntries {
+		back := sharedRefs.order.Back()
+		if back == nil {
+			break
+		}
+		key := back.Value.(image.Image)
+		old := sharedRefs.entries[key]
+		if old != nil {
+			delete(sharedRefs.entries, key)
+			sharedRefs.bytes -= old.bytes
+		}
+		sharedRefs.order.Remove(back)
+	}
+	return ref
+}
+
+const (
+	sharedRefCacheMaxBytes   = 32 << 20
+	sharedRefCacheMaxEntries = 16
+)
+
+type sharedRefCacheEntry struct {
+	ref   *ImageRef
+	bytes int64
+	elem  *list.Element
+}
+
+var sharedRefs = struct {
+	mu      sync.Mutex
+	entries map[image.Image]*sharedRefCacheEntry
+	order   *list.List
+	bytes   int64
+}{
+	entries: make(map[image.Image]*sharedRefCacheEntry),
+	order:   list.New(),
 }

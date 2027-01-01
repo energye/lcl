@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "image-antd-parity",
+  "title": "Image antd 6.7.5 现有实现对齐（真实图片与预览/PrevieGroup）",
+  "component": "Image",
+  "state": "CLOSED",
+  "source": {
+    "type": "plan"
+  },
+  "requirements": [
+    "按 antd 6.7.5 对齐现有 Image：真实位图显示、尺寸/圆角、hover cover 遮罩与 placement、预览遮罩/关闭/切换/工具条（flip/rotate/zoom）/拖拽/滚轮/双击、placeholder 进度占位、fallback/error、Tokens、受控 open；ImageGroup（PreviewGroup）items/计数/线性切换/OnChange/CountRender/ImageRender",
+    "API 全量梳理：仅 CSS 类/DOM 类属性与富 Node 记 N/A，其余全部实现或语义等价并留证",
+    "示例显示真实图片（解码官方 demo 真实位图）；官方 6.7.5 demo 逐条映射；spec/单测/像素/§6A 100 实例探针/全量门禁 PASS；文档 parity/coverage/对齐卡/README 同步；真窗复验与提交授权停点",
+    "P0 性能/内存优化（用户确认）：ImageFrom 解码类型直读快路径、SharedImageFrom 有界共享/预览复用/关闭释放、软件双线性定点逐列预计算与翻转/90°旋转轴分离快路径；像素回归与探针收益入档"
+  ],
+  "specs": [
+    "wg/examples/image/spec.json"
+  ],
+  "probes": [
+    "image-antd-parity-100"
+  ],
+  "evidence": {
+    "probeReport": "wg/tasks/image-antd-parity/probe-report.json",
+    "gateReport": "E:\\app\\workspace\\lcl\\.shots\\gates\\report-694b6a729b98287e86da82bf5f3b19414cfa2f43.json",
+    "verifiedTree": "4e66f5b2c4b8edd078f1a3a3f61a786736ad1814"
+  },
+  "createdAt": "2026-12-28T08:40:31.2942858+08:00",
+  "updatedAt": "2027-01-01T15:35:08.3251665+08:00",
+  "closedAt": "2027-01-01T15:35:08.3251665+08:00"
+}

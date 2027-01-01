@@ -1,327 +1,743 @@
 {
   "id": "image",
   "structure": {
-    "apiRows": 5,
+    "apiRows": 30,
     "sections": [
-      "基础与预览",
-      "多图切换",
-      "加载失败占位"
+      "基本用法",
+      "渐进加载",
+      "容错处理",
+      "多图预览",
+      "相册模式",
+      "自定义预览图片",
+      "受控预览",
+      "自定义工具栏",
+      "自定义预览内容",
+      "预览遮罩",
+      "自定义预览文本",
+      "遮罩位置",
+      "嵌套",
+      "自定义计数",
+      "组件 Token",
+      "图片信息"
     ]
   },
   "sections": [
     {
-      "name": "基础与预览",
+      "name": "基本用法",
       "cases": [
         {
-          "name": "点击弹 BandModal 预览",
-          "target": {
-            "label": "image",
-            "index": 0
-          },
-          "when": [
-            {
-              "click": {}
-            },
-            {
-              "wait": 300
-            }
-          ],
+          "name": "真实图片按 width=200 等比显示",
+          "target": { "label": "basic-img" },
           "then": [
-            {
-              "kind": "overlay",
-              "count": 1
-            },
-            {
-              "kind": "exists",
-              "target": {
-                "label": "image-preview"
-              }
-            },
-            {
-              "kind": "exists",
-              "target": {
-                "label": "image-close"
-              }
-            }
+            { "kind": "geometry", "widthBetween": [199, 201], "heightBetween": [190, 200] }
           ]
         },
         {
-          "name": "点关闭钮退出预览",
-          "target": {
-            "label": "image",
-            "index": 0
-          },
+          "name": "点击打开全屏预览（节点/工具条/禁用态）",
+          "target": { "label": "basic-img" },
           "when": [
-            {
-              "click": {}
-            },
-            {
-              "wait": 300
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "image-close"
-                }
-              }
-            },
-            {
-              "wait": 300
-            }
+            { "click": {} },
+            { "wait": 350 }
           ],
           "then": [
-            {
-              "kind": "overlay",
-              "count": 0
-            }
+            { "kind": "overlay", "count": 1 },
+            { "kind": "exists", "target": { "label": "image-preview" } },
+            { "kind": "exists", "target": { "label": "image-close" } },
+            { "kind": "geometry", "target": { "label": "image-close" }, "widthBetween": [41, 43], "heightBetween": [41, 43] },
+            { "kind": "exists", "target": { "label": "image-actions" } },
+            { "kind": "geometry", "target": { "label": "image-actions" }, "widthBetween": [359, 361], "heightBetween": [41, 43] },
+            { "kind": "exists", "target": { "label": "image-zoom-in", "disabled": false } },
+            { "kind": "exists", "target": { "label": "image-zoom-out", "disabled": true } },
+            { "kind": "exists", "target": { "label": "image-flip-x" } },
+            { "kind": "exists", "target": { "label": "image-flip-y" } },
+            { "kind": "exists", "target": { "label": "image-rotate-left" } },
+            { "kind": "exists", "target": { "label": "image-rotate-right" } }
           ]
         },
         {
-          "name": "Esc 退出预览",
-          "target": {
-            "label": "image",
-            "index": 0
-          },
+          "name": "预览图自然尺寸并居中",
+          "target": { "label": "basic-img" },
           "when": [
-            {
-              "click": {}
-            },
-            {
-              "wait": 300
-            },
-            {
-              "key": "escape"
-            },
-            {
-              "wait": 300
-            }
+            { "click": {} },
+            { "wait": 350 }
           ],
           "then": [
-            {
-              "kind": "overlay",
-              "count": 0
-            }
+            { "kind": "geometry", "target": { "label": "image-preview-img" }, "widthBetween": [478, 482], "heightBetween": [468, 474] }
           ]
         },
         {
-          "name": "预览出现工具条（放大/缩小/旋转）",
-          "target": {
-            "label": "image",
-            "index": 0
-          },
+          "name": "放大 1.5 倍且 zoom-out 解禁",
+          "target": { "label": "basic-img" },
           "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "image",
-                  "index": 0
-                }
-              }
-            },
-            {
-              "wait": 350
-            }
+            { "click": {} },
+            { "wait": 350 },
+            { "click": { "target": { "label": "image-zoom-in" } } },
+            { "wait": 250 }
           ],
           "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "image-zoom-in"
-              }
-            },
-            {
-              "kind": "exists",
-              "target": {
-                "label": "image-zoom-out"
-              }
-            },
-            {
-              "kind": "exists",
-              "target": {
-                "label": "image-rotate-left"
-              }
-            },
-            {
-              "kind": "exists",
-              "target": {
-                "label": "image-rotate-right"
-              }
-            }
+            { "kind": "overlay", "count": 1 },
+            { "kind": "geometry", "target": { "label": "image-preview-img" }, "widthBetween": [718, 722] },
+            { "kind": "exists", "target": { "label": "image-zoom-out", "disabled": false } }
           ]
         },
         {
-          "name": "点放大后预览仍开（变换不关面板）",
-          "target": {
-            "label": "image",
-            "index": 0
-          },
+          "name": "旋转左 90 度几何交换",
+          "target": { "label": "basic-img" },
           "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "image",
-                  "index": 0
-                }
-              }
-            },
-            {
-              "wait": 350
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "image-zoom-in"
-                }
-              }
-            },
-            {
-              "wait": 250
-            }
+            { "click": {} },
+            { "wait": 350 },
+            { "click": { "target": { "label": "image-rotate-left" } } },
+            { "wait": 250 }
           ],
           "then": [
-            {
-              "kind": "overlay",
-              "count": 1
-            }
+            { "kind": "geometry", "target": { "label": "image-preview-img" }, "widthBetween": [468, 474], "heightBetween": [478, 482] }
+          ]
+        },
+        {
+          "name": "翻转点击不关闭预览",
+          "target": { "label": "basic-img" },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "click": { "target": { "label": "image-flip-x" } } },
+            { "wait": 200 },
+            { "click": { "target": { "label": "image-flip-y" } } },
+            { "wait": 200 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 }
+          ]
+        },
+        {
+          "name": "滚轮缩放（-100 -> 1.5 倍）",
+          "target": { "label": "basic-img" },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "wheel": 100, "wheelAt": { "target": { "label": "image-preview-img" }, "frac": [0.5, 0.5] } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "geometry", "target": { "label": "image-preview-img" }, "widthBetween": [718, 722] }
+          ]
+        },
+        {
+          "name": "双击复位缩放",
+          "target": { "label": "basic-img" },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "click": { "target": { "label": "image-zoom-in" } } },
+            { "wait": 200 },
+            { "click": { "target": { "label": "image-preview-img" }, "count": 2 } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "geometry", "target": { "label": "image-preview-img" }, "widthBetween": [478, 482] }
+          ]
+        },
+        {
+          "name": "拖拽预览图不关闭面板",
+          "target": { "label": "basic-img" },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "drag": { "target": { "label": "image-preview-img" }, "from": [0.5, 0.5], "to": [0.6, 0.6] } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 }
+          ]
+        },
+        {
+          "name": "点关闭钮关闭预览",
+          "target": { "label": "basic-img" },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "click": { "target": { "label": "image-close" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 0 }
+          ]
+        },
+        {
+          "name": "Esc 关闭预览",
+          "target": { "label": "basic-img" },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "key": "escape" },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 0 }
+          ]
+        },
+        {
+          "name": "点遮罩关闭预览（默认 closable）",
+          "target": { "label": "basic-img" },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "click": { "target": { "label": "image-preview-mask" }, "frac": [0.02, 0.05] } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 0 }
           ]
         }
       ]
     },
     {
-      "name": "多图切换",
+      "name": "渐进加载",
       "cases": [
         {
-          "name": "多图组三张缩略图存在",
-          "target": {
-            "label": "image-group"
-          },
+          "name": "progress true 仅水墨无进度条",
+          "target": { "label": "ph-true" },
           "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "image-group-thumb"
-              },
-              "count": 3
-            }
+            { "kind": "exists", "target": { "label": "ph-true-ink" } },
+            { "kind": "absent", "target": { "label": "ph-true-rail" } },
+            { "kind": "geometry", "widthBetween": [119, 121], "heightBetween": [119, 121] }
           ]
         },
         {
-          "name": "点缩略图开预览（计数 1/3）",
-          "target": {
-            "label": "image-group-thumb",
-            "index": 0
-          },
-          "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "image-group-thumb",
-                  "index": 0
-                }
-              }
-            },
-            {
-              "wait": 350
-            }
-          ],
+          "name": "percent=50 显示 rail 与 50%",
+          "target": { "label": "ph-pct" },
           "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "image-group-preview"
-              }
-            },
-            {
-              "kind": "exists",
-              "target": {
-                "label": "image-group-count",
-                "text": "1/3"
-              }
-            },
-            {
-              "kind": "exists",
-              "target": {
-                "label": "image-group-next"
-              }
-            }
+            { "kind": "exists", "target": { "label": "ph-pct-rail" } },
+            { "kind": "geometry", "target": { "label": "ph-pct-rail" }, "widthBetween": [71, 73], "heightBetween": [5, 7] },
+            { "kind": "exists", "target": { "label": "ph-pct-indicator" } },
+            { "kind": "text", "target": { "label": "ph-pct-indicator" }, "text": "50%" }
           ]
         },
         {
-          "name": "点右切图计数变 2/3（循环不关面板）",
-          "target": {
-            "label": "image-group-thumb",
-            "index": 0
-          },
+          "name": "自定义 render 接收 rail 与百分比",
+          "target": { "label": "ph-render" },
+          "then": [
+            { "kind": "exists", "target": { "label": "ph-render-rail" } },
+            { "kind": "text", "target": { "label": "ph-render" }, "text": "Generating 75%" }
+          ]
+        },
+        {
+          "name": "自定义占位节点（无 src）",
+          "target": { "label": "ph-node" },
+          "then": [
+            { "kind": "text", "target": { "label": "ph-node" }, "text": "自定义占位" },
+            { "kind": "absent", "target": { "label": "ph-node-rail" } }
+          ]
+        },
+        {
+          "name": "Loading 覆盖占位",
+          "target": { "label": "ph-loading" },
+          "then": [
+            { "kind": "exists", "target": { "label": "ph-loading-placeholder" } },
+            { "kind": "text", "target": { "label": "ph-loading" }, "text": "加载中..." }
+          ]
+        },
+        {
+          "name": "占位态点击不弹预览",
+          "target": { "label": "ph-pct" },
           "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "image-group-thumb",
-                  "index": 0
-                }
-              }
-            },
-            {
-              "wait": 350
-            },
-            {
-              "click": {
-                "target": {
-                  "label": "image-group-next"
-                }
-              }
-            },
-            {
-              "wait": 300
-            }
+            { "click": {} },
+            { "wait": 250 }
           ],
           "then": [
-            {
-              "kind": "exists",
-              "target": {
-                "label": "image-group-count",
-                "text": "2/3"
-              }
-            },
-            {
-              "kind": "overlay",
-              "count": 1
-            }
+            { "kind": "overlay", "count": 0 }
           ]
         }
       ]
     },
     {
-      "name": "加载失败占位",
+      "name": "容错处理",
       "cases": [
         {
-          "name": "占位文本与不可预览",
-          "target": {
-            "label": "image",
-            "index": 1
-          },
+          "name": "fallback 真实图按宽高显示",
+          "target": { "label": "fallback-img" },
           "then": [
-            {
-              "kind": "text",
-              "text": "图片加载失败",
-              "target": {
-                "label": "image",
-                "text": "图片加载失败"
-              }
-            }
-          ],
+            { "kind": "geometry", "widthBetween": [199, 201], "heightBetween": [149, 151] },
+            { "kind": "absent", "target": { "label": "fallback-img-broken" } }
+          ]
+        },
+        {
+          "name": "fallback 图可打开预览",
+          "target": { "label": "fallback-img" },
           "when": [
-            {
-              "click": {
-                "target": {
-                  "label": "image",
-                  "index": 1
-                }
-              }
-            },
-            {
-              "wait": 300
-            }
+            { "click": {} },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 },
+            { "kind": "exists", "target": { "label": "image-preview-img" } },
+            { "kind": "geometry", "target": { "label": "image-preview-img" }, "widthBetween": [318, 322], "heightBetween": [478, 482] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "多图预览",
+      "cases": [
+        {
+          "name": "打开多图预览并显示计数与边界",
+          "target": { "label": "group-basic-thumb", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 },
+            { "kind": "text", "target": { "label": "image-progress" }, "text": "1 / 2" },
+            { "kind": "exists", "target": { "label": "image-prev", "disabled": true } },
+            { "kind": "exists", "target": { "label": "image-next", "disabled": false } }
+          ]
+        },
+        {
+          "name": "右切至 2/2 且 next 禁用（线性不循环）",
+          "target": { "label": "group-basic-thumb", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "click": { "target": { "label": "image-next" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "image-progress" }, "text": "2 / 2" },
+            { "kind": "exists", "target": { "label": "image-next", "disabled": true } },
+            { "kind": "exists", "target": { "label": "image-prev", "disabled": false } }
+          ]
+        },
+        {
+          "name": "末端继续 next 不循环",
+          "target": { "label": "group-basic-thumb", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "click": { "target": { "label": "image-next" } } },
+            { "wait": 200 },
+            { "click": { "target": { "label": "image-next" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "image-progress" }, "text": "2 / 2" },
+            { "kind": "overlay", "count": 1 }
+          ]
+        },
+        {
+          "name": "键盘左右切换",
+          "target": { "label": "group-basic-thumb", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "key": "right" },
+            { "wait": 250 },
+            { "key": "left" },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "image-progress" }, "text": "1 / 2" }
+          ]
+        },
+        {
+          "name": "关闭钮退出组预览",
+          "target": { "label": "group-basic-thumb", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "click": { "target": { "label": "image-close" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 0 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "相册模式",
+      "cases": [
+        {
+          "name": "单缩略图打开 items 三图预览",
+          "target": { "label": "group-album-thumb", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 },
+            { "kind": "text", "target": { "label": "image-progress" }, "text": "1 / 3" }
+          ]
+        },
+        {
+          "name": "相册右切到 2/3",
+          "target": { "label": "group-album-thumb", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "click": { "target": { "label": "image-next" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "image-progress" }, "text": "2 / 3" },
+            { "kind": "exists", "target": { "label": "image-next", "disabled": false } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自定义预览图片",
+      "cases": [
+        {
+          "name": "缩略图与预览图源不同（预览尺寸 480×320）",
+          "target": { "label": "previewsrc-img" },
+          "when": [
+            { "click": {} },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 },
+            { "kind": "geometry", "target": { "label": "image-preview-img" }, "widthBetween": [478, 482], "heightBetween": [318, 322] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "受控预览",
+      "cases": [
+        {
+          "name": "按钮设置 open=true 后打开预览",
+          "target": { "label": "controlled-show" },
+          "when": [
+            { "click": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 }
+          ]
+        },
+        {
+          "name": "关闭后受控回调复位（overlay=0）",
+          "target": { "label": "controlled-show" },
+          "when": [
+            { "click": {} },
+            { "wait": 400 },
+            { "click": { "target": { "label": "image-close" } } },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 0 }
+          ]
+        },
+        {
+          "name": "scaleStep 按钮切换 1.0",
+          "target": { "label": "controlled-step" },
+          "when": [
+            { "click": {} },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "controlled-step" }, "text": "scaleStep: 1.0" }
+          ]
+        },
+        {
+          "name": "受控 Open=false 点缩略图经回调打开",
+          "target": { "label": "controlled-img" },
+          "when": [
+            { "click": {} },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自定义工具栏",
+      "cases": [
+        {
+          "name": "打开预览显示自定义工具栏",
+          "target": { "label": "group-toolbar-thumb", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 },
+            { "kind": "exists", "target": { "label": "image-action-reset" } },
+            { "kind": "exists", "target": { "label": "image-action-prev" } },
+            { "kind": "exists", "target": { "label": "image-action-next" } },
+            { "kind": "absent", "target": { "label": "image-zoom-in" } }
+          ]
+        },
+        {
+          "name": "自定义 next 切图到 2/2",
+          "target": { "label": "group-toolbar-thumb", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "click": { "target": { "label": "image-action-next" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "image-progress" }, "text": "2 / 2" }
+          ]
+        },
+        {
+          "name": "旋转左 90 后点击 reset 复位",
+          "target": { "label": "group-toolbar-thumb", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "click": { "target": { "label": "image-action-rotate-left" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "geometry", "target": { "label": "image-preview-img" }, "widthBetween": [318, 322], "heightBetween": [478, 482] }
+          ]
+        },
+        {
+          "name": "reset 恢复初始方向尺寸",
+          "target": { "label": "group-toolbar-thumb", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "click": { "target": { "label": "image-action-rotate-left" } } },
+            { "wait": 200 },
+            { "click": { "target": { "label": "image-action-reset" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "geometry", "target": { "label": "image-preview-img" }, "widthBetween": [478, 482], "heightBetween": [318, 322] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自定义预览内容",
+      "cases": [
+        {
+          "name": "imageRender 替换预览体且隐藏工具条",
+          "target": { "label": "render-custom-img" },
+          "when": [
+            { "click": {} },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 },
+            { "kind": "text", "target": { "label": "image-preview" }, "text": "自定义预览内容" },
+            { "kind": "absent", "target": { "label": "image-preview-img" } },
+            { "kind": "absent", "target": { "label": "image-actions" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "预览遮罩",
+      "cases": [
+        {
+          "name": "hover 显示自定义 cover 文本",
+          "target": { "label": "mask-blur" },
+          "when": [
+            { "hover": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "mask-blur-cover" }, "text": "模糊" },
+            { "kind": "colorDelta", "minRatio": 0.02 }
+          ]
+        },
+        {
+          "name": "blur 遮罩打开预览并点遮罩关闭",
+          "target": { "label": "mask-blur" },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "click": { "target": { "label": "image-preview-mask" }, "frac": [0.02, 0.05] } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 0 }
+          ]
+        },
+        {
+          "name": "mask=false 无遮罩节点且点外侧不关闭",
+          "target": { "label": "mask-none" },
+          "when": [
+            { "click": {} },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 },
+            { "kind": "absent", "target": { "label": "image-preview-mask" } }
+          ]
+        },
+        {
+          "name": "mask=false 点外侧保持打开",
+          "target": { "label": "mask-none" },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "click": { "target": { "label": "image-preview" }, "frac": [0.02, 0.05] } },
+            { "wait": 200 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自定义预览文本",
+      "cases": [
+        {
+          "name": "hover 显示 Preview cover",
+          "target": { "label": "cover-text" },
+          "when": [
+            { "hover": {} },
+            { "wait": 300 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "cover-text-cover" }, "text": "Preview" },
+            { "kind": "colorDelta", "minRatio": 0.02 }
+          ]
+        },
+        {
+          "name": "点击仍打开预览",
+          "target": { "label": "cover-text" },
+          "when": [
+            { "click": {} },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "遮罩位置",
+      "cases": [
+        {
+          "name": "center 遮罩铺满缩略图",
+          "target": { "label": "cover-center-cover" },
+          "then": [
+            { "kind": "geometry", "widthBetween": [95, 97], "heightBetween": [95, 97] },
+            { "kind": "geometry", "yAnchor": { "label": "cover-center" }, "yDelta": 0 }
+          ]
+        },
+        {
+          "name": "top 遮罩贴顶且高度随内容",
+          "target": { "label": "cover-top-cover" },
+          "then": [
+            { "kind": "geometry", "widthBetween": [95, 97], "heightBetween": [15, 30] },
+            { "kind": "geometry", "yAnchor": { "label": "cover-top" }, "yDelta": 0 }
+          ]
+        },
+        {
+          "name": "bottom 遮罩贴底且高度随内容",
+          "target": { "label": "cover-bottom-cover" },
+          "then": [
+            { "kind": "geometry", "widthBetween": [95, 97], "heightBetween": [15, 30] },
+            { "kind": "geometry", "yAnchor": { "label": "cover-bottom" }, "yDelta": 75, "tol": 8 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "嵌套",
+      "cases": [
+        {
+          "name": "Modal 打开包含 Image/PreviewGroup",
+          "target": { "label": "nested-open" },
+          "when": [
+            { "click": {} },
+            { "wait": 400 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 },
+            { "kind": "exists", "target": { "label": "modal-panel" } },
+            { "kind": "exists", "target": { "label": "nested-img" } },
+            { "kind": "exists", "target": { "label": "nested-group-thumb" }, "count": 2 }
+          ]
+        },
+        {
+          "name": "Modal 内点击 Image 预览叠加并关闭",
+          "target": { "label": "nested-open" },
+          "when": [
+            { "click": {} },
+            { "wait": 400 },
+            { "click": { "target": { "label": "nested-img" } } },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 2 },
+            { "kind": "exists", "target": { "label": "image-preview" } }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自定义计数",
+      "cases": [
+        {
+          "name": "countRender 文案 Current 1 / Total 3",
+          "target": { "label": "group-count-thumb", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "image-progress" }, "text": "Current 1 / Total 3" }
+          ]
+        },
+        {
+          "name": "切图后 Current 2 / Total 3",
+          "target": { "label": "group-count-thumb", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 350 },
+            { "click": { "target": { "label": "image-next" } } },
+            { "wait": 250 }
+          ],
+          "then": [
+            { "kind": "text", "target": { "label": "image-progress" }, "text": "Current 2 / Total 3" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "组件 Token",
+      "cases": [
+        {
+          "name": "Token 尺寸：关闭钮/工具条 44×44 与 actions 372",
+          "target": { "label": "group-token-thumb", "index": 0 },
+          "when": [
+            { "click": {} },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "geometry", "target": { "label": "image-close" }, "widthBetween": [43, 45], "heightBetween": [43, 45] },
+            { "kind": "geometry", "target": { "label": "image-actions" }, "widthBetween": [371, 373], "heightBetween": [43, 45] },
+            { "kind": "text", "target": { "label": "image-progress" }, "text": "Current 1 / Total 2" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "图片信息",
+      "cases": [
+        {
+          "name": "imageRender/actionsRender 读取 ImgInfo 与 transform",
+          "target": { "label": "imginfo-img" },
+          "when": [
+            { "click": {} },
+            { "wait": 350 }
+          ],
+          "then": [
+            { "kind": "overlay", "count": 1 },
+            { "kind": "text", "target": { "label": "image-preview" }, "text": "\"alt\":\"test\"" },
+            { "kind": "text", "target": { "label": "image-preview" }, "text": "current=0 total=1 scale=1.0" }
           ]
         }
       ]

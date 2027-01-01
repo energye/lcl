@@ -46,6 +46,8 @@ const (
 	OpDrawText
 	// OpDrawImage 绘制位图（M2 落地，M1 计入 degraded）。
 	OpDrawImage
+	// OpBackdropBlur 对已绘制的背景区域做高斯模糊（CSS backdrop-filter: blur）。
+	OpBackdropBlur
 )
 
 // String 返回可读名（诊断与日志用）。
@@ -73,6 +75,8 @@ func (o Op) String() string {
 		return "draw-text"
 	case OpDrawImage:
 		return "draw-image"
+	case OpBackdropBlur:
+		return "backdrop-blur"
 	default:
 		return "unknown"
 	}
@@ -110,6 +114,11 @@ type Command struct {
 	Image int32
 	// Quality 是位图采样质量（仅 OpDrawImage 有效）。
 	Quality ImageQuality
+	// LocalRect 是 OpDrawImage 绘制前本地空间的目标矩形（配合 Matrix
+	// 逆变换做旋转/翻转/仿射采样；轴对齐快路径仍可用 Rect）。
+	LocalRect geom.Rect
+	// Blur 是 OpBackdropBlur 的高斯 sigma（设备像素，已含节点/设备缩放）。
+	Blur float32
 }
 
 // hasPath 表示该指令引用路径。

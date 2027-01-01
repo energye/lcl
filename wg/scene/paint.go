@@ -147,6 +147,13 @@ func (n *Node) recordClip(c render.Canvas) {
 
 // recordSelf 画节点自身的视觉（不含子树）。
 func (n *Node) recordSelf(c render.Canvas) {
+	if n.backdropBlur > 0 {
+		radius := float32(0)
+		if n.box != nil {
+			radius = n.box.Radius
+		}
+		c.BackdropBlur(geom.RectXYWH(0, 0, n.size.W, n.size.H), radius, n.backdropBlur)
+	}
 	switch n.kind {
 	case KindBox, KindStack, KindFlex:
 		// 容器也画自己的 box：表格行斑马纹/选中态、树节点选中、下拉项

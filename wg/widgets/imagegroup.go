@@ -2,47 +2,47 @@ package widgets
 
 // ── ImageGroup（antd Image.PreviewGroup）────────────────────────────
 //
-// 多张图并排缩略图，点击任一张打开预览；预览内左右切换按钮循环切图，
-// 底部显示 current/total 计数，切换回调 OnChange。
-//
-// 组合复用：缩略图用 Image 组件（各自可预览，但组内点击统一走本组预览）；
-// 预览体沿用 Image 的 CustomPaint 位图绘制。
-//
-// 未实现（如实标注）：预览内缩放/旋转工具条（Image 单体已有，组内未接）、
-// countRender 自定义计数、items 的 crossOrigin 等非画布属性。
+// 语义（antd 6.7.5 PreviewGroup + @rc-component/image 1.10.1）：
+//   - Thumbs 为缩略图行（wg 布局扩展 Gap）；可预览项集合：Items 非空用
+//     Items（相册模式），否则用 Thumbs 中未禁用预览者（preview=false 排除）；
+//   - 点击缩略图打开组预览并定位到对应项；左右切换/键盘 ←→ 为**线性**
+//     切换（边界按钮禁用、不循环）；Current 可受控；
+//   - 底部进度 current+1 / total（CountRender 可定制，current 为 1-based）；
+//   - OnChange(current,prev)、OnOpenChange(open,current)、ImageRender/ActionsRender
+//     与单图共用 previewSession；
+//   - Fallback / Tokens 作用于组预览。
 
 import (
-	"github.com/energye/lcl/wg/geom"
-	"github.com/energye/lcl/wg/input"
-	"github.com/energye/lcl/wg/overlay"
-	"github.com/energye/lcl/wg/render"
+	"image"
+
 	"github.com/energye/lcl/wg/scene"
-	"github.com/energye/lcl/wg/text"
-	"github.com/energye/lcl/wg/theme"
 	"github.com/energye/lcl/wg/ui"
 )
 
 // ImageGroup 是多图预览组（antd Image.PreviewGroup）。
 type ImageGroup struct {
 	controlBase
-	// Thumbs 缩略图（每项是已配置好的 Image；点击统一打开本组预览）。
+	// Thumbs 缩略图（每项是已配置的 Image；点击统一打开组预览）。
 	Thumbs []*Image
-	// Gap 缩略图间距（默认 8）。
+	// Gap 缩略图间距（wg 布局扩展；<=0 取主题 Space.MD=8）。
 	Gap float32
-	// OnChange 切图回调（antd preview.onChange：(current, prevCurrent)）。
-	OnChange func(current, prev int)
+	// Items 预览项列表（antd PreviewGroup.items；非空时预览以此为准，
+	// 缩略图仅作入口，用于相册模式）。
+	Items []*Image
+	// Fallback 组预览加载失败容错图（antd PreviewGroup.fallback）。
+	Fallback image.Image
+	// Preview 组预览配置（antd PreviewGroup.preview）。
+	Preview *ImagePreview
+	// NoPreview 禁用组预览（antd preview=false；覆盖所有缩略图）。
+	NoPreview bool
+	// Tokens 组件级 token（作用于组预览）。
+	Tokens *ImageTokens
+	// HitLabel 自定义命中标签前缀（wg 扩展；空 = "image-group"，
+	// 缩略图为前缀 + "-thumb"）。
+	HitLabel string
 
-	handle    overlay.Handle
-	fb        feedbackHost
-	showCtx   *ui.BuildContext
-	panelCtx  *ui.BuildContext
-	current   int // 预览当前索引
-	panelOpen bool
-	previewW  float32
-	previewH  float32
-	bodyNode  *scene.Node
-	countNode *scene.Node
-	refs      []*render.ImageRef // 解码缓存（与 Thumbs 一一对应）
+	showCtx *ui.BuildContext
+	sess    *previewSession
 }
 
 // NewImageGroup 创建多图预览组。
@@ -50,246 +50,166 @@ func NewImageGroup(thumbs ...*Image) *ImageGroup {
 	return &ImageGroup{Thumbs: thumbs, Gap: 8}
 }
 
+// previewOwner 实现。
+func (g *ImageGroup) previewConfig() *ImagePreview { return g.Preview }
+func (g *ImageGroup) previewItems() []*Image {
+	if len(g.Items) > 0 {
+		out := make([]*Image, 0, len(g.Items))
+		for _, it := range g.Items {
+			if it != nil {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+	out := make([]*Image, 0, len(g.Thumbs))
+	for _, t := range g.Thumbs {
+		if t != nil && !t.NoPreview {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+func (g *ImageGroup) previewTokens() *ImageTokens { return g.Tokens }
+func (g *ImageGroup) previewFallback() image.Image {
+	return g.Fallback
+}
+func (g *ImageGroup) isGroupPreview() bool { return true }
+
+// hitBase 返回组根标签（默认 image-group）；缩略图为 base+"-thumb"。
+func (g *ImageGroup) hitBase() string {
+	if g.HitLabel != "" {
+		return g.HitLabel
+	}
+	return "image-group"
+}
+
 // Current 返回预览当前索引（诊断/断言用）。
-func (g *ImageGroup) Current() int { return g.current }
+func (g *ImageGroup) Current() int {
+	if g.sess != nil {
+		return g.sess.currentIndex()
+	}
+	return 0
+}
 
 // Build 实现 ui.Widget：并排缩略图。
 func (g *ImageGroup) Build(ctx *ui.BuildContext) *scene.Node {
 	ctx.BindState(g)
 	th := ctx.ThemeOr()
+	g.showCtx = ctx
+	if g.Preview != nil {
+		if _, controlled := g.Preview.desiredOpen(); controlled && ctx.AfterLayout != nil {
+			ctx.AfterLayout(g, g.syncControlledOpen)
+		}
+	}
 	gap := g.Gap
 	if gap <= 0 {
 		gap = th.Space.MD
 	}
-	row := scene.Flex(scene.Horizontal, gap).SetCrossAlign(scene.CrossCenter)
-	for i, t := range g.Thumbs {
+	row := scene.Flex(scene.Horizontal, gap)
+	row.SetCrossAlign(scene.CrossCenter)
+	tapFor := func(idx int) func() {
+		return func() { g.openPreviewAt(ctx, idx) }
+	}
+	for _, t := range g.Thumbs {
 		if t == nil {
 			continue
 		}
-		// 缩略图强制关闭自身预览（点击统一走组预览）。
-		t.Preview = false
-		n := ctx.Build(t)
-		if n == nil {
-			continue
+		canPreview := !g.NoPreview && !t.NoPreview
+		var tap func()
+		if canPreview {
+			tap = tapFor(g.previewIndexFor(t))
 		}
-		n.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "image-group-thumb", Cursor: scene.CursorPointer})
-		if ctx.Input != nil {
-			idx := i
-			ctx.Input.Set(n, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-				if !ev.Down() {
-					return false
-				}
-				g.open(ctx, n, th, idx)
-				return true
-			}})
-		}
+		n := t.buildThumbNode(ctx, th, canPreview, g.hitBase()+"-thumb", tap)
 		row.Add(n)
 	}
-	row.SetHit(scene.HitSpec{Label: "image-group"})
+	row.SetHit(scene.HitSpec{Behavior: scene.HitDeferToChild, Label: g.hitBase()})
 	return row
 }
 
-// open 打开预览并定位到 idx。
-func (g *ImageGroup) open(ctx *ui.BuildContext, anchor *scene.Node, th *theme.Data, idx int) {
-	if g.handle != 0 || ctx == nil || ctx.Overlay == nil || len(g.Thumbs) == 0 {
-		return
-	}
-	_ = anchor
-	_ = th
-	g.showCtx = ctx
-	g.panelOpen = true
-	g.current = idx
-	g.panelCtx = nil
-	// 预览尺寸按当前图（封顶 640 宽）。
-	t := g.Thumbs[g.current]
-	pw := t.Width * 2.5
-	if pw > 640 {
-		pw = 640
-	}
-	if pw <= 0 {
-		pw = 400
-	}
-	ph := pw * t.Height / t.Width
-	if t.Width <= 0 {
-		ph = pw * 0.75
-	}
-	g.previewW, g.previewH = pw, ph
-
-	g.handle = ctx.Overlay.Show(overlay.Entry{
-		Band:      theme.BandModal,
-		Anchor:    overlay.Anchor{Kind: overlay.AnchorNone},
-		Placement: overlay.PlacementCenter,
-		Size:      geom.Size{W: pw, H: ph},
-		Modal:     true,
-		TrapFocus: true,
-		Dismiss:   overlay.DismissEsc,
-		Tag:       "image-group-preview",
-		OnClose: func() {
-			g.handle = 0
-			g.panelOpen = false
-			g.panelCtx = nil
-		},
-		BuildCtx: func(oc any) *scene.Node {
-			sc := ui.OverlayCtx(oc, ctx)
-			g.panelCtx = sc
-			return g.buildPreview(sc, sc.ThemeOr(), pw, ph)
-		},
-	})
-	if g.handle == 0 {
-		g.panelOpen = false
-		g.panelCtx = nil
-	}
-}
-
-// buildPreview 构建预览体（当前图 + 左右切换 + 计数 + 关闭）。
-func (g *ImageGroup) buildPreview(ctx *ui.BuildContext, th *theme.Data, pw, ph float32) *scene.Node {
-	box := scene.Stack().SetSize2(pw, ph)
-	box.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "image-group-preview"})
-
-	// 当前图（CustomPaint 位图）：闭包内按 g.current 取 ref——切图后
-	// MarkNeedsPaint 重绘即生效（Image.applyZoom 同款原地刷新）。
-	body := scene.CustomPaintNode(func(cv render.Canvas, sz geom.Size) {
-		if r := g.refOf(g.current); r != nil {
-			cv.DrawImage(r, geom.RectXYWH(0, 0, sz.W, sz.H), render.ImageBilinear)
+// previewIndexFor 返回缩略图在预览项列表中的索引（相册模式按源匹配，
+// 否则按指针相等；未匹配回退 0，与 rc-image onPreviewFromImage 一致）。
+func (g *ImageGroup) previewIndexFor(thumb *Image) int {
+	items := g.previewItems()
+	for i, it := range items {
+		if it == thumb {
+			return i
 		}
-	}).SetSize2(pw, ph)
-	g.bodyNode = body
-	box.Add(body)
-
-	// 右上关闭钮。
-	closeIcon := ctx.Build((&Icon{Name: "close", Size: 18, Color: geom.RGBA(255, 255, 255)}))
-	closeIcon.SetPositionKeepSize(true)
-	closeIcon.SetStackPosition(geom.Pt(pw-30, 10))
-	closeIcon.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: "image-close", Cursor: scene.CursorPointer})
-	if ctx.Input != nil {
-		ctx.Input.Set(closeIcon, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-			if !ev.Down() {
-				return false
-			}
-			g.close(ctx)
-			return true
-		}})
 	}
-	box.Add(closeIcon)
-
-	// 左右切换按钮（antd preview prev/next）。
-	mkArrow := func(icon, label string, delta int) *scene.Node {
-		ic := ctx.Build((&Icon{Name: icon, Size: 20, Color: geom.RGBA(255, 255, 255)}))
-		ic.SetPositionKeepSize(true)
-		ic.SetHit(scene.HitSpec{Behavior: scene.HitOpaque, Label: label, Cursor: scene.CursorPointer})
-		if ctx.Input != nil {
-			ctx.Input.Set(ic, input.Handler{Pointer: func(ev *input.PointerEvent) bool {
-				if !ev.Down() {
-					return false
+	if len(g.Items) > 0 && thumb != nil {
+		ts := imagePreviewSrc(thumb)
+		if ts != nil {
+			for i, it := range items {
+				if sameImage(imagePreviewSrc(it), ts) {
+					return i
 				}
-				g.step(ctx, delta)
-				return true
-			}})
+			}
 		}
-		return ic
 	}
-	prev := mkArrow("left", "image-group-prev", -1)
-	prev.SetStackPosition(geom.Pt(12, ph/2-10))
-	box.Add(prev)
-	next := mkArrow("right", "image-group-next", 1)
-	next.SetStackPosition(geom.Pt(pw-32, ph/2-10))
-	box.Add(next)
-
-	// 底部计数 current/total。
-	cnt := text.LayoutText(g.countText(), ui.FontOf(th, th.Font.SizeBase), text.Options{})
-	ct := scene.Text(scene.TextSpec{Src: g.countText(), Layout: cnt, Color: geom.RGBA(255, 255, 255)})
-	ct.SetPositionKeepSize(true)
-	ct.SetStackPosition(geom.Pt((pw-cnt.Size.W)/2, ph-26))
-	ct.SetHit(scene.HitSpec{Label: "image-group-count"})
-	g.countNode = ct
-	box.Add(ct)
-	return box
+	return 0
 }
 
-// countText 计数文案 "current/total"（1-based）。
-func (g *ImageGroup) countText() string {
-	return itoa(g.current+1) + "/" + itoa(len(g.Thumbs))
-}
-
-// refOf 第 i 张的解码缓存（懒解码）。
-func (g *ImageGroup) refOf(i int) *render.ImageRef {
-	if i < 0 || i >= len(g.Thumbs) || g.Thumbs[i] == nil || g.Thumbs[i].Src == nil {
-		return nil
-	}
-	if len(g.refs) != len(g.Thumbs) {
-		g.refs = make([]*render.ImageRef, len(g.Thumbs))
-	}
-	if g.refs[i] == nil {
-		g.refs[i] = render.ImageFrom(g.Thumbs[i].Src)
-	}
-	return g.refs[i]
-}
-
-// step 循环切图（delta=±1），刷新预览槽位。
-func (g *ImageGroup) step(ctx *ui.BuildContext, delta int) {
-	if len(g.Thumbs) == 0 {
+// openPreviewAt 打开组预览并定位到 idx（点击缩略图路径）。
+func (g *ImageGroup) openPreviewAt(ctx *ui.BuildContext, idx int) {
+	if g.NoPreview {
 		return
 	}
-	prev := g.current
-	g.current = (g.current + delta + len(g.Thumbs)) % len(g.Thumbs)
-	g.refreshPreview()
-	if g.OnChange != nil {
-		g.OnChange(g.current, prev)
+	if ctx != nil {
+		g.showCtx = ctx
 	}
-}
-
-// refreshPreview 预览状态变化：槽位宿主重建浮层 Slot，无槽位退回节点重绘。
-func (g *ImageGroup) refreshPreview() {
-	if g.panelCtx != nil && g.panelCtx.InSlot() {
-		g.panelCtx.RefreshSlot()
+	s := g.ensureSession()
+	if s.isOpen() {
 		return
 	}
-	if g.bodyNode != nil {
-		g.bodyNode.MarkNeedsPaint()
+	s.show(ctx, idx, true)
+}
+
+func (g *ImageGroup) ensureSession() *previewSession {
+	if g.sess == nil {
+		g.sess = newPreviewSession(g)
 	}
-	if g.countNode != nil {
-		txt := g.countText()
-		lay := text.LayoutText(txt, text.DefaultFont(14), text.Options{})
-		g.countNode.SetText(scene.TextSpec{Src: txt, Layout: lay, Color: geom.RGBA(255, 255, 255)})
-		g.countNode.MarkNeedsPaint()
+	return g.sess
+}
+
+// Show 程序化打开组预览（等价受控 open=true；索引按受控 Current 或 0）。
+func (g *ImageGroup) Show(ctx *ui.BuildContext) {
+	if g.NoPreview {
+		return
+	}
+	if ctx != nil {
+		g.showCtx = ctx
+	}
+	s := g.ensureSession()
+	if !s.isOpen() {
+		s.show(g.showCtx, 0, false)
 	}
 }
 
-// close 关闭预览。
-func (g *ImageGroup) close(ctx *ui.BuildContext) {
-	if g.handle != 0 && ctx != nil && ctx.Overlay != nil {
-		ctx.Overlay.Close(g.handle)
+// Close 程序化关闭组预览（静默）。
+func (g *ImageGroup) Close() {
+	if g.sess != nil {
+		g.sess.closeSilent()
 	}
-	g.handle = 0
-	g.panelOpen = false
-	g.panelCtx = nil
 }
 
-// Close 程序化关闭。
-func (g *ImageGroup) Close() { g.close(g.showCtx) }
+// IsOpen 组预览是否打开。
+func (g *ImageGroup) IsOpen() bool { return g.sess != nil && g.sess.isOpen() }
 
-// IsOpen 预览是否打开。
-func (g *ImageGroup) IsOpen() bool { return g.panelOpen }
-
-// itoa 小整数转字符串（避免引入 strconv 冲突；仅 0..999）。
-func itoa(v int) string {
-	if v == 0 {
-		return "0"
+// syncControlledOpen 受控 open 与组预览浮层同步（AfterLayout）。
+func (g *ImageGroup) syncControlledOpen() {
+	if g.NoPreview || g.Preview == nil {
+		return
 	}
-	var buf [4]byte
-	i := len(buf)
-	neg := v < 0
-	if neg {
-		v = -v
+	want, ok := g.Preview.desiredOpen()
+	if !ok {
+		return
 	}
-	for v > 0 {
-		i--
-		buf[i] = byte('0' + v%10)
-		v /= 10
+	s := g.ensureSession()
+	if want && !s.isOpen() {
+		s.show(g.showCtx, 0, false)
+		return
 	}
-	if neg {
-		i--
-		buf[i] = '-'
+	if !want && s.isOpen() {
+		s.closeSilent()
 	}
-	return string(buf[i:])
 }

@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "taskId": "image-antd-parity",
+  "probeId": "image-antd-parity-100",
+  "covers": [
+    "wg/widgets/image.go",
+    "wg/widgets/image_preview.go",
+    "wg/widgets/image_placeholder.go",
+    "wg/widgets/imagegroup.go",
+    "wg/render/image.go",
+    "wg/render/canvas.go",
+    "wg/render/ops.go",
+    "wg/render/recorder.go",
+    "wg/render/displaylist.go",
+    "wg/scene/node.go",
+    "wg/scene/paint.go",
+    "wg/raster/software/backend.go",
+    "wg/raster/software/image.go",
+    "wg/raster/software/backdrop.go",
+    "wg/platform/lcl/gdi/backend.go",
+    "wg/overlay/host.go"
+  ],
+  "command": [
+    "go",
+    "test",
+    "-tags",
+    "gateprobe",
+    "./wg/internal/gate/probes",
+    "-run",
+    "^TestProbeImageAntdParity100$",
+    "-count=1"
+  ],
+  "timeout": 120000000000
+}

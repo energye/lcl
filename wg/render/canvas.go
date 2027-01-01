@@ -67,4 +67,7 @@ type Canvas interface {
 	DrawText(l *text.Layout, origin geom.Point, color geom.Color)
 	// DrawImage 绘制位图。
 	DrawImage(img *ImageRef, dst geom.Rect, q ImageQuality)
+	// BackdropBlur 对 rect 范围已绘制的背景做高斯模糊（CSS backdrop-filter:
+	// blur(sigma)）；radius>0 时仅作用于圆角矩形内部（元素圆角裁剪语义）。
+	BackdropBlur(rect geom.Rect, radius, sigma float32)
 }

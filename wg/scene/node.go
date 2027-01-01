@@ -425,13 +425,16 @@ type Node struct {
 	// originAlign 是变换支点（归一化对齐；零值表示 Center）。
 	originAlign Alignment
 	opacity     float32
-	clip        *ClipSpec
-	box         *BoxSpec
-	text        *TextSpec
-	path        *PathSpec
-	image       *ImageSpec
-	effect      *EffectSpec
-	custom      CustomPaint
+	// backdropBlur >0 时对节点 bounds 背后的已绘制内容做高斯模糊
+	// （CSS backdrop-filter: blur(sigma)，圆角取 box.Radius）。
+	backdropBlur float32
+	clip         *ClipSpec
+	box          *BoxSpec
+	text         *TextSpec
+	path         *PathSpec
+	image        *ImageSpec
+	effect       *EffectSpec
+	custom       CustomPaint
 
 	// paint 是本节点（含子树）的录制结果；nil 表示还没录。
 	paint *render.DisplayList
@@ -1393,6 +1396,25 @@ func (n *Node) SetOpacity(a float32) *Node {
 
 // Opacity 返回透明度。
 func (n *Node) Opacity() float32 { return n.opacity }
+
+// SetBackdropBlur 设置背景模糊 sigma（CSS backdrop-filter: blur）。
+// 影响录制指令流（在节点自身填充前插入 OpBackdropBlur），因此递增签名。
+func (n *Node) SetBackdropBlur(sigma float32) *Node {
+	if sigma < 0 {
+		sigma = 0
+	}
+	if n.backdropBlur == sigma {
+		return n
+	}
+	n.recordSubtreeDamage()
+	n.backdropBlur = sigma
+	n.MarkNeedsPaint()
+	n.recordSubtreeDamage()
+	return n
+}
+
+// BackdropBlur 返回背景模糊 sigma（0=无）。
+func (n *Node) BackdropBlur() float32 { return n.backdropBlur }
 
 // SetTransform 设置仿射变换（非轴对齐时合成阶段产生 TransformLayer）。
 func (n *Node) SetTransform(m geom.Matrix) *Node {

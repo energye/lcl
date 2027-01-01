@@ -322,6 +322,23 @@ func TestTrapFocusEntersAndRestores(t *testing.T) {
 	}
 }
 
+func TestFocusEscapableScopeNotTrap(t *testing.T) {
+	// focusTrap=false 语义：仍进入焦点域承接浮层内按键，但 Tab 可逃逸。
+	root := input.NewFocusNode(false)
+	fm := input.NewFocusManager(root)
+	h := New(Options{Viewport: vp, Focus: fm})
+	id := h.Show(Entry{Band: theme.BandModal, Modal: true, TrapFocus: true, FocusEscapable: true,
+		Size: geom.Sz(100, 60), Build: func() *scene.Node { return mkNode(100, 60) }, Tag: "dlg"})
+	e := h.entries[id]
+	if e == nil || e.scope == nil {
+		t.Fatal("FocusEscapable 应创建焦点域")
+	}
+	if e.scope.Trap {
+		t.Fatal("FocusEscapable 域不应循环（Trap=true）")
+	}
+	h.Close(id)
+}
+
 func TestNodeAnchorFollowsLayout(t *testing.T) {
 	// 锚点在滚动容器里移动 → Relayout 后浮层跟随。
 	// 用 Flex 而不是 Stack：Stack 的绝对定位子节点会被紧约束拉满，

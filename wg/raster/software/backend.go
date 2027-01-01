@@ -62,6 +62,13 @@ type Backend struct {
 	// 逐帧动画的同一药丸复用同一蒙版（100 实例场景的关键）。
 	maskCache      map[maskKey]*clipMask
 	maskCacheBytes int
+
+	// 位图双线性采样的逐列缓存（当前绘制调用有效，跨行复用避免重复
+	// floor/clamp/权重计算；容量按需复用，不逐帧分配）。
+	imgIdx0 []int32
+	imgIdx1 []int32
+	imgW    []uint32
+	imgOK   []bool
 }
 
 // maskKey 是圆角裁剪蒙版的缓存键（设备空间）。
@@ -207,6 +214,10 @@ func (b *Backend) draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Re
 			if cmd.Op == render.OpClipRRect {
 				cmd.Radius *= scale
 			}
+			if cmd.Op == render.OpBackdropBlur {
+				cmd.Radius *= scale
+				cmd.Blur *= scale
+			}
 		}
 		total.Ops++
 		switch cmd.Op {
@@ -287,7 +298,11 @@ func (b *Backend) draw(dst *raster.Backing, dl *render.DisplayList, clip geom.Re
 				total.Degraded++
 				continue
 			}
-			st := b.drawImage(dst, img, cmd.Rect, cmd.Quality, cur)
+			st := b.drawImageCommand(dst, img, cmd, cur)
+			total.Add(st)
+
+		case render.OpBackdropBlur:
+			st := b.backdropBlur(dst, cmd.Rect, cmd.Radius, cmd.Blur, cur)
 			total.Add(st)
 		}
 	}

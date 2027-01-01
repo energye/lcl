@@ -27,7 +27,10 @@ func (p *cpBatchPage) Build(ctx *ui.BuildContext) *scene.Node {
 	p.ctx = ctx
 	col := scene.Flex(scene.Vertical, 4)
 	for _, w := range p.items {
-		col.Add(w.Build(ctx))
+		// 槽位承载：单实例提交/悬停只重建自身 Slot 与面板 Slot，
+		// 不连带重建整页 100 实例（批量探针测组件交互成本，而非
+		// 无关的根槽重排；与 image/其它组件 §6A 探针同口径）。
+		col.Add(ctx.Build(w))
 	}
 	return col
 }

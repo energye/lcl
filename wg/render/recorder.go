@@ -429,7 +429,11 @@ func (r *Recorder) DrawText(l *text.Layout, origin geom.Point, color geom.Color)
 	r.dl.hasText = true
 }
 
-// DrawImage 记录位图指令（M1 后端只计数，不绘制）。
+// DrawImage 记录位图指令。
+//
+// Rect 记录变换后的轴对齐包围盒（诊断/裁剪/轴对齐快路径用），LocalRect
+// 保留本地目标矩形、Matrix 保留完整矩阵，使旋转/翻转/斜切由后端按逆矩阵
+// 精确采样（旧实现忽略 Matrix 只按包围盒拉伸，旋转/翻转像素不变）。
 func (r *Recorder) DrawImage(img *ImageRef, dst geom.Rect, q ImageQuality) {
 	if img == nil || dst.IsEmpty() {
 		return
@@ -440,8 +444,31 @@ func (r *Recorder) DrawImage(img *ImageRef, dst geom.Rect, q ImageQuality) {
 	}
 	r.dl.images = append(r.dl.images, img)
 	r.dl.append(Command{
-		Op: OpDrawImage, Rect: dev, Matrix: r.matrix, Quality: q,
+		Op: OpDrawImage, Rect: dev, Matrix: r.matrix, Quality: q, LocalRect: dst,
 		Path: -1, Paint: -1, Text: -1, Image: int32(len(r.dl.images) - 1),
+	})
+}
+
+// BackdropBlur 记录背景模糊指令（CSS backdrop-filter: blur 语义）。
+//
+// 与位图同约定：Rect 是变换后的设备/DIP 包围盒，Radius/Sigma 按当前
+// 矩阵缩放系数折算（设备缩放由 ScaledBackend 再补）；后端在指令流位置
+// 对已绘制背景做卷积，因此必须位于本节点自身填充之前。
+func (r *Recorder) BackdropBlur(rect geom.Rect, radius, sigma float32) {
+	if rect.IsEmpty() || sigma <= 0 {
+		return
+	}
+	dev := r.matrix.MapRectSubpixel(rect)
+	if !r.visible(dev) {
+		return
+	}
+	sc := r.matrix.ScaleFactor()
+	if sc <= 0 {
+		sc = 1
+	}
+	r.dl.append(Command{
+		Op: OpBackdropBlur, Rect: dev, Radius: radius * sc, Blur: sigma * sc,
+		Matrix: r.matrix, Path: -1, Paint: -1, Text: -1, Image: -1,
 	})
 }
 

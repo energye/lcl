@@ -297,7 +297,7 @@ func (d *DisplayList) append(c Command) {
 	}
 	d.cmds = append(d.cmds, c)
 	switch c.Op {
-	case OpFillRect, OpFillPath, OpStrokePath, OpDrawText, OpDrawImage:
+	case OpFillRect, OpFillPath, OpStrokePath, OpDrawText, OpDrawImage, OpBackdropBlur:
 		d.painted++
 		if !c.Rect.IsEmpty() {
 			d.bounds = d.bounds.Union(c.Rect)

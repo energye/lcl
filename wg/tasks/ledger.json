@@ -628,5 +628,11 @@
     "component": "Icon",
     "state": "CLOSED",
     "updatedAt": "2026-12-28T07:45:51.6952254+08:00"
+  },
+  {
+    "taskId": "image-antd-parity",
+    "component": "Image",
+    "state": "CLOSED",
+    "updatedAt": "2027-01-01T15:35:08.3294121+08:00"
   }
 ]
